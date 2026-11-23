@@ -347,7 +347,8 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_partial_flange_status_read_tolerates_the_intermittent_e_fail(self):
         source=module_source(self.spec)
-        self.assertIn('If ex.HResult <> -2147467259 Then Throw',source)
+        self.assertIn('model.MultiEdgeFlanges.Item(model.MultiEdgeFlanges.Count).Status',source)
+        self.assertNotIn('model.Flanges.Item(',source)
         self.assertIn('Partial flange Status unreadable',source)
         self.assertIn('Throw New Exception("Partial flange edit left an unhealthy feature")',source)
 
@@ -479,7 +480,7 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertTrue(any(c[0]=='Parameter.binding' and c[-1]=='plate_w/2' for c in app.calls))
         for rid in ('S02h','S06a','S06b','S06c','S06d'):
             self.assertTrue(any(c[2]=='FlangeRelief' for c in self.by_id[rid]['plan']))
-        for rid,index,constant in [('S02d',6,'igLeft'),('S02e',4,'igOutside')]:
+        for rid,index,constant in [('S02a',6,'igOutsideDimension'),('S02d',6,'igInsideDimension'),('S02e',4,'igOutside'),('S02e',6,'igOutsideDimension')]:
             flange=next(c for c in self.by_id[rid]['plan'] if c[1]=='model.MultiEdgeFlanges' and c[2]=='Add')
             self.assertEqual(flange[3][index]['enum'][1],constant)
 
@@ -603,24 +604,43 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertEqual(args[15],math.radians(60 if rid=='S02c' else 90))
                 self.assertEqual(args[16],'FeaturePropertyConstants.igFlangeFullEdge')
                 self.assertIsNone(args[17],'full edge takes no width')
-                self.assertTrue(all(a is None for a in args[4:15]+args[17:]),'radius and neutral factor come from the document rules')
+                self.assertEqual(args[6],'FeaturePropertyConstants.igOutsideDimension','height measured from the outer face: 20 gives z 20, not 22')
+                self.assertTrue(all(a is None for a in args[4:6]+args[7:15]+args[17:]),'radius and neutral factor come from the document rules')
                 bound=next(c for c in app.calls if c[0]=='reflection MultiEdgeFlanges.Add')
                 self.assertEqual(bound[3:],args)
                 model=next(c[1] for c in app.calls if c[0]=='helpers.FlangeDiagnostic')
-                with self.assertRaises(TypeError):  # a partial extent without a width
-                    model.child('MultiEdgeFlanges').call('Add',*args[:16],'FeaturePropertyConstants.igFlangeCenterOfEdge',None,*args[18:])
+                with self.assertRaises(TypeError):  # a partial extent without its numbers
+                    model.child('MultiEdgeFlanges').call('Add',*args[:16],139,None,None,*args[19:])
                 with self.assertRaises(TypeError):  # a width on a full-edge flange
                     model.child('MultiEdgeFlanges').call('Add',*args[:17],.01,*args[18:])
+                with self.assertRaises(TypeError):  # a side value where the dimension side goes (z87: igLeft there fails the feature)
+                    model.child('MultiEdgeFlanges').call('Add',*args[:6],'FeaturePropertyConstants.igLeft',*args[7:])
 
-    def test_partial_width_flanges_use_centered_extent_and_width(self):
-        for rid,width in (('S02f',.05),('S02g',.06)):
+    def test_partial_width_flanges_use_from_end_extents_and_check_the_faces(self):
+        # Real z87 run (edge starts at its high end): 139 = (offset from the low end, width); 140 = (offset from the
+        # start vertex = high end, offset from the end vertex = low end). S02f spans x 20..70, S02g x 10..70.
+        for rid,extent,first,second in (('S02f',139,.02,.05),('S02g',140,.03,.01)):
             with self.subTest(rid=rid):
                 app=self.execute_design(self.by_id[rid])
                 args=next(c[1:] for c in app.calls if c[0]=='MultiEdgeFlanges.Add')
-                self.assertEqual(args[16],'FeaturePropertyConstants.igFlangeCenterOfEdge')
-                self.assertAlmostEqual(args[17],width)
+                self.assertEqual(args[16],extent)
+                self.assertAlmostEqual(args[17],first);self.assertAlmostEqual(args[18],second)
+                self.assertEqual(args[6],'FeaturePropertyConstants.igOutsideDimension')
                 self.assertEqual(args[2],2)
                 self.assertTrue(any(c[0]=='helpers.PartialFlange' for c in app.calls))
+        # The same recipes on an edge that starts at its low end count the other way round.
+        app=self.execute_design(self.by_id['S02g'])
+        edge=next(c[1] for c in app.calls if c[0]=='helpers.FlangeExtent')
+        edge.values['starts_low']=True
+        helper=Node(app,'helpers')
+        self.assertEqual(helper.call('FlangeExtent',edge,'width'),138)
+        self.assertEqual(helper.call('FlangeExtent',edge,'offset'),140)
+        self.assertEqual((helper.call('FlangeWidth1',edge,'offset',.01,.03),helper.call('FlangeWidth2',edge,'offset',.01,.03)),(.01,.03))
+        self.assertEqual((helper.call('FlangeWidth1',edge,'width',.02,.05),helper.call('FlangeWidth2',edge,'width',.02,.05)),(.02,.05))
+        # Two-edge corner flanges measure to the outside as well (the helper builds its own call in the module).
+        source=module_source(self.spec)
+        self.assertIn('ApiConstant("FeaturePropertyConstants","igOutsideDimension"),m,m,m,m,m,m,m,m,CDbl(settings("angle"))',source)
+        self.assertNotIn('SetFlangeVariable',source)
         # S02h: bend relief depth is applied on the new feature; a relief type goes into the call itself.
         relief=copy.deepcopy(self.by_id['S02a']);relief['ops'][-1]['app']['bend_relief']='round'
         args=next(c[1:] for c in self.execute_design(relief).calls if c[0]=='MultiEdgeFlanges.Add')

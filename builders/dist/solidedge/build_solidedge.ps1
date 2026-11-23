@@ -13,7 +13,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.11.22.2"
+    Public Const BuilderVersion As String = "2026.11.22.3"
     Public RunFolder As String
     Private currentRecipe As String
     Private currentStep As String
@@ -393,41 +393,57 @@ Public Module SolidEdgeFixtureBuilder
 387: If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
 388: Return method.Invoke(flanges, BindFlangeArguments(method, values))
     End Function
-    Private Function OffsetWidth(ByVal edge As Object, ByVal firstOffset As Double, ByVal secondOffset As Double) As Double
+    Private Function EdgeStartsLow(ByVal edge As Object) As Boolean
 391: Dim start(2), finish(2) As Double
         edge.StartVertex.GetPointData(start)
         edge.EndVertex.GetPointData(finish)
-394: Dim span As Double = Math.Sqrt((finish(0) - start(0)) ^ 2 + (finish(1) - start(1)) ^ 2 + (finish(2) - start(2)) ^ 2)
-395: If span - firstOffset - secondOffset <= 0 Then Throw New Exception("Flange offsets leave no width on an edge of " & CStr(span) & " m")
-396: Return span - firstOffset - secondOffset
+394: Dim axis As Integer = 0
+        For k As Integer = 1 To 2
+396: If Math.Abs(finish(k) - start(k)) > Math.Abs(finish(axis) - start(axis)) Then axis = k
+        Next
+398: Return start(axis) < finish(axis)
+    End Function
+    ' Real run on z87 (2026-11-22): the from-end flange extents count from the edge's own start vertex (type 138) or end
+    ' vertex (139); the two-offset type (140) takes the start-vertex offset first. The recipes count from the low end.
+    Private Function FlangeExtent(ByVal edge As Object, ByVal kind As String) As Integer
+403: If kind = "offset" Then Return CInt(ApiConstant("FeaturePropertyConstants", "igFlangeFromBothEndsOfEdge"))
+404: Return CInt(ApiConstant("FeaturePropertyConstants", If(EdgeStartsLow(edge), "igFlangeStartFromEndEdge", "igFlangeEndFromEndEdge")))
+    End Function
+    Private Function FlangeWidth1(ByVal edge As Object, ByVal kind As String, ByVal first As Double, ByVal second As Double) As Double
+407: If kind = "offset" AndAlso Not EdgeStartsLow(edge) Then Return second
+408: Return first
+    End Function
+    Private Function FlangeWidth2(ByVal edge As Object, ByVal kind As String, ByVal first As Double, ByVal second As Double) As Double
+411: If kind = "offset" AndAlso Not EdgeStartsLow(edge) Then Return first
+412: Return second
     End Function
     Private Function InvokeFlange(ByVal flanges As Object, ByVal values As Object()) As Object
-399: Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
-400: Return method.Invoke(flanges, BindFlangeArguments(method, values))
+415: Dim method As System.Reflection.MethodInfo = ApiType("Flanges").GetMethod("Add")
+416: Return method.Invoke(flanges, BindFlangeArguments(method, values))
     End Function
     Public Sub DiagnoseFlange(ByVal output As String)
         Directory.CreateDirectory(output)
         RunFolder = output
-405: Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
+421: Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         InitializeInterop(app)
-407: Dim alerts As Boolean = CBool(app.DisplayAlerts)
-408: Dim methods As New List(Of System.Reflection.MethodInfo)()
+423: Dim alerts As Boolean = CBool(app.DisplayAlerts)
+424: Dim methods As New List(Of System.Reflection.MethodInfo)()
         Try
             app.DisplayAlerts = False
             LogMessage("BEGIN flange diagnostic; volumes m^3; endpoints and ranges m; fresh document per attempt")
             ' Inventory first, including all creation members on Flanges and any flange member on Models.
             For Each owner As String In New String() {"Flanges", "Models", "EdgebarFeatures"}
                 Try
-415: Dim found As Integer = 0
+431: Dim found As Integer = 0
                     For Each method As System.Reflection.MethodInfo In ApiType(owner).GetMethods()
-417: If method.Name.IndexOf("Flange", StringComparison.OrdinalIgnoreCase) < 0 AndAlso Not (owner = "Flanges" AndAlso method.Name.StartsWith("Add")) Then Continue For
+433: If method.Name.IndexOf("Flange", StringComparison.OrdinalIgnoreCase) < 0 AndAlso Not (owner = "Flanges" AndAlso method.Name.StartsWith("Add")) Then Continue For
                         found += 1
-419: Dim parameters As New List(Of String)()
+435: Dim parameters As New List(Of String)()
                         For Each p As System.Reflection.ParameterInfo In method.GetParameters()
                             parameters.Add(p.Name & ":" & p.ParameterType.ToString() & If(p.IsOptional, " optional", " required"))
                         Next
                         LogMessage("INSTALLED " & owner & "." & method.Name & "(" & String.Join(", ", parameters.ToArray()) & ") -> " & method.ReturnType.ToString())
-424: If method.Name.StartsWith("Add") Then methods.Add(method)
+440: If method.Name.StartsWith("Add") Then methods.Add(method)
                     Next
                     LogMessage(owner & " matching methods=" & CStr(found))
                 Catch ex As Exception
@@ -435,8 +451,8 @@ Public Module SolidEdgeFixtureBuilder
                 End Try
             Next
             ' Eight straight perimeter edges: four at z=.002 and four at z=0.
-432: Dim corners As Double(,) = {{0, 0}, {0.1, 0}, {0.1, 0.06}, {0, 0.06}}
-433: Dim attempt As Integer = 0
+448: Dim corners As Double(,) = {{0, 0}, {0.1, 0}, {0.1, 0.06}, {0, 0.06}}
+449: Dim attempt As Integer = 0
             For Each method As System.Reflection.MethodInfo In methods
             For Each z As Double In New Double() {0.002, 0.0}
             For edgeIndex As Integer = 0 To 3
@@ -444,32 +460,32 @@ Public Module SolidEdgeFixtureBuilder
             For Each thickness As String In New String() {"igLeft", "igRight", "missing"}
             For Each recompute As Boolean In New Boolean() {False, True}
                 attempt += 1
-441: Dim doc As Object = Nothing, model As Object = Nothing, flange As Object = Nothing
-442: Dim label As String = "case=" & CStr(attempt) & " " & method.DeclaringType.Name & "." & method.Name & " edge=" & CStr(edgeIndex) & " z=" & CStr(z) & " side=" & side & " thickness=" & thickness & " recompute=" & CStr(recompute)
+457: Dim doc As Object = Nothing, model As Object = Nothing, flange As Object = Nothing
+458: Dim label As String = "case=" & CStr(attempt) & " " & method.DeclaringType.Name & "." & method.Name & " edge=" & CStr(edgeIndex) & " z=" & CStr(z) & " side=" & side & " thickness=" & thickness & " recompute=" & CStr(recompute)
                 LogMessage(label)
                 Try
                     model = DiagnosticBaseTab(app, doc)
                     DiagnosticReadings(doc, model, Nothing, "before")
-447: Dim j As Integer = (edgeIndex + 1) Mod 4
-448: Dim x As Double = (corners(edgeIndex, 0) + corners(j, 0)) / 2
-449: Dim y As Double = (corners(edgeIndex, 1) + corners(j, 1)) / 2
-450: Dim edge As Object = EdgeAt(model, x, y, z, If(edgeIndex Mod 2 = 0, 0, 1))
-451: Dim a(2), b(2) As Double
+463: Dim j As Integer = (edgeIndex + 1) Mod 4
+464: Dim x As Double = (corners(edgeIndex, 0) + corners(j, 0)) / 2
+465: Dim y As Double = (corners(edgeIndex, 1) + corners(j, 1)) / 2
+466: Dim edge As Object = EdgeAt(model, x, y, z, If(edgeIndex Mod 2 = 0, 0, 1))
+467: Dim a(2), b(2) As Double
                     edge.StartVertex.GetPointData(a)
                     edge.EndVertex.GetPointData(b)
                     LogMessage("selected endpoints(m)=" & String.Join(",", Array.ConvertAll(a, Function(v) CStr(v))) & " -> " & String.Join(",", Array.ConvertAll(b, Function(v) CStr(v))))
-455: Dim face As Object = FaceAt(model, x, y, z, 0, 0, If(z > 0, 1, -1))
-456: Dim matchPlane As Object = Nothing
-457: If method.Name = "AddByMatchFace" Then
-458: Dim axis As Integer = If(edgeIndex Mod 2 = 0, 1, 0)
-459: Dim base As Object = BasePlane(doc, If(axis = 1, "XZ", "YZ"))
-460: Dim location As Double = If(axis = 1, y, x)
-461: Dim sign As Integer = If(edgeIndex = 0 OrElse edgeIndex = 3, -1, 1)
-462: Dim offset As Double = location + sign * 0.02
+471: Dim face As Object = FaceAt(model, x, y, z, 0, 0, If(z > 0, 1, -1))
+472: Dim matchPlane As Object = Nothing
+473: If method.Name = "AddByMatchFace" Then
+474: Dim axis As Integer = If(edgeIndex Mod 2 = 0, 1, 0)
+475: Dim base As Object = BasePlane(doc, If(axis = 1, "XZ", "YZ"))
+476: Dim location As Double = If(axis = 1, y, x)
+477: Dim sign As Integer = If(edgeIndex = 0 OrElse edgeIndex = 3, -1, 1)
+478: Dim offset As Double = location + sign * 0.02
                         matchPlane = doc.RefPlanes.AddParallelByDistance(base, Math.Abs(offset), PlaneSide(base, axis, If(offset >= 0, 2, 1)))
                         LogMessage("MatchFace reference plane offset(m)=" & CStr(offset))
                     End If
-466: Dim owner As Object = Nothing
+482: Dim owner As Object = Nothing
                     Select Case method.DeclaringType.Name
                         Case "Flanges" : owner = model.Flanges
                         Case "Models" : owner = doc.Models
@@ -481,14 +497,14 @@ Public Module SolidEdgeFixtureBuilder
                             End Try
                         Case Else : Throw New Exception("Unsupported declaring interface " & method.DeclaringType.Name)
                     End Select
-478: Dim args As Object() = DiagnosticArguments(method, edge, face, matchPlane, side, thickness)
+494: Dim args As Object() = DiagnosticArguments(method, edge, face, matchPlane, side, thickness)
                     Try
                         flange = method.Invoke(owner, args)
                         LogMessage("creation returned " & If(flange Is Nothing, "Nothing", "object"))
                     Catch ex As Exception
                         LogMessage("creation failed: " & SafeError(ex))
                     End Try
-485: If recompute Then
+501: If recompute Then
                         Try
                             doc.Recompute()
                             LogMessage("Recompute completed")
@@ -500,9 +516,9 @@ Public Module SolidEdgeFixtureBuilder
                 Catch ex As Exception
                     LogMessage(label & " failed: " & SafeError(ex))
                 Finally
-497: If doc IsNot Nothing Then
+513: If doc IsNot Nothing Then
                         Try
-499: doc.Close(False, System.Reflection.Missing.Value, False)
+515: doc.Close(False, System.Reflection.Missing.Value, False)
                         Catch ex As Exception
                             LogMessage("close failed: " & SafeError(ex))
                         End Try
@@ -522,306 +538,306 @@ Public Module SolidEdgeFixtureBuilder
 
     Private Sub ValidateLoftSections(ByVal profiles As Array, ByVal planes As Array)
         For i As Integer = 0 To planes.Length - 1
-519: Dim normal(2), root(2) As Double
-520: Dim plane As Object = planes.GetValue(i)
-521: plane.GetNormal(normal)
-522: plane.GetRootPoint(root)
+535: Dim normal(2), root(2) As Double
+536: Dim plane As Object = planes.GetValue(i)
+537: plane.GetNormal(normal)
+538: plane.GetRootPoint(root)
             LogMessage("Loft section " & CStr(i) & " root(m)=" & String.Join(",", Array.ConvertAll(root, Function(v) CStr(v))) & " normal=" & String.Join(",", Array.ConvertAll(normal, Function(v) CStr(v))))
             For j As Integer = 0 To i - 1
-525: Dim otherNormal(2), otherRoot(2) As Double
-526: Dim other As Object = planes.GetValue(j)
+541: Dim otherNormal(2), otherRoot(2) As Double
+542: Dim other As Object = planes.GetValue(j)
                 other.GetNormal(otherNormal)
                 other.GetRootPoint(otherRoot)
-529: Dim dot As Double = 0, distance As Double = 0
+545: Dim dot As Double = 0, distance As Double = 0
                 For k As Integer = 0 To 2
                     dot += normal(k) * otherNormal(k)
                     distance += normal(k) * (root(k) - otherRoot(k))
                 Next
-534: If Math.Abs(dot) > 0.999999 AndAlso Math.Abs(distance) < 0.0000001 Then Throw New Exception("Coincident loft section planes")
+550: If Math.Abs(dot) > 0.999999 AndAlso Math.Abs(distance) < 0.0000001 Then Throw New Exception("Coincident loft section planes")
             Next
         Next
     End Sub
 
     Private Function BodyVolume(ByVal doc As Object) As Double
-540: Dim total As Double = 0
+556: Dim total As Double = 0
         For i As Integer = 1 To doc.Models.Count
-542: Dim volume As Double = CDbl(doc.Models.Item(i).Body.Volume)
-543: If Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid body volume")
+558: Dim volume As Double = CDbl(doc.Models.Item(i).Body.Volume)
+559: If Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid body volume")
             total += volume
         Next
-546: Return total
+562: Return total
     End Function
     Private Sub CheckFeature(ByVal doc As Object, ByVal feature As Object, ByVal before As Double, ByVal effect As String, ByVal label As String, ByVal isModel As Boolean)
         ' Real Solid Edge 2026: reading Status (or a Model's Features) on a good feature can raise E_FAIL, and
         ' Status codes vary by feature type. The volume change is the dependable signal: a feature that leaves
         ' the body unchanged (or an additive one that does not add) is a silent failure.
-552: If feature Is Nothing Then Throw New Exception(label & ": returned no feature")
-553: Dim after As Double = BodyVolume(doc)
-554: Dim tolerance As Double = Math.Max(0.000000000000001, Math.Abs(before) * 0.000000001)
-555: If Math.Abs(after - before) <= tolerance OrElse (effect = "add" AndAlso after <= before + tolerance) Then Throw New Exception(label & ": feature changed nothing or did not add material; volume before=" & CStr(before) & " after=" & CStr(after) & " m^3")
-556: If label = "model.MultiEdgeFlanges.Add" OrElse label = "model.Flanges.Add" Then
-557: Dim low(2), high(2) As Double
+568: If feature Is Nothing Then Throw New Exception(label & ": returned no feature")
+569: Dim after As Double = BodyVolume(doc)
+570: Dim tolerance As Double = Math.Max(0.000000000000001, Math.Abs(before) * 0.000000001)
+571: If Math.Abs(after - before) <= tolerance OrElse (effect = "add" AndAlso after <= before + tolerance) Then Throw New Exception(label & ": feature changed nothing or did not add material; volume before=" & CStr(before) & " after=" & CStr(after) & " m^3")
+572: If label = "model.MultiEdgeFlanges.Add" OrElse label = "model.Flanges.Add" Then
+573: Dim low(2), high(2) As Double
             doc.Models.Item(1).Body.GetRange(low, high)
-559: If (flangeDirection = "+Z" AndAlso high(2) <= flangeBeforeHigh(2) + 0.0000001) OrElse (flangeDirection = "-Z" AndAlso low(2) >= flangeBeforeLow(2) - 0.0000001) Then Throw New Exception(label & ": flange did not grow in requested direction " & flangeDirection)
+575: If (flangeDirection = "+Z" AndAlso high(2) <= flangeBeforeHigh(2) + 0.0000001) OrElse (flangeDirection = "-Z" AndAlso low(2) >= flangeBeforeLow(2) - 0.0000001) Then Throw New Exception(label & ": flange did not grow in requested direction " & flangeDirection)
         End If
     End Sub
     Private flangeBeforeLow(2), flangeBeforeHigh(2) As Double
     Private flangeDirection As String
     Private Function FlangeDiagnostic(ByVal model As Object, ByVal direction As String, ByVal edge As Object, ByVal side As Object, ByVal height As Double, ByVal radius As Double, ByVal neutral As Double, ByVal angle As Double) As Object
-565: Dim start(2), finish(2) As Double
+581: Dim start(2), finish(2) As Double
         flangeDirection = direction
         model.Body.GetRange(flangeBeforeLow, flangeBeforeHigh)
         edge.StartVertex.GetPointData(start)
         edge.EndVertex.GetPointData(finish)
         flangeDiagnosticText = "MultiEdgeFlanges.Add endpoints(m)=(" & String.Join(",", Array.ConvertAll(Of Double, String)(start, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ") -> (" & String.Join(",", Array.ConvertAll(Of Double, String)(finish, Function(v As Double) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & "); side=" & CStr(side) & ", length(m)=" & CStr(height) & ", radius and neutral factor taken from the document rules (" & CStr(radius) & ", " & CStr(neutral) & "), angle(rad)=" & CStr(angle) & ", one edge"
-571: Dim method As System.Reflection.MethodInfo = ApiType("MultiEdgeFlanges").GetMethod("Add")
-572: If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
-573: If method.GetParameters().Length <> 26 Then Throw New Exception("Installed MultiEdgeFlanges.Add has " & CStr(method.GetParameters().Length) & " parameters; expected 26")
-574: If height <= 0 Then Throw New Exception("FlangeLength must be positive metres")
-575: Return Nothing
+587: Dim method As System.Reflection.MethodInfo = ApiType("MultiEdgeFlanges").GetMethod("Add")
+588: If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
+589: If method.GetParameters().Length <> 26 Then Throw New Exception("Installed MultiEdgeFlanges.Add has " & CStr(method.GetParameters().Length) & " parameters; expected 26")
+590: If height <= 0 Then Throw New Exception("FlangeLength must be positive metres")
+591: Return Nothing
     End Function
     Private Function PlaneSide(ByVal plane As Object, ByVal axis As Integer, ByVal side As Integer) As Integer
         Try
-579: If side = 3 Then Return side
-580: Dim normal(2) As Double
-581: plane.GetNormal(normal)
-582: If Math.Abs(normal(axis)) < 0.999999 Then Throw New Exception("Extrusion/offset axis is not normal to sketch plane")
-583: Return If(normal(axis) < 0, 3-side, side)
+595: If side = 3 Then Return side
+596: Dim normal(2) As Double
+597: plane.GetNormal(normal)
+598: If Math.Abs(normal(axis)) < 0.999999 Then Throw New Exception("Extrusion/offset axis is not normal to sketch plane")
+599: Return If(normal(axis) < 0, 3-side, side)
         Catch ex As Exception
-585: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+601: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function Coordinate(ByVal profile As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal index As Integer) As Double
         Try
-591: Dim u, v As Double
-592: profile.Convert3DCoordinate(x, y, z, u, v)
-593: Return If(index = 0, u, v)
+607: Dim u, v As Double
+608: profile.Convert3DCoordinate(x, y, z, u, v)
+609: Return If(index = 0, u, v)
         Catch ex As Exception
-595: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+611: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function BasePlane(ByVal doc As Object, ByVal name As String) As Object
         Try
         ' Identify defaults by measured normals, independent of template plane order.
-602: Dim axis As Integer = If(name = "XY", 2, If(name = "XZ", 1, 0))
-603: Dim matches As New List(Of Object)()
+618: Dim axis As Integer = If(name = "XY", 2, If(name = "XZ", 1, 0))
+619: Dim matches As New List(Of Object)()
         For i As Integer = 1 To doc.RefPlanes.Count
-605: Dim candidate As Object = doc.RefPlanes.Item(i)
-606: Dim normal(2), root(2) As Double
-607: candidate.GetNormal(normal)
-608: candidate.GetRootPoint(root)
-609: If Math.Abs(normal(axis)) > 0.999999 AndAlso Math.Abs(root(axis)) < 0.0000001 Then matches.Add(candidate)
+621: Dim candidate As Object = doc.RefPlanes.Item(i)
+622: Dim normal(2), root(2) As Double
+623: candidate.GetNormal(normal)
+624: candidate.GetRootPoint(root)
+625: If Math.Abs(normal(axis)) > 0.999999 AndAlso Math.Abs(root(axis)) < 0.0000001 Then matches.Add(candidate)
         Next
-611: If matches.Count <> 1 Then Throw New Exception("Expected one origin reference plane " & name & "; found " & matches.Count)
-612: Return matches(0)
+627: If matches.Count <> 1 Then Throw New Exception("Expected one origin reference plane " & name & "; found " & matches.Count)
+628: Return matches(0)
         Catch ex As Exception
-614: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+630: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function Unique(ByVal matches As List(Of Object), ByVal label As String) As Object
         Try
-620: If matches.Count <> 1 Then Throw New Exception(label & " selector expected one match; found " & matches.Count)
-621: Return matches(0)
+636: If matches.Count <> 1 Then Throw New Exception(label & " selector expected one match; found " & matches.Count)
+637: Return matches(0)
         Catch ex As Exception
-623: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+639: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function FaceAt(ByVal model As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
         Try
-629: Dim matches As New List(Of Object)()
-630: Dim faces As Object = model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
+645: Dim matches As New List(Of Object)()
+646: Dim faces As Object = model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
         For i As Integer = 1 To faces.Count
-632: Dim face As Object = faces.Item(i)
-633: Dim low(2), high(2) As Double
-634: Dim points() As Double = {x, y, z}
-635: face.GetRange(low, high)
-636: Dim inside As Boolean = True
+648: Dim face As Object = faces.Item(i)
+649: Dim low(2), high(2) As Double
+650: Dim points() As Double = {x, y, z}
+651: face.GetRange(low, high)
+652: Dim inside As Boolean = True
             For k As Integer = 0 To 2
-638: If points(k) < low(k) - 0.0000001 OrElse points(k) > high(k) + 0.0000001 Then inside = False
+654: If points(k) < low(k) - 0.0000001 OrElse points(k) > high(k) + 0.0000001 Then inside = False
             Next
-640: If inside Then
-641: Dim guess(1), deviations(0), parameters(1), normal(2), evaluated(2) As Double
+656: If inside Then
+657: Dim guess(1), deviations(0), parameters(1), normal(2), evaluated(2) As Double
                 deviations(0) = 0.0000001
-643: Dim flags(0) As Integer
-644: Dim onFace(0) As Boolean
-645: face.GetParamAtPoint(1, points, guess, deviations, parameters, flags)
-646: face.GetNormal(1, parameters, normal)
-647: face.GetPointAtParam(1, parameters, evaluated)
-648: face.GetParamOnFace(1, parameters, onFace)
-649: Dim distance As Double = Math.Sqrt((evaluated(0)-x)^2 + (evaluated(1)-y)^2 + (evaluated(2)-z)^2)
-650: If onFace(0) AndAlso flags(0) = 0 AndAlso distance < 0.0000001 AndAlso normal(0) * nx + normal(1) * ny + normal(2) * nz > 0.999999 Then matches.Add(face)
+659: Dim flags(0) As Integer
+660: Dim onFace(0) As Boolean
+661: face.GetParamAtPoint(1, points, guess, deviations, parameters, flags)
+662: face.GetNormal(1, parameters, normal)
+663: face.GetPointAtParam(1, parameters, evaluated)
+664: face.GetParamOnFace(1, parameters, onFace)
+665: Dim distance As Double = Math.Sqrt((evaluated(0)-x)^2 + (evaluated(1)-y)^2 + (evaluated(2)-z)^2)
+666: If onFace(0) AndAlso flags(0) = 0 AndAlso distance < 0.0000001 AndAlso normal(0) * nx + normal(1) * ny + normal(2) * nz > 0.999999 Then matches.Add(face)
             End If
         Next
-653: Return Unique(matches, "face")
+669: Return Unique(matches, "face")
         Catch ex As Exception
-655: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+671: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function EdgeAt(ByVal model As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal axis As Integer) As Object
         Try
-661: Dim matches As New List(Of Object)()
-662: Dim edges As Object = model.Body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
+677: Dim matches As New List(Of Object)()
+678: Dim edges As Object = model.Body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
         For i As Integer = 1 To edges.Count
-664: Dim edge As Object = edges.Item(i)
-665: Dim low(2), high(2) As Double
-666: Dim point() As Double = {x, y, z}
-667: edge.GetRange(low, high)
-668: Dim fits As Boolean = high(axis) - low(axis) > 0.0000001
+680: Dim edge As Object = edges.Item(i)
+681: Dim low(2), high(2) As Double
+682: Dim point() As Double = {x, y, z}
+683: edge.GetRange(low, high)
+684: Dim fits As Boolean = high(axis) - low(axis) > 0.0000001
             For k As Integer = 0 To 2
-670: If point(k) < low(k) - 0.0000001 OrElse point(k) > high(k) + 0.0000001 Then fits = False
-671: If k <> axis AndAlso high(k) - low(k) > 0.0000001 Then fits = False
+686: If point(k) < low(k) - 0.0000001 OrElse point(k) > high(k) + 0.0000001 Then fits = False
+687: If k <> axis AndAlso high(k) - low(k) > 0.0000001 Then fits = False
             Next
-673: If fits Then matches.Add(edge)
+689: If fits Then matches.Add(edge)
         Next
-675: Return Unique(matches, "straight edge")
+691: Return Unique(matches, "straight edge")
         Catch ex As Exception
-677: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+693: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function VertexAt(ByVal edge As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Object
         Try
-683: Dim matches As New List(Of Object)()
+699: Dim matches As New List(Of Object)()
         For Each vertex As Object In New Object() {edge.StartVertex, edge.EndVertex}
-685: Dim p(2) As Double
-686: vertex.GetPointData(p)
-687: If Math.Abs(p(0)-x) + Math.Abs(p(1)-y) + Math.Abs(p(2)-z) < 0.0000001 Then matches.Add(vertex)
+701: Dim p(2) As Double
+702: vertex.GetPointData(p)
+703: If Math.Abs(p(0)-x) + Math.Abs(p(1)-y) + Math.Abs(p(2)-z) < 0.0000001 Then matches.Add(vertex)
         Next
-689: Return Unique(matches, "vertex")
+705: Return Unique(matches, "vertex")
         Catch ex As Exception
-691: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+707: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function AdjacentFaces(ByVal model As Object, ByVal edge As Object) As List(Of Object)
-696: Dim matches As New List(Of Object)()
-697: Dim faces As Object = model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
+712: Dim matches As New List(Of Object)()
+713: Dim faces As Object = model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll"))
         For i As Integer = 1 To faces.Count
-699: Dim face As Object = faces.Item(i)
-700: Dim edges As Object = face.Edges
+715: Dim face As Object = faces.Item(i)
+716: Dim edges As Object = face.Edges
             For j As Integer = 1 To edges.Count
-702: If CStr(edges.Item(j).ID) = CStr(edge.ID) Then
+718: If CStr(edges.Item(j).ID) = CStr(edge.ID) Then
                     matches.Add(face)
                     Exit For
                 End If
             Next
         Next
-708: Return matches
+724: Return matches
     End Function
 
     Private Function ChamferFace(ByVal model As Object, ByVal edge As Object, ByVal flip As Boolean) As Object
         Try
         ' Canonical order by world-space bounds, rather than transient face indices.
-714: Dim faces As List(Of Object) = AdjacentFaces(model, edge)
-715: If faces.Count <> 2 Then Throw New Exception("Chamfer edge must have two adjacent faces")
-716: Dim a As Object = faces.Item(0), b As Object = faces.Item(1)
-717: Dim sa As String = FaceKey(a), sb As String = FaceKey(b)
-718: If sa = sb Then Throw New Exception("Cannot order adjacent chamfer faces")
-719: Return If((String.CompareOrdinal(sa, sb) < 0) Xor flip, a, b)
+730: Dim faces As List(Of Object) = AdjacentFaces(model, edge)
+731: If faces.Count <> 2 Then Throw New Exception("Chamfer edge must have two adjacent faces")
+732: Dim a As Object = faces.Item(0), b As Object = faces.Item(1)
+733: Dim sa As String = FaceKey(a), sb As String = FaceKey(b)
+734: If sa = sb Then Throw New Exception("Cannot order adjacent chamfer faces")
+735: Return If((String.CompareOrdinal(sa, sb) < 0) Xor flip, a, b)
         Catch ex As Exception
-721: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+737: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function FaceKey(ByVal face As Object) As String
         Try
-727: Dim low(2), high(2) As Double
-728: face.GetRange(low, high)
-729: Return String.Join(",", Array.ConvertAll(low, Function(v) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ";" & String.Join(",", Array.ConvertAll(high, Function(v) v.ToString("R", Globalization.CultureInfo.InvariantCulture)))
+743: Dim low(2), high(2) As Double
+744: face.GetRange(low, high)
+745: Return String.Join(",", Array.ConvertAll(low, Function(v) v.ToString("R", Globalization.CultureInfo.InvariantCulture))) & ";" & String.Join(",", Array.ConvertAll(high, Function(v) v.ToString("R", Globalization.CultureInfo.InvariantCulture)))
         Catch ex As Exception
-731: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+747: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
     Private Function OtherFace(ByVal model As Object, ByVal edge As Object, ByVal face As Object) As Object
         Try
-737: Dim faces As List(Of Object) = AdjacentFaces(model, edge)
-738: If faces.Count <> 2 Then Throw New Exception("Chamfer edge must have two adjacent faces")
-739: If CStr(faces.Item(0).ID) <> CStr(face.ID) AndAlso CStr(faces.Item(1).ID) <> CStr(face.ID) Then Throw New Exception("Reference face is not adjacent to chamfer edge")
+753: Dim faces As List(Of Object) = AdjacentFaces(model, edge)
+754: If faces.Count <> 2 Then Throw New Exception("Chamfer edge must have two adjacent faces")
+755: If CStr(faces.Item(0).ID) <> CStr(face.ID) AndAlso CStr(faces.Item(1).ID) <> CStr(face.ID) Then Throw New Exception("Reference face is not adjacent to chamfer edge")
         For i As Integer = 0 To 1
-741: If CStr(faces.Item(i).ID) <> CStr(face.ID) Then Return faces.Item(i)
+757: If CStr(faces.Item(i).ID) <> CStr(face.ID) Then Return faces.Item(i)
         Next
-743: Throw New Exception("No opposite chamfer face")
+759: Throw New Exception("No opposite chamfer face")
         Catch ex As Exception
-745: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+761: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
 
     Private jointRecords As New List(Of Object)()
     Private Sub CheckJoint(ByVal relation As Object, ByVal kind As String, ByVal offset As Double, ByVal angle As Double, ByVal aligned As Boolean)
-752: Dim status As Integer=CInt(relation.Status), detailed As Integer=CInt(relation.DetailedStatus)
-753: Dim record As New Dictionary(Of String,Object) From {{"kind",kind},{"status",status},{"detailed_status",detailed}}
+768: Dim status As Integer=CInt(relation.Status), detailed As Integer=CInt(relation.DetailedStatus)
+769: Dim record As New Dictionary(Of String,Object) From {{"kind",kind},{"status",status},{"detailed_status",detailed}}
         jointRecords.Add(record)
-755: Dim misses As New List(Of String)()
+771: Dim misses As New List(Of String)()
         CompareNumber(misses,"joint status",status,ApiConstant("Relation3dStatusConstants","igRelation3dStatusSolved"),0)
         CompareNumber(misses,"joint detailed status",detailed,ApiConstant("Relation3dDetailedStatusConstants","igRelation3dDetailedStatusSolved"),0)
-758: Dim topology1 As Boolean=False,topology2 As Boolean=False
-759: Dim element1 As Object=relation.GetElement1(topology1),element2 As Object=relation.GetElement2(topology2)
+774: Dim topology1 As Boolean=False,topology2 As Boolean=False
+775: Dim element1 As Object=relation.GetElement1(topology1),element2 As Object=relation.GetElement2(topology2)
         record("references")=New Boolean(){element1 IsNot Nothing,element2 IsNot Nothing}
-761: If element1 Is Nothing OrElse element2 Is Nothing OrElse relation.Occurrence1 Is Nothing OrElse relation.Occurrence2 Is Nothing Then misses.Add("joint must retain two occurrence geometry references")
-762: If kind="planar" Then
+777: If element1 Is Nothing OrElse element2 Is Nothing OrElse relation.Occurrence1 Is Nothing OrElse relation.Occurrence2 Is Nothing Then misses.Add("joint must retain two occurrence geometry references")
+778: If kind="planar" Then
             record("offset_mm")=CDbl(relation.Offset)*1000
             record("normals_aligned")=CBool(relation.NormalsAligned)
             CompareNumber(misses,"joint offset mm",record("offset_mm"),offset*1000,LengthTolerance)
-766: If CBool(record("normals_aligned"))<>aligned Then misses.Add("joint normal alignment: measured " & CStr(record("normals_aligned")) & ", expected " & CStr(aligned))
+782: If CBool(record("normals_aligned"))<>aligned Then misses.Add("joint normal alignment: measured " & CStr(record("normals_aligned")) & ", expected " & CStr(aligned))
         ElseIf kind="angular" Then
             record("angle_deg")=CDbl(relation.Angle)*180/Math.PI
             CompareNumber(misses,"joint angle deg",record("angle_deg"),angle*180/Math.PI,0.01)
         End If
-771: If misses.Count>0 Then
-772: Dim ex As New Exception(String.Join("; ",misses.ToArray()))
+787: If misses.Count>0 Then
+788: Dim ex As New Exception(String.Join("; ",misses.ToArray()))
             ex.Data("ExpectationMismatch")=True
             Throw ex
         End If
     End Sub
     Private Sub CheckAssembly(ByVal doc As Object, ByVal components As Integer, ByVal relations As Integer, ByVal joints As Integer)
-778: Dim misses As New List(Of String)()
+794: Dim misses As New List(Of String)()
         CompareNumber(misses,"assembly components",doc.Occurrences.Count,components,0)
         CompareNumber(misses,"assembly relationships",doc.Relations3d.Count,relations,0)
         CompareNumber(misses,"assembly joints",jointRecords.Count,joints,0)
-782: If misses.Count>0 Then
-783: Dim ex As New Exception(String.Join("; ",misses.ToArray()))
+798: If misses.Count>0 Then
+799: Dim ex As New Exception(String.Join("; ",misses.ToArray()))
             ex.Data("ExpectationMismatch")=True
             Throw ex
         End If
     End Sub
 
     Private Function CurvedEdgeAt(ByVal model As Object, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal tx As Double, ByVal ty As Double, ByVal tz As Double) As Object
-790: Dim matches As New List(Of Object)()
-791: Dim edges As Object=model.Body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
+806: Dim matches As New List(Of Object)()
+807: Dim edges As Object=model.Body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
         For i As Integer=1 To CInt(edges.Count)
-793: Dim edge As Object=edges.Item(i)
-794: If Not CBool(edge.IsClosed) Then Continue For
-795: Dim points() As Double={x,y,z}, guess(0), deviations(0), parameters(0), evaluated(2), tangent(2) As Double
-796: Dim flags(0) As Integer
+809: Dim edge As Object=edges.Item(i)
+810: If Not CBool(edge.IsClosed) Then Continue For
+811: Dim points() As Double={x,y,z}, guess(0), deviations(0), parameters(0), evaluated(2), tangent(2) As Double
+812: Dim flags(0) As Integer
             deviations(0)=0.0000001
-798: edge.GetParamAtPoint(1,points,guess,deviations,parameters,flags)
-799: edge.GetPointAtParam(1,parameters,evaluated)
-800: edge.GetTangent(1,parameters,tangent)
-801: Dim distance As Double=Math.Sqrt((evaluated(0)-x)^2+(evaluated(1)-y)^2+(evaluated(2)-z)^2)
-802: Dim norm As Double=Math.Sqrt(tangent(0)^2+tangent(1)^2+tangent(2)^2)*Math.Sqrt(tx^2+ty^2+tz^2)
-803: If flags(0)=0 AndAlso distance<0.0000001 AndAlso norm>0 AndAlso Math.Abs(tangent(0)*tx+tangent(1)*ty+tangent(2)*tz)/norm>0.999999 Then matches.Add(edge)
+814: edge.GetParamAtPoint(1,points,guess,deviations,parameters,flags)
+815: edge.GetPointAtParam(1,parameters,evaluated)
+816: edge.GetTangent(1,parameters,tangent)
+817: Dim distance As Double=Math.Sqrt((evaluated(0)-x)^2+(evaluated(1)-y)^2+(evaluated(2)-z)^2)
+818: Dim norm As Double=Math.Sqrt(tangent(0)^2+tangent(1)^2+tangent(2)^2)*Math.Sqrt(tx^2+ty^2+tz^2)
+819: If flags(0)=0 AndAlso distance<0.0000001 AndAlso norm>0 AndAlso Math.Abs(tangent(0)*tx+tangent(1)*ty+tangent(2)*tz)/norm>0.999999 Then matches.Add(edge)
         Next
-805: Return Unique(matches,"closed curved edge")
+821: Return Unique(matches,"closed curved edge")
     End Function
     Private Sub SuppressOccurrence(ByVal occurrence As Object, ByVal suppress As Boolean)
-808: Dim variable As Object=If(CBool(occurrence.HasSuppressionVariable()),occurrence.GetSuppressionVariable(),occurrence.AddSuppressionVariable())
+824: Dim variable As Object=If(CBool(occurrence.HasSuppressionVariable()),occurrence.GetSuppressionVariable(),occurrence.AddSuppressionVariable())
         variable.Suppress=suppress
-810: If CBool(variable.Suppress)<>suppress Then Throw New Exception("Occurrence suppression did not persist")
+826: If CBool(variable.Suppress)<>suppress Then Throw New Exception("Occurrence suppression did not persist")
     End Sub
     Private Sub AssemblyState(ByVal doc As Object, ByVal occurrences As Array, ByVal name As String, ByVal active As String, ByVal modelState As Boolean)
-813: BlankProperties(doc)
+829: BlankProperties(doc)
         doc.Save()
-815: If modelState Then
+831: If modelState Then
             stepName="CreateFamilyFile"
             doc.CreateFamilyFile("master",name,False)
-818: Dim members As Object=doc.AssemblyFamilyMembers
+834: Dim members As Object=doc.AssemblyFamilyMembers
             stepName="Family.ActivateMember/second"
             members.ActivateMember(name)
             For Each occurrence As Object In occurrences
@@ -830,7 +846,7 @@ Public Module SolidEdgeFixtureBuilder
             Next
             stepName="Family.ActivateMember/final"
             members.ActivateMember(active)
-827: If CStr(members.ActiveMember)<>active Then Throw New Exception("Assembly member activation did not persist")
+843: If CStr(members.ActiveMember)<>active Then Throw New Exception("Assembly member activation did not persist")
         Else
             stepName="Configurations.Add/Default"
             doc.Configurations.Add("Default")
@@ -844,56 +860,56 @@ Public Module SolidEdgeFixtureBuilder
             stepName="Configurations.Save"
             doc.Configurations.Save()
             For Each occurrence As Object In occurrences
-841: If CBool(occurrence.Visible)<>(active="Default") Then Throw New Exception("View representation visibility did not persist")
+857: If CBool(occurrence.Visible)<>(active="Default") Then Throw New Exception("View representation visibility did not persist")
             Next
         End If
     End Sub
 
     Private Function MultiFlange(ByVal doc As Object, ByVal model As Object, ByVal payload As String, ByVal thickness As Double, ByVal radius As Double, ByVal neutral As Double) As Object
-847: Dim serializer As New JavaScriptSerializer(),settings As Object=serializer.DeserializeObject(payload)
-848: Dim originalLow(2),originalHigh(2) As Double:model.Body.GetExactRange(originalLow,originalHigh)
-849: If settings.ContainsKey("bend_radius") Then radius=CDbl(settings("bend_radius"))/1000
+863: Dim serializer As New JavaScriptSerializer(),settings As Object=serializer.DeserializeObject(payload)
+864: Dim originalLow(2),originalHigh(2) As Double:model.Body.GetExactRange(originalLow,originalHigh)
+865: If settings.ContainsKey("bend_radius") Then radius=CDbl(settings("bend_radius"))/1000
         For Each selector As Object In settings("edges")
             stepName="multi-edge MultiEdgeFlanges.Add"
-852: Dim geometry As Object=selector("edge"),point As Object=geometry("through")
-853: Dim edge As Object=EdgeAt(model,CDbl(point(0))/1000,CDbl(point(1))/1000,CDbl(point(2))/1000,"XYZ".IndexOf(CStr(geometry("dir"))))
-854: Dim before As Double=BodyVolume(doc),m As Object=System.Reflection.Missing.Value
-855: Dim feature As Object=InvokeMultiEdgeFlange(model.MultiEdgeFlanges,New Object(){1,New Object(){edge},If(CStr(settings("direction"))="+Z",2,1),CDbl(settings("height"))/1000,m,m,m,m,m,m,m,m,m,m,m,CDbl(settings("angle"))*Math.PI/180,134,m,m,m,m,m,m,m,m,m})
+868: Dim geometry As Object=selector("edge"),point As Object=geometry("through")
+869: Dim edge As Object=EdgeAt(model,CDbl(point(0))/1000,CDbl(point(1))/1000,CDbl(point(2))/1000,"XYZ".IndexOf(CStr(geometry("dir"))))
+870: Dim before As Double=BodyVolume(doc),m As Object=System.Reflection.Missing.Value
+871: Dim feature As Object=InvokeMultiEdgeFlange(model.MultiEdgeFlanges,New Object(){1,New Object(){edge},If(CStr(settings("direction"))="+Z",2,1),CDbl(settings("height"))/1000,m,m,ApiConstant("FeaturePropertyConstants","igOutsideDimension"),m,m,m,m,m,m,m,m,CDbl(settings("angle"))*Math.PI/180,134,m,m,m,m,m,m,m,m,m})
             CheckFeature(doc,feature,before,"add","multi flange edge",False)
-857: Dim grownLow(2),grownHigh(2) As Double:model.Body.GetExactRange(grownLow,grownHigh)
-858: Dim z1 As Double=grownLow(2),z2 As Double=grownHigh(2)
-859: If CStr(settings("direction"))="+Z" AndAlso (z2<=originalHigh(2)+0.0000001 OrElse z1<originalLow(2)-0.0000001) Then Throw New Exception("Multi-edge flange direction differs from +Z")
-860: Dim relief As String=If(settings.ContainsKey("bend_relief"),CStr(settings("bend_relief")),"default")
-861: Dim width As Double=-1
-862: If settings.ContainsKey("bend_relief_width") AndAlso Not TypeOf settings("bend_relief_width") Is String Then width=CDbl(settings("bend_relief_width"))/1000
-863: If relief<>"default" OrElse width>=0 Then FlangeRelief(feature,relief,width,-1)
+873: Dim grownLow(2),grownHigh(2) As Double:model.Body.GetExactRange(grownLow,grownHigh)
+874: Dim z1 As Double=grownLow(2),z2 As Double=grownHigh(2)
+875: If CStr(settings("direction"))="+Z" AndAlso (z2<=originalHigh(2)+0.0000001 OrElse z1<originalLow(2)-0.0000001) Then Throw New Exception("Multi-edge flange direction differs from +Z")
+876: Dim relief As String=If(settings.ContainsKey("bend_relief"),CStr(settings("bend_relief")),"default")
+877: Dim width As Double=-1
+878: If settings.ContainsKey("bend_relief_width") AndAlso Not TypeOf settings("bend_relief_width") Is String Then width=CDbl(settings("bend_relief_width"))/1000
+879: If relief<>"default" OrElse width>=0 Then FlangeRelief(feature,relief,width,-1)
         Next
         stepName="CloseCorners.Add/base thickness edge"
-866: Dim input As Object=EdgeAt(model,originalHigh(0)-radius-thickness,originalHigh(1)-radius-thickness,(originalLow(2)+originalHigh(2))/2,2)
-867: Dim treatment As Integer
+882: Dim input As Object=EdgeAt(model,originalHigh(0)-radius-thickness,originalHigh(1)-radius-thickness,(originalLow(2)+originalHigh(2))/2,2)
+883: Dim treatment As Integer
         Select Case CStr(settings("corner_relief"))
         Case "round":treatment=5
         Case "square":treatment=8
         Case "tear":treatment=4
         Case Else:Throw New Exception("Unknown corner relief shape")
         End Select
-874: Dim size As Double=CDbl(settings("corner_relief_size"))/1000,gap As Double=CDbl(settings("corner_gap"))/1000
-875: Dim previous As Double=BodyVolume(doc)
-876: Dim corner As Object=ApiType("CloseCorners").GetMethod("Add").Invoke(model.CloseCorners,New Object(){input,1,treatment,size,gap,0.5,0.0,size,Math.PI/4})
-877: If CInt(corner.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Corner relief Status=" & corner.Status)
+890: Dim size As Double=CDbl(settings("corner_relief_size"))/1000,gap As Double=CDbl(settings("corner_gap"))/1000
+891: Dim previous As Double=BodyVolume(doc)
+892: Dim corner As Object=ApiType("CloseCorners").GetMethod("Add").Invoke(model.CloseCorners,New Object(){input,1,treatment,size,gap,0.5,0.0,size,Math.PI/4})
+893: If CInt(corner.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Corner relief Status=" & corner.Status)
         CheckFeature(doc,corner,previous,"change","corner relief",False)
-879: If CInt(corner.TreatmentType)<>treatment OrElse Math.Abs(CDbl(corner.CornerGap)-gap)>0.000000001 Then Throw New Exception("Corner relief type/gap differs from recipe")
-880: If treatment=5 AndAlso Math.Abs(CDbl(corner.TreatmentDiameter)-size)>0.000000001 Then Throw New Exception("Corner relief diameter differs from recipe")
-881: If treatment=8 AndAlso Math.Abs(CDbl(corner.SquareSize)-size)>0.000000001 Then Throw New Exception("Square corner relief size differs from recipe")
-882: Return corner
+895: If CInt(corner.TreatmentType)<>treatment OrElse Math.Abs(CDbl(corner.CornerGap)-gap)>0.000000001 Then Throw New Exception("Corner relief type/gap differs from recipe")
+896: If treatment=5 AndAlso Math.Abs(CDbl(corner.TreatmentDiameter)-size)>0.000000001 Then Throw New Exception("Corner relief diameter differs from recipe")
+897: If treatment=8 AndAlso Math.Abs(CDbl(corner.SquareSize)-size)>0.000000001 Then Throw New Exception("Square corner relief size differs from recipe")
+898: Return corner
     End Function
 
     Private Function MakeHem(ByVal doc As Object, ByVal model As Object, ByVal kind As String, ByVal direction As String, ByVal gap As Double, ByVal length As Double, ByVal thickness As Double, ByVal neutral As Double) As Object
         stepName="Hems.Add"
-887: Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
-888: Dim y As Double=If(direction="-Y",high(1)-thickness,high(1))
-889: Dim edge As Object=EdgeAt(model,(low(0)+high(0))/2,y,high(2),0)
-890: Dim radius As Double,straight As Double,hemType As Integer
+903: Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
+904: Dim y As Double=If(direction="-Y",high(1)-thickness,high(1))
+905: Dim edge As Object=EdgeAt(model,(low(0)+high(0))/2,y,high(2),0)
+906: Dim radius As Double,straight As Double,hemType As Integer
         Select Case kind
         Case "single"
             hemType=2:radius=gap/2
@@ -905,98 +921,78 @@ Public Module SolidEdgeFixtureBuilder
         Case "rolled"
             hemType=4:radius=1.5*thickness:straight=4*thickness
         Case Else
-902: Throw New Exception("Unknown hem type " & kind)
+918: Throw New Exception("Unknown hem type " & kind)
         End Select
-904: If radius<=0 OrElse straight<=0 Then Throw New Exception("Invalid hem radius or straight length")
-905: Dim method As System.Reflection.MethodInfo=ApiType("Hems").GetMethod("Add")
-906: Dim args As Object()={edge,hemType,radius,straight,9,11,14,thickness/2,4*thickness,1.5*Math.PI,0.0,thickness,thickness,neutral}
-907: Dim feature As Object=method.Invoke(model.Hems,BindFlangeArguments(method,args))
-908: If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Hem feature Status=" & feature.Status & "; type=" & hemType & ", radius=" & radius & ", straight=" & straight)
-909: Dim afterLow(2),afterHigh(2) As Double:model.Body.GetExactRange(afterLow,afterHigh)
-910: If direction="-Y" AndAlso afterHigh(1)>high(1)+0.0000001 Then Throw New Exception("Hem grew in +Y; expected -Y")
-911: If direction="+Y" AndAlso afterHigh(1)<=high(1)+0.0000001 Then Throw New Exception("Hem did not grow in +Y")
-912: Return feature
+920: If radius<=0 OrElse straight<=0 Then Throw New Exception("Invalid hem radius or straight length")
+921: Dim method As System.Reflection.MethodInfo=ApiType("Hems").GetMethod("Add")
+922: Dim args As Object()={edge,hemType,radius,straight,9,11,14,thickness/2,4*thickness,1.5*Math.PI,0.0,thickness,thickness,neutral}
+923: Dim feature As Object=method.Invoke(model.Hems,BindFlangeArguments(method,args))
+924: If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Hem feature Status=" & feature.Status & "; type=" & hemType & ", radius=" & radius & ", straight=" & straight)
+925: Dim afterLow(2),afterHigh(2) As Double:model.Body.GetExactRange(afterLow,afterHigh)
+926: If direction="-Y" AndAlso afterHigh(1)>high(1)+0.0000001 Then Throw New Exception("Hem grew in +Y; expected -Y")
+927: If direction="+Y" AndAlso afterHigh(1)<=high(1)+0.0000001 Then Throw New Exception("Hem did not grow in +Y")
+928: Return feature
     End Function
 
-    Private Sub SetFlangeVariable(ByVal doc As Object, ByVal suffix As String, ByVal value As Double)
-916: Dim variables As Object=doc.Variables.Query("*"),matches As New List(Of Object)()
-        For i As Integer=1 To CInt(variables.Count)
-918: Dim variable As Object=variables.Item(i)
-919: If CStr(doc.Variables.GetName(variable)).EndsWith(suffix,StringComparison.OrdinalIgnoreCase) Then matches.Add(variable)
-        Next
-921: If matches.Count<>1 Then Throw New Exception("Flange parameter " & suffix & " expected one match; measured " & matches.Count)
-922: Dim selected As Object=matches(0)
-        selected.Value=value
-924: If Math.Abs(CDbl(selected.Value)-value)>0.000000001 Then Throw New Exception("Flange parameter " & suffix & " did not retain " & value)
-    End Sub
     Private Function UpperFlangeBounds(ByVal model As Object) As Double()
-927: Dim bodyLow(2),bodyHigh(2) As Double
+932: Dim bodyLow(2),bodyHigh(2) As Double
         model.Body.GetExactRange(bodyLow,bodyHigh)
-929: Dim matches As New List(Of Double())(),faces As Object=model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
+934: Dim matches As New List(Of Double())(),faces As Object=model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
         For i As Integer=1 To CInt(faces.Count)
-931: Dim low(2),high(2) As Double
+936: Dim low(2),high(2) As Double
             faces.Item(i).GetRange(low,high)
-933: If Math.Abs(low(1)-bodyHigh(1))<0.0000001 AndAlso Math.Abs(high(1)-bodyHigh(1))<0.0000001 AndAlso high(2)>0.01 AndAlso high(0)-low(0)>0.0000001 Then matches.Add(New Double(){low(0),high(0)})
+938: If Math.Abs(low(1)-bodyHigh(1))<0.0000001 AndAlso Math.Abs(high(1)-bodyHigh(1))<0.0000001 AndAlso high(2)>0.01 AndAlso high(0)-low(0)>0.0000001 Then matches.Add(New Double(){low(0),high(0)})
         Next
-935: If matches.Count<>1 Then Throw New Exception("Partial flange outer face expected one match; measured " & matches.Count)
-936: Return matches(0)
+940: If matches.Count<>1 Then Throw New Exception("Partial flange outer face expected one match; measured " & matches.Count)
+941: Return matches(0)
     End Function
     Private Sub PartialFlange(ByVal doc As Object, ByVal model As Object, ByVal firstOffset As Double, ByVal width As Double, ByVal secondOffset As Double)
-        stepName="partial flange dimensions"
-940: Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
-941: Dim span As Double=high(0)-low(0)
-942: If width>=0 Then SetFlangeVariable(doc,"_FlangeWidth",width)
-        SetFlangeVariable(doc,"_FlangeOffset1",firstOffset)
-944: If secondOffset>=0 Then SetFlangeVariable(doc,"_FlangeOffset2",secondOffset)
-945: Dim wantedHigh As Double=If(width>=0,firstOffset+width,span-secondOffset)
-946: Dim actual() As Double=UpperFlangeBounds(model)
-947: If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then
-            ' The kernel may reference the opposite end of the selected edge.
-            SetFlangeVariable(doc,"_FlangeOffset1",If(width>=0,span-firstOffset-width,secondOffset))
-950: If width<0 Then SetFlangeVariable(doc,"_FlangeOffset2",firstOffset)
-            actual=UpperFlangeBounds(model)
-        End If
-953: If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then Throw New Exception("Partial flange X bounds: measured " & actual(0)*1000 & "," & actual(1)*1000 & "; expected " & (low(0)+firstOffset)*1000 & "," & (low(0)+wantedHigh)*1000 & " mm")
-        ' Installed 2026 CE raises an intermittent E_FAIL when a good feature's Status is read right after an edit
-        ' (S02f and S02g each failed there on different runs although the bounds and volume were right). Use the
-        ' Status when it can be read; otherwise the exact bounds above and the volume acceptance are the gate.
-957: Dim healthy As Integer = -1
+        stepName="partial flange extent"
+        ' The extent was set in the MultiEdgeFlanges.Add call (this edge type has no editable width variables); read it
+        ' back from the faces of the body: the flange's outer face must span the requested x range.
+947: Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
+948: Dim span As Double=high(0)-low(0)
+949: Dim wantedHigh As Double=If(width>=0,firstOffset+width,span-secondOffset)
+950: Dim actual() As Double=UpperFlangeBounds(model)
+951: If Math.Abs(actual(0)-(low(0)+firstOffset))>0.0000001 OrElse Math.Abs(actual(1)-(low(0)+wantedHigh))>0.0000001 Then Throw New Exception("Partial flange X bounds: measured " & actual(0)*1000 & "," & actual(1)*1000 & "; expected " & (low(0)+firstOffset)*1000 & "," & (low(0)+wantedHigh)*1000 & " mm")
+        ' CheckFeature already gated the Status and the volume. Installed 2026 CE sometimes raises E_FAIL when a feature's
+        ' Status is read right after the add, so this second read is best effort: the face bounds above are the gate.
+954: Dim healthy As Integer = -1
         For attempt As Integer = 1 To 3
             Try
-                healthy = CInt(model.Flanges.Item(model.Flanges.Count).Status)
+                healthy = CInt(model.MultiEdgeFlanges.Item(model.MultiEdgeFlanges.Count).Status)
                 Exit For
             Catch ex As Exception
-963: If ex.HResult <> -2147467259 Then Throw
                 LogMessage("Partial flange Status unreadable (attempt " & CStr(attempt) & "): " & SafeError(ex))
                 System.Threading.Thread.Sleep(300)
             End Try
         Next
-968: If healthy <> -1 AndAlso healthy <> CInt(ApiConstant("FeatureStatusConstants","igFeatureOK")) Then Throw New Exception("Partial flange edit left an unhealthy feature")
+964: If healthy <> -1 AndAlso healthy <> CInt(ApiConstant("FeatureStatusConstants","igFeatureOK")) Then Throw New Exception("Partial flange edit left an unhealthy feature")
     End Sub
     Private Sub MakeFlatPattern(ByVal doc As Object, ByVal model As Object)
         stepName="FlatPatternModels.Add"
-972: Dim flat As Object=doc.FlatPatternModels.Add(model)
-973: Dim edge As Object=EdgeAt(model,0.05,0,0,0)
-974: Dim face As Object=FaceAt(model,0.05,0.03,0.002,0,0,1)
-975: Dim method As System.Reflection.MethodInfo=ApiType("FlatPatterns").GetMethod("Add")
+968: Dim flat As Object=doc.FlatPatternModels.Add(model)
+969: Dim edge As Object=EdgeAt(model,0.05,0,0,0)
+970: Dim face As Object=FaceAt(model,0.05,0.03,0.002,0,0,1)
+971: Dim method As System.Reflection.MethodInfo=ApiType("FlatPatterns").GetMethod("Add")
         stepName="FlatPatterns.Add"
-977: Dim feature As Object=method.Invoke(flat.FlatPatterns,New Object(){edge,face,edge.StartVertex,0})
-978: If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Flat pattern feature Status=" & feature.Status)
-979: Dim low(2),high(2) As Double
+973: Dim feature As Object=method.Invoke(flat.FlatPatterns,New Object(){edge,face,edge.StartVertex,0})
+974: If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Flat pattern feature Status=" & feature.Status)
+975: Dim low(2),high(2) As Double
         flat.Body.GetExactRange(low,high)
-981: If (high(0)-low(0))*(high(1)-low(1))*(high(2)-low(2))<=0 Then Throw New Exception("Flat pattern has no solid bounds")
+977: If (high(0)-low(0))*(high(1)-low(1))*(high(2)-low(2))<=0 Then Throw New Exception("Flat pattern has no solid bounds")
         model.MakeActive()
-983: If Not CBool(model.IsModelActive) Then Throw New Exception("Folded model did not reactivate")
+979: If Not CBool(model.IsModelActive) Then Throw New Exception("Folded model did not reactivate")
     End Sub
 
     Private Function ParametricPlate(ByVal doc As Object, ByVal name As String, ByVal width As Double, ByVal height As Double, ByVal distance As Double, ByVal expression As String) As Object
         stepName="Variables.Add/plate_w"
-988: Dim variable As Object=doc.Variables.Add(name,width.ToString("R",Globalization.CultureInfo.InvariantCulture) & " mm",1)
-989: Dim profile As Object=doc.ProfileSets.Add().Profiles.Add(BasePlane(doc,"XY"))
-990: Dim points As Double(,)={{-width/2000,-height/2000},{width/2000,-height/2000},{width/2000,height/2000},{-width/2000,height/2000}}
-991: Dim lines(3) As Object
+984: Dim variable As Object=doc.Variables.Add(name,width.ToString("R",Globalization.CultureInfo.InvariantCulture) & " mm",1)
+985: Dim profile As Object=doc.ProfileSets.Add().Profiles.Add(BasePlane(doc,"XY"))
+986: Dim points As Double(,)={{-width/2000,-height/2000},{width/2000,-height/2000},{width/2000,height/2000},{-width/2000,height/2000}}
+987: Dim lines(3) As Object
         For i As Integer=0 To 3
-993: Dim j As Integer=(i+1) Mod 4
+989: Dim j As Integer=(i+1) Mod 4
             lines(i)=profile.Lines2d.AddBy2Points(Coordinate(profile,points(i,0),points(i,1),0,0),Coordinate(profile,points(i,0),points(i,1),0,1),Coordinate(profile,points(j,0),points(j,1),0,0),Coordinate(profile,points(j,0),points(j,1),0,1))
         Next
         For i As Integer=0 To 3
@@ -1008,97 +1004,97 @@ Public Module SolidEdgeFixtureBuilder
         profile.Relations2d.AddHorizontal(lines(2))
         profile.Dimensions.Constraint=True
         stepName="width dimension formula"
-1005: Dim dimension As Object=profile.Dimensions.AddLength(lines(0))
+1001: Dim dimension As Object=profile.Dimensions.AddLength(lines(0))
         dimension.Value=width/1000
         dimension.Formula=name
-1008: If CInt(profile.End(1))<>0 Then Throw New Exception("Parametric rectangle invalid")
-1009: Dim profiles As Array=TypedArray("Profile",New Object(){profile})
-1010: Dim model As Object=doc.Models.AddFiniteExtrudedProtrusion(1,profiles,PlaneSide(profile.Plane,2,2),distance/1000)
+1004: If CInt(profile.End(1))<>0 Then Throw New Exception("Parametric rectangle invalid")
+1005: Dim profiles As Array=TypedArray("Profile",New Object(){profile})
+1006: Dim model As Object=doc.Models.AddFiniteExtrudedProtrusion(1,profiles,PlaneSide(profile.Plane,2,2),distance/1000)
         stepName="depth variable query"
-1012: Dim variables As Object=doc.Variables.Query("*")
-1013: Dim bound As Integer=0
+1008: Dim variables As Object=doc.Variables.Query("*")
+1009: Dim bound As Integer=0
         For i As Integer=1 To CInt(variables.Count)
-1015: Dim candidate As Object=variables.Item(i)
+1011: Dim candidate As Object=variables.Item(i)
             Try
-1017: Dim variableName As String=CStr(doc.Variables.GetName(candidate))
-1018: If variableName<>name AndAlso Math.Abs(CDbl(candidate.Value)-distance/1000)<0.000000001 Then
-1019: candidate.Formula=expression
-1020: If CStr(candidate.Formula).Replace(" ","").ToLowerInvariant()<>expression.Replace(" ","").ToLowerInvariant() Then Throw New Exception("Depth formula did not persist")
+1013: Dim variableName As String=CStr(doc.Variables.GetName(candidate))
+1014: If variableName<>name AndAlso Math.Abs(CDbl(candidate.Value)-distance/1000)<0.000000001 Then
+1015: candidate.Formula=expression
+1016: If CStr(candidate.Formula).Replace(" ","").ToLowerInvariant()<>expression.Replace(" ","").ToLowerInvariant() Then Throw New Exception("Depth formula did not persist")
                     bound+=1
                 End If
             Catch ex As System.MissingMemberException
                 ' Query can include non-numeric table rows; those cannot be depth dimensions.
             End Try
         Next
-1027: If bound<>1 Then Throw New Exception("Depth expression expected one dimension; bound " & bound)
-1028: If Math.Abs(CDbl(variable.Value)-width/1000)>0.000000001 OrElse CStr(dimension.Formula).ToLowerInvariant()<>name.ToLowerInvariant() Then Throw New Exception("Native width parameter binding differs from recipe")
-1029: Return model
+1023: If bound<>1 Then Throw New Exception("Depth expression expected one dimension; bound " & bound)
+1024: If Math.Abs(CDbl(variable.Value)-width/1000)>0.000000001 OrElse CStr(dimension.Formula).ToLowerInvariant()<>name.ToLowerInvariant() Then Throw New Exception("Native width parameter binding differs from recipe")
+1025: Return model
     End Function
 
     Private Sub FlangeRelief(ByVal feature As Object, ByVal relief As String, ByVal width As Double, ByVal depth As Double)
-1033: If relief<>"default" Then
-1034: Dim value As Integer=ApiConstant("FlangeFeatureConstants",If(relief="round","seFlangeBendReliefRound","seFlangeBendReliefSquare"))
+1029: If relief<>"default" Then
+1030: Dim value As Integer=ApiConstant("FlangeFeatureConstants",If(relief="round","seFlangeBendReliefRound","seFlangeBendReliefSquare"))
             stepName="FlangeRelief/Type"
             feature.BendReliefType=value
-1037: If CInt(feature.BendReliefType)<>value Then Throw New Exception("Flange relief type did not persist")
+1033: If CInt(feature.BendReliefType)<>value Then Throw New Exception("Flange relief type did not persist")
         End If
-1039: If width>=0 Then
+1035: If width>=0 Then
             stepName="FlangeRelief/UseGlobalWidth"
             feature.UseGlobalBendReliefWidth=False
             stepName="FlangeRelief/Width"
             feature.BendReliefWidth=width
-1044: If Math.Abs(CDbl(feature.BendReliefWidth)-width)>0.00000001 Then Throw New Exception("Flange relief width did not persist")
+1040: If Math.Abs(CDbl(feature.BendReliefWidth)-width)>0.00000001 Then Throw New Exception("Flange relief width did not persist")
         End If
-1046: If depth>=0 Then
+1042: If depth>=0 Then
             feature.UseGlobalBendReliefDepth=False
             stepName="FlangeRelief/Depth"
             feature.BendReliefDepth=depth
-1050: If Math.Abs(CDbl(feature.BendReliefDepth)-depth)>0.00000001 Then Throw New Exception("Flange relief depth did not persist")
+1046: If Math.Abs(CDbl(feature.BendReliefDepth)-depth)>0.00000001 Then Throw New Exception("Flange relief depth did not persist")
         End If
-1052: If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Flange relief edit left unhealthy feature Status=" & feature.Status)
+1048: If CInt(feature.Status)<>ApiConstant("FeatureStatusConstants","igFeatureOK") Then Throw New Exception("Flange relief edit left unhealthy feature Status=" & feature.Status)
     End Sub
 
     Private Sub ApplyAppearance(ByVal doc As Object, ByVal target As Object, ByVal color As String, ByVal kind As String)
         stepName="FaceStyles.Add"
-1057: Dim parent As String = ""
-1058: Dim style As Object=Nothing
+1053: Dim parent As String = ""
+1054: Dim style As Object=Nothing
         Try
             style=doc.FaceStyles.Item("FixtureBuilderSE_" & color)
         Catch ex As Exception
             style=doc.FaceStyles.Add("FixtureBuilderSE_" & color,parent)
         End Try
-1064: Dim red As Single = If(color = "red", CSng(1), CSng(0)), blue As Single = If(color = "blue", CSng(1), CSng(0))
-1065: Dim green As Single = If(color = "green", CSng(1), CSng(0))
+1060: Dim red As Single = If(color = "red", CSng(1), CSng(0)), blue As Single = If(color = "blue", CSng(1), CSng(0))
+1061: Dim green As Single = If(color = "green", CSng(1), CSng(0))
         stepName="FaceStyle.SetDiffuse"
         style.SetDiffuse(red, green, blue)
         stepName="ApplyAppearance/" & kind
-1069: If kind = "model" Then
+1065: If kind = "model" Then
             ApiType("Body").GetProperty("Style").SetValue(target.Body, style, Nothing)
         ElseIf kind = "occurrence" Then
             ApiType("Occurrence").GetProperty("FaceStyle").SetValue(target, style, Nothing)
         Else
             ApiType("Face").GetProperty("Style").SetValue(target, style, Nothing)
         End If
-1076: Dim assigned As Object
-1077: If kind="model" Then
+1072: Dim assigned As Object
+1073: If kind="model" Then
             assigned=ApiType("Body").GetProperty("Style").GetValue(target.Body,Nothing)
         ElseIf kind="occurrence" Then
             assigned=ApiType("Occurrence").GetProperty("FaceStyle").GetValue(target,Nothing)
         Else
             assigned=ApiType("Face").GetProperty("Style").GetValue(target,Nothing)
         End If
-1084: Dim r, g, b As Single
+1080: Dim r, g, b As Single
         assigned.GetDiffuse(r,g,b)
-1086: If Math.Abs(r-red) > 0.00001 OrElse Math.Abs(g-green) > 0.00001 OrElse Math.Abs(b-blue) > 0.00001 Then Throw New Exception("Appearance did not retain requested RGB")
+1082: If Math.Abs(r-red) > 0.00001 OrElse Math.Abs(g-green) > 0.00001 OrElse Math.Abs(b-blue) > 0.00001 Then Throw New Exception("Appearance did not retain requested RGB")
     End Sub
 
     Private Function Dependency(ByVal id As String) As String
         Try
-1091: Dim filename As String = Path.Combine(RunFolder, id & ".par")
-1092: If Not File.Exists(filename) Then Throw New Exception("Missing successful native dependency " & id)
-1093: Return filename
+1087: Dim filename As String = Path.Combine(RunFolder, id & ".par")
+1088: If Not File.Exists(filename) Then Throw New Exception("Missing successful native dependency " & id)
+1089: Return filename
         Catch ex As Exception
-1095: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+1091: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Function
@@ -1106,10 +1102,10 @@ Public Module SolidEdgeFixtureBuilder
         Try
         ' Newly inserted occurrence has no user relations; remove automatic ground.
         For i As Integer = occurrence.Relations3d.Count To 1 Step -1
-1103: occurrence.Relations3d.Item(i).Delete()
+1099: occurrence.Relations3d.Item(i).Delete()
         Next
         Catch ex As Exception
-1106: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+1102: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Sub
@@ -1117,18 +1113,18 @@ Public Module SolidEdgeFixtureBuilder
         While ex.InnerException IsNot Nothing
             ex = ex.InnerException
         End While
-1114: Dim message As String = ex.Message
+1110: Dim message As String = ex.Message
         message = System.Text.RegularExpressions.Regex.Replace(message, "(?i)[A-Z]:\\[^\r\n""<>|]*|\\\\[^\r\n""<>|]+", "<path>")
         message = System.Text.RegularExpressions.Regex.Replace(message, "/(?:[^\s/]+/)+[^\s]*", "<path>")
         For Each value As String In New String() {Environment.UserName, Environment.MachineName}
-1118: If value.Length > 0 Then message = System.Text.RegularExpressions.Regex.Replace(message, "(?i)\b" & System.Text.RegularExpressions.Regex.Escape(value) & "\b", "<private>")
+1114: If value.Length > 0 Then message = System.Text.RegularExpressions.Regex.Replace(message, "(?i)\b" & System.Text.RegularExpressions.Regex.Escape(value) & "\b", "<private>")
         Next
-1120: Return message
+1116: Return message
     End Function
 
     Private Sub BlankProperties(ByVal doc As Object)
-1124: Dim sets As Object = doc.Properties
-1125: Dim summary As Object = doc.SummaryInfo
+1120: Dim sets As Object = doc.Properties
+1121: Dim summary As Object = doc.SummaryInfo
         summary.Author = ""
         summary.Company = ""
         summary.Manager = ""
@@ -1143,10 +1139,10 @@ Public Module SolidEdgeFixtureBuilder
             For Each prop As Object In group
                 ' Solid Edge 2026 lists unnamed placeholder entries (enumerated as Nothing) in
                 ' ExtendedSummaryInformation; skip them, and never let one property stop the scrub.
-1140: If prop Is Nothing Then Continue For
+1136: If prop Is Nothing Then Continue For
                 Try
-1142: Dim key As String = CStr(prop.Name).Replace(" ", "").Replace("-", "").ToLowerInvariant()
-1143: If New List(Of String)(New String() {"author", "company", "lastauthor", "lastsavedby", "manager", "username", "hardware"}).Contains(key) Then prop.Value = ""
+1138: Dim key As String = CStr(prop.Name).Replace(" ", "").Replace("-", "").ToLowerInvariant()
+1139: If New List(Of String)(New String() {"author", "company", "lastauthor", "lastsavedby", "manager", "username", "hardware"}).Contains(key) Then prop.Value = ""
                 Catch ex As Exception
                     ' Read-only or unnamed entries are left as they are.
                 End Try
@@ -1158,20 +1154,20 @@ Public Module SolidEdgeFixtureBuilder
     Private Const LengthTolerance As Double = 0.01
     Private Const VolumeTolerance As Double = 0.0001
     Private Function MeasurePart(ByVal doc As Object) As Dictionary(Of String, Object)
-1155: Dim low() As Double = {Double.PositiveInfinity, Double.PositiveInfinity, Double.PositiveInfinity}
-1156: Dim high() As Double = {Double.NegativeInfinity, Double.NegativeInfinity, Double.NegativeInfinity}
-1157: Dim volume As Double = 0, bodies As Integer = 0, faces As Integer = 0, edges As Integer = 0
-1158: Dim vertices As New SortedSet(Of String)()
+1151: Dim low() As Double = {Double.PositiveInfinity, Double.PositiveInfinity, Double.PositiveInfinity}
+1152: Dim high() As Double = {Double.NegativeInfinity, Double.NegativeInfinity, Double.NegativeInfinity}
+1153: Dim volume As Double = 0, bodies As Integer = 0, faces As Integer = 0, edges As Integer = 0
+1154: Dim vertices As New SortedSet(Of String)()
         For i As Integer = 1 To CInt(doc.Models.Count)
-1160: Dim body As Object = doc.Models.Item(i).Body
-1161: Dim a(2), b(2) As Double
+1156: Dim body As Object = doc.Models.Item(i).Body
+1157: Dim a(2), b(2) As Double
             body.GetExactRange(a, b)
             volume += ExactVolume(body) * 1000000000.0
             bodies += 1
             faces += CInt(body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count)
             edges += CInt(body.Edges(ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")).Count)
             For j As Integer=1 To CInt(body.Vertices.Count)
-1168: Dim point(2) As Double
+1164: Dim point(2) As Double
                 body.Vertices.Item(j).GetPointData(point)
                 vertices.Add(String.Join(",",Array.ConvertAll(point,Function(v) Math.Round(v*1000,6).ToString("F6",Globalization.CultureInfo.InvariantCulture))))
             Next
@@ -1180,145 +1176,145 @@ Public Module SolidEdgeFixtureBuilder
                 high(k) = Math.Max(high(k), b(k) * 1000.0)
             Next
         Next
-1177: If bodies = 0 OrElse Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid measured solid volume")
+1173: If bodies = 0 OrElse Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid measured solid volume")
         For k As Integer = 0 To 2
-1179: If Double.IsNaN(low(k)) OrElse Double.IsInfinity(low(k)) OrElse Double.IsNaN(high(k)) OrElse Double.IsInfinity(high(k)) OrElse low(k) > high(k) Then Throw New Exception("Invalid measured bounds")
+1175: If Double.IsNaN(low(k)) OrElse Double.IsInfinity(low(k)) OrElse Double.IsNaN(high(k)) OrElse Double.IsInfinity(high(k)) OrElse low(k) > high(k) Then Throw New Exception("Invalid measured bounds")
         Next
-1181: Dim fingerprint As String
+1177: Dim fingerprint As String
         Using hash As System.Security.Cryptography.SHA256=System.Security.Cryptography.SHA256.Create()
             fingerprint=Convert.ToBase64String(hash.ComputeHash(System.Text.Encoding.UTF8.GetBytes(String.Join(";",vertices))))
         End Using
-1185: Return New Dictionary(Of String, Object) From {{"vertex_fingerprint",fingerprint},{"volume", volume}, {"bbox", New Object() {low, high}}, {"size", New Double() {high(0)-low(0), high(1)-low(1), high(2)-low(2)}}, {"bodies", bodies}, {"faces", faces}, {"edges", edges}}
+1181: Return New Dictionary(Of String, Object) From {{"vertex_fingerprint",fingerprint},{"volume", volume}, {"bbox", New Object() {low, high}}, {"size", New Double() {high(0)-low(0), high(1)-low(1), high(2)-low(2)}}, {"bodies", bodies}, {"faces", faces}, {"edges", edges}}
     End Function
     Private acceptedMeasurements As New Dictionary(Of String,Dictionary(Of String,Object))()
     Private Sub MeasureSheet(ByVal doc As Object, ByVal measured As Dictionary(Of String,Object))
-1189: Dim settings As New Dictionary(Of String,Object)()
+1185: Dim settings As New Dictionary(Of String,Object)()
         For Each entry As String() In New String()(){New String(){"thickness","seSheetMetalGlobalMaterialThickness"},New String(){"bend_radius","seSheetMetalGlobalBendRadius"},New String(){"k_factor","seSheetMetalGlobalNeutralFactor"}}
-1191: Dim value As Object=Nothing
+1187: Dim value As Object=Nothing
             doc.GetGlobalParameter(ApiConstant("SheetMetalGlobalConstants",entry(1)),value)
             settings(entry(0))=CDbl(value)*If(entry(0)="k_factor",1,1000)
         Next
         measured("solidworks_sheet")=settings
-1196: If CInt(doc.FlatPatternModels.Count)>0 Then
-1197: Dim low(2),high(2) As Double
+1192: If CInt(doc.FlatPatternModels.Count)>0 Then
+1193: Dim low(2),high(2) As Double
             doc.FlatPatternModels.Item(1).Body.GetExactRange(low,high)
-1199: Dim sizes() As Double={(high(0)-low(0))*1000,(high(1)-low(1))*1000,(high(2)-low(2))*1000}
+1195: Dim sizes() As Double={(high(0)-low(0))*1000,(high(1)-low(1))*1000,(high(2)-low(2))*1000}
             Array.Sort(sizes)
             measured("flat")=New Double(){sizes(2),sizes(1)}
         End If
     End Sub
     Private Sub CompareTwin(ByVal id As String, ByVal measured As Dictionary(Of String,Object), ByVal expected As Object, ByVal misses As List(Of String))
-1205: Dim baseId As String=Nothing
-1206: If expected.ContainsKey("differs_from") Then baseId=id.Substring(0,id.Length-1) & CStr(expected("differs_from"))
-1207: If expected.ContainsKey("manual") AndAlso (id="P05d" OrElse id="P05f") Then baseId=If(id="P05d","P05c","P05e")
-1208: If baseId Is Nothing Then Return
-1209: If Not acceptedMeasurements.ContainsKey(baseId) Then
+1201: Dim baseId As String=Nothing
+1202: If expected.ContainsKey("differs_from") Then baseId=id.Substring(0,id.Length-1) & CStr(expected("differs_from"))
+1203: If expected.ContainsKey("manual") AndAlso (id="P05d" OrElse id="P05f") Then baseId=If(id="P05d","P05c","P05e")
+1204: If baseId Is Nothing Then Return
+1205: If Not acceptedMeasurements.ContainsKey(baseId) Then
             misses.Add("differs_from: measured missing successful " & baseId & ", expected own base measurement")
             Return
         End If
-1213: Dim previous As Dictionary(Of String,Object)=acceptedMeasurements(baseId)
-1214: Dim same As Boolean=CDbl(previous("faces"))=CDbl(measured("faces")) AndAlso Math.Abs(CDbl(previous("volume"))-CDbl(measured("volume")))<=Math.Abs(CDbl(previous("volume")))*VolumeTolerance
+1209: Dim previous As Dictionary(Of String,Object)=acceptedMeasurements(baseId)
+1210: Dim same As Boolean=CDbl(previous("faces"))=CDbl(measured("faces")) AndAlso Math.Abs(CDbl(previous("volume"))-CDbl(measured("volume")))<=Math.Abs(CDbl(previous("volume")))*VolumeTolerance
         For i As Integer=0 To 1
             For k As Integer=0 To 2
-1217: If Math.Abs(CDbl(previous("bbox")(i)(k))-CDbl(measured("bbox")(i)(k)))>LengthTolerance Then same=False
+1213: If Math.Abs(CDbl(previous("bbox")(i)(k))-CDbl(measured("bbox")(i)(k)))>LengthTolerance Then same=False
             Next
         Next
-1220: If CStr(previous("vertex_fingerprint"))<>CStr(measured("vertex_fingerprint")) Then same=False
-1221: If same Then misses.Add("differs_from " & baseId & ": measured identical volume=" & measured("volume") & ", faces=" & measured("faces") & " and bounds/vertices; expected changed geometry")
+1216: If CStr(previous("vertex_fingerprint"))<>CStr(measured("vertex_fingerprint")) Then same=False
+1217: If same Then misses.Add("differs_from " & baseId & ": measured identical volume=" & measured("volume") & ", faces=" & measured("faces") & " and bounds/vertices; expected changed geometry")
     End Sub
 
     Private Sub CompareNumber(ByVal misses As List(Of String), ByVal label As String, ByVal actual As Object, ByVal expected As Object, ByVal tolerance As Double)
-1225: If expected Is Nothing Then Return
-1226: Dim a As Double = CDbl(actual), b As Double = CDbl(expected)
-1227: If Double.IsNaN(a) OrElse Double.IsInfinity(a) OrElse Math.Abs(a-b) > tolerance Then misses.Add(label & ": measured " & a.ToString("R", Globalization.CultureInfo.InvariantCulture) & ", expected " & b.ToString("R", Globalization.CultureInfo.InvariantCulture))
+1221: If expected Is Nothing Then Return
+1222: Dim a As Double = CDbl(actual), b As Double = CDbl(expected)
+1223: If Double.IsNaN(a) OrElse Double.IsInfinity(a) OrElse Math.Abs(a-b) > tolerance Then misses.Add(label & ": measured " & a.ToString("R", Globalization.CultureInfo.InvariantCulture) & ", expected " & b.ToString("R", Globalization.CultureInfo.InvariantCulture))
     End Sub
     Private Function ImportTemplate(ByVal pattern As String) As String
         ' STEP import needs a template; any installed metric template of the right kind works, ANSI Metric preferred.
-1231: Dim root As String = Path.Combine(Path.GetDirectoryName(programFolder), "Template")
-1232: If Not Directory.Exists(root) Then Return Nothing
-1233: Dim found As New List(Of String)(Directory.GetFiles(root, pattern, SearchOption.AllDirectories))
+1227: Dim root As String = Path.Combine(Path.GetDirectoryName(programFolder), "Template")
+1228: If Not Directory.Exists(root) Then Return Nothing
+1229: Dim found As New List(Of String)(Directory.GetFiles(root, pattern, SearchOption.AllDirectories))
         found.Sort(StringComparer.OrdinalIgnoreCase)
         For Each candidate As String In found
-1236: If candidate.IndexOf("ANSI Metric", StringComparison.OrdinalIgnoreCase) >= 0 Then Return candidate
+1232: If candidate.IndexOf("ANSI Metric", StringComparison.OrdinalIgnoreCase) >= 0 Then Return candidate
         Next
-1238: Return If(found.Count > 0, found(0), Nothing)
+1234: Return If(found.Count > 0, found(0), Nothing)
     End Function
     Private Sub Readback(ByVal app As Object, ByVal id As String, ByVal nativeSuffix As String, ByVal row As Dictionary(Of String, Object))
         ' Reopen what was just saved (native, then the STEP translated back in) and compare with the pre-save measurement.
-1242: Dim measured As Dictionary(Of String, Object) = CType(row("measured"), Dictionary(Of String, Object))
-1243: Dim report As New Dictionary(Of String, Object)()
+1238: Dim measured As Dictionary(Of String, Object) = CType(row("measured"), Dictionary(Of String, Object))
+1239: Dim report As New Dictionary(Of String, Object)()
         For Each suffix As String In New String() {nativeSuffix, ".step"}
-1245: Dim doc As Object = Nothing
-1246: Dim misses As New List(Of String)()
-1247: Dim kind As String = If(suffix = ".step", "STEP", "native")
+1241: Dim doc As Object = Nothing
+1242: Dim misses As New List(Of String)()
+1243: Dim kind As String = If(suffix = ".step", "STEP", "native")
             Try
-1249: stepName = "readback/open " & kind
-1250: Dim target As String = Path.Combine(RunFolder, id & suffix)
-1251: If suffix = ".step" Then
-1252: Dim template As String = ImportTemplate(If(nativeSuffix = ".asm", "*metric assembly.asm", "*metric part.par"))
-1253: If template Is Nothing Then
+1245: stepName = "readback/open " & kind
+1246: Dim target As String = Path.Combine(RunFolder, id & suffix)
+1247: If suffix = ".step" Then
+1248: Dim template As String = ImportTemplate(If(nativeSuffix = ".asm", "*metric assembly.asm", "*metric part.par"))
+1249: If template Is Nothing Then
                         report(kind) = "skipped: no installed metric template for STEP import"
                         Continue For
                     End If
-1257: doc = app.Documents.OpenWithTemplate(target, template, False)
+1253: doc = app.Documents.OpenWithTemplate(target, template, False)
                 Else
-1259: doc = app.Documents.Open(target)
+1255: doc = app.Documents.Open(target)
                 End If
-1261: stepName = "readback/measure " & kind
-1262: If nativeSuffix = ".asm" Then
+1257: stepName = "readback/measure " & kind
+1258: If nativeSuffix = ".asm" Then
                     ' A suppressed or excluded occurrence is not counted by the live session but is stored in the file, so a
                     ' reopened assembly may hold more occurrences, never fewer.
-1265: If CInt(doc.Occurrences.Count) < CInt(measured("components")) Then misses.Add(id & " " & kind & " components: measured " & CStr(doc.Occurrences.Count) & ", expected at least " & CStr(measured("components")))
-1266: If suffix <> ".step" Then CompareNumber(misses, id & " native relationships", doc.Relations3d.Count, measured("relationships"), 0)
+1261: If CInt(doc.Occurrences.Count) < CInt(measured("components")) Then misses.Add(id & " " & kind & " components: measured " & CStr(doc.Occurrences.Count) & ", expected at least " & CStr(measured("components")))
+1262: If suffix <> ".step" Then CompareNumber(misses, id & " native relationships", doc.Relations3d.Count, measured("relationships"), 0)
                     report(kind) = New Dictionary(Of String, Object) From {{"components", CInt(doc.Occurrences.Count)}}
                 Else
-1269: Dim got As Dictionary(Of String, Object) = MeasurePart(doc)
+1265: Dim got As Dictionary(Of String, Object) = MeasurePart(doc)
                     CompareNumber(misses, id & " " & kind & " volume", got("volume"), measured("volume"), Math.Abs(CDbl(measured("volume"))) * 0.0001)
-1271: Dim lowGot As Double() = DirectCast(DirectCast(got("bbox"), Object())(0), Double()), highGot As Double() = DirectCast(DirectCast(got("bbox"), Object())(1), Double())
-1272: Dim lowWant As Double() = DirectCast(DirectCast(measured("bbox"), Object())(0), Double()), highWant As Double() = DirectCast(DirectCast(measured("bbox"), Object())(1), Double())
+1267: Dim lowGot As Double() = DirectCast(DirectCast(got("bbox"), Object())(0), Double()), highGot As Double() = DirectCast(DirectCast(got("bbox"), Object())(1), Double())
+1268: Dim lowWant As Double() = DirectCast(DirectCast(measured("bbox"), Object())(0), Double()), highWant As Double() = DirectCast(DirectCast(measured("bbox"), Object())(1), Double())
                     For k As Integer = 0 To 2
                         CompareNumber(misses, id & " " & kind & " bbox low[" & CStr(k) & "]", lowGot(k), lowWant(k), 0.01)
                         CompareNumber(misses, id & " " & kind & " bbox high[" & CStr(k) & "]", highGot(k), highWant(k), 0.01)
                     Next
-1277: If suffix <> ".step" Then CompareNumber(misses, id & " native faces", got("faces"), measured("faces"), 0)
+1273: If suffix <> ".step" Then CompareNumber(misses, id & " native faces", got("faces"), measured("faces"), 0)
                     report(kind) = New Dictionary(Of String, Object) From {{"volume", got("volume")}, {"bbox", got("bbox")}, {"faces", got("faces")}}
                 End If
             Finally
-1281: If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
+1277: If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
             End Try
-1283: If misses.Count > 0 Then Throw New Exception("saved " & kind & " readback differs: " & String.Join("; ", misses.ToArray()))
+1279: If misses.Count > 0 Then Throw New Exception("saved " & kind & " readback differs: " & String.Join("; ", misses.ToArray()))
         Next
         row("readback") = report
     End Sub
     Private Function CompareExpected(ByVal measured As Dictionary(Of String, Object), ByVal expected As Object) As List(Of String)
-1288: Dim misses As New List(Of String)()
-1289: If expected.ContainsKey("volume") AndAlso expected("volume") IsNot Nothing Then CompareNumber(misses, "volume", measured("volume"), expected("volume"), Math.Abs(CDbl(expected("volume"))) * VolumeTolerance)
-1290: If expected.ContainsKey("bbox") AndAlso expected("bbox") IsNot Nothing Then
+1284: Dim misses As New List(Of String)()
+1285: If expected.ContainsKey("volume") AndAlso expected("volume") IsNot Nothing Then CompareNumber(misses, "volume", measured("volume"), expected("volume"), Math.Abs(CDbl(expected("volume"))) * VolumeTolerance)
+1286: If expected.ContainsKey("bbox") AndAlso expected("bbox") IsNot Nothing Then
             For i As Integer = 0 To 1
                 For k As Integer = 0 To 2
                     CompareNumber(misses, "bbox[" & i & "][" & k & "]", measured("bbox")(i)(k), expected("bbox")(i)(k), LengthTolerance)
                 Next
             Next
         End If
-1297: If expected.ContainsKey("size") AndAlso expected("size") IsNot Nothing Then
+1293: If expected.ContainsKey("size") AndAlso expected("size") IsNot Nothing Then
             For k As Integer = 0 To 2
                 CompareNumber(misses, "size[" & k & "]", measured("size")(k), expected("size")(k), LengthTolerance)
             Next
         End If
         For Each key As String In New String() {"bodies", "faces", "edges"}
-1303: If expected.ContainsKey(key) Then CompareNumber(misses, key, measured(key), expected(key), 0)
+1299: If expected.ContainsKey(key) Then CompareNumber(misses, key, measured(key), expected(key), 0)
         Next
-1305: If expected.ContainsKey("solidworks_sheet") Then
-1306: If Not measured.ContainsKey("solidworks_sheet") Then
+1301: If expected.ContainsKey("solidworks_sheet") Then
+1302: If Not measured.ContainsKey("solidworks_sheet") Then
                 misses.Add("sheet settings: measured missing, expected native sheet settings")
             Else
                 For Each key As String In New String(){"thickness","bend_radius","k_factor"}
-1310: If expected("solidworks_sheet").ContainsKey(key) Then CompareNumber(misses,"sheet." & key,measured("solidworks_sheet")(key),expected("solidworks_sheet")(key),If(key="k_factor",0.00000001,LengthTolerance))
+1306: If expected("solidworks_sheet").ContainsKey(key) Then CompareNumber(misses,"sheet." & key,measured("solidworks_sheet")(key),expected("solidworks_sheet")(key),If(key="k_factor",0.00000001,LengthTolerance))
                 Next
             End If
         End If
-1314: If expected.ContainsKey("flat") AndAlso expected("flat") IsNot Nothing Then
-1315: If Not measured.ContainsKey("flat") Then
+1310: If expected.ContainsKey("flat") AndAlso expected("flat") IsNot Nothing Then
+1311: If Not measured.ContainsKey("flat") Then
                 misses.Add("flat: measured missing, expected flat dimensions")
             Else
                 For k As Integer=0 To 1
@@ -1326,125 +1322,125 @@ Public Module SolidEdgeFixtureBuilder
                 Next
             End If
         End If
-1323: Return misses
+1319: Return misses
     End Function
 
     Public Sub Run(ByVal output As String, ByVal payload As String)
-1327: Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
-1328: Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
-1329: Dim serializer As New JavaScriptSerializer()
+1323: Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
+1324: Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
+1325: Dim serializer As New JavaScriptSerializer()
         serializer.MaxJsonLength = Integer.MaxValue
-1331: Dim rows As New List(Of Object)()
+1327: Dim rows As New List(Of Object)()
         acceptedMeasurements.Clear()
         Try
             app.DisplayAlerts = False
-1335: Dim version As String = CStr(app.Version)
-1336: Dim parts As String() = version.Split("."c)
-1337: If parts.Length <> 4 Then Throw New Exception("Expected Solid Edge aa.bb.cc.dd version")
-1338: Dim build As String = parts(2) & "." & parts(3)
+1331: Dim version As String = CStr(app.Version)
+1332: Dim parts As String() = version.Split("."c)
+1333: If parts.Length <> 4 Then Throw New Exception("Expected Solid Edge aa.bb.cc.dd version")
+1334: Dim build As String = parts(2) & "." & parts(3)
             ' Never reuse, empty or overwrite an existing folder: take the first free build_solidedge-<version>[-n].
-1340: Dim stem As String = "build_solidedge-SolidEdge-" & BuilderVersion
-1341: Dim attempt As Integer = 1
+1336: Dim stem As String = "build_solidedge-SolidEdge-" & BuilderVersion
+1337: Dim attempt As Integer = 1
             Do
                 RunFolder = Path.Combine(output, If(attempt = 1, stem, stem & "-" & CStr(attempt)))
-1344: If Not Directory.Exists(RunFolder) AndAlso Not File.Exists(RunFolder) AndAlso Not File.Exists(RunFolder & ".zip") Then Exit Do
+1340: If Not Directory.Exists(RunFolder) AndAlso Not File.Exists(RunFolder) AndAlso Not File.Exists(RunFolder & ".zip") Then Exit Do
                 attempt += 1
             Loop
             Directory.CreateDirectory(RunFolder)
             RunFolder = Path.GetFullPath(RunFolder)
             LogMessage("Output folder: " & RunFolder)
             For Each design As Object In CType(serializer.DeserializeObject(payload), Object())
-1351: Dim id As String = CStr(design("id"))
+1347: Dim id As String = CStr(design("id"))
                 currentRecipe=id
-1353: Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
-1354: Dim nativeSuffix As String = CStr(design("suffix"))
-1355: Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
-1356: Dim doc As Object = Nothing
+1349: Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
+1350: Dim nativeSuffix As String = CStr(design("suffix"))
+1351: Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
+1352: Dim doc As Object = Nothing
                 Try
-1358: If CBool(design("scripted")) Then
-1359: stepName = "Documents.Add"
-1360: doc = app.Documents.Add(CStr(design("progid")))
-1361: stepName = "ModelingMode"
-1362: If CStr(design("suffix")) <> ".asm" Then doc.ModelingMode = 2
-1363: stepName = "runtime interop"
+1354: If CBool(design("scripted")) Then
+1355: stepName = "Documents.Add"
+1356: doc = app.Documents.Add(CStr(design("progid")))
+1357: stepName = "ModelingMode"
+1358: If CStr(design("suffix")) <> ".asm" Then doc.ModelingMode = 2
+1359: stepName = "runtime interop"
                         InitializeInterop(app)
-1365: If nativeSuffix=".asm" Then
+1361: If nativeSuffix=".asm" Then
                             stepName="privacy/initial assembly save"
-1367: BlankProperties(doc)
-1368: doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))
+1363: BlankProperties(doc)
+1364: doc.SaveAs(Path.Combine(RunFolder,id & nativeSuffix))
                         End If
-1370: BuildDesign(doc, id)
-1371: If nativeSuffix=".asm" Then row("measured")=New Dictionary(Of String,Object) From {{"components",CInt(doc.Occurrences.Count)},{"relationships",CInt(doc.Relations3d.Count)},{"joints",jointRecords.ToArray()}}
-1372: stepName = "measure/expect"
-1373: If nativeSuffix <> ".asm" Then
-1374: Dim measured As Dictionary(Of String, Object) = MeasurePart(doc)
-1375: If nativeSuffix=".psm" Then MeasureSheet(doc,measured)
+1366: BuildDesign(doc, id)
+1367: If nativeSuffix=".asm" Then row("measured")=New Dictionary(Of String,Object) From {{"components",CInt(doc.Occurrences.Count)},{"relationships",CInt(doc.Relations3d.Count)},{"joints",jointRecords.ToArray()}}
+1368: stepName = "measure/expect"
+1369: If nativeSuffix <> ".asm" Then
+1370: Dim measured As Dictionary(Of String, Object) = MeasurePart(doc)
+1371: If nativeSuffix=".psm" Then MeasureSheet(doc,measured)
                             row("measured") = measured
-1377: Dim misses As List(Of String) = CompareExpected(measured, design("expect"))
+1373: Dim misses As List(Of String) = CompareExpected(measured, design("expect"))
                             CompareTwin(id,measured,design("expect"),misses)
                             row("mismatches") = misses
-1380: If misses.Count > 0 Then
+1376: If misses.Count > 0 Then
                                 row("status") = "fail"
-1382: Throw New Exception(String.Join("; ", misses.ToArray()))
+1378: Throw New Exception(String.Join("; ", misses.ToArray()))
                             End If
                         End If
-1385: stepName = "privacy/native"
+1381: stepName = "privacy/native"
+1382: BlankProperties(doc)
+1383: stepName = "SaveAs/native"
+1384: doc.SaveAs(Path.Combine(RunFolder, id & nativeSuffix))
+1385: stepName = "privacy/STEP"
 1386: BlankProperties(doc)
-1387: stepName = "SaveAs/native"
-1388: doc.SaveAs(Path.Combine(RunFolder, id & nativeSuffix))
-1389: stepName = "privacy/STEP"
-1390: BlankProperties(doc)
-1391: stepName = "SaveAs/STEP"
-1392: doc.SaveAs(Path.Combine(RunFolder, id & ".step"))
+1387: stepName = "SaveAs/STEP"
+1388: doc.SaveAs(Path.Combine(RunFolder, id & ".step"))
                         For Each suffix As String In New String() {nativeSuffix, ".step"}
-1394: Dim saved As New FileInfo(Path.Combine(RunFolder, id & suffix))
-1395: If Not saved.Exists OrElse saved.Length = 0 Then Throw New Exception("Save did not produce " & id & suffix)
+1390: Dim saved As New FileInfo(Path.Combine(RunFolder, id & suffix))
+1391: If Not saved.Exists OrElse saved.Length = 0 Then Throw New Exception("Save did not produce " & id & suffix)
                         Next
                         row("status") = "ok"
                         row("error") = ""
                         row("files") = New String() {id & nativeSuffix, id & ".step"}
-1400: If nativeSuffix<>".asm" Then acceptedMeasurements(id)=CType(row("measured"),Dictionary(Of String,Object))
+1396: If nativeSuffix<>".asm" Then acceptedMeasurements(id)=CType(row("measured"),Dictionary(Of String,Object))
                     End If
                 Catch ex As Exception
                     LogDispatchFailure(ex, stepName)
-1404: Dim location As Integer = Erl()
-1405: If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
-1406: Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
+1400: Dim location As Integer = Erl()
+1401: If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
+1402: Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
                     File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
-1408: If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail","failed")
-1409: If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
+1404: If CStr(row("status")) <> "fail" Then row("status") = If(ex.Data.Contains("ExpectationMismatch"),"fail","failed")
+1405: If nativeSuffix=".asm" Then row("joints")=jointRecords.ToArray()
                     row("error") = errorText
                 Finally
-1412: If doc IsNot Nothing Then
+1408: If doc IsNot Nothing Then
                         Try
-1414: stepName = "Close"
-1415: doc.Close(False, System.Reflection.Missing.Value, False)
+1410: stepName = "Close"
+1411: doc.Close(False, System.Reflection.Missing.Value, False)
                         Catch ex As Exception
-1417: Dim errorText As String = id & ": Close: line " & CStr(Erl()) & ": " & SafeError(ex)
+1413: Dim errorText As String = id & ": Close: line " & CStr(Erl()) & ": " & SafeError(ex)
                             File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                             row("status") = "failed"
                             row("error") = If(CStr(row("error")) = "", errorText, CStr(row("error")) & "; " & errorText)
                         End Try
                     End If
-1423: If CStr(row("status")) = "ok" Then
+1419: If CStr(row("status")) = "ok" Then
                         Try
                             Readback(app, id, nativeSuffix, row)
                         Catch ex As Exception
-1427: Dim location As Integer = Erl()
-1428: If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
-1429: Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
+1423: Dim location As Integer = Erl()
+1424: If ex.Data.Contains("FixtureLine") Then location = CInt(ex.Data("FixtureLine"))
+1425: Dim errorText As String = id & ": " & stepName & ": line " & CStr(location) & ": " & SafeError(ex)
                             File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                             row("status") = "failed"
                             row("error") = errorText
                         End Try
                     End If
-1435: If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" Then
+1431: If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" Then
                         ' Close first: Windows may lock a partially saved document.
                         For Each suffix As String In New String() {nativeSuffix, ".step"}
                             Try
                                 File.Delete(Path.Combine(RunFolder, id & suffix))
                             Catch ex As Exception
-1441: Dim errorText As String = id & ": cleanup: line " & CStr(Erl()) & ": " & SafeError(ex)
+1437: Dim errorText As String = id & ": cleanup: line " & CStr(Erl()) & ": " & SafeError(ex)
                                 File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
                                 row("error") = CStr(row("error")) & "; " & errorText
                             End Try
@@ -1466,6828 +1462,6838 @@ Public Module SolidEdgeFixtureBuilder
 
     Private flangeDiagnosticText As String = ""
     Private Sub BuildDesign(ByVal doc As Object, ByVal id As String)
-1463: Dim arc10, arc6, arc8, axial18, axis12, axisline11, chamfer14, chamfer15, chamfer16, circle10, circle14, circle15, circle16, circle4, circle5, componentmodel12, componentmodel15, componentmodel19, componentmodel22, componentmodel6, componentmodel9, corner13, diagnostic13, diagnostic14, dimension11, dimension12, dimension13, dimension14, dimension15, dimension16, dimension17, dimension19, dimension20, dimension21, dimension22, dimension5, dimension6, dimension7, dimension8, dimension9, edge10, edge12, edge13, edge14, edge15, edge16, edge26, edge27, edge28, edge29, edge7, face10, face12, face13, face14, face15, face16, face17, face19, face20, face23, face7, face9, feature10, feature12, feature14, feature16, feature18, feature19, feature22, feature24, feature8, feature9, filename1, filename4, flange14, flange15, ground3, ground6, hem17, hole16, hole19, hole20, hole24, hole26, holedata15, holedata18, holedata19, holedata23, holedata25, line10, line11, line12, line13, line14, line15, line16, line17, line18, line19, line20, line4, line5, line6, line7, line8, line9, mirror27, mirror28, mirror33, model, occurrence2, occurrence5, path1, pattern19, pattern22, pattern23, plane1, plane10, plane11, plane12, plane13, plane14, plane18, plane2, plane20, plane21, plane22, plane24, plane25, plane26, plane27, plane3, plane32, plane4, plane5, point13, point16, point17, point21, point23, profile12, profile13, profile14, profile15, profile16, profile20, profile22, profile3, profile4, profile7, ps11, ps12, ps13, ps14, ps15, ps19, ps2, ps21, ps3, ps6, reference11, reference14, reference17, reference21, reference24, reference8, relation12, relation25, round13, round14, round15, round16, round17, round30, span13, thinwall13, validation10, validation12, validation14, validation16, validation17, validation18, validation21, validation22, validation23, validation24, validation6, validation7, validation8, vertex14, vertex15, volume11, volume12, volume13, volume14, volume15, volume16, volume17, volume18, volume20, volume21, volume23, volume24, volume25, volume27, volume28, volume29, volume31, volume34, volume7, volume8, volume9 As Object
-1464: Dim array1, array10, array100, array101, array102, array103, array104, array105, array106, array107, array108, array109, array11, array110, array111, array112, array113, array114, array115, array116, array117, array118, array119, array12, array120, array121, array122, array123, array124, array125, array126, array127, array128, array129, array13, array130, array131, array132, array133, array134, array135, array136, array137, array138, array139, array14, array140, array141, array142, array143, array144, array145, array146, array147, array148, array149, array15, array150, array151, array152, array153, array154, array155, array156, array157, array158, array159, array16, array160, array161, array162, array163, array164, array165, array166, array167, array17, array18, array19, array2, array20, array21, array22, array23, array24, array25, array26, array27, array28, array29, array3, array30, array31, array32, array33, array34, array35, array36, array37, array38, array39, array4, array40, array41, array42, array43, array44, array45, array46, array47, array48, array49, array5, array50, array51, array52, array53, array54, array55, array56, array57, array58, array59, array6, array60, array61, array62, array63, array64, array65, array66, array67, array68, array69, array7, array70, array71, array72, array73, array74, array75, array76, array77, array78, array79, array8, array80, array81, array82, array83, array84, array85, array86, array87, array88, array89, array9, array90, array91, array92, array93, array94, array95, array96, array97, array98, array99 As Array
+1459: Dim arc10, arc6, arc8, axial18, axis12, axisline11, chamfer14, chamfer15, chamfer16, circle10, circle14, circle15, circle16, circle4, circle5, componentmodel12, componentmodel15, componentmodel19, componentmodel22, componentmodel6, componentmodel9, corner13, diagnostic13, diagnostic16, dimension11, dimension12, dimension13, dimension14, dimension15, dimension16, dimension17, dimension19, dimension20, dimension21, dimension22, dimension5, dimension6, dimension7, dimension8, dimension9, edge10, edge12, edge13, edge14, edge15, edge16, edge26, edge27, edge28, edge29, edge7, extent13, face10, face12, face13, face14, face15, face16, face17, face19, face20, face23, face7, face9, feature10, feature12, feature14, feature16, feature18, feature19, feature22, feature24, feature8, feature9, filename1, filename4, flange14, flange17, ground3, ground6, hem17, hole16, hole19, hole20, hole24, hole26, holedata15, holedata18, holedata19, holedata23, holedata25, line10, line11, line12, line13, line14, line15, line16, line17, line18, line19, line20, line4, line5, line6, line7, line8, line9, mirror27, mirror28, mirror33, model, occurrence2, occurrence5, path1, pattern19, pattern22, pattern23, plane1, plane10, plane11, plane12, plane13, plane14, plane18, plane2, plane20, plane21, plane22, plane24, plane25, plane26, plane27, plane3, plane32, plane4, plane5, point13, point16, point17, point21, point23, profile12, profile13, profile14, profile15, profile16, profile20, profile22, profile3, profile4, profile7, ps11, ps12, ps13, ps14, ps15, ps19, ps2, ps21, ps3, ps6, reference11, reference14, reference17, reference21, reference24, reference8, relation12, relation25, round13, round14, round15, round16, round17, round30, thinwall13, validation10, validation12, validation14, validation16, validation17, validation18, validation21, validation22, validation23, validation24, validation6, validation7, validation8, vertex14, vertex15, volume11, volume12, volume13, volume14, volume15, volume16, volume17, volume18, volume20, volume21, volume23, volume24, volume25, volume27, volume28, volume29, volume31, volume34, volume7, volume8, volume9, width114, width215 As Object
+1460: Dim array1, array10, array100, array101, array102, array103, array104, array105, array106, array107, array108, array109, array11, array110, array111, array112, array113, array114, array115, array116, array117, array118, array119, array12, array120, array121, array122, array123, array124, array125, array126, array127, array128, array129, array13, array130, array131, array132, array133, array134, array135, array136, array137, array138, array139, array14, array140, array141, array142, array143, array144, array145, array146, array147, array148, array149, array15, array150, array151, array152, array153, array154, array155, array156, array157, array158, array159, array16, array160, array161, array162, array163, array164, array165, array166, array167, array17, array18, array19, array2, array20, array21, array22, array23, array24, array25, array26, array27, array28, array29, array3, array30, array31, array32, array33, array34, array35, array36, array37, array38, array39, array4, array40, array41, array42, array43, array44, array45, array46, array47, array48, array49, array5, array50, array51, array52, array53, array54, array55, array56, array57, array58, array59, array6, array60, array61, array62, array63, array64, array65, array66, array67, array68, array69, array7, array70, array71, array72, array73, array74, array75, array76, array77, array78, array79, array8, array80, array81, array82, array83, array84, array85, array86, array87, array88, array89, array9, array90, array91, array92, array93, array94, array95, array96, array97, array98, array99 As Array
         Try
         flangeDiagnosticText = ""
         jointRecords.Clear()
         Select Case id
             Case "P01a"
-1470: stepName = "helpers.BasePlane"
-1471: plane1 = BasePlane(doc, "XY")
-1472: stepName = "doc.ProfileSets.Add"
-1473: ps2 = doc.ProfileSets.Add()
-1474: stepName = "ps2.Profiles.Add"
-1475: profile3 = ps2.Profiles.Add(plane1)
+1466: stepName = "helpers.BasePlane"
+1467: plane1 = BasePlane(doc, "XY")
+1468: stepName = "doc.ProfileSets.Add"
+1469: ps2 = doc.ProfileSets.Add()
+1470: stepName = "ps2.Profiles.Add"
+1471: profile3 = ps2.Profiles.Add(plane1)
+1472: stepName = "profile3.Lines2d.AddBy2Points"
+1473: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1474: stepName = "profile3.Lines2d.AddBy2Points"
+1475: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1476: stepName = "profile3.Lines2d.AddBy2Points"
-1477: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1477: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1478: stepName = "profile3.Lines2d.AddBy2Points"
-1479: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1480: stepName = "profile3.Lines2d.AddBy2Points"
-1481: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1482: stepName = "profile3.Lines2d.AddBy2Points"
-1483: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1479: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1480: stepName = "profile3.Relations2d.AddKeypoint"
+1481: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1482: stepName = "profile3.Relations2d.AddKeypoint"
+1483: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1484: stepName = "profile3.Relations2d.AddKeypoint"
-1485: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1485: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1486: stepName = "profile3.Relations2d.AddKeypoint"
-1487: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1488: stepName = "profile3.Relations2d.AddKeypoint"
-1489: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1490: stepName = "profile3.Relations2d.AddKeypoint"
-1491: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1492: stepName = "profile3.Relations2d.AddFix"
-1493: profile3.Relations2d.AddFix(line4)
-1494: stepName = "profile3.Relations2d.AddFix"
-1495: profile3.Relations2d.AddFix(line6)
-1496: stepName = "profile3.Dimensions.Constraint"
-1497: profile3.Dimensions.Constraint = False
-1498: stepName = "profile3.Dimensions.AddLength"
-1499: dimension8 = profile3.Dimensions.AddLength(line4)
-1500: stepName = "profile3.Dimensions.AddLength"
-1501: dimension9 = profile3.Dimensions.AddLength(line5)
-1502: stepName = "profile3.End"
-1503: validation10 = profile3.[End](12)
-1504: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1505: stepName = "profile3.Visible"
-1506: profile3.Visible = False
-1507: stepName = "helpers.BodyVolume"
-1508: volume11 = BodyVolume(doc)
-1509: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-1510: array1 = TypedArray("Profile", New Object() {profile3})
-1511: model = doc.Models.AddFiniteExtrudedProtrusion(1, array1, PlaneSide(plane1, 2, 2), 0.01)
-1512: stepName = "helpers.CheckFeature"
-1513: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-1514: stepName = "model.ExtrudedProtrusions.Item"
-1515: feature12 = model.ExtrudedProtrusions.Item(1)
+1487: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1488: stepName = "profile3.Relations2d.AddFix"
+1489: profile3.Relations2d.AddFix(line4)
+1490: stepName = "profile3.Relations2d.AddFix"
+1491: profile3.Relations2d.AddFix(line6)
+1492: stepName = "profile3.Dimensions.Constraint"
+1493: profile3.Dimensions.Constraint = False
+1494: stepName = "profile3.Dimensions.AddLength"
+1495: dimension8 = profile3.Dimensions.AddLength(line4)
+1496: stepName = "profile3.Dimensions.AddLength"
+1497: dimension9 = profile3.Dimensions.AddLength(line5)
+1498: stepName = "profile3.End"
+1499: validation10 = profile3.[End](12)
+1500: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1501: stepName = "profile3.Visible"
+1502: profile3.Visible = False
+1503: stepName = "helpers.BodyVolume"
+1504: volume11 = BodyVolume(doc)
+1505: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+1506: array1 = TypedArray("Profile", New Object() {profile3})
+1507: model = doc.Models.AddFiniteExtrudedProtrusion(1, array1, PlaneSide(plane1, 2, 2), 0.01)
+1508: stepName = "helpers.CheckFeature"
+1509: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+1510: stepName = "model.ExtrudedProtrusions.Item"
+1511: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "P01b"
-1517: stepName = "helpers.BasePlane"
-1518: plane1 = BasePlane(doc, "XY")
-1519: stepName = "doc.ProfileSets.Add"
-1520: ps2 = doc.ProfileSets.Add()
-1521: stepName = "ps2.Profiles.Add"
-1522: profile3 = ps2.Profiles.Add(plane1)
+1513: stepName = "helpers.BasePlane"
+1514: plane1 = BasePlane(doc, "XY")
+1515: stepName = "doc.ProfileSets.Add"
+1516: ps2 = doc.ProfileSets.Add()
+1517: stepName = "ps2.Profiles.Add"
+1518: profile3 = ps2.Profiles.Add(plane1)
+1519: stepName = "profile3.Lines2d.AddBy2Points"
+1520: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1521: stepName = "profile3.Lines2d.AddBy2Points"
+1522: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1523: stepName = "profile3.Lines2d.AddBy2Points"
-1524: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1524: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1525: stepName = "profile3.Lines2d.AddBy2Points"
-1526: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1527: stepName = "profile3.Lines2d.AddBy2Points"
-1528: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1529: stepName = "profile3.Lines2d.AddBy2Points"
-1530: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1526: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1527: stepName = "profile3.Relations2d.AddKeypoint"
+1528: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1529: stepName = "profile3.Relations2d.AddKeypoint"
+1530: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1531: stepName = "profile3.Relations2d.AddKeypoint"
-1532: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1532: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1533: stepName = "profile3.Relations2d.AddKeypoint"
-1534: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1535: stepName = "profile3.Relations2d.AddKeypoint"
-1536: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1537: stepName = "profile3.Relations2d.AddKeypoint"
-1538: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1539: stepName = "profile3.Relations2d.AddFix"
-1540: profile3.Relations2d.AddFix(line4)
-1541: stepName = "profile3.Relations2d.AddFix"
-1542: profile3.Relations2d.AddFix(line6)
-1543: stepName = "profile3.Dimensions.Constraint"
-1544: profile3.Dimensions.Constraint = False
-1545: stepName = "profile3.Dimensions.AddLength"
-1546: dimension8 = profile3.Dimensions.AddLength(line4)
-1547: stepName = "profile3.Dimensions.AddLength"
-1548: dimension9 = profile3.Dimensions.AddLength(line5)
-1549: stepName = "profile3.End"
-1550: validation10 = profile3.[End](12)
-1551: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1552: stepName = "profile3.Visible"
-1553: profile3.Visible = False
-1554: stepName = "helpers.BodyVolume"
-1555: volume11 = BodyVolume(doc)
-1556: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-1557: array2 = TypedArray("Profile", New Object() {profile3})
-1558: model = doc.Models.AddFiniteExtrudedProtrusion(1, array2, PlaneSide(plane1, 2, 2), 0.012)
-1559: stepName = "helpers.CheckFeature"
-1560: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-1561: stepName = "model.ExtrudedProtrusions.Item"
-1562: feature12 = model.ExtrudedProtrusions.Item(1)
+1534: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1535: stepName = "profile3.Relations2d.AddFix"
+1536: profile3.Relations2d.AddFix(line4)
+1537: stepName = "profile3.Relations2d.AddFix"
+1538: profile3.Relations2d.AddFix(line6)
+1539: stepName = "profile3.Dimensions.Constraint"
+1540: profile3.Dimensions.Constraint = False
+1541: stepName = "profile3.Dimensions.AddLength"
+1542: dimension8 = profile3.Dimensions.AddLength(line4)
+1543: stepName = "profile3.Dimensions.AddLength"
+1544: dimension9 = profile3.Dimensions.AddLength(line5)
+1545: stepName = "profile3.End"
+1546: validation10 = profile3.[End](12)
+1547: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1548: stepName = "profile3.Visible"
+1549: profile3.Visible = False
+1550: stepName = "helpers.BodyVolume"
+1551: volume11 = BodyVolume(doc)
+1552: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+1553: array2 = TypedArray("Profile", New Object() {profile3})
+1554: model = doc.Models.AddFiniteExtrudedProtrusion(1, array2, PlaneSide(plane1, 2, 2), 0.012)
+1555: stepName = "helpers.CheckFeature"
+1556: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+1557: stepName = "model.ExtrudedProtrusions.Item"
+1558: feature12 = model.ExtrudedProtrusions.Item(1)
             Case "P02a"
-1564: stepName = "helpers.BasePlane"
-1565: plane1 = BasePlane(doc, "XZ")
-1566: stepName = "doc.ProfileSets.Add"
-1567: ps2 = doc.ProfileSets.Add()
-1568: stepName = "ps2.Profiles.Add"
-1569: profile3 = ps2.Profiles.Add(plane1)
+1560: stepName = "helpers.BasePlane"
+1561: plane1 = BasePlane(doc, "XZ")
+1562: stepName = "doc.ProfileSets.Add"
+1563: ps2 = doc.ProfileSets.Add()
+1564: stepName = "ps2.Profiles.Add"
+1565: profile3 = ps2.Profiles.Add(plane1)
+1566: stepName = "profile3.Lines2d.AddBy2Points"
+1567: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+1568: stepName = "profile3.Lines2d.AddBy2Points"
+1569: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
 1570: stepName = "profile3.Lines2d.AddBy2Points"
-1571: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+1571: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
 1572: stepName = "profile3.Lines2d.AddBy2Points"
-1573: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
-1574: stepName = "profile3.Lines2d.AddBy2Points"
-1575: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
-1576: stepName = "profile3.Lines2d.AddBy2Points"
-1577: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
+1573: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
+1574: stepName = "profile3.Relations2d.AddKeypoint"
+1575: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1576: stepName = "profile3.Relations2d.AddKeypoint"
+1577: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1578: stepName = "profile3.Relations2d.AddKeypoint"
-1579: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1579: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1580: stepName = "profile3.Relations2d.AddKeypoint"
-1581: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1582: stepName = "profile3.Relations2d.AddKeypoint"
-1583: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1584: stepName = "profile3.Relations2d.AddKeypoint"
-1585: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1586: stepName = "profile3.Relations2d.AddFix"
-1587: profile3.Relations2d.AddFix(line4)
-1588: stepName = "profile3.Relations2d.AddFix"
-1589: profile3.Relations2d.AddFix(line6)
-1590: stepName = "profile3.Dimensions.Constraint"
-1591: profile3.Dimensions.Constraint = False
-1592: stepName = "profile3.Dimensions.AddLength"
-1593: dimension8 = profile3.Dimensions.AddLength(line4)
-1594: stepName = "profile3.Dimensions.AddLength"
-1595: dimension9 = profile3.Dimensions.AddLength(line5)
-1596: stepName = "profile3.End"
-1597: validation10 = profile3.[End](12)
-1598: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1599: stepName = "profile3.Visible"
-1600: profile3.Visible = False
-1601: stepName = "profile3.Lines2d.AddBy2Points"
-1602: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
-1603: stepName = "profile3.SetAxisOfRevolution"
-1604: axis12 = profile3.SetAxisOfRevolution(axisline11)
-1605: stepName = "helpers.BodyVolume"
-1606: volume13 = BodyVolume(doc)
-1607: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
-1608: array3 = TypedArray("Profile", New Object() {profile3})
-1609: model = doc.Models.AddFiniteRevolvedProtrusion(1, array3, axis12, 2, 6.283185307179586)
-1610: stepName = "helpers.CheckFeature"
-1611: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
-1612: stepName = "model.RevolvedProtrusions.Item"
-1613: feature14 = model.RevolvedProtrusions.Item(1)
+1581: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1582: stepName = "profile3.Relations2d.AddFix"
+1583: profile3.Relations2d.AddFix(line4)
+1584: stepName = "profile3.Relations2d.AddFix"
+1585: profile3.Relations2d.AddFix(line6)
+1586: stepName = "profile3.Dimensions.Constraint"
+1587: profile3.Dimensions.Constraint = False
+1588: stepName = "profile3.Dimensions.AddLength"
+1589: dimension8 = profile3.Dimensions.AddLength(line4)
+1590: stepName = "profile3.Dimensions.AddLength"
+1591: dimension9 = profile3.Dimensions.AddLength(line5)
+1592: stepName = "profile3.End"
+1593: validation10 = profile3.[End](12)
+1594: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1595: stepName = "profile3.Visible"
+1596: profile3.Visible = False
+1597: stepName = "profile3.Lines2d.AddBy2Points"
+1598: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
+1599: stepName = "profile3.SetAxisOfRevolution"
+1600: axis12 = profile3.SetAxisOfRevolution(axisline11)
+1601: stepName = "helpers.BodyVolume"
+1602: volume13 = BodyVolume(doc)
+1603: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
+1604: array3 = TypedArray("Profile", New Object() {profile3})
+1605: model = doc.Models.AddFiniteRevolvedProtrusion(1, array3, axis12, 2, 6.283185307179586)
+1606: stepName = "helpers.CheckFeature"
+1607: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
+1608: stepName = "model.RevolvedProtrusions.Item"
+1609: feature14 = model.RevolvedProtrusions.Item(1)
             Case "P02b"
-1615: stepName = "helpers.BasePlane"
-1616: plane1 = BasePlane(doc, "XZ")
-1617: stepName = "doc.ProfileSets.Add"
-1618: ps2 = doc.ProfileSets.Add()
-1619: stepName = "ps2.Profiles.Add"
-1620: profile3 = ps2.Profiles.Add(plane1)
+1611: stepName = "helpers.BasePlane"
+1612: plane1 = BasePlane(doc, "XZ")
+1613: stepName = "doc.ProfileSets.Add"
+1614: ps2 = doc.ProfileSets.Add()
+1615: stepName = "ps2.Profiles.Add"
+1616: profile3 = ps2.Profiles.Add(plane1)
+1617: stepName = "profile3.Lines2d.AddBy2Points"
+1618: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+1619: stepName = "profile3.Lines2d.AddBy2Points"
+1620: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
 1621: stepName = "profile3.Lines2d.AddBy2Points"
-1622: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+1622: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
 1623: stepName = "profile3.Lines2d.AddBy2Points"
-1624: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
-1625: stepName = "profile3.Lines2d.AddBy2Points"
-1626: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
-1627: stepName = "profile3.Lines2d.AddBy2Points"
-1628: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
+1624: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
+1625: stepName = "profile3.Relations2d.AddKeypoint"
+1626: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1627: stepName = "profile3.Relations2d.AddKeypoint"
+1628: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1629: stepName = "profile3.Relations2d.AddKeypoint"
-1630: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1630: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1631: stepName = "profile3.Relations2d.AddKeypoint"
-1632: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1633: stepName = "profile3.Relations2d.AddKeypoint"
-1634: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1635: stepName = "profile3.Relations2d.AddKeypoint"
-1636: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1637: stepName = "profile3.Relations2d.AddFix"
-1638: profile3.Relations2d.AddFix(line4)
-1639: stepName = "profile3.Relations2d.AddFix"
-1640: profile3.Relations2d.AddFix(line6)
-1641: stepName = "profile3.Dimensions.Constraint"
-1642: profile3.Dimensions.Constraint = False
-1643: stepName = "profile3.Dimensions.AddLength"
-1644: dimension8 = profile3.Dimensions.AddLength(line4)
-1645: stepName = "profile3.Dimensions.AddLength"
-1646: dimension9 = profile3.Dimensions.AddLength(line5)
-1647: stepName = "profile3.End"
-1648: validation10 = profile3.[End](12)
-1649: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1650: stepName = "profile3.Visible"
-1651: profile3.Visible = False
-1652: stepName = "profile3.Lines2d.AddBy2Points"
-1653: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
-1654: stepName = "profile3.SetAxisOfRevolution"
-1655: axis12 = profile3.SetAxisOfRevolution(axisline11)
-1656: stepName = "helpers.BodyVolume"
-1657: volume13 = BodyVolume(doc)
-1658: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
-1659: array4 = TypedArray("Profile", New Object() {profile3})
-1660: model = doc.Models.AddFiniteRevolvedProtrusion(1, array4, axis12, 2, 4.71238898038469)
-1661: stepName = "helpers.CheckFeature"
-1662: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
-1663: stepName = "model.RevolvedProtrusions.Item"
-1664: feature14 = model.RevolvedProtrusions.Item(1)
+1632: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1633: stepName = "profile3.Relations2d.AddFix"
+1634: profile3.Relations2d.AddFix(line4)
+1635: stepName = "profile3.Relations2d.AddFix"
+1636: profile3.Relations2d.AddFix(line6)
+1637: stepName = "profile3.Dimensions.Constraint"
+1638: profile3.Dimensions.Constraint = False
+1639: stepName = "profile3.Dimensions.AddLength"
+1640: dimension8 = profile3.Dimensions.AddLength(line4)
+1641: stepName = "profile3.Dimensions.AddLength"
+1642: dimension9 = profile3.Dimensions.AddLength(line5)
+1643: stepName = "profile3.End"
+1644: validation10 = profile3.[End](12)
+1645: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1646: stepName = "profile3.Visible"
+1647: profile3.Visible = False
+1648: stepName = "profile3.Lines2d.AddBy2Points"
+1649: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
+1650: stepName = "profile3.SetAxisOfRevolution"
+1651: axis12 = profile3.SetAxisOfRevolution(axisline11)
+1652: stepName = "helpers.BodyVolume"
+1653: volume13 = BodyVolume(doc)
+1654: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
+1655: array4 = TypedArray("Profile", New Object() {profile3})
+1656: model = doc.Models.AddFiniteRevolvedProtrusion(1, array4, axis12, 2, 4.71238898038469)
+1657: stepName = "helpers.CheckFeature"
+1658: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
+1659: stepName = "model.RevolvedProtrusions.Item"
+1660: feature14 = model.RevolvedProtrusions.Item(1)
             Case "P03a"
-1666: stepName = "helpers.BasePlane"
-1667: plane1 = BasePlane(doc, "XY")
-1668: stepName = "doc.ProfileSets.Add"
-1669: ps2 = doc.ProfileSets.Add()
-1670: stepName = "ps2.Profiles.Add"
-1671: profile3 = ps2.Profiles.Add(plane1)
+1662: stepName = "helpers.BasePlane"
+1663: plane1 = BasePlane(doc, "XY")
+1664: stepName = "doc.ProfileSets.Add"
+1665: ps2 = doc.ProfileSets.Add()
+1666: stepName = "ps2.Profiles.Add"
+1667: profile3 = ps2.Profiles.Add(plane1)
+1668: stepName = "profile3.Lines2d.AddBy2Points"
+1669: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1670: stepName = "profile3.Lines2d.AddBy2Points"
+1671: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1672: stepName = "profile3.Lines2d.AddBy2Points"
-1673: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1673: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1674: stepName = "profile3.Lines2d.AddBy2Points"
-1675: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1676: stepName = "profile3.Lines2d.AddBy2Points"
-1677: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1678: stepName = "profile3.Lines2d.AddBy2Points"
-1679: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1675: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1676: stepName = "profile3.Relations2d.AddKeypoint"
+1677: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1678: stepName = "profile3.Relations2d.AddKeypoint"
+1679: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1680: stepName = "profile3.Relations2d.AddKeypoint"
-1681: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1681: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1682: stepName = "profile3.Relations2d.AddKeypoint"
-1683: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1684: stepName = "profile3.Relations2d.AddKeypoint"
-1685: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1686: stepName = "profile3.Relations2d.AddKeypoint"
-1687: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1688: stepName = "profile3.Relations2d.AddFix"
-1689: profile3.Relations2d.AddFix(line4)
-1690: stepName = "profile3.Relations2d.AddFix"
-1691: profile3.Relations2d.AddFix(line6)
-1692: stepName = "profile3.Dimensions.Constraint"
-1693: profile3.Dimensions.Constraint = False
-1694: stepName = "profile3.Dimensions.AddLength"
-1695: dimension8 = profile3.Dimensions.AddLength(line4)
-1696: stepName = "profile3.Dimensions.AddLength"
-1697: dimension9 = profile3.Dimensions.AddLength(line5)
-1698: stepName = "profile3.End"
-1699: validation10 = profile3.[End](12)
-1700: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1701: stepName = "profile3.Visible"
-1702: profile3.Visible = False
-1703: stepName = "helpers.BodyVolume"
-1704: volume11 = BodyVolume(doc)
-1705: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-1706: array5 = TypedArray("Profile", New Object() {profile3})
-1707: model = doc.Models.AddFiniteExtrudedProtrusion(1, array5, PlaneSide(plane1, 2, 2), 0.01)
-1708: stepName = "helpers.CheckFeature"
-1709: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-1710: stepName = "model.ExtrudedProtrusions.Item"
-1711: feature12 = model.ExtrudedProtrusions.Item(1)
-1712: stepName = "helpers.FaceAt"
-1713: face13 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
-1714: stepName = "doc.RefPlanes.AddParallelByDistance"
-1715: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-1716: stepName = "doc.ProfileSets.Add"
-1717: ps15 = doc.ProfileSets.Add()
-1718: stepName = "ps15.Profiles.Add"
-1719: profile16 = ps15.Profiles.Add(plane14)
-1720: stepName = "profile16.Holes2d.Add"
-1721: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.0, 0.0, 0.01, 0), Coordinate(profile16, 0.0, 0.0, 0.01, 1))
-1722: stepName = "profile16.End"
-1723: validation18 = profile16.[End](1)
-1724: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-1725: stepName = "profile16.Visible"
-1726: profile16.Visible = False
-1727: stepName = "doc.HoleDataCollection.Add"
-1728: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.005, 0.0, 0.0, 0.0, 0.0, 0)
-1729: stepName = "helpers.BodyVolume"
-1730: volume21 = BodyVolume(doc)
-1731: stepName = "model.Holes.AddThroughAll"
-1732: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
-1733: stepName = "helpers.CheckFeature"
-1734: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
+1683: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1684: stepName = "profile3.Relations2d.AddFix"
+1685: profile3.Relations2d.AddFix(line4)
+1686: stepName = "profile3.Relations2d.AddFix"
+1687: profile3.Relations2d.AddFix(line6)
+1688: stepName = "profile3.Dimensions.Constraint"
+1689: profile3.Dimensions.Constraint = False
+1690: stepName = "profile3.Dimensions.AddLength"
+1691: dimension8 = profile3.Dimensions.AddLength(line4)
+1692: stepName = "profile3.Dimensions.AddLength"
+1693: dimension9 = profile3.Dimensions.AddLength(line5)
+1694: stepName = "profile3.End"
+1695: validation10 = profile3.[End](12)
+1696: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1697: stepName = "profile3.Visible"
+1698: profile3.Visible = False
+1699: stepName = "helpers.BodyVolume"
+1700: volume11 = BodyVolume(doc)
+1701: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+1702: array5 = TypedArray("Profile", New Object() {profile3})
+1703: model = doc.Models.AddFiniteExtrudedProtrusion(1, array5, PlaneSide(plane1, 2, 2), 0.01)
+1704: stepName = "helpers.CheckFeature"
+1705: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+1706: stepName = "model.ExtrudedProtrusions.Item"
+1707: feature12 = model.ExtrudedProtrusions.Item(1)
+1708: stepName = "helpers.FaceAt"
+1709: face13 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
+1710: stepName = "doc.RefPlanes.AddParallelByDistance"
+1711: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+1712: stepName = "doc.ProfileSets.Add"
+1713: ps15 = doc.ProfileSets.Add()
+1714: stepName = "ps15.Profiles.Add"
+1715: profile16 = ps15.Profiles.Add(plane14)
+1716: stepName = "profile16.Holes2d.Add"
+1717: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.0, 0.0, 0.01, 0), Coordinate(profile16, 0.0, 0.0, 0.01, 1))
+1718: stepName = "profile16.End"
+1719: validation18 = profile16.[End](1)
+1720: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+1721: stepName = "profile16.Visible"
+1722: profile16.Visible = False
+1723: stepName = "doc.HoleDataCollection.Add"
+1724: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.005, 0.0, 0.0, 0.0, 0.0, 0)
+1725: stepName = "helpers.BodyVolume"
+1726: volume21 = BodyVolume(doc)
+1727: stepName = "model.Holes.AddThroughAll"
+1728: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
+1729: stepName = "helpers.CheckFeature"
+1730: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
             Case "P03b"
-1736: stepName = "helpers.BasePlane"
-1737: plane1 = BasePlane(doc, "XY")
-1738: stepName = "doc.ProfileSets.Add"
-1739: ps2 = doc.ProfileSets.Add()
-1740: stepName = "ps2.Profiles.Add"
-1741: profile3 = ps2.Profiles.Add(plane1)
+1732: stepName = "helpers.BasePlane"
+1733: plane1 = BasePlane(doc, "XY")
+1734: stepName = "doc.ProfileSets.Add"
+1735: ps2 = doc.ProfileSets.Add()
+1736: stepName = "ps2.Profiles.Add"
+1737: profile3 = ps2.Profiles.Add(plane1)
+1738: stepName = "profile3.Lines2d.AddBy2Points"
+1739: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1740: stepName = "profile3.Lines2d.AddBy2Points"
+1741: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1742: stepName = "profile3.Lines2d.AddBy2Points"
-1743: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1743: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1744: stepName = "profile3.Lines2d.AddBy2Points"
-1745: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1746: stepName = "profile3.Lines2d.AddBy2Points"
-1747: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1748: stepName = "profile3.Lines2d.AddBy2Points"
-1749: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1745: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1746: stepName = "profile3.Relations2d.AddKeypoint"
+1747: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1748: stepName = "profile3.Relations2d.AddKeypoint"
+1749: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1750: stepName = "profile3.Relations2d.AddKeypoint"
-1751: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1751: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1752: stepName = "profile3.Relations2d.AddKeypoint"
-1753: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1754: stepName = "profile3.Relations2d.AddKeypoint"
-1755: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1756: stepName = "profile3.Relations2d.AddKeypoint"
-1757: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1758: stepName = "profile3.Relations2d.AddFix"
-1759: profile3.Relations2d.AddFix(line4)
-1760: stepName = "profile3.Relations2d.AddFix"
-1761: profile3.Relations2d.AddFix(line6)
-1762: stepName = "profile3.Dimensions.Constraint"
-1763: profile3.Dimensions.Constraint = False
-1764: stepName = "profile3.Dimensions.AddLength"
-1765: dimension8 = profile3.Dimensions.AddLength(line4)
-1766: stepName = "profile3.Dimensions.AddLength"
-1767: dimension9 = profile3.Dimensions.AddLength(line5)
-1768: stepName = "profile3.End"
-1769: validation10 = profile3.[End](12)
-1770: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1771: stepName = "profile3.Visible"
-1772: profile3.Visible = False
-1773: stepName = "helpers.BodyVolume"
-1774: volume11 = BodyVolume(doc)
-1775: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-1776: array6 = TypedArray("Profile", New Object() {profile3})
-1777: model = doc.Models.AddFiniteExtrudedProtrusion(1, array6, PlaneSide(plane1, 2, 2), 0.01)
-1778: stepName = "helpers.CheckFeature"
-1779: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-1780: stepName = "model.ExtrudedProtrusions.Item"
-1781: feature12 = model.ExtrudedProtrusions.Item(1)
-1782: stepName = "helpers.FaceAt"
-1783: face13 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
-1784: stepName = "doc.RefPlanes.AddParallelByDistance"
-1785: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-1786: stepName = "doc.ProfileSets.Add"
-1787: ps15 = doc.ProfileSets.Add()
-1788: stepName = "ps15.Profiles.Add"
-1789: profile16 = ps15.Profiles.Add(plane14)
-1790: stepName = "profile16.Holes2d.Add"
-1791: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.0, 0.0, 0.01, 0), Coordinate(profile16, 0.0, 0.0, 0.01, 1))
-1792: stepName = "profile16.End"
-1793: validation18 = profile16.[End](1)
-1794: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-1795: stepName = "profile16.Visible"
-1796: profile16.Visible = False
-1797: stepName = "doc.HoleDataCollection.Add"
-1798: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igCounterboreHole"), 0.005, 0.009, 0.003, 0.0, 0.0, 0)
-1799: stepName = "helpers.BodyVolume"
-1800: volume21 = BodyVolume(doc)
-1801: stepName = "model.Holes.AddThroughAll"
-1802: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
-1803: stepName = "helpers.CheckFeature"
-1804: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
+1753: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1754: stepName = "profile3.Relations2d.AddFix"
+1755: profile3.Relations2d.AddFix(line4)
+1756: stepName = "profile3.Relations2d.AddFix"
+1757: profile3.Relations2d.AddFix(line6)
+1758: stepName = "profile3.Dimensions.Constraint"
+1759: profile3.Dimensions.Constraint = False
+1760: stepName = "profile3.Dimensions.AddLength"
+1761: dimension8 = profile3.Dimensions.AddLength(line4)
+1762: stepName = "profile3.Dimensions.AddLength"
+1763: dimension9 = profile3.Dimensions.AddLength(line5)
+1764: stepName = "profile3.End"
+1765: validation10 = profile3.[End](12)
+1766: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1767: stepName = "profile3.Visible"
+1768: profile3.Visible = False
+1769: stepName = "helpers.BodyVolume"
+1770: volume11 = BodyVolume(doc)
+1771: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+1772: array6 = TypedArray("Profile", New Object() {profile3})
+1773: model = doc.Models.AddFiniteExtrudedProtrusion(1, array6, PlaneSide(plane1, 2, 2), 0.01)
+1774: stepName = "helpers.CheckFeature"
+1775: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+1776: stepName = "model.ExtrudedProtrusions.Item"
+1777: feature12 = model.ExtrudedProtrusions.Item(1)
+1778: stepName = "helpers.FaceAt"
+1779: face13 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
+1780: stepName = "doc.RefPlanes.AddParallelByDistance"
+1781: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+1782: stepName = "doc.ProfileSets.Add"
+1783: ps15 = doc.ProfileSets.Add()
+1784: stepName = "ps15.Profiles.Add"
+1785: profile16 = ps15.Profiles.Add(plane14)
+1786: stepName = "profile16.Holes2d.Add"
+1787: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.0, 0.0, 0.01, 0), Coordinate(profile16, 0.0, 0.0, 0.01, 1))
+1788: stepName = "profile16.End"
+1789: validation18 = profile16.[End](1)
+1790: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+1791: stepName = "profile16.Visible"
+1792: profile16.Visible = False
+1793: stepName = "doc.HoleDataCollection.Add"
+1794: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igCounterboreHole"), 0.005, 0.009, 0.003, 0.0, 0.0, 0)
+1795: stepName = "helpers.BodyVolume"
+1796: volume21 = BodyVolume(doc)
+1797: stepName = "model.Holes.AddThroughAll"
+1798: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
+1799: stepName = "helpers.CheckFeature"
+1800: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
             Case "P04a"
-1806: stepName = "helpers.BasePlane"
-1807: plane1 = BasePlane(doc, "XY")
-1808: stepName = "doc.ProfileSets.Add"
-1809: ps2 = doc.ProfileSets.Add()
-1810: stepName = "ps2.Profiles.Add"
-1811: profile3 = ps2.Profiles.Add(plane1)
+1802: stepName = "helpers.BasePlane"
+1803: plane1 = BasePlane(doc, "XY")
+1804: stepName = "doc.ProfileSets.Add"
+1805: ps2 = doc.ProfileSets.Add()
+1806: stepName = "ps2.Profiles.Add"
+1807: profile3 = ps2.Profiles.Add(plane1)
+1808: stepName = "profile3.Lines2d.AddBy2Points"
+1809: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1810: stepName = "profile3.Lines2d.AddBy2Points"
+1811: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1812: stepName = "profile3.Lines2d.AddBy2Points"
-1813: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1813: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1814: stepName = "profile3.Lines2d.AddBy2Points"
-1815: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1816: stepName = "profile3.Lines2d.AddBy2Points"
-1817: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1818: stepName = "profile3.Lines2d.AddBy2Points"
-1819: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1815: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1816: stepName = "profile3.Relations2d.AddKeypoint"
+1817: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1818: stepName = "profile3.Relations2d.AddKeypoint"
+1819: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1820: stepName = "profile3.Relations2d.AddKeypoint"
-1821: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1821: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1822: stepName = "profile3.Relations2d.AddKeypoint"
-1823: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1824: stepName = "profile3.Relations2d.AddKeypoint"
-1825: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1826: stepName = "profile3.Relations2d.AddKeypoint"
-1827: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1828: stepName = "profile3.Relations2d.AddFix"
-1829: profile3.Relations2d.AddFix(line4)
-1830: stepName = "profile3.Relations2d.AddFix"
-1831: profile3.Relations2d.AddFix(line6)
-1832: stepName = "profile3.Dimensions.Constraint"
-1833: profile3.Dimensions.Constraint = False
-1834: stepName = "profile3.Dimensions.AddLength"
-1835: dimension8 = profile3.Dimensions.AddLength(line4)
-1836: stepName = "profile3.Dimensions.AddLength"
-1837: dimension9 = profile3.Dimensions.AddLength(line5)
-1838: stepName = "profile3.End"
-1839: validation10 = profile3.[End](12)
-1840: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1841: stepName = "profile3.Visible"
-1842: profile3.Visible = False
-1843: stepName = "helpers.BodyVolume"
-1844: volume11 = BodyVolume(doc)
-1845: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-1846: array7 = TypedArray("Profile", New Object() {profile3})
-1847: model = doc.Models.AddFiniteExtrudedProtrusion(1, array7, PlaneSide(plane1, 2, 2), 0.01)
-1848: stepName = "helpers.CheckFeature"
-1849: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-1850: stepName = "model.ExtrudedProtrusions.Item"
-1851: feature12 = model.ExtrudedProtrusions.Item(1)
-1852: stepName = "helpers.EdgeAt"
-1853: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
-1854: stepName = "helpers.BodyVolume"
-1855: volume15 = BodyVolume(doc)
-1856: stepName = "model.Rounds.Add"
-1857: array8 = TypedArray("Edge", New Object() {edge13})
-1858: array9 = TypedArray("Double", New Object() {0.002})
-1859: round14 = model.Rounds.Add(1, array8, array9)
-1860: stepName = "helpers.CheckFeature"
-1861: CheckFeature(doc, round14, volume15, "change", "model.Rounds.Add", False)
+1823: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1824: stepName = "profile3.Relations2d.AddFix"
+1825: profile3.Relations2d.AddFix(line4)
+1826: stepName = "profile3.Relations2d.AddFix"
+1827: profile3.Relations2d.AddFix(line6)
+1828: stepName = "profile3.Dimensions.Constraint"
+1829: profile3.Dimensions.Constraint = False
+1830: stepName = "profile3.Dimensions.AddLength"
+1831: dimension8 = profile3.Dimensions.AddLength(line4)
+1832: stepName = "profile3.Dimensions.AddLength"
+1833: dimension9 = profile3.Dimensions.AddLength(line5)
+1834: stepName = "profile3.End"
+1835: validation10 = profile3.[End](12)
+1836: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1837: stepName = "profile3.Visible"
+1838: profile3.Visible = False
+1839: stepName = "helpers.BodyVolume"
+1840: volume11 = BodyVolume(doc)
+1841: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+1842: array7 = TypedArray("Profile", New Object() {profile3})
+1843: model = doc.Models.AddFiniteExtrudedProtrusion(1, array7, PlaneSide(plane1, 2, 2), 0.01)
+1844: stepName = "helpers.CheckFeature"
+1845: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+1846: stepName = "model.ExtrudedProtrusions.Item"
+1847: feature12 = model.ExtrudedProtrusions.Item(1)
+1848: stepName = "helpers.EdgeAt"
+1849: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
+1850: stepName = "helpers.BodyVolume"
+1851: volume15 = BodyVolume(doc)
+1852: stepName = "model.Rounds.Add"
+1853: array8 = TypedArray("Edge", New Object() {edge13})
+1854: array9 = TypedArray("Double", New Object() {0.002})
+1855: round14 = model.Rounds.Add(1, array8, array9)
+1856: stepName = "helpers.CheckFeature"
+1857: CheckFeature(doc, round14, volume15, "change", "model.Rounds.Add", False)
             Case "P04b"
-1863: stepName = "helpers.BasePlane"
-1864: plane1 = BasePlane(doc, "XY")
-1865: stepName = "doc.ProfileSets.Add"
-1866: ps2 = doc.ProfileSets.Add()
-1867: stepName = "ps2.Profiles.Add"
-1868: profile3 = ps2.Profiles.Add(plane1)
+1859: stepName = "helpers.BasePlane"
+1860: plane1 = BasePlane(doc, "XY")
+1861: stepName = "doc.ProfileSets.Add"
+1862: ps2 = doc.ProfileSets.Add()
+1863: stepName = "ps2.Profiles.Add"
+1864: profile3 = ps2.Profiles.Add(plane1)
+1865: stepName = "profile3.Lines2d.AddBy2Points"
+1866: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1867: stepName = "profile3.Lines2d.AddBy2Points"
+1868: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1869: stepName = "profile3.Lines2d.AddBy2Points"
-1870: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1870: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1871: stepName = "profile3.Lines2d.AddBy2Points"
-1872: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1873: stepName = "profile3.Lines2d.AddBy2Points"
-1874: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1875: stepName = "profile3.Lines2d.AddBy2Points"
-1876: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1872: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1873: stepName = "profile3.Relations2d.AddKeypoint"
+1874: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1875: stepName = "profile3.Relations2d.AddKeypoint"
+1876: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1877: stepName = "profile3.Relations2d.AddKeypoint"
-1878: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1878: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1879: stepName = "profile3.Relations2d.AddKeypoint"
-1880: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1881: stepName = "profile3.Relations2d.AddKeypoint"
-1882: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1883: stepName = "profile3.Relations2d.AddKeypoint"
-1884: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1885: stepName = "profile3.Relations2d.AddFix"
-1886: profile3.Relations2d.AddFix(line4)
-1887: stepName = "profile3.Relations2d.AddFix"
-1888: profile3.Relations2d.AddFix(line6)
-1889: stepName = "profile3.Dimensions.Constraint"
-1890: profile3.Dimensions.Constraint = False
-1891: stepName = "profile3.Dimensions.AddLength"
-1892: dimension8 = profile3.Dimensions.AddLength(line4)
-1893: stepName = "profile3.Dimensions.AddLength"
-1894: dimension9 = profile3.Dimensions.AddLength(line5)
-1895: stepName = "profile3.End"
-1896: validation10 = profile3.[End](12)
-1897: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1898: stepName = "profile3.Visible"
-1899: profile3.Visible = False
-1900: stepName = "helpers.BodyVolume"
-1901: volume11 = BodyVolume(doc)
-1902: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-1903: array10 = TypedArray("Profile", New Object() {profile3})
-1904: model = doc.Models.AddFiniteExtrudedProtrusion(1, array10, PlaneSide(plane1, 2, 2), 0.01)
-1905: stepName = "helpers.CheckFeature"
-1906: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-1907: stepName = "model.ExtrudedProtrusions.Item"
-1908: feature12 = model.ExtrudedProtrusions.Item(1)
-1909: stepName = "helpers.EdgeAt"
-1910: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
-1911: stepName = "helpers.BodyVolume"
-1912: volume15 = BodyVolume(doc)
-1913: stepName = "model.Rounds.Add"
-1914: array11 = TypedArray("Edge", New Object() {edge13})
-1915: array12 = TypedArray("Double", New Object() {0.003})
-1916: round14 = model.Rounds.Add(1, array11, array12)
-1917: stepName = "helpers.CheckFeature"
-1918: CheckFeature(doc, round14, volume15, "change", "model.Rounds.Add", False)
+1880: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1881: stepName = "profile3.Relations2d.AddFix"
+1882: profile3.Relations2d.AddFix(line4)
+1883: stepName = "profile3.Relations2d.AddFix"
+1884: profile3.Relations2d.AddFix(line6)
+1885: stepName = "profile3.Dimensions.Constraint"
+1886: profile3.Dimensions.Constraint = False
+1887: stepName = "profile3.Dimensions.AddLength"
+1888: dimension8 = profile3.Dimensions.AddLength(line4)
+1889: stepName = "profile3.Dimensions.AddLength"
+1890: dimension9 = profile3.Dimensions.AddLength(line5)
+1891: stepName = "profile3.End"
+1892: validation10 = profile3.[End](12)
+1893: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1894: stepName = "profile3.Visible"
+1895: profile3.Visible = False
+1896: stepName = "helpers.BodyVolume"
+1897: volume11 = BodyVolume(doc)
+1898: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+1899: array10 = TypedArray("Profile", New Object() {profile3})
+1900: model = doc.Models.AddFiniteExtrudedProtrusion(1, array10, PlaneSide(plane1, 2, 2), 0.01)
+1901: stepName = "helpers.CheckFeature"
+1902: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+1903: stepName = "model.ExtrudedProtrusions.Item"
+1904: feature12 = model.ExtrudedProtrusions.Item(1)
+1905: stepName = "helpers.EdgeAt"
+1906: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
+1907: stepName = "helpers.BodyVolume"
+1908: volume15 = BodyVolume(doc)
+1909: stepName = "model.Rounds.Add"
+1910: array11 = TypedArray("Edge", New Object() {edge13})
+1911: array12 = TypedArray("Double", New Object() {0.003})
+1912: round14 = model.Rounds.Add(1, array11, array12)
+1913: stepName = "helpers.CheckFeature"
+1914: CheckFeature(doc, round14, volume15, "change", "model.Rounds.Add", False)
             Case "P04c"
-1920: stepName = "helpers.BasePlane"
-1921: plane1 = BasePlane(doc, "XY")
-1922: stepName = "doc.ProfileSets.Add"
-1923: ps2 = doc.ProfileSets.Add()
-1924: stepName = "ps2.Profiles.Add"
-1925: profile3 = ps2.Profiles.Add(plane1)
+1916: stepName = "helpers.BasePlane"
+1917: plane1 = BasePlane(doc, "XY")
+1918: stepName = "doc.ProfileSets.Add"
+1919: ps2 = doc.ProfileSets.Add()
+1920: stepName = "ps2.Profiles.Add"
+1921: profile3 = ps2.Profiles.Add(plane1)
+1922: stepName = "profile3.Lines2d.AddBy2Points"
+1923: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1924: stepName = "profile3.Lines2d.AddBy2Points"
+1925: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1926: stepName = "profile3.Lines2d.AddBy2Points"
-1927: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1927: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1928: stepName = "profile3.Lines2d.AddBy2Points"
-1929: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1930: stepName = "profile3.Lines2d.AddBy2Points"
-1931: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1932: stepName = "profile3.Lines2d.AddBy2Points"
-1933: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1929: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1930: stepName = "profile3.Relations2d.AddKeypoint"
+1931: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1932: stepName = "profile3.Relations2d.AddKeypoint"
+1933: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1934: stepName = "profile3.Relations2d.AddKeypoint"
-1935: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1935: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1936: stepName = "profile3.Relations2d.AddKeypoint"
-1937: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1938: stepName = "profile3.Relations2d.AddKeypoint"
-1939: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1940: stepName = "profile3.Relations2d.AddKeypoint"
-1941: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-1942: stepName = "profile3.Relations2d.AddFix"
-1943: profile3.Relations2d.AddFix(line4)
-1944: stepName = "profile3.Relations2d.AddFix"
-1945: profile3.Relations2d.AddFix(line6)
-1946: stepName = "profile3.Dimensions.Constraint"
-1947: profile3.Dimensions.Constraint = False
-1948: stepName = "profile3.Dimensions.AddLength"
-1949: dimension8 = profile3.Dimensions.AddLength(line4)
-1950: stepName = "profile3.Dimensions.AddLength"
-1951: dimension9 = profile3.Dimensions.AddLength(line5)
-1952: stepName = "profile3.End"
-1953: validation10 = profile3.[End](12)
-1954: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-1955: stepName = "profile3.Visible"
-1956: profile3.Visible = False
-1957: stepName = "helpers.BodyVolume"
-1958: volume11 = BodyVolume(doc)
-1959: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-1960: array13 = TypedArray("Profile", New Object() {profile3})
-1961: model = doc.Models.AddFiniteExtrudedProtrusion(1, array13, PlaneSide(plane1, 2, 2), 0.01)
-1962: stepName = "helpers.CheckFeature"
-1963: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-1964: stepName = "model.ExtrudedProtrusions.Item"
-1965: feature12 = model.ExtrudedProtrusions.Item(1)
-1966: stepName = "helpers.EdgeAt"
-1967: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
-1968: stepName = "helpers.EdgeAt"
-1969: edge14 = EdgeAt(model, -0.01, 0.015, 0.005, 2)
-1970: stepName = "helpers.BodyVolume"
-1971: volume16 = BodyVolume(doc)
-1972: stepName = "model.Rounds.Add"
-1973: array14 = TypedArray("Edge", New Object() {edge13, edge14})
-1974: array15 = TypedArray("Double", New Object() {0.002, 0.002})
-1975: round15 = model.Rounds.Add(2, array14, array15)
-1976: stepName = "helpers.CheckFeature"
-1977: CheckFeature(doc, round15, volume16, "change", "model.Rounds.Add", False)
+1937: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1938: stepName = "profile3.Relations2d.AddFix"
+1939: profile3.Relations2d.AddFix(line4)
+1940: stepName = "profile3.Relations2d.AddFix"
+1941: profile3.Relations2d.AddFix(line6)
+1942: stepName = "profile3.Dimensions.Constraint"
+1943: profile3.Dimensions.Constraint = False
+1944: stepName = "profile3.Dimensions.AddLength"
+1945: dimension8 = profile3.Dimensions.AddLength(line4)
+1946: stepName = "profile3.Dimensions.AddLength"
+1947: dimension9 = profile3.Dimensions.AddLength(line5)
+1948: stepName = "profile3.End"
+1949: validation10 = profile3.[End](12)
+1950: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+1951: stepName = "profile3.Visible"
+1952: profile3.Visible = False
+1953: stepName = "helpers.BodyVolume"
+1954: volume11 = BodyVolume(doc)
+1955: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+1956: array13 = TypedArray("Profile", New Object() {profile3})
+1957: model = doc.Models.AddFiniteExtrudedProtrusion(1, array13, PlaneSide(plane1, 2, 2), 0.01)
+1958: stepName = "helpers.CheckFeature"
+1959: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+1960: stepName = "model.ExtrudedProtrusions.Item"
+1961: feature12 = model.ExtrudedProtrusions.Item(1)
+1962: stepName = "helpers.EdgeAt"
+1963: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
+1964: stepName = "helpers.EdgeAt"
+1965: edge14 = EdgeAt(model, -0.01, 0.015, 0.005, 2)
+1966: stepName = "helpers.BodyVolume"
+1967: volume16 = BodyVolume(doc)
+1968: stepName = "model.Rounds.Add"
+1969: array14 = TypedArray("Edge", New Object() {edge13, edge14})
+1970: array15 = TypedArray("Double", New Object() {0.002, 0.002})
+1971: round15 = model.Rounds.Add(2, array14, array15)
+1972: stepName = "helpers.CheckFeature"
+1973: CheckFeature(doc, round15, volume16, "change", "model.Rounds.Add", False)
             Case "P04d"
-1979: stepName = "helpers.BasePlane"
-1980: plane1 = BasePlane(doc, "XY")
-1981: stepName = "doc.ProfileSets.Add"
-1982: ps2 = doc.ProfileSets.Add()
-1983: stepName = "ps2.Profiles.Add"
-1984: profile3 = ps2.Profiles.Add(plane1)
+1975: stepName = "helpers.BasePlane"
+1976: plane1 = BasePlane(doc, "XY")
+1977: stepName = "doc.ProfileSets.Add"
+1978: ps2 = doc.ProfileSets.Add()
+1979: stepName = "ps2.Profiles.Add"
+1980: profile3 = ps2.Profiles.Add(plane1)
+1981: stepName = "profile3.Lines2d.AddBy2Points"
+1982: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1983: stepName = "profile3.Lines2d.AddBy2Points"
+1984: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 1985: stepName = "profile3.Lines2d.AddBy2Points"
-1986: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+1986: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 1987: stepName = "profile3.Lines2d.AddBy2Points"
-1988: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-1989: stepName = "profile3.Lines2d.AddBy2Points"
-1990: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-1991: stepName = "profile3.Lines2d.AddBy2Points"
-1992: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1988: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+1989: stepName = "profile3.Relations2d.AddKeypoint"
+1990: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1991: stepName = "profile3.Relations2d.AddKeypoint"
+1992: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 1993: stepName = "profile3.Relations2d.AddKeypoint"
-1994: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+1994: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 1995: stepName = "profile3.Relations2d.AddKeypoint"
-1996: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-1997: stepName = "profile3.Relations2d.AddKeypoint"
-1998: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-1999: stepName = "profile3.Relations2d.AddKeypoint"
-2000: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2001: stepName = "profile3.Relations2d.AddFix"
-2002: profile3.Relations2d.AddFix(line4)
-2003: stepName = "profile3.Relations2d.AddFix"
-2004: profile3.Relations2d.AddFix(line6)
-2005: stepName = "profile3.Dimensions.Constraint"
-2006: profile3.Dimensions.Constraint = False
-2007: stepName = "profile3.Dimensions.AddLength"
-2008: dimension8 = profile3.Dimensions.AddLength(line4)
-2009: stepName = "profile3.Dimensions.AddLength"
-2010: dimension9 = profile3.Dimensions.AddLength(line5)
-2011: stepName = "profile3.End"
-2012: validation10 = profile3.[End](12)
-2013: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2014: stepName = "profile3.Visible"
-2015: profile3.Visible = False
-2016: stepName = "helpers.BodyVolume"
-2017: volume11 = BodyVolume(doc)
-2018: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2019: array16 = TypedArray("Profile", New Object() {profile3})
-2020: model = doc.Models.AddFiniteExtrudedProtrusion(1, array16, PlaneSide(plane1, 2, 2), 0.01)
-2021: stepName = "helpers.CheckFeature"
-2022: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2023: stepName = "model.ExtrudedProtrusions.Item"
-2024: feature12 = model.ExtrudedProtrusions.Item(1)
-2025: stepName = "helpers.EdgeAt"
-2026: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
-2027: stepName = "helpers.VertexAt"
-2028: vertex14 = VertexAt(edge13, 0.01, 0.015, 0.0)
-2029: stepName = "helpers.VertexAt"
-2030: vertex15 = VertexAt(edge13, 0.01, 0.015, 0.01)
-2031: stepName = "helpers.BodyVolume"
-2032: volume17 = BodyVolume(doc)
-2033: stepName = "model.Rounds.AddVariable"
-2034: array17 = TypedArray("Edge", New Object() {edge13})
-2035: array18 = TypedArray("Vertex", New Object() {vertex14, vertex15})
-2036: array19 = TypedArray("Double", New Object() {0.001, 0.003})
-2037: round16 = model.Rounds.AddVariable(1, array17, 2, array18, array19)
-2038: stepName = "helpers.CheckFeature"
-2039: CheckFeature(doc, round16, volume17, "change", "model.Rounds.AddVariable", False)
+1996: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+1997: stepName = "profile3.Relations2d.AddFix"
+1998: profile3.Relations2d.AddFix(line4)
+1999: stepName = "profile3.Relations2d.AddFix"
+2000: profile3.Relations2d.AddFix(line6)
+2001: stepName = "profile3.Dimensions.Constraint"
+2002: profile3.Dimensions.Constraint = False
+2003: stepName = "profile3.Dimensions.AddLength"
+2004: dimension8 = profile3.Dimensions.AddLength(line4)
+2005: stepName = "profile3.Dimensions.AddLength"
+2006: dimension9 = profile3.Dimensions.AddLength(line5)
+2007: stepName = "profile3.End"
+2008: validation10 = profile3.[End](12)
+2009: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2010: stepName = "profile3.Visible"
+2011: profile3.Visible = False
+2012: stepName = "helpers.BodyVolume"
+2013: volume11 = BodyVolume(doc)
+2014: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2015: array16 = TypedArray("Profile", New Object() {profile3})
+2016: model = doc.Models.AddFiniteExtrudedProtrusion(1, array16, PlaneSide(plane1, 2, 2), 0.01)
+2017: stepName = "helpers.CheckFeature"
+2018: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2019: stepName = "model.ExtrudedProtrusions.Item"
+2020: feature12 = model.ExtrudedProtrusions.Item(1)
+2021: stepName = "helpers.EdgeAt"
+2022: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
+2023: stepName = "helpers.VertexAt"
+2024: vertex14 = VertexAt(edge13, 0.01, 0.015, 0.0)
+2025: stepName = "helpers.VertexAt"
+2026: vertex15 = VertexAt(edge13, 0.01, 0.015, 0.01)
+2027: stepName = "helpers.BodyVolume"
+2028: volume17 = BodyVolume(doc)
+2029: stepName = "model.Rounds.AddVariable"
+2030: array17 = TypedArray("Edge", New Object() {edge13})
+2031: array18 = TypedArray("Vertex", New Object() {vertex14, vertex15})
+2032: array19 = TypedArray("Double", New Object() {0.001, 0.003})
+2033: round16 = model.Rounds.AddVariable(1, array17, 2, array18, array19)
+2034: stepName = "helpers.CheckFeature"
+2035: CheckFeature(doc, round16, volume17, "change", "model.Rounds.AddVariable", False)
             Case "P04e"
-2041: stepName = "helpers.BasePlane"
-2042: plane1 = BasePlane(doc, "XY")
-2043: stepName = "doc.ProfileSets.Add"
-2044: ps2 = doc.ProfileSets.Add()
-2045: stepName = "ps2.Profiles.Add"
-2046: profile3 = ps2.Profiles.Add(plane1)
+2037: stepName = "helpers.BasePlane"
+2038: plane1 = BasePlane(doc, "XY")
+2039: stepName = "doc.ProfileSets.Add"
+2040: ps2 = doc.ProfileSets.Add()
+2041: stepName = "ps2.Profiles.Add"
+2042: profile3 = ps2.Profiles.Add(plane1)
+2043: stepName = "profile3.Lines2d.AddBy2Points"
+2044: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2045: stepName = "profile3.Lines2d.AddBy2Points"
+2046: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2047: stepName = "profile3.Lines2d.AddBy2Points"
-2048: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2048: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2049: stepName = "profile3.Lines2d.AddBy2Points"
-2050: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2051: stepName = "profile3.Lines2d.AddBy2Points"
-2052: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2053: stepName = "profile3.Lines2d.AddBy2Points"
-2054: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2050: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2051: stepName = "profile3.Relations2d.AddKeypoint"
+2052: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2053: stepName = "profile3.Relations2d.AddKeypoint"
+2054: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2055: stepName = "profile3.Relations2d.AddKeypoint"
-2056: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2056: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2057: stepName = "profile3.Relations2d.AddKeypoint"
-2058: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2059: stepName = "profile3.Relations2d.AddKeypoint"
-2060: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2061: stepName = "profile3.Relations2d.AddKeypoint"
-2062: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2063: stepName = "profile3.Relations2d.AddFix"
-2064: profile3.Relations2d.AddFix(line4)
-2065: stepName = "profile3.Relations2d.AddFix"
-2066: profile3.Relations2d.AddFix(line6)
-2067: stepName = "profile3.Dimensions.Constraint"
-2068: profile3.Dimensions.Constraint = False
-2069: stepName = "profile3.Dimensions.AddLength"
-2070: dimension8 = profile3.Dimensions.AddLength(line4)
-2071: stepName = "profile3.Dimensions.AddLength"
-2072: dimension9 = profile3.Dimensions.AddLength(line5)
-2073: stepName = "profile3.End"
-2074: validation10 = profile3.[End](12)
-2075: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2076: stepName = "profile3.Visible"
-2077: profile3.Visible = False
-2078: stepName = "helpers.BodyVolume"
-2079: volume11 = BodyVolume(doc)
-2080: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2081: array20 = TypedArray("Profile", New Object() {profile3})
-2082: model = doc.Models.AddFiniteExtrudedProtrusion(1, array20, PlaneSide(plane1, 2, 2), 0.01)
-2083: stepName = "helpers.CheckFeature"
-2084: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2085: stepName = "model.ExtrudedProtrusions.Item"
-2086: feature12 = model.ExtrudedProtrusions.Item(1)
-2087: stepName = "helpers.EdgeAt"
-2088: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
-2089: stepName = "helpers.VertexAt"
-2090: vertex14 = VertexAt(edge13, 0.01, 0.015, 0.0)
-2091: stepName = "helpers.VertexAt"
-2092: vertex15 = VertexAt(edge13, 0.01, 0.015, 0.01)
-2093: stepName = "helpers.BodyVolume"
-2094: volume17 = BodyVolume(doc)
-2095: stepName = "model.Rounds.AddVariable"
-2096: array21 = TypedArray("Edge", New Object() {edge13})
-2097: array22 = TypedArray("Vertex", New Object() {vertex14, vertex15})
-2098: array23 = TypedArray("Double", New Object() {0.003, 0.001})
-2099: round16 = model.Rounds.AddVariable(1, array21, 2, array22, array23)
-2100: stepName = "helpers.CheckFeature"
-2101: CheckFeature(doc, round16, volume17, "change", "model.Rounds.AddVariable", False)
+2058: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2059: stepName = "profile3.Relations2d.AddFix"
+2060: profile3.Relations2d.AddFix(line4)
+2061: stepName = "profile3.Relations2d.AddFix"
+2062: profile3.Relations2d.AddFix(line6)
+2063: stepName = "profile3.Dimensions.Constraint"
+2064: profile3.Dimensions.Constraint = False
+2065: stepName = "profile3.Dimensions.AddLength"
+2066: dimension8 = profile3.Dimensions.AddLength(line4)
+2067: stepName = "profile3.Dimensions.AddLength"
+2068: dimension9 = profile3.Dimensions.AddLength(line5)
+2069: stepName = "profile3.End"
+2070: validation10 = profile3.[End](12)
+2071: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2072: stepName = "profile3.Visible"
+2073: profile3.Visible = False
+2074: stepName = "helpers.BodyVolume"
+2075: volume11 = BodyVolume(doc)
+2076: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2077: array20 = TypedArray("Profile", New Object() {profile3})
+2078: model = doc.Models.AddFiniteExtrudedProtrusion(1, array20, PlaneSide(plane1, 2, 2), 0.01)
+2079: stepName = "helpers.CheckFeature"
+2080: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2081: stepName = "model.ExtrudedProtrusions.Item"
+2082: feature12 = model.ExtrudedProtrusions.Item(1)
+2083: stepName = "helpers.EdgeAt"
+2084: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
+2085: stepName = "helpers.VertexAt"
+2086: vertex14 = VertexAt(edge13, 0.01, 0.015, 0.0)
+2087: stepName = "helpers.VertexAt"
+2088: vertex15 = VertexAt(edge13, 0.01, 0.015, 0.01)
+2089: stepName = "helpers.BodyVolume"
+2090: volume17 = BodyVolume(doc)
+2091: stepName = "model.Rounds.AddVariable"
+2092: array21 = TypedArray("Edge", New Object() {edge13})
+2093: array22 = TypedArray("Vertex", New Object() {vertex14, vertex15})
+2094: array23 = TypedArray("Double", New Object() {0.003, 0.001})
+2095: round16 = model.Rounds.AddVariable(1, array21, 2, array22, array23)
+2096: stepName = "helpers.CheckFeature"
+2097: CheckFeature(doc, round16, volume17, "change", "model.Rounds.AddVariable", False)
             Case "P05a"
-2103: stepName = "helpers.BasePlane"
-2104: plane1 = BasePlane(doc, "XY")
-2105: stepName = "doc.ProfileSets.Add"
-2106: ps2 = doc.ProfileSets.Add()
-2107: stepName = "ps2.Profiles.Add"
-2108: profile3 = ps2.Profiles.Add(plane1)
+2099: stepName = "helpers.BasePlane"
+2100: plane1 = BasePlane(doc, "XY")
+2101: stepName = "doc.ProfileSets.Add"
+2102: ps2 = doc.ProfileSets.Add()
+2103: stepName = "ps2.Profiles.Add"
+2104: profile3 = ps2.Profiles.Add(plane1)
+2105: stepName = "profile3.Lines2d.AddBy2Points"
+2106: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2107: stepName = "profile3.Lines2d.AddBy2Points"
+2108: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2109: stepName = "profile3.Lines2d.AddBy2Points"
-2110: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2110: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2111: stepName = "profile3.Lines2d.AddBy2Points"
-2112: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2113: stepName = "profile3.Lines2d.AddBy2Points"
-2114: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2115: stepName = "profile3.Lines2d.AddBy2Points"
-2116: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2112: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2113: stepName = "profile3.Relations2d.AddKeypoint"
+2114: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2115: stepName = "profile3.Relations2d.AddKeypoint"
+2116: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2117: stepName = "profile3.Relations2d.AddKeypoint"
-2118: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2118: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2119: stepName = "profile3.Relations2d.AddKeypoint"
-2120: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2121: stepName = "profile3.Relations2d.AddKeypoint"
-2122: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2123: stepName = "profile3.Relations2d.AddKeypoint"
-2124: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2125: stepName = "profile3.Relations2d.AddFix"
-2126: profile3.Relations2d.AddFix(line4)
-2127: stepName = "profile3.Relations2d.AddFix"
-2128: profile3.Relations2d.AddFix(line6)
-2129: stepName = "profile3.Dimensions.Constraint"
-2130: profile3.Dimensions.Constraint = False
-2131: stepName = "profile3.Dimensions.AddLength"
-2132: dimension8 = profile3.Dimensions.AddLength(line4)
-2133: stepName = "profile3.Dimensions.AddLength"
-2134: dimension9 = profile3.Dimensions.AddLength(line5)
-2135: stepName = "profile3.End"
-2136: validation10 = profile3.[End](12)
-2137: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2138: stepName = "profile3.Visible"
-2139: profile3.Visible = False
-2140: stepName = "helpers.BodyVolume"
-2141: volume11 = BodyVolume(doc)
-2142: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2143: array24 = TypedArray("Profile", New Object() {profile3})
-2144: model = doc.Models.AddFiniteExtrudedProtrusion(1, array24, PlaneSide(plane1, 2, 2), 0.01)
-2145: stepName = "helpers.CheckFeature"
-2146: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2147: stepName = "model.ExtrudedProtrusions.Item"
-2148: feature12 = model.ExtrudedProtrusions.Item(1)
-2149: stepName = "helpers.EdgeAt"
-2150: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
-2151: stepName = "helpers.BodyVolume"
-2152: volume15 = BodyVolume(doc)
-2153: stepName = "model.Chamfers.AddEqualSetback"
-2154: array25 = TypedArray("Edge", New Object() {edge13})
-2155: chamfer14 = model.Chamfers.AddEqualSetback(1, array25, 0.001)
-2156: stepName = "helpers.CheckFeature"
-2157: CheckFeature(doc, chamfer14, volume15, "change", "model.Chamfers.AddEqualSetback", False)
+2120: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2121: stepName = "profile3.Relations2d.AddFix"
+2122: profile3.Relations2d.AddFix(line4)
+2123: stepName = "profile3.Relations2d.AddFix"
+2124: profile3.Relations2d.AddFix(line6)
+2125: stepName = "profile3.Dimensions.Constraint"
+2126: profile3.Dimensions.Constraint = False
+2127: stepName = "profile3.Dimensions.AddLength"
+2128: dimension8 = profile3.Dimensions.AddLength(line4)
+2129: stepName = "profile3.Dimensions.AddLength"
+2130: dimension9 = profile3.Dimensions.AddLength(line5)
+2131: stepName = "profile3.End"
+2132: validation10 = profile3.[End](12)
+2133: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2134: stepName = "profile3.Visible"
+2135: profile3.Visible = False
+2136: stepName = "helpers.BodyVolume"
+2137: volume11 = BodyVolume(doc)
+2138: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2139: array24 = TypedArray("Profile", New Object() {profile3})
+2140: model = doc.Models.AddFiniteExtrudedProtrusion(1, array24, PlaneSide(plane1, 2, 2), 0.01)
+2141: stepName = "helpers.CheckFeature"
+2142: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2143: stepName = "model.ExtrudedProtrusions.Item"
+2144: feature12 = model.ExtrudedProtrusions.Item(1)
+2145: stepName = "helpers.EdgeAt"
+2146: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
+2147: stepName = "helpers.BodyVolume"
+2148: volume15 = BodyVolume(doc)
+2149: stepName = "model.Chamfers.AddEqualSetback"
+2150: array25 = TypedArray("Edge", New Object() {edge13})
+2151: chamfer14 = model.Chamfers.AddEqualSetback(1, array25, 0.001)
+2152: stepName = "helpers.CheckFeature"
+2153: CheckFeature(doc, chamfer14, volume15, "change", "model.Chamfers.AddEqualSetback", False)
             Case "P05b"
-2159: stepName = "helpers.BasePlane"
-2160: plane1 = BasePlane(doc, "XY")
-2161: stepName = "doc.ProfileSets.Add"
-2162: ps2 = doc.ProfileSets.Add()
-2163: stepName = "ps2.Profiles.Add"
-2164: profile3 = ps2.Profiles.Add(plane1)
+2155: stepName = "helpers.BasePlane"
+2156: plane1 = BasePlane(doc, "XY")
+2157: stepName = "doc.ProfileSets.Add"
+2158: ps2 = doc.ProfileSets.Add()
+2159: stepName = "ps2.Profiles.Add"
+2160: profile3 = ps2.Profiles.Add(plane1)
+2161: stepName = "profile3.Lines2d.AddBy2Points"
+2162: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2163: stepName = "profile3.Lines2d.AddBy2Points"
+2164: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2165: stepName = "profile3.Lines2d.AddBy2Points"
-2166: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2166: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2167: stepName = "profile3.Lines2d.AddBy2Points"
-2168: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2169: stepName = "profile3.Lines2d.AddBy2Points"
-2170: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2171: stepName = "profile3.Lines2d.AddBy2Points"
-2172: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2168: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2169: stepName = "profile3.Relations2d.AddKeypoint"
+2170: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2171: stepName = "profile3.Relations2d.AddKeypoint"
+2172: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2173: stepName = "profile3.Relations2d.AddKeypoint"
-2174: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2174: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2175: stepName = "profile3.Relations2d.AddKeypoint"
-2176: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2177: stepName = "profile3.Relations2d.AddKeypoint"
-2178: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2179: stepName = "profile3.Relations2d.AddKeypoint"
-2180: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2181: stepName = "profile3.Relations2d.AddFix"
-2182: profile3.Relations2d.AddFix(line4)
-2183: stepName = "profile3.Relations2d.AddFix"
-2184: profile3.Relations2d.AddFix(line6)
-2185: stepName = "profile3.Dimensions.Constraint"
-2186: profile3.Dimensions.Constraint = False
-2187: stepName = "profile3.Dimensions.AddLength"
-2188: dimension8 = profile3.Dimensions.AddLength(line4)
-2189: stepName = "profile3.Dimensions.AddLength"
-2190: dimension9 = profile3.Dimensions.AddLength(line5)
-2191: stepName = "profile3.End"
-2192: validation10 = profile3.[End](12)
-2193: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2194: stepName = "profile3.Visible"
-2195: profile3.Visible = False
-2196: stepName = "helpers.BodyVolume"
-2197: volume11 = BodyVolume(doc)
-2198: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2199: array26 = TypedArray("Profile", New Object() {profile3})
-2200: model = doc.Models.AddFiniteExtrudedProtrusion(1, array26, PlaneSide(plane1, 2, 2), 0.01)
-2201: stepName = "helpers.CheckFeature"
-2202: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2203: stepName = "model.ExtrudedProtrusions.Item"
-2204: feature12 = model.ExtrudedProtrusions.Item(1)
-2205: stepName = "helpers.EdgeAt"
-2206: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
-2207: stepName = "helpers.BodyVolume"
-2208: volume15 = BodyVolume(doc)
-2209: stepName = "model.Chamfers.AddEqualSetback"
-2210: array27 = TypedArray("Edge", New Object() {edge13})
-2211: chamfer14 = model.Chamfers.AddEqualSetback(1, array27, 0.0015)
-2212: stepName = "helpers.CheckFeature"
-2213: CheckFeature(doc, chamfer14, volume15, "change", "model.Chamfers.AddEqualSetback", False)
+2176: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2177: stepName = "profile3.Relations2d.AddFix"
+2178: profile3.Relations2d.AddFix(line4)
+2179: stepName = "profile3.Relations2d.AddFix"
+2180: profile3.Relations2d.AddFix(line6)
+2181: stepName = "profile3.Dimensions.Constraint"
+2182: profile3.Dimensions.Constraint = False
+2183: stepName = "profile3.Dimensions.AddLength"
+2184: dimension8 = profile3.Dimensions.AddLength(line4)
+2185: stepName = "profile3.Dimensions.AddLength"
+2186: dimension9 = profile3.Dimensions.AddLength(line5)
+2187: stepName = "profile3.End"
+2188: validation10 = profile3.[End](12)
+2189: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2190: stepName = "profile3.Visible"
+2191: profile3.Visible = False
+2192: stepName = "helpers.BodyVolume"
+2193: volume11 = BodyVolume(doc)
+2194: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2195: array26 = TypedArray("Profile", New Object() {profile3})
+2196: model = doc.Models.AddFiniteExtrudedProtrusion(1, array26, PlaneSide(plane1, 2, 2), 0.01)
+2197: stepName = "helpers.CheckFeature"
+2198: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2199: stepName = "model.ExtrudedProtrusions.Item"
+2200: feature12 = model.ExtrudedProtrusions.Item(1)
+2201: stepName = "helpers.EdgeAt"
+2202: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
+2203: stepName = "helpers.BodyVolume"
+2204: volume15 = BodyVolume(doc)
+2205: stepName = "model.Chamfers.AddEqualSetback"
+2206: array27 = TypedArray("Edge", New Object() {edge13})
+2207: chamfer14 = model.Chamfers.AddEqualSetback(1, array27, 0.0015)
+2208: stepName = "helpers.CheckFeature"
+2209: CheckFeature(doc, chamfer14, volume15, "change", "model.Chamfers.AddEqualSetback", False)
             Case "P05c"
-2215: stepName = "helpers.BasePlane"
-2216: plane1 = BasePlane(doc, "XY")
-2217: stepName = "doc.ProfileSets.Add"
-2218: ps2 = doc.ProfileSets.Add()
-2219: stepName = "ps2.Profiles.Add"
-2220: profile3 = ps2.Profiles.Add(plane1)
+2211: stepName = "helpers.BasePlane"
+2212: plane1 = BasePlane(doc, "XY")
+2213: stepName = "doc.ProfileSets.Add"
+2214: ps2 = doc.ProfileSets.Add()
+2215: stepName = "ps2.Profiles.Add"
+2216: profile3 = ps2.Profiles.Add(plane1)
+2217: stepName = "profile3.Lines2d.AddBy2Points"
+2218: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2219: stepName = "profile3.Lines2d.AddBy2Points"
+2220: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2221: stepName = "profile3.Lines2d.AddBy2Points"
-2222: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2222: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2223: stepName = "profile3.Lines2d.AddBy2Points"
-2224: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2225: stepName = "profile3.Lines2d.AddBy2Points"
-2226: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2227: stepName = "profile3.Lines2d.AddBy2Points"
-2228: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2224: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2225: stepName = "profile3.Relations2d.AddKeypoint"
+2226: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2227: stepName = "profile3.Relations2d.AddKeypoint"
+2228: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2229: stepName = "profile3.Relations2d.AddKeypoint"
-2230: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2230: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2231: stepName = "profile3.Relations2d.AddKeypoint"
-2232: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2233: stepName = "profile3.Relations2d.AddKeypoint"
-2234: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2235: stepName = "profile3.Relations2d.AddKeypoint"
-2236: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2237: stepName = "profile3.Relations2d.AddFix"
-2238: profile3.Relations2d.AddFix(line4)
-2239: stepName = "profile3.Relations2d.AddFix"
-2240: profile3.Relations2d.AddFix(line6)
-2241: stepName = "profile3.Dimensions.Constraint"
-2242: profile3.Dimensions.Constraint = False
-2243: stepName = "profile3.Dimensions.AddLength"
-2244: dimension8 = profile3.Dimensions.AddLength(line4)
-2245: stepName = "profile3.Dimensions.AddLength"
-2246: dimension9 = profile3.Dimensions.AddLength(line5)
-2247: stepName = "profile3.End"
-2248: validation10 = profile3.[End](12)
-2249: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2250: stepName = "profile3.Visible"
-2251: profile3.Visible = False
-2252: stepName = "helpers.BodyVolume"
-2253: volume11 = BodyVolume(doc)
-2254: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2255: array28 = TypedArray("Profile", New Object() {profile3})
-2256: model = doc.Models.AddFiniteExtrudedProtrusion(1, array28, PlaneSide(plane1, 2, 2), 0.01)
-2257: stepName = "helpers.CheckFeature"
-2258: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2259: stepName = "model.ExtrudedProtrusions.Item"
-2260: feature12 = model.ExtrudedProtrusions.Item(1)
-2261: stepName = "helpers.EdgeAt"
-2262: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
-2263: stepName = "helpers.ChamferFace"
-2264: face14 = ChamferFace(model, edge13, False)
-2265: stepName = "helpers.BodyVolume"
-2266: volume16 = BodyVolume(doc)
-2267: stepName = "model.Chamfers.AddUnequalSetback"
-2268: array29 = TypedArray("Edge", New Object() {edge13})
-2269: chamfer15 = model.Chamfers.AddUnequalSetback(face14, 1, array29, 0.001, 0.002)
-2270: stepName = "helpers.CheckFeature"
-2271: CheckFeature(doc, chamfer15, volume16, "change", "model.Chamfers.AddUnequalSetback", False)
+2232: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2233: stepName = "profile3.Relations2d.AddFix"
+2234: profile3.Relations2d.AddFix(line4)
+2235: stepName = "profile3.Relations2d.AddFix"
+2236: profile3.Relations2d.AddFix(line6)
+2237: stepName = "profile3.Dimensions.Constraint"
+2238: profile3.Dimensions.Constraint = False
+2239: stepName = "profile3.Dimensions.AddLength"
+2240: dimension8 = profile3.Dimensions.AddLength(line4)
+2241: stepName = "profile3.Dimensions.AddLength"
+2242: dimension9 = profile3.Dimensions.AddLength(line5)
+2243: stepName = "profile3.End"
+2244: validation10 = profile3.[End](12)
+2245: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2246: stepName = "profile3.Visible"
+2247: profile3.Visible = False
+2248: stepName = "helpers.BodyVolume"
+2249: volume11 = BodyVolume(doc)
+2250: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2251: array28 = TypedArray("Profile", New Object() {profile3})
+2252: model = doc.Models.AddFiniteExtrudedProtrusion(1, array28, PlaneSide(plane1, 2, 2), 0.01)
+2253: stepName = "helpers.CheckFeature"
+2254: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2255: stepName = "model.ExtrudedProtrusions.Item"
+2256: feature12 = model.ExtrudedProtrusions.Item(1)
+2257: stepName = "helpers.EdgeAt"
+2258: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
+2259: stepName = "helpers.ChamferFace"
+2260: face14 = ChamferFace(model, edge13, False)
+2261: stepName = "helpers.BodyVolume"
+2262: volume16 = BodyVolume(doc)
+2263: stepName = "model.Chamfers.AddUnequalSetback"
+2264: array29 = TypedArray("Edge", New Object() {edge13})
+2265: chamfer15 = model.Chamfers.AddUnequalSetback(face14, 1, array29, 0.001, 0.002)
+2266: stepName = "helpers.CheckFeature"
+2267: CheckFeature(doc, chamfer15, volume16, "change", "model.Chamfers.AddUnequalSetback", False)
             Case "P05d"
-2273: stepName = "helpers.BasePlane"
-2274: plane1 = BasePlane(doc, "XY")
-2275: stepName = "doc.ProfileSets.Add"
-2276: ps2 = doc.ProfileSets.Add()
-2277: stepName = "ps2.Profiles.Add"
-2278: profile3 = ps2.Profiles.Add(plane1)
+2269: stepName = "helpers.BasePlane"
+2270: plane1 = BasePlane(doc, "XY")
+2271: stepName = "doc.ProfileSets.Add"
+2272: ps2 = doc.ProfileSets.Add()
+2273: stepName = "ps2.Profiles.Add"
+2274: profile3 = ps2.Profiles.Add(plane1)
+2275: stepName = "profile3.Lines2d.AddBy2Points"
+2276: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2277: stepName = "profile3.Lines2d.AddBy2Points"
+2278: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2279: stepName = "profile3.Lines2d.AddBy2Points"
-2280: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2280: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2281: stepName = "profile3.Lines2d.AddBy2Points"
-2282: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2283: stepName = "profile3.Lines2d.AddBy2Points"
-2284: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2285: stepName = "profile3.Lines2d.AddBy2Points"
-2286: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2282: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2283: stepName = "profile3.Relations2d.AddKeypoint"
+2284: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2285: stepName = "profile3.Relations2d.AddKeypoint"
+2286: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2287: stepName = "profile3.Relations2d.AddKeypoint"
-2288: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2288: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2289: stepName = "profile3.Relations2d.AddKeypoint"
-2290: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2291: stepName = "profile3.Relations2d.AddKeypoint"
-2292: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2293: stepName = "profile3.Relations2d.AddKeypoint"
-2294: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2295: stepName = "profile3.Relations2d.AddFix"
-2296: profile3.Relations2d.AddFix(line4)
-2297: stepName = "profile3.Relations2d.AddFix"
-2298: profile3.Relations2d.AddFix(line6)
-2299: stepName = "profile3.Dimensions.Constraint"
-2300: profile3.Dimensions.Constraint = False
-2301: stepName = "profile3.Dimensions.AddLength"
-2302: dimension8 = profile3.Dimensions.AddLength(line4)
-2303: stepName = "profile3.Dimensions.AddLength"
-2304: dimension9 = profile3.Dimensions.AddLength(line5)
-2305: stepName = "profile3.End"
-2306: validation10 = profile3.[End](12)
-2307: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2308: stepName = "profile3.Visible"
-2309: profile3.Visible = False
-2310: stepName = "helpers.BodyVolume"
-2311: volume11 = BodyVolume(doc)
-2312: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2313: array30 = TypedArray("Profile", New Object() {profile3})
-2314: model = doc.Models.AddFiniteExtrudedProtrusion(1, array30, PlaneSide(plane1, 2, 2), 0.01)
-2315: stepName = "helpers.CheckFeature"
-2316: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2317: stepName = "model.ExtrudedProtrusions.Item"
-2318: feature12 = model.ExtrudedProtrusions.Item(1)
-2319: stepName = "helpers.EdgeAt"
-2320: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
-2321: stepName = "helpers.ChamferFace"
-2322: face14 = ChamferFace(model, edge13, True)
-2323: stepName = "helpers.BodyVolume"
-2324: volume16 = BodyVolume(doc)
-2325: stepName = "model.Chamfers.AddUnequalSetback"
-2326: array31 = TypedArray("Edge", New Object() {edge13})
-2327: chamfer15 = model.Chamfers.AddUnequalSetback(face14, 1, array31, 0.001, 0.002)
-2328: stepName = "helpers.CheckFeature"
-2329: CheckFeature(doc, chamfer15, volume16, "change", "model.Chamfers.AddUnequalSetback", False)
+2290: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2291: stepName = "profile3.Relations2d.AddFix"
+2292: profile3.Relations2d.AddFix(line4)
+2293: stepName = "profile3.Relations2d.AddFix"
+2294: profile3.Relations2d.AddFix(line6)
+2295: stepName = "profile3.Dimensions.Constraint"
+2296: profile3.Dimensions.Constraint = False
+2297: stepName = "profile3.Dimensions.AddLength"
+2298: dimension8 = profile3.Dimensions.AddLength(line4)
+2299: stepName = "profile3.Dimensions.AddLength"
+2300: dimension9 = profile3.Dimensions.AddLength(line5)
+2301: stepName = "profile3.End"
+2302: validation10 = profile3.[End](12)
+2303: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2304: stepName = "profile3.Visible"
+2305: profile3.Visible = False
+2306: stepName = "helpers.BodyVolume"
+2307: volume11 = BodyVolume(doc)
+2308: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2309: array30 = TypedArray("Profile", New Object() {profile3})
+2310: model = doc.Models.AddFiniteExtrudedProtrusion(1, array30, PlaneSide(plane1, 2, 2), 0.01)
+2311: stepName = "helpers.CheckFeature"
+2312: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2313: stepName = "model.ExtrudedProtrusions.Item"
+2314: feature12 = model.ExtrudedProtrusions.Item(1)
+2315: stepName = "helpers.EdgeAt"
+2316: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
+2317: stepName = "helpers.ChamferFace"
+2318: face14 = ChamferFace(model, edge13, True)
+2319: stepName = "helpers.BodyVolume"
+2320: volume16 = BodyVolume(doc)
+2321: stepName = "model.Chamfers.AddUnequalSetback"
+2322: array31 = TypedArray("Edge", New Object() {edge13})
+2323: chamfer15 = model.Chamfers.AddUnequalSetback(face14, 1, array31, 0.001, 0.002)
+2324: stepName = "helpers.CheckFeature"
+2325: CheckFeature(doc, chamfer15, volume16, "change", "model.Chamfers.AddUnequalSetback", False)
             Case "P05e"
-2331: stepName = "helpers.BasePlane"
-2332: plane1 = BasePlane(doc, "XY")
-2333: stepName = "doc.ProfileSets.Add"
-2334: ps2 = doc.ProfileSets.Add()
-2335: stepName = "ps2.Profiles.Add"
-2336: profile3 = ps2.Profiles.Add(plane1)
+2327: stepName = "helpers.BasePlane"
+2328: plane1 = BasePlane(doc, "XY")
+2329: stepName = "doc.ProfileSets.Add"
+2330: ps2 = doc.ProfileSets.Add()
+2331: stepName = "ps2.Profiles.Add"
+2332: profile3 = ps2.Profiles.Add(plane1)
+2333: stepName = "profile3.Lines2d.AddBy2Points"
+2334: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2335: stepName = "profile3.Lines2d.AddBy2Points"
+2336: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2337: stepName = "profile3.Lines2d.AddBy2Points"
-2338: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2338: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2339: stepName = "profile3.Lines2d.AddBy2Points"
-2340: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2341: stepName = "profile3.Lines2d.AddBy2Points"
-2342: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2343: stepName = "profile3.Lines2d.AddBy2Points"
-2344: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2340: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2341: stepName = "profile3.Relations2d.AddKeypoint"
+2342: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2343: stepName = "profile3.Relations2d.AddKeypoint"
+2344: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2345: stepName = "profile3.Relations2d.AddKeypoint"
-2346: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2346: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2347: stepName = "profile3.Relations2d.AddKeypoint"
-2348: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2349: stepName = "profile3.Relations2d.AddKeypoint"
-2350: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2351: stepName = "profile3.Relations2d.AddKeypoint"
-2352: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2353: stepName = "profile3.Relations2d.AddFix"
-2354: profile3.Relations2d.AddFix(line4)
-2355: stepName = "profile3.Relations2d.AddFix"
-2356: profile3.Relations2d.AddFix(line6)
-2357: stepName = "profile3.Dimensions.Constraint"
-2358: profile3.Dimensions.Constraint = False
-2359: stepName = "profile3.Dimensions.AddLength"
-2360: dimension8 = profile3.Dimensions.AddLength(line4)
-2361: stepName = "profile3.Dimensions.AddLength"
-2362: dimension9 = profile3.Dimensions.AddLength(line5)
-2363: stepName = "profile3.End"
-2364: validation10 = profile3.[End](12)
-2365: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2366: stepName = "profile3.Visible"
-2367: profile3.Visible = False
-2368: stepName = "helpers.BodyVolume"
-2369: volume11 = BodyVolume(doc)
-2370: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2371: array32 = TypedArray("Profile", New Object() {profile3})
-2372: model = doc.Models.AddFiniteExtrudedProtrusion(1, array32, PlaneSide(plane1, 2, 2), 0.01)
-2373: stepName = "helpers.CheckFeature"
-2374: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2375: stepName = "model.ExtrudedProtrusions.Item"
-2376: feature12 = model.ExtrudedProtrusions.Item(1)
-2377: stepName = "helpers.EdgeAt"
-2378: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
-2379: stepName = "helpers.FaceAt"
-2380: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
-2381: stepName = "helpers.BodyVolume"
-2382: volume16 = BodyVolume(doc)
-2383: stepName = "model.Chamfers.AddSetbackAngle"
-2384: array33 = TypedArray("Edge", New Object() {edge13})
-2385: chamfer15 = model.Chamfers.AddSetbackAngle(face14, 1, array33, 0.002, 0.5235987755982988)
-2386: stepName = "helpers.CheckFeature"
-2387: CheckFeature(doc, chamfer15, volume16, "change", "model.Chamfers.AddSetbackAngle", False)
+2348: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2349: stepName = "profile3.Relations2d.AddFix"
+2350: profile3.Relations2d.AddFix(line4)
+2351: stepName = "profile3.Relations2d.AddFix"
+2352: profile3.Relations2d.AddFix(line6)
+2353: stepName = "profile3.Dimensions.Constraint"
+2354: profile3.Dimensions.Constraint = False
+2355: stepName = "profile3.Dimensions.AddLength"
+2356: dimension8 = profile3.Dimensions.AddLength(line4)
+2357: stepName = "profile3.Dimensions.AddLength"
+2358: dimension9 = profile3.Dimensions.AddLength(line5)
+2359: stepName = "profile3.End"
+2360: validation10 = profile3.[End](12)
+2361: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2362: stepName = "profile3.Visible"
+2363: profile3.Visible = False
+2364: stepName = "helpers.BodyVolume"
+2365: volume11 = BodyVolume(doc)
+2366: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2367: array32 = TypedArray("Profile", New Object() {profile3})
+2368: model = doc.Models.AddFiniteExtrudedProtrusion(1, array32, PlaneSide(plane1, 2, 2), 0.01)
+2369: stepName = "helpers.CheckFeature"
+2370: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2371: stepName = "model.ExtrudedProtrusions.Item"
+2372: feature12 = model.ExtrudedProtrusions.Item(1)
+2373: stepName = "helpers.EdgeAt"
+2374: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
+2375: stepName = "helpers.FaceAt"
+2376: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
+2377: stepName = "helpers.BodyVolume"
+2378: volume16 = BodyVolume(doc)
+2379: stepName = "model.Chamfers.AddSetbackAngle"
+2380: array33 = TypedArray("Edge", New Object() {edge13})
+2381: chamfer15 = model.Chamfers.AddSetbackAngle(face14, 1, array33, 0.002, 0.5235987755982988)
+2382: stepName = "helpers.CheckFeature"
+2383: CheckFeature(doc, chamfer15, volume16, "change", "model.Chamfers.AddSetbackAngle", False)
             Case "P05f"
-2389: stepName = "helpers.BasePlane"
-2390: plane1 = BasePlane(doc, "XY")
-2391: stepName = "doc.ProfileSets.Add"
-2392: ps2 = doc.ProfileSets.Add()
-2393: stepName = "ps2.Profiles.Add"
-2394: profile3 = ps2.Profiles.Add(plane1)
+2385: stepName = "helpers.BasePlane"
+2386: plane1 = BasePlane(doc, "XY")
+2387: stepName = "doc.ProfileSets.Add"
+2388: ps2 = doc.ProfileSets.Add()
+2389: stepName = "ps2.Profiles.Add"
+2390: profile3 = ps2.Profiles.Add(plane1)
+2391: stepName = "profile3.Lines2d.AddBy2Points"
+2392: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2393: stepName = "profile3.Lines2d.AddBy2Points"
+2394: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2395: stepName = "profile3.Lines2d.AddBy2Points"
-2396: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2396: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2397: stepName = "profile3.Lines2d.AddBy2Points"
-2398: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2399: stepName = "profile3.Lines2d.AddBy2Points"
-2400: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2401: stepName = "profile3.Lines2d.AddBy2Points"
-2402: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2398: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2399: stepName = "profile3.Relations2d.AddKeypoint"
+2400: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2401: stepName = "profile3.Relations2d.AddKeypoint"
+2402: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2403: stepName = "profile3.Relations2d.AddKeypoint"
-2404: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2404: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2405: stepName = "profile3.Relations2d.AddKeypoint"
-2406: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2407: stepName = "profile3.Relations2d.AddKeypoint"
-2408: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2409: stepName = "profile3.Relations2d.AddKeypoint"
-2410: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2411: stepName = "profile3.Relations2d.AddFix"
-2412: profile3.Relations2d.AddFix(line4)
-2413: stepName = "profile3.Relations2d.AddFix"
-2414: profile3.Relations2d.AddFix(line6)
-2415: stepName = "profile3.Dimensions.Constraint"
-2416: profile3.Dimensions.Constraint = False
-2417: stepName = "profile3.Dimensions.AddLength"
-2418: dimension8 = profile3.Dimensions.AddLength(line4)
-2419: stepName = "profile3.Dimensions.AddLength"
-2420: dimension9 = profile3.Dimensions.AddLength(line5)
-2421: stepName = "profile3.End"
-2422: validation10 = profile3.[End](12)
-2423: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2424: stepName = "profile3.Visible"
-2425: profile3.Visible = False
-2426: stepName = "helpers.BodyVolume"
-2427: volume11 = BodyVolume(doc)
-2428: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2429: array34 = TypedArray("Profile", New Object() {profile3})
-2430: model = doc.Models.AddFiniteExtrudedProtrusion(1, array34, PlaneSide(plane1, 2, 2), 0.01)
-2431: stepName = "helpers.CheckFeature"
-2432: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2433: stepName = "model.ExtrudedProtrusions.Item"
-2434: feature12 = model.ExtrudedProtrusions.Item(1)
-2435: stepName = "helpers.EdgeAt"
-2436: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
-2437: stepName = "helpers.FaceAt"
-2438: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
-2439: stepName = "helpers.OtherFace"
-2440: face15 = OtherFace(model, edge13, face14)
-2441: stepName = "helpers.BodyVolume"
-2442: volume17 = BodyVolume(doc)
-2443: stepName = "model.Chamfers.AddSetbackAngle"
-2444: array35 = TypedArray("Edge", New Object() {edge13})
-2445: chamfer16 = model.Chamfers.AddSetbackAngle(face15, 1, array35, 0.002, 0.5235987755982988)
-2446: stepName = "helpers.CheckFeature"
-2447: CheckFeature(doc, chamfer16, volume17, "change", "model.Chamfers.AddSetbackAngle", False)
+2406: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2407: stepName = "profile3.Relations2d.AddFix"
+2408: profile3.Relations2d.AddFix(line4)
+2409: stepName = "profile3.Relations2d.AddFix"
+2410: profile3.Relations2d.AddFix(line6)
+2411: stepName = "profile3.Dimensions.Constraint"
+2412: profile3.Dimensions.Constraint = False
+2413: stepName = "profile3.Dimensions.AddLength"
+2414: dimension8 = profile3.Dimensions.AddLength(line4)
+2415: stepName = "profile3.Dimensions.AddLength"
+2416: dimension9 = profile3.Dimensions.AddLength(line5)
+2417: stepName = "profile3.End"
+2418: validation10 = profile3.[End](12)
+2419: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2420: stepName = "profile3.Visible"
+2421: profile3.Visible = False
+2422: stepName = "helpers.BodyVolume"
+2423: volume11 = BodyVolume(doc)
+2424: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2425: array34 = TypedArray("Profile", New Object() {profile3})
+2426: model = doc.Models.AddFiniteExtrudedProtrusion(1, array34, PlaneSide(plane1, 2, 2), 0.01)
+2427: stepName = "helpers.CheckFeature"
+2428: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2429: stepName = "model.ExtrudedProtrusions.Item"
+2430: feature12 = model.ExtrudedProtrusions.Item(1)
+2431: stepName = "helpers.EdgeAt"
+2432: edge13 = EdgeAt(model, 0.0, 0.015, 0.01, 0)
+2433: stepName = "helpers.FaceAt"
+2434: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
+2435: stepName = "helpers.OtherFace"
+2436: face15 = OtherFace(model, edge13, face14)
+2437: stepName = "helpers.BodyVolume"
+2438: volume17 = BodyVolume(doc)
+2439: stepName = "model.Chamfers.AddSetbackAngle"
+2440: array35 = TypedArray("Edge", New Object() {edge13})
+2441: chamfer16 = model.Chamfers.AddSetbackAngle(face15, 1, array35, 0.002, 0.5235987755982988)
+2442: stepName = "helpers.CheckFeature"
+2443: CheckFeature(doc, chamfer16, volume17, "change", "model.Chamfers.AddSetbackAngle", False)
             Case "P06a"
-2449: stepName = "helpers.BasePlane"
-2450: plane1 = BasePlane(doc, "XY")
-2451: stepName = "doc.ProfileSets.Add"
-2452: ps2 = doc.ProfileSets.Add()
-2453: stepName = "ps2.Profiles.Add"
-2454: profile3 = ps2.Profiles.Add(plane1)
+2445: stepName = "helpers.BasePlane"
+2446: plane1 = BasePlane(doc, "XY")
+2447: stepName = "doc.ProfileSets.Add"
+2448: ps2 = doc.ProfileSets.Add()
+2449: stepName = "ps2.Profiles.Add"
+2450: profile3 = ps2.Profiles.Add(plane1)
+2451: stepName = "profile3.Lines2d.AddBy2Points"
+2452: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2453: stepName = "profile3.Lines2d.AddBy2Points"
+2454: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2455: stepName = "profile3.Lines2d.AddBy2Points"
-2456: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2456: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2457: stepName = "profile3.Lines2d.AddBy2Points"
-2458: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2459: stepName = "profile3.Lines2d.AddBy2Points"
-2460: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2461: stepName = "profile3.Lines2d.AddBy2Points"
-2462: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2458: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2459: stepName = "profile3.Relations2d.AddKeypoint"
+2460: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2461: stepName = "profile3.Relations2d.AddKeypoint"
+2462: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2463: stepName = "profile3.Relations2d.AddKeypoint"
-2464: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2464: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2465: stepName = "profile3.Relations2d.AddKeypoint"
-2466: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2467: stepName = "profile3.Relations2d.AddKeypoint"
-2468: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2469: stepName = "profile3.Relations2d.AddKeypoint"
-2470: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2471: stepName = "profile3.Relations2d.AddFix"
-2472: profile3.Relations2d.AddFix(line4)
-2473: stepName = "profile3.Relations2d.AddFix"
-2474: profile3.Relations2d.AddFix(line6)
-2475: stepName = "profile3.Dimensions.Constraint"
-2476: profile3.Dimensions.Constraint = False
-2477: stepName = "profile3.Dimensions.AddLength"
-2478: dimension8 = profile3.Dimensions.AddLength(line4)
-2479: stepName = "profile3.Dimensions.AddLength"
-2480: dimension9 = profile3.Dimensions.AddLength(line5)
-2481: stepName = "profile3.End"
-2482: validation10 = profile3.[End](12)
-2483: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2484: stepName = "profile3.Visible"
-2485: profile3.Visible = False
-2486: stepName = "helpers.BodyVolume"
-2487: volume11 = BodyVolume(doc)
-2488: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2489: array36 = TypedArray("Profile", New Object() {profile3})
-2490: model = doc.Models.AddFiniteExtrudedProtrusion(1, array36, PlaneSide(plane1, 2, 2), 0.01)
-2491: stepName = "helpers.CheckFeature"
-2492: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2493: stepName = "model.ExtrudedProtrusions.Item"
-2494: feature12 = model.ExtrudedProtrusions.Item(1)
-2495: stepName = "helpers.FaceAt"
-2496: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
-2497: stepName = "helpers.BodyVolume"
-2498: volume15 = BodyVolume(doc)
-2499: stepName = "model.Thinwalls.Add"
-2500: array37 = TypedArray("Face", New Object() {face14})
-2501: thinwall13 = model.Thinwalls.Add(ApiConstant("FeaturePropertyConstants", "igInside"), 0.0015, array37)
-2502: stepName = "helpers.CheckFeature"
-2503: CheckFeature(doc, thinwall13, volume15, "change", "model.Thinwalls.Add", False)
+2466: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2467: stepName = "profile3.Relations2d.AddFix"
+2468: profile3.Relations2d.AddFix(line4)
+2469: stepName = "profile3.Relations2d.AddFix"
+2470: profile3.Relations2d.AddFix(line6)
+2471: stepName = "profile3.Dimensions.Constraint"
+2472: profile3.Dimensions.Constraint = False
+2473: stepName = "profile3.Dimensions.AddLength"
+2474: dimension8 = profile3.Dimensions.AddLength(line4)
+2475: stepName = "profile3.Dimensions.AddLength"
+2476: dimension9 = profile3.Dimensions.AddLength(line5)
+2477: stepName = "profile3.End"
+2478: validation10 = profile3.[End](12)
+2479: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2480: stepName = "profile3.Visible"
+2481: profile3.Visible = False
+2482: stepName = "helpers.BodyVolume"
+2483: volume11 = BodyVolume(doc)
+2484: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2485: array36 = TypedArray("Profile", New Object() {profile3})
+2486: model = doc.Models.AddFiniteExtrudedProtrusion(1, array36, PlaneSide(plane1, 2, 2), 0.01)
+2487: stepName = "helpers.CheckFeature"
+2488: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2489: stepName = "model.ExtrudedProtrusions.Item"
+2490: feature12 = model.ExtrudedProtrusions.Item(1)
+2491: stepName = "helpers.FaceAt"
+2492: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
+2493: stepName = "helpers.BodyVolume"
+2494: volume15 = BodyVolume(doc)
+2495: stepName = "model.Thinwalls.Add"
+2496: array37 = TypedArray("Face", New Object() {face14})
+2497: thinwall13 = model.Thinwalls.Add(ApiConstant("FeaturePropertyConstants", "igInside"), 0.0015, array37)
+2498: stepName = "helpers.CheckFeature"
+2499: CheckFeature(doc, thinwall13, volume15, "change", "model.Thinwalls.Add", False)
             Case "P06b"
-2505: stepName = "helpers.BasePlane"
-2506: plane1 = BasePlane(doc, "XY")
-2507: stepName = "doc.ProfileSets.Add"
-2508: ps2 = doc.ProfileSets.Add()
-2509: stepName = "ps2.Profiles.Add"
-2510: profile3 = ps2.Profiles.Add(plane1)
+2501: stepName = "helpers.BasePlane"
+2502: plane1 = BasePlane(doc, "XY")
+2503: stepName = "doc.ProfileSets.Add"
+2504: ps2 = doc.ProfileSets.Add()
+2505: stepName = "ps2.Profiles.Add"
+2506: profile3 = ps2.Profiles.Add(plane1)
+2507: stepName = "profile3.Lines2d.AddBy2Points"
+2508: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2509: stepName = "profile3.Lines2d.AddBy2Points"
+2510: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2511: stepName = "profile3.Lines2d.AddBy2Points"
-2512: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2512: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2513: stepName = "profile3.Lines2d.AddBy2Points"
-2514: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2515: stepName = "profile3.Lines2d.AddBy2Points"
-2516: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2517: stepName = "profile3.Lines2d.AddBy2Points"
-2518: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2514: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2515: stepName = "profile3.Relations2d.AddKeypoint"
+2516: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2517: stepName = "profile3.Relations2d.AddKeypoint"
+2518: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2519: stepName = "profile3.Relations2d.AddKeypoint"
-2520: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2520: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2521: stepName = "profile3.Relations2d.AddKeypoint"
-2522: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2523: stepName = "profile3.Relations2d.AddKeypoint"
-2524: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2525: stepName = "profile3.Relations2d.AddKeypoint"
-2526: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2527: stepName = "profile3.Relations2d.AddFix"
-2528: profile3.Relations2d.AddFix(line4)
-2529: stepName = "profile3.Relations2d.AddFix"
-2530: profile3.Relations2d.AddFix(line6)
-2531: stepName = "profile3.Dimensions.Constraint"
-2532: profile3.Dimensions.Constraint = False
-2533: stepName = "profile3.Dimensions.AddLength"
-2534: dimension8 = profile3.Dimensions.AddLength(line4)
-2535: stepName = "profile3.Dimensions.AddLength"
-2536: dimension9 = profile3.Dimensions.AddLength(line5)
-2537: stepName = "profile3.End"
-2538: validation10 = profile3.[End](12)
-2539: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2540: stepName = "profile3.Visible"
-2541: profile3.Visible = False
-2542: stepName = "helpers.BodyVolume"
-2543: volume11 = BodyVolume(doc)
-2544: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2545: array38 = TypedArray("Profile", New Object() {profile3})
-2546: model = doc.Models.AddFiniteExtrudedProtrusion(1, array38, PlaneSide(plane1, 2, 2), 0.01)
-2547: stepName = "helpers.CheckFeature"
-2548: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2549: stepName = "model.ExtrudedProtrusions.Item"
-2550: feature12 = model.ExtrudedProtrusions.Item(1)
-2551: stepName = "helpers.FaceAt"
-2552: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
-2553: stepName = "helpers.BodyVolume"
-2554: volume15 = BodyVolume(doc)
-2555: stepName = "model.Thinwalls.Add"
-2556: array39 = TypedArray("Face", New Object() {face14})
-2557: thinwall13 = model.Thinwalls.Add(ApiConstant("FeaturePropertyConstants", "igInside"), 0.002, array39)
-2558: stepName = "helpers.CheckFeature"
-2559: CheckFeature(doc, thinwall13, volume15, "change", "model.Thinwalls.Add", False)
+2522: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2523: stepName = "profile3.Relations2d.AddFix"
+2524: profile3.Relations2d.AddFix(line4)
+2525: stepName = "profile3.Relations2d.AddFix"
+2526: profile3.Relations2d.AddFix(line6)
+2527: stepName = "profile3.Dimensions.Constraint"
+2528: profile3.Dimensions.Constraint = False
+2529: stepName = "profile3.Dimensions.AddLength"
+2530: dimension8 = profile3.Dimensions.AddLength(line4)
+2531: stepName = "profile3.Dimensions.AddLength"
+2532: dimension9 = profile3.Dimensions.AddLength(line5)
+2533: stepName = "profile3.End"
+2534: validation10 = profile3.[End](12)
+2535: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2536: stepName = "profile3.Visible"
+2537: profile3.Visible = False
+2538: stepName = "helpers.BodyVolume"
+2539: volume11 = BodyVolume(doc)
+2540: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2541: array38 = TypedArray("Profile", New Object() {profile3})
+2542: model = doc.Models.AddFiniteExtrudedProtrusion(1, array38, PlaneSide(plane1, 2, 2), 0.01)
+2543: stepName = "helpers.CheckFeature"
+2544: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2545: stepName = "model.ExtrudedProtrusions.Item"
+2546: feature12 = model.ExtrudedProtrusions.Item(1)
+2547: stepName = "helpers.FaceAt"
+2548: face14 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
+2549: stepName = "helpers.BodyVolume"
+2550: volume15 = BodyVolume(doc)
+2551: stepName = "model.Thinwalls.Add"
+2552: array39 = TypedArray("Face", New Object() {face14})
+2553: thinwall13 = model.Thinwalls.Add(ApiConstant("FeaturePropertyConstants", "igInside"), 0.002, array39)
+2554: stepName = "helpers.CheckFeature"
+2555: CheckFeature(doc, thinwall13, volume15, "change", "model.Thinwalls.Add", False)
             Case "P07a"
-2561: stepName = "helpers.BasePlane"
-2562: plane1 = BasePlane(doc, "XY")
-2563: stepName = "doc.ProfileSets.Add"
-2564: ps2 = doc.ProfileSets.Add()
-2565: stepName = "ps2.Profiles.Add"
-2566: profile3 = ps2.Profiles.Add(plane1)
+2557: stepName = "helpers.BasePlane"
+2558: plane1 = BasePlane(doc, "XY")
+2559: stepName = "doc.ProfileSets.Add"
+2560: ps2 = doc.ProfileSets.Add()
+2561: stepName = "ps2.Profiles.Add"
+2562: profile3 = ps2.Profiles.Add(plane1)
+2563: stepName = "profile3.Lines2d.AddBy2Points"
+2564: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
+2565: stepName = "profile3.Lines2d.AddBy2Points"
+2566: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1))
 2567: stepName = "profile3.Lines2d.AddBy2Points"
-2568: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
+2568: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
 2569: stepName = "profile3.Lines2d.AddBy2Points"
-2570: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1))
-2571: stepName = "profile3.Lines2d.AddBy2Points"
-2572: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
-2573: stepName = "profile3.Lines2d.AddBy2Points"
-2574: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+2570: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+2571: stepName = "profile3.Relations2d.AddKeypoint"
+2572: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2573: stepName = "profile3.Relations2d.AddKeypoint"
+2574: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2575: stepName = "profile3.Relations2d.AddKeypoint"
-2576: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2576: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2577: stepName = "profile3.Relations2d.AddKeypoint"
-2578: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2579: stepName = "profile3.Relations2d.AddKeypoint"
-2580: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2581: stepName = "profile3.Relations2d.AddKeypoint"
-2582: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2583: stepName = "profile3.Relations2d.AddFix"
-2584: profile3.Relations2d.AddFix(line4)
-2585: stepName = "profile3.Relations2d.AddFix"
-2586: profile3.Relations2d.AddFix(line6)
-2587: stepName = "profile3.Dimensions.Constraint"
-2588: profile3.Dimensions.Constraint = False
-2589: stepName = "profile3.Dimensions.AddLength"
-2590: dimension8 = profile3.Dimensions.AddLength(line4)
-2591: stepName = "profile3.Dimensions.AddLength"
-2592: dimension9 = profile3.Dimensions.AddLength(line5)
-2593: stepName = "profile3.End"
-2594: validation10 = profile3.[End](12)
-2595: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2596: stepName = "profile3.Visible"
-2597: profile3.Visible = False
-2598: stepName = "helpers.BodyVolume"
-2599: volume11 = BodyVolume(doc)
-2600: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2601: array40 = TypedArray("Profile", New Object() {profile3})
-2602: model = doc.Models.AddFiniteExtrudedProtrusion(1, array40, PlaneSide(plane1, 2, 2), 0.005)
-2603: stepName = "helpers.CheckFeature"
-2604: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2605: stepName = "model.ExtrudedProtrusions.Item"
-2606: feature12 = model.ExtrudedProtrusions.Item(1)
-2607: stepName = "helpers.FaceAt"
-2608: face13 = FaceAt(model, 0.005, 0.005, 0.005, 0, 0, 1)
-2609: stepName = "doc.RefPlanes.AddParallelByDistance"
-2610: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-2611: stepName = "doc.ProfileSets.Add"
-2612: ps15 = doc.ProfileSets.Add()
-2613: stepName = "ps15.Profiles.Add"
-2614: profile16 = ps15.Profiles.Add(plane14)
-2615: stepName = "profile16.Holes2d.Add"
-2616: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.005, 0.005, 0.005, 0), Coordinate(profile16, 0.005, 0.005, 0.005, 1))
-2617: stepName = "profile16.End"
-2618: validation18 = profile16.[End](1)
-2619: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-2620: stepName = "profile16.Visible"
-2621: profile16.Visible = False
-2622: stepName = "doc.HoleDataCollection.Add"
-2623: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.004, 0.0, 0.0, 0.0, 0.0, 0)
-2624: stepName = "helpers.BodyVolume"
-2625: volume21 = BodyVolume(doc)
-2626: stepName = "model.Holes.AddThroughAll"
-2627: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
-2628: stepName = "helpers.CheckFeature"
-2629: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
-2630: stepName = "helpers.BasePlane"
-2631: plane22 = BasePlane(doc, "XY")
-2632: stepName = "helpers.BodyVolume"
-2633: volume24 = BodyVolume(doc)
-2634: stepName = "model.Patterns.AddByRectangular"
-2635: array41 = TypedArray("Hole", New Object() {hole20})
-2636: pattern23 = model.Patterns.AddByRectangular(1, array41, plane22, 3, 2, 0.01, 0.01, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
-2637: stepName = "helpers.CheckFeature"
-2638: CheckFeature(doc, pattern23, volume24, "change", "model.Patterns.AddByRectangular", False)
+2578: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2579: stepName = "profile3.Relations2d.AddFix"
+2580: profile3.Relations2d.AddFix(line4)
+2581: stepName = "profile3.Relations2d.AddFix"
+2582: profile3.Relations2d.AddFix(line6)
+2583: stepName = "profile3.Dimensions.Constraint"
+2584: profile3.Dimensions.Constraint = False
+2585: stepName = "profile3.Dimensions.AddLength"
+2586: dimension8 = profile3.Dimensions.AddLength(line4)
+2587: stepName = "profile3.Dimensions.AddLength"
+2588: dimension9 = profile3.Dimensions.AddLength(line5)
+2589: stepName = "profile3.End"
+2590: validation10 = profile3.[End](12)
+2591: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2592: stepName = "profile3.Visible"
+2593: profile3.Visible = False
+2594: stepName = "helpers.BodyVolume"
+2595: volume11 = BodyVolume(doc)
+2596: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2597: array40 = TypedArray("Profile", New Object() {profile3})
+2598: model = doc.Models.AddFiniteExtrudedProtrusion(1, array40, PlaneSide(plane1, 2, 2), 0.005)
+2599: stepName = "helpers.CheckFeature"
+2600: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2601: stepName = "model.ExtrudedProtrusions.Item"
+2602: feature12 = model.ExtrudedProtrusions.Item(1)
+2603: stepName = "helpers.FaceAt"
+2604: face13 = FaceAt(model, 0.005, 0.005, 0.005, 0, 0, 1)
+2605: stepName = "doc.RefPlanes.AddParallelByDistance"
+2606: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+2607: stepName = "doc.ProfileSets.Add"
+2608: ps15 = doc.ProfileSets.Add()
+2609: stepName = "ps15.Profiles.Add"
+2610: profile16 = ps15.Profiles.Add(plane14)
+2611: stepName = "profile16.Holes2d.Add"
+2612: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.005, 0.005, 0.005, 0), Coordinate(profile16, 0.005, 0.005, 0.005, 1))
+2613: stepName = "profile16.End"
+2614: validation18 = profile16.[End](1)
+2615: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+2616: stepName = "profile16.Visible"
+2617: profile16.Visible = False
+2618: stepName = "doc.HoleDataCollection.Add"
+2619: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.004, 0.0, 0.0, 0.0, 0.0, 0)
+2620: stepName = "helpers.BodyVolume"
+2621: volume21 = BodyVolume(doc)
+2622: stepName = "model.Holes.AddThroughAll"
+2623: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
+2624: stepName = "helpers.CheckFeature"
+2625: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
+2626: stepName = "helpers.BasePlane"
+2627: plane22 = BasePlane(doc, "XY")
+2628: stepName = "helpers.BodyVolume"
+2629: volume24 = BodyVolume(doc)
+2630: stepName = "model.Patterns.AddByRectangular"
+2631: array41 = TypedArray("Hole", New Object() {hole20})
+2632: pattern23 = model.Patterns.AddByRectangular(1, array41, plane22, 3, 2, 0.01, 0.01, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
+2633: stepName = "helpers.CheckFeature"
+2634: CheckFeature(doc, pattern23, volume24, "change", "model.Patterns.AddByRectangular", False)
             Case "P07b"
-2640: stepName = "helpers.BasePlane"
-2641: plane1 = BasePlane(doc, "XY")
-2642: stepName = "doc.ProfileSets.Add"
-2643: ps2 = doc.ProfileSets.Add()
-2644: stepName = "ps2.Profiles.Add"
-2645: profile3 = ps2.Profiles.Add(plane1)
+2636: stepName = "helpers.BasePlane"
+2637: plane1 = BasePlane(doc, "XY")
+2638: stepName = "doc.ProfileSets.Add"
+2639: ps2 = doc.ProfileSets.Add()
+2640: stepName = "ps2.Profiles.Add"
+2641: profile3 = ps2.Profiles.Add(plane1)
+2642: stepName = "profile3.Lines2d.AddBy2Points"
+2643: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
+2644: stepName = "profile3.Lines2d.AddBy2Points"
+2645: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1))
 2646: stepName = "profile3.Lines2d.AddBy2Points"
-2647: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
+2647: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
 2648: stepName = "profile3.Lines2d.AddBy2Points"
-2649: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1))
-2650: stepName = "profile3.Lines2d.AddBy2Points"
-2651: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.04, 0.0, 0), Coordinate(profile3, 0.06, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
-2652: stepName = "profile3.Lines2d.AddBy2Points"
-2653: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+2649: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+2650: stepName = "profile3.Relations2d.AddKeypoint"
+2651: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2652: stepName = "profile3.Relations2d.AddKeypoint"
+2653: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2654: stepName = "profile3.Relations2d.AddKeypoint"
-2655: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2655: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2656: stepName = "profile3.Relations2d.AddKeypoint"
-2657: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2658: stepName = "profile3.Relations2d.AddKeypoint"
-2659: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2660: stepName = "profile3.Relations2d.AddKeypoint"
-2661: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2662: stepName = "profile3.Relations2d.AddFix"
-2663: profile3.Relations2d.AddFix(line4)
-2664: stepName = "profile3.Relations2d.AddFix"
-2665: profile3.Relations2d.AddFix(line6)
-2666: stepName = "profile3.Dimensions.Constraint"
-2667: profile3.Dimensions.Constraint = False
-2668: stepName = "profile3.Dimensions.AddLength"
-2669: dimension8 = profile3.Dimensions.AddLength(line4)
-2670: stepName = "profile3.Dimensions.AddLength"
-2671: dimension9 = profile3.Dimensions.AddLength(line5)
-2672: stepName = "profile3.End"
-2673: validation10 = profile3.[End](12)
-2674: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2675: stepName = "profile3.Visible"
-2676: profile3.Visible = False
-2677: stepName = "helpers.BodyVolume"
-2678: volume11 = BodyVolume(doc)
-2679: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2680: array42 = TypedArray("Profile", New Object() {profile3})
-2681: model = doc.Models.AddFiniteExtrudedProtrusion(1, array42, PlaneSide(plane1, 2, 2), 0.005)
-2682: stepName = "helpers.CheckFeature"
-2683: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2684: stepName = "model.ExtrudedProtrusions.Item"
-2685: feature12 = model.ExtrudedProtrusions.Item(1)
-2686: stepName = "helpers.FaceAt"
-2687: face13 = FaceAt(model, 0.005, 0.005, 0.005, 0, 0, 1)
-2688: stepName = "doc.RefPlanes.AddParallelByDistance"
-2689: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-2690: stepName = "doc.ProfileSets.Add"
-2691: ps15 = doc.ProfileSets.Add()
-2692: stepName = "ps15.Profiles.Add"
-2693: profile16 = ps15.Profiles.Add(plane14)
-2694: stepName = "profile16.Holes2d.Add"
-2695: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.005, 0.005, 0.005, 0), Coordinate(profile16, 0.005, 0.005, 0.005, 1))
-2696: stepName = "profile16.End"
-2697: validation18 = profile16.[End](1)
-2698: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-2699: stepName = "profile16.Visible"
-2700: profile16.Visible = False
-2701: stepName = "doc.HoleDataCollection.Add"
-2702: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.004, 0.0, 0.0, 0.0, 0.0, 0)
-2703: stepName = "helpers.BodyVolume"
-2704: volume21 = BodyVolume(doc)
-2705: stepName = "model.Holes.AddThroughAll"
-2706: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
-2707: stepName = "helpers.CheckFeature"
-2708: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
-2709: stepName = "helpers.BasePlane"
-2710: plane22 = BasePlane(doc, "XY")
-2711: stepName = "helpers.BodyVolume"
-2712: volume24 = BodyVolume(doc)
-2713: stepName = "model.Patterns.AddByRectangular"
-2714: array43 = TypedArray("Hole", New Object() {hole20})
-2715: pattern23 = model.Patterns.AddByRectangular(1, array43, plane22, 4, 2, 0.01, 0.01, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
-2716: stepName = "helpers.CheckFeature"
-2717: CheckFeature(doc, pattern23, volume24, "change", "model.Patterns.AddByRectangular", False)
+2657: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2658: stepName = "profile3.Relations2d.AddFix"
+2659: profile3.Relations2d.AddFix(line4)
+2660: stepName = "profile3.Relations2d.AddFix"
+2661: profile3.Relations2d.AddFix(line6)
+2662: stepName = "profile3.Dimensions.Constraint"
+2663: profile3.Dimensions.Constraint = False
+2664: stepName = "profile3.Dimensions.AddLength"
+2665: dimension8 = profile3.Dimensions.AddLength(line4)
+2666: stepName = "profile3.Dimensions.AddLength"
+2667: dimension9 = profile3.Dimensions.AddLength(line5)
+2668: stepName = "profile3.End"
+2669: validation10 = profile3.[End](12)
+2670: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2671: stepName = "profile3.Visible"
+2672: profile3.Visible = False
+2673: stepName = "helpers.BodyVolume"
+2674: volume11 = BodyVolume(doc)
+2675: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2676: array42 = TypedArray("Profile", New Object() {profile3})
+2677: model = doc.Models.AddFiniteExtrudedProtrusion(1, array42, PlaneSide(plane1, 2, 2), 0.005)
+2678: stepName = "helpers.CheckFeature"
+2679: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2680: stepName = "model.ExtrudedProtrusions.Item"
+2681: feature12 = model.ExtrudedProtrusions.Item(1)
+2682: stepName = "helpers.FaceAt"
+2683: face13 = FaceAt(model, 0.005, 0.005, 0.005, 0, 0, 1)
+2684: stepName = "doc.RefPlanes.AddParallelByDistance"
+2685: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+2686: stepName = "doc.ProfileSets.Add"
+2687: ps15 = doc.ProfileSets.Add()
+2688: stepName = "ps15.Profiles.Add"
+2689: profile16 = ps15.Profiles.Add(plane14)
+2690: stepName = "profile16.Holes2d.Add"
+2691: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.005, 0.005, 0.005, 0), Coordinate(profile16, 0.005, 0.005, 0.005, 1))
+2692: stepName = "profile16.End"
+2693: validation18 = profile16.[End](1)
+2694: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+2695: stepName = "profile16.Visible"
+2696: profile16.Visible = False
+2697: stepName = "doc.HoleDataCollection.Add"
+2698: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.004, 0.0, 0.0, 0.0, 0.0, 0)
+2699: stepName = "helpers.BodyVolume"
+2700: volume21 = BodyVolume(doc)
+2701: stepName = "model.Holes.AddThroughAll"
+2702: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
+2703: stepName = "helpers.CheckFeature"
+2704: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
+2705: stepName = "helpers.BasePlane"
+2706: plane22 = BasePlane(doc, "XY")
+2707: stepName = "helpers.BodyVolume"
+2708: volume24 = BodyVolume(doc)
+2709: stepName = "model.Patterns.AddByRectangular"
+2710: array43 = TypedArray("Hole", New Object() {hole20})
+2711: pattern23 = model.Patterns.AddByRectangular(1, array43, plane22, 4, 2, 0.01, 0.01, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
+2712: stepName = "helpers.CheckFeature"
+2713: CheckFeature(doc, pattern23, volume24, "change", "model.Patterns.AddByRectangular", False)
             Case "P08a"
-2719: stepName = "helpers.BasePlane"
-2720: plane1 = BasePlane(doc, "XY")
-2721: stepName = "doc.ProfileSets.Add"
-2722: ps2 = doc.ProfileSets.Add()
-2723: stepName = "ps2.Profiles.Add"
-2724: profile3 = ps2.Profiles.Add(plane1)
-2725: stepName = "profile3.Circles2d.AddByCenterRadius"
-2726: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.03)
-2727: stepName = "profile3.Relations2d.AddFix"
-2728: profile3.Relations2d.AddFix(circle4)
-2729: stepName = "profile3.Dimensions.Constraint"
-2730: profile3.Dimensions.Constraint = False
-2731: stepName = "profile3.Dimensions.AddCircularDiameter"
-2732: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-2733: stepName = "profile3.End"
-2734: validation6 = profile3.[End](12)
-2735: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-2736: stepName = "profile3.Visible"
-2737: profile3.Visible = False
-2738: stepName = "helpers.BodyVolume"
-2739: volume7 = BodyVolume(doc)
-2740: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2741: array44 = TypedArray("Profile", New Object() {profile3})
-2742: model = doc.Models.AddFiniteExtrudedProtrusion(1, array44, PlaneSide(plane1, 2, 2), 0.005)
-2743: stepName = "helpers.CheckFeature"
-2744: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2745: stepName = "model.ExtrudedProtrusions.Item"
-2746: feature8 = model.ExtrudedProtrusions.Item(1)
-2747: stepName = "helpers.FaceAt"
-2748: face9 = FaceAt(model, 0.02, 0.0, 0.005, 0, 0, 1)
-2749: stepName = "doc.RefPlanes.AddParallelByDistance"
-2750: plane10 = doc.RefPlanes.AddParallelByDistance(face9, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-2751: stepName = "doc.ProfileSets.Add"
-2752: ps11 = doc.ProfileSets.Add()
-2753: stepName = "ps11.Profiles.Add"
-2754: profile12 = ps11.Profiles.Add(plane10)
-2755: stepName = "profile12.Holes2d.Add"
-2756: point13 = profile12.Holes2d.Add(Coordinate(profile12, 0.02, 0.0, 0.005, 0), Coordinate(profile12, 0.02, 0.0, 0.005, 1))
-2757: stepName = "profile12.End"
-2758: validation14 = profile12.[End](1)
-2759: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-2760: stepName = "profile12.Visible"
-2761: profile12.Visible = False
-2762: stepName = "doc.HoleDataCollection.Add"
-2763: holedata15 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-2764: stepName = "helpers.BodyVolume"
-2765: volume17 = BodyVolume(doc)
-2766: stepName = "model.Holes.AddThroughAll"
-2767: hole16 = model.Holes.AddThroughAll(profile12, 1, holedata15)
-2768: stepName = "helpers.CheckFeature"
-2769: CheckFeature(doc, hole16, volume17, "change", "model.Holes.AddThroughAll", False)
-2770: stepName = "helpers.BasePlane"
-2771: plane18 = BasePlane(doc, "XY")
-2772: stepName = "helpers.BodyVolume"
-2773: volume20 = BodyVolume(doc)
-2774: stepName = "model.Patterns.AddByCircular"
-2775: array45 = TypedArray("Hole", New Object() {hole16})
-2776: array46 = TypedArray("Double", New Object() {0, 0, 0})
-2777: pattern19 = model.Patterns.AddByCircular(1, array45, plane18, 6, 1.0471975511965976, array46, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), ApiConstant("PatternCurveAnchorSideConstants", "sePatternCurveLeftSide"), False)
-2778: stepName = "helpers.CheckFeature"
-2779: CheckFeature(doc, pattern19, volume20, "change", "model.Patterns.AddByCircular", False)
+2715: stepName = "helpers.BasePlane"
+2716: plane1 = BasePlane(doc, "XY")
+2717: stepName = "doc.ProfileSets.Add"
+2718: ps2 = doc.ProfileSets.Add()
+2719: stepName = "ps2.Profiles.Add"
+2720: profile3 = ps2.Profiles.Add(plane1)
+2721: stepName = "profile3.Circles2d.AddByCenterRadius"
+2722: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.03)
+2723: stepName = "profile3.Relations2d.AddFix"
+2724: profile3.Relations2d.AddFix(circle4)
+2725: stepName = "profile3.Dimensions.Constraint"
+2726: profile3.Dimensions.Constraint = False
+2727: stepName = "profile3.Dimensions.AddCircularDiameter"
+2728: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+2729: stepName = "profile3.End"
+2730: validation6 = profile3.[End](12)
+2731: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+2732: stepName = "profile3.Visible"
+2733: profile3.Visible = False
+2734: stepName = "helpers.BodyVolume"
+2735: volume7 = BodyVolume(doc)
+2736: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2737: array44 = TypedArray("Profile", New Object() {profile3})
+2738: model = doc.Models.AddFiniteExtrudedProtrusion(1, array44, PlaneSide(plane1, 2, 2), 0.005)
+2739: stepName = "helpers.CheckFeature"
+2740: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2741: stepName = "model.ExtrudedProtrusions.Item"
+2742: feature8 = model.ExtrudedProtrusions.Item(1)
+2743: stepName = "helpers.FaceAt"
+2744: face9 = FaceAt(model, 0.02, 0.0, 0.005, 0, 0, 1)
+2745: stepName = "doc.RefPlanes.AddParallelByDistance"
+2746: plane10 = doc.RefPlanes.AddParallelByDistance(face9, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+2747: stepName = "doc.ProfileSets.Add"
+2748: ps11 = doc.ProfileSets.Add()
+2749: stepName = "ps11.Profiles.Add"
+2750: profile12 = ps11.Profiles.Add(plane10)
+2751: stepName = "profile12.Holes2d.Add"
+2752: point13 = profile12.Holes2d.Add(Coordinate(profile12, 0.02, 0.0, 0.005, 0), Coordinate(profile12, 0.02, 0.0, 0.005, 1))
+2753: stepName = "profile12.End"
+2754: validation14 = profile12.[End](1)
+2755: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+2756: stepName = "profile12.Visible"
+2757: profile12.Visible = False
+2758: stepName = "doc.HoleDataCollection.Add"
+2759: holedata15 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+2760: stepName = "helpers.BodyVolume"
+2761: volume17 = BodyVolume(doc)
+2762: stepName = "model.Holes.AddThroughAll"
+2763: hole16 = model.Holes.AddThroughAll(profile12, 1, holedata15)
+2764: stepName = "helpers.CheckFeature"
+2765: CheckFeature(doc, hole16, volume17, "change", "model.Holes.AddThroughAll", False)
+2766: stepName = "helpers.BasePlane"
+2767: plane18 = BasePlane(doc, "XY")
+2768: stepName = "helpers.BodyVolume"
+2769: volume20 = BodyVolume(doc)
+2770: stepName = "model.Patterns.AddByCircular"
+2771: array45 = TypedArray("Hole", New Object() {hole16})
+2772: array46 = TypedArray("Double", New Object() {0, 0, 0})
+2773: pattern19 = model.Patterns.AddByCircular(1, array45, plane18, 6, 1.0471975511965976, array46, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), ApiConstant("PatternCurveAnchorSideConstants", "sePatternCurveLeftSide"), False)
+2774: stepName = "helpers.CheckFeature"
+2775: CheckFeature(doc, pattern19, volume20, "change", "model.Patterns.AddByCircular", False)
             Case "P08b"
-2781: stepName = "helpers.BasePlane"
-2782: plane1 = BasePlane(doc, "XY")
-2783: stepName = "doc.ProfileSets.Add"
-2784: ps2 = doc.ProfileSets.Add()
-2785: stepName = "ps2.Profiles.Add"
-2786: profile3 = ps2.Profiles.Add(plane1)
-2787: stepName = "profile3.Circles2d.AddByCenterRadius"
-2788: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.03)
-2789: stepName = "profile3.Relations2d.AddFix"
-2790: profile3.Relations2d.AddFix(circle4)
-2791: stepName = "profile3.Dimensions.Constraint"
-2792: profile3.Dimensions.Constraint = False
-2793: stepName = "profile3.Dimensions.AddCircularDiameter"
-2794: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-2795: stepName = "profile3.End"
-2796: validation6 = profile3.[End](12)
-2797: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-2798: stepName = "profile3.Visible"
-2799: profile3.Visible = False
-2800: stepName = "helpers.BodyVolume"
-2801: volume7 = BodyVolume(doc)
-2802: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2803: array47 = TypedArray("Profile", New Object() {profile3})
-2804: model = doc.Models.AddFiniteExtrudedProtrusion(1, array47, PlaneSide(plane1, 2, 2), 0.005)
-2805: stepName = "helpers.CheckFeature"
-2806: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2807: stepName = "model.ExtrudedProtrusions.Item"
-2808: feature8 = model.ExtrudedProtrusions.Item(1)
-2809: stepName = "helpers.FaceAt"
-2810: face9 = FaceAt(model, 0.02, 0.0, 0.005, 0, 0, 1)
-2811: stepName = "doc.RefPlanes.AddParallelByDistance"
-2812: plane10 = doc.RefPlanes.AddParallelByDistance(face9, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-2813: stepName = "doc.ProfileSets.Add"
-2814: ps11 = doc.ProfileSets.Add()
-2815: stepName = "ps11.Profiles.Add"
-2816: profile12 = ps11.Profiles.Add(plane10)
-2817: stepName = "profile12.Holes2d.Add"
-2818: point13 = profile12.Holes2d.Add(Coordinate(profile12, 0.02, 0.0, 0.005, 0), Coordinate(profile12, 0.02, 0.0, 0.005, 1))
-2819: stepName = "profile12.End"
-2820: validation14 = profile12.[End](1)
-2821: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-2822: stepName = "profile12.Visible"
-2823: profile12.Visible = False
-2824: stepName = "doc.HoleDataCollection.Add"
-2825: holedata15 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-2826: stepName = "helpers.BodyVolume"
-2827: volume17 = BodyVolume(doc)
-2828: stepName = "model.Holes.AddThroughAll"
-2829: hole16 = model.Holes.AddThroughAll(profile12, 1, holedata15)
-2830: stepName = "helpers.CheckFeature"
-2831: CheckFeature(doc, hole16, volume17, "change", "model.Holes.AddThroughAll", False)
-2832: stepName = "helpers.BasePlane"
-2833: plane18 = BasePlane(doc, "XY")
-2834: stepName = "helpers.BodyVolume"
-2835: volume20 = BodyVolume(doc)
-2836: stepName = "model.Patterns.AddByCircular"
-2837: array48 = TypedArray("Hole", New Object() {hole16})
-2838: array49 = TypedArray("Double", New Object() {0, 0, 0})
-2839: pattern19 = model.Patterns.AddByCircular(1, array48, plane18, 8, 0.7853981633974483, array49, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), ApiConstant("PatternCurveAnchorSideConstants", "sePatternCurveLeftSide"), False)
-2840: stepName = "helpers.CheckFeature"
-2841: CheckFeature(doc, pattern19, volume20, "change", "model.Patterns.AddByCircular", False)
+2777: stepName = "helpers.BasePlane"
+2778: plane1 = BasePlane(doc, "XY")
+2779: stepName = "doc.ProfileSets.Add"
+2780: ps2 = doc.ProfileSets.Add()
+2781: stepName = "ps2.Profiles.Add"
+2782: profile3 = ps2.Profiles.Add(plane1)
+2783: stepName = "profile3.Circles2d.AddByCenterRadius"
+2784: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.03)
+2785: stepName = "profile3.Relations2d.AddFix"
+2786: profile3.Relations2d.AddFix(circle4)
+2787: stepName = "profile3.Dimensions.Constraint"
+2788: profile3.Dimensions.Constraint = False
+2789: stepName = "profile3.Dimensions.AddCircularDiameter"
+2790: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+2791: stepName = "profile3.End"
+2792: validation6 = profile3.[End](12)
+2793: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+2794: stepName = "profile3.Visible"
+2795: profile3.Visible = False
+2796: stepName = "helpers.BodyVolume"
+2797: volume7 = BodyVolume(doc)
+2798: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2799: array47 = TypedArray("Profile", New Object() {profile3})
+2800: model = doc.Models.AddFiniteExtrudedProtrusion(1, array47, PlaneSide(plane1, 2, 2), 0.005)
+2801: stepName = "helpers.CheckFeature"
+2802: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2803: stepName = "model.ExtrudedProtrusions.Item"
+2804: feature8 = model.ExtrudedProtrusions.Item(1)
+2805: stepName = "helpers.FaceAt"
+2806: face9 = FaceAt(model, 0.02, 0.0, 0.005, 0, 0, 1)
+2807: stepName = "doc.RefPlanes.AddParallelByDistance"
+2808: plane10 = doc.RefPlanes.AddParallelByDistance(face9, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+2809: stepName = "doc.ProfileSets.Add"
+2810: ps11 = doc.ProfileSets.Add()
+2811: stepName = "ps11.Profiles.Add"
+2812: profile12 = ps11.Profiles.Add(plane10)
+2813: stepName = "profile12.Holes2d.Add"
+2814: point13 = profile12.Holes2d.Add(Coordinate(profile12, 0.02, 0.0, 0.005, 0), Coordinate(profile12, 0.02, 0.0, 0.005, 1))
+2815: stepName = "profile12.End"
+2816: validation14 = profile12.[End](1)
+2817: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+2818: stepName = "profile12.Visible"
+2819: profile12.Visible = False
+2820: stepName = "doc.HoleDataCollection.Add"
+2821: holedata15 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+2822: stepName = "helpers.BodyVolume"
+2823: volume17 = BodyVolume(doc)
+2824: stepName = "model.Holes.AddThroughAll"
+2825: hole16 = model.Holes.AddThroughAll(profile12, 1, holedata15)
+2826: stepName = "helpers.CheckFeature"
+2827: CheckFeature(doc, hole16, volume17, "change", "model.Holes.AddThroughAll", False)
+2828: stepName = "helpers.BasePlane"
+2829: plane18 = BasePlane(doc, "XY")
+2830: stepName = "helpers.BodyVolume"
+2831: volume20 = BodyVolume(doc)
+2832: stepName = "model.Patterns.AddByCircular"
+2833: array48 = TypedArray("Hole", New Object() {hole16})
+2834: array49 = TypedArray("Double", New Object() {0, 0, 0})
+2835: pattern19 = model.Patterns.AddByCircular(1, array48, plane18, 8, 0.7853981633974483, array49, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), ApiConstant("PatternCurveAnchorSideConstants", "sePatternCurveLeftSide"), False)
+2836: stepName = "helpers.CheckFeature"
+2837: CheckFeature(doc, pattern19, volume20, "change", "model.Patterns.AddByCircular", False)
             Case "P09a"
-2843: stepName = "helpers.BasePlane"
-2844: plane1 = BasePlane(doc, "XY")
-2845: stepName = "doc.ProfileSets.Add"
-2846: ps2 = doc.ProfileSets.Add()
-2847: stepName = "ps2.Profiles.Add"
-2848: profile3 = ps2.Profiles.Add(plane1)
+2839: stepName = "helpers.BasePlane"
+2840: plane1 = BasePlane(doc, "XY")
+2841: stepName = "doc.ProfileSets.Add"
+2842: ps2 = doc.ProfileSets.Add()
+2843: stepName = "ps2.Profiles.Add"
+2844: profile3 = ps2.Profiles.Add(plane1)
+2845: stepName = "profile3.Lines2d.AddBy2Points"
+2846: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2847: stepName = "profile3.Lines2d.AddBy2Points"
+2848: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2849: stepName = "profile3.Lines2d.AddBy2Points"
-2850: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2850: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2851: stepName = "profile3.Lines2d.AddBy2Points"
-2852: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2853: stepName = "profile3.Lines2d.AddBy2Points"
-2854: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2855: stepName = "profile3.Lines2d.AddBy2Points"
-2856: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2852: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2853: stepName = "profile3.Relations2d.AddKeypoint"
+2854: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2855: stepName = "profile3.Relations2d.AddKeypoint"
+2856: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2857: stepName = "profile3.Relations2d.AddKeypoint"
-2858: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2858: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2859: stepName = "profile3.Relations2d.AddKeypoint"
-2860: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2861: stepName = "profile3.Relations2d.AddKeypoint"
-2862: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2863: stepName = "profile3.Relations2d.AddKeypoint"
-2864: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2865: stepName = "profile3.Relations2d.AddFix"
-2866: profile3.Relations2d.AddFix(line4)
-2867: stepName = "profile3.Relations2d.AddFix"
-2868: profile3.Relations2d.AddFix(line6)
-2869: stepName = "profile3.Dimensions.Constraint"
-2870: profile3.Dimensions.Constraint = False
-2871: stepName = "profile3.Dimensions.AddLength"
-2872: dimension8 = profile3.Dimensions.AddLength(line4)
-2873: stepName = "profile3.Dimensions.AddLength"
-2874: dimension9 = profile3.Dimensions.AddLength(line5)
-2875: stepName = "profile3.End"
-2876: validation10 = profile3.[End](12)
-2877: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2878: stepName = "profile3.Visible"
-2879: profile3.Visible = False
-2880: stepName = "helpers.BodyVolume"
-2881: volume11 = BodyVolume(doc)
-2882: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2883: array50 = TypedArray("Profile", New Object() {profile3})
-2884: model = doc.Models.AddFiniteExtrudedProtrusion(1, array50, PlaneSide(plane1, 2, 2), 0.01)
-2885: stepName = "helpers.CheckFeature"
-2886: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2887: stepName = "model.ExtrudedProtrusions.Item"
-2888: feature12 = model.ExtrudedProtrusions.Item(1)
-2889: stepName = "helpers.FaceAt"
-2890: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
-2891: stepName = "doc.RefPlanes.AddParallelByDistance"
-2892: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-2893: stepName = "doc.ProfileSets.Add"
-2894: ps15 = doc.ProfileSets.Add()
-2895: stepName = "ps15.Profiles.Add"
-2896: profile16 = ps15.Profiles.Add(plane14)
+2860: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2861: stepName = "profile3.Relations2d.AddFix"
+2862: profile3.Relations2d.AddFix(line4)
+2863: stepName = "profile3.Relations2d.AddFix"
+2864: profile3.Relations2d.AddFix(line6)
+2865: stepName = "profile3.Dimensions.Constraint"
+2866: profile3.Dimensions.Constraint = False
+2867: stepName = "profile3.Dimensions.AddLength"
+2868: dimension8 = profile3.Dimensions.AddLength(line4)
+2869: stepName = "profile3.Dimensions.AddLength"
+2870: dimension9 = profile3.Dimensions.AddLength(line5)
+2871: stepName = "profile3.End"
+2872: validation10 = profile3.[End](12)
+2873: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2874: stepName = "profile3.Visible"
+2875: profile3.Visible = False
+2876: stepName = "helpers.BodyVolume"
+2877: volume11 = BodyVolume(doc)
+2878: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2879: array50 = TypedArray("Profile", New Object() {profile3})
+2880: model = doc.Models.AddFiniteExtrudedProtrusion(1, array50, PlaneSide(plane1, 2, 2), 0.01)
+2881: stepName = "helpers.CheckFeature"
+2882: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2883: stepName = "model.ExtrudedProtrusions.Item"
+2884: feature12 = model.ExtrudedProtrusions.Item(1)
+2885: stepName = "helpers.FaceAt"
+2886: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
+2887: stepName = "doc.RefPlanes.AddParallelByDistance"
+2888: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+2889: stepName = "doc.ProfileSets.Add"
+2890: ps15 = doc.ProfileSets.Add()
+2891: stepName = "ps15.Profiles.Add"
+2892: profile16 = ps15.Profiles.Add(plane14)
+2893: stepName = "profile16.Lines2d.AddBy2Points"
+2894: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1))
+2895: stepName = "profile16.Lines2d.AddBy2Points"
+2896: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1))
 2897: stepName = "profile16.Lines2d.AddBy2Points"
-2898: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1))
+2898: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1))
 2899: stepName = "profile16.Lines2d.AddBy2Points"
-2900: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1))
-2901: stepName = "profile16.Lines2d.AddBy2Points"
-2902: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1))
-2903: stepName = "profile16.Lines2d.AddBy2Points"
-2904: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1))
+2900: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1))
+2901: stepName = "profile16.Relations2d.AddKeypoint"
+2902: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
+2903: stepName = "profile16.Relations2d.AddKeypoint"
+2904: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
 2905: stepName = "profile16.Relations2d.AddKeypoint"
-2906: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
+2906: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
 2907: stepName = "profile16.Relations2d.AddKeypoint"
-2908: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
-2909: stepName = "profile16.Relations2d.AddKeypoint"
-2910: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
-2911: stepName = "profile16.Relations2d.AddKeypoint"
-2912: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
-2913: stepName = "profile16.Relations2d.AddFix"
-2914: profile16.Relations2d.AddFix(line17)
-2915: stepName = "profile16.Relations2d.AddFix"
-2916: profile16.Relations2d.AddFix(line19)
-2917: stepName = "profile16.Dimensions.Constraint"
-2918: profile16.Dimensions.Constraint = False
-2919: stepName = "profile16.Dimensions.AddLength"
-2920: dimension21 = profile16.Dimensions.AddLength(line17)
-2921: stepName = "profile16.Dimensions.AddLength"
-2922: dimension22 = profile16.Dimensions.AddLength(line18)
-2923: stepName = "profile16.End"
-2924: validation23 = profile16.[End](1)
-2925: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
-2926: stepName = "profile16.Visible"
-2927: profile16.Visible = False
-2928: stepName = "helpers.BodyVolume"
-2929: volume25 = BodyVolume(doc)
-2930: stepName = "model.ExtrudedProtrusions.AddFinite"
-2931: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
-2932: stepName = "helpers.CheckFeature"
-2933: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
-2934: stepName = "helpers.BasePlane"
-2935: plane26 = BasePlane(doc, "XZ")
-2936: stepName = "helpers.BodyVolume"
-2937: volume28 = BodyVolume(doc)
-2938: stepName = "model.MirrorCopies.Add"
-2939: array51 = TypedArray("ExtrudedProtrusion", New Object() {feature24})
-2940: mirror27 = model.MirrorCopies.Add(plane26, 1, array51)
-2941: stepName = "helpers.CheckFeature"
-2942: CheckFeature(doc, mirror27, volume28, "add", "model.MirrorCopies.Add", False)
+2908: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
+2909: stepName = "profile16.Relations2d.AddFix"
+2910: profile16.Relations2d.AddFix(line17)
+2911: stepName = "profile16.Relations2d.AddFix"
+2912: profile16.Relations2d.AddFix(line19)
+2913: stepName = "profile16.Dimensions.Constraint"
+2914: profile16.Dimensions.Constraint = False
+2915: stepName = "profile16.Dimensions.AddLength"
+2916: dimension21 = profile16.Dimensions.AddLength(line17)
+2917: stepName = "profile16.Dimensions.AddLength"
+2918: dimension22 = profile16.Dimensions.AddLength(line18)
+2919: stepName = "profile16.End"
+2920: validation23 = profile16.[End](1)
+2921: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
+2922: stepName = "profile16.Visible"
+2923: profile16.Visible = False
+2924: stepName = "helpers.BodyVolume"
+2925: volume25 = BodyVolume(doc)
+2926: stepName = "model.ExtrudedProtrusions.AddFinite"
+2927: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
+2928: stepName = "helpers.CheckFeature"
+2929: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
+2930: stepName = "helpers.BasePlane"
+2931: plane26 = BasePlane(doc, "XZ")
+2932: stepName = "helpers.BodyVolume"
+2933: volume28 = BodyVolume(doc)
+2934: stepName = "model.MirrorCopies.Add"
+2935: array51 = TypedArray("ExtrudedProtrusion", New Object() {feature24})
+2936: mirror27 = model.MirrorCopies.Add(plane26, 1, array51)
+2937: stepName = "helpers.CheckFeature"
+2938: CheckFeature(doc, mirror27, volume28, "add", "model.MirrorCopies.Add", False)
             Case "P09b"
-2944: stepName = "helpers.BasePlane"
-2945: plane1 = BasePlane(doc, "XY")
-2946: stepName = "doc.ProfileSets.Add"
-2947: ps2 = doc.ProfileSets.Add()
-2948: stepName = "ps2.Profiles.Add"
-2949: profile3 = ps2.Profiles.Add(plane1)
+2940: stepName = "helpers.BasePlane"
+2941: plane1 = BasePlane(doc, "XY")
+2942: stepName = "doc.ProfileSets.Add"
+2943: ps2 = doc.ProfileSets.Add()
+2944: stepName = "ps2.Profiles.Add"
+2945: profile3 = ps2.Profiles.Add(plane1)
+2946: stepName = "profile3.Lines2d.AddBy2Points"
+2947: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2948: stepName = "profile3.Lines2d.AddBy2Points"
+2949: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 2950: stepName = "profile3.Lines2d.AddBy2Points"
-2951: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+2951: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 2952: stepName = "profile3.Lines2d.AddBy2Points"
-2953: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-2954: stepName = "profile3.Lines2d.AddBy2Points"
-2955: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-2956: stepName = "profile3.Lines2d.AddBy2Points"
-2957: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2953: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+2954: stepName = "profile3.Relations2d.AddKeypoint"
+2955: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2956: stepName = "profile3.Relations2d.AddKeypoint"
+2957: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 2958: stepName = "profile3.Relations2d.AddKeypoint"
-2959: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+2959: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 2960: stepName = "profile3.Relations2d.AddKeypoint"
-2961: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-2962: stepName = "profile3.Relations2d.AddKeypoint"
-2963: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-2964: stepName = "profile3.Relations2d.AddKeypoint"
-2965: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-2966: stepName = "profile3.Relations2d.AddFix"
-2967: profile3.Relations2d.AddFix(line4)
-2968: stepName = "profile3.Relations2d.AddFix"
-2969: profile3.Relations2d.AddFix(line6)
-2970: stepName = "profile3.Dimensions.Constraint"
-2971: profile3.Dimensions.Constraint = False
-2972: stepName = "profile3.Dimensions.AddLength"
-2973: dimension8 = profile3.Dimensions.AddLength(line4)
-2974: stepName = "profile3.Dimensions.AddLength"
-2975: dimension9 = profile3.Dimensions.AddLength(line5)
-2976: stepName = "profile3.End"
-2977: validation10 = profile3.[End](12)
-2978: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-2979: stepName = "profile3.Visible"
-2980: profile3.Visible = False
-2981: stepName = "helpers.BodyVolume"
-2982: volume11 = BodyVolume(doc)
-2983: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-2984: array52 = TypedArray("Profile", New Object() {profile3})
-2985: model = doc.Models.AddFiniteExtrudedProtrusion(1, array52, PlaneSide(plane1, 2, 2), 0.01)
-2986: stepName = "helpers.CheckFeature"
-2987: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-2988: stepName = "model.ExtrudedProtrusions.Item"
-2989: feature12 = model.ExtrudedProtrusions.Item(1)
-2990: stepName = "helpers.FaceAt"
-2991: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
-2992: stepName = "doc.RefPlanes.AddParallelByDistance"
-2993: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-2994: stepName = "doc.ProfileSets.Add"
-2995: ps15 = doc.ProfileSets.Add()
-2996: stepName = "ps15.Profiles.Add"
-2997: profile16 = ps15.Profiles.Add(plane14)
+2961: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+2962: stepName = "profile3.Relations2d.AddFix"
+2963: profile3.Relations2d.AddFix(line4)
+2964: stepName = "profile3.Relations2d.AddFix"
+2965: profile3.Relations2d.AddFix(line6)
+2966: stepName = "profile3.Dimensions.Constraint"
+2967: profile3.Dimensions.Constraint = False
+2968: stepName = "profile3.Dimensions.AddLength"
+2969: dimension8 = profile3.Dimensions.AddLength(line4)
+2970: stepName = "profile3.Dimensions.AddLength"
+2971: dimension9 = profile3.Dimensions.AddLength(line5)
+2972: stepName = "profile3.End"
+2973: validation10 = profile3.[End](12)
+2974: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+2975: stepName = "profile3.Visible"
+2976: profile3.Visible = False
+2977: stepName = "helpers.BodyVolume"
+2978: volume11 = BodyVolume(doc)
+2979: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+2980: array52 = TypedArray("Profile", New Object() {profile3})
+2981: model = doc.Models.AddFiniteExtrudedProtrusion(1, array52, PlaneSide(plane1, 2, 2), 0.01)
+2982: stepName = "helpers.CheckFeature"
+2983: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+2984: stepName = "model.ExtrudedProtrusions.Item"
+2985: feature12 = model.ExtrudedProtrusions.Item(1)
+2986: stepName = "helpers.FaceAt"
+2987: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
+2988: stepName = "doc.RefPlanes.AddParallelByDistance"
+2989: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+2990: stepName = "doc.ProfileSets.Add"
+2991: ps15 = doc.ProfileSets.Add()
+2992: stepName = "ps15.Profiles.Add"
+2993: profile16 = ps15.Profiles.Add(plane14)
+2994: stepName = "profile16.Lines2d.AddBy2Points"
+2995: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.003, 0.015, 0.0025, 0), Coordinate(profile16, -0.003, 0.015, 0.0025, 1), Coordinate(profile16, 0.003, 0.015, 0.0025, 0), Coordinate(profile16, 0.003, 0.015, 0.0025, 1))
+2996: stepName = "profile16.Lines2d.AddBy2Points"
+2997: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.003, 0.015, 0.0025, 0), Coordinate(profile16, 0.003, 0.015, 0.0025, 1), Coordinate(profile16, 0.003, 0.015, 0.0075, 0), Coordinate(profile16, 0.003, 0.015, 0.0075, 1))
 2998: stepName = "profile16.Lines2d.AddBy2Points"
-2999: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.003, 0.015, 0.0025, 0), Coordinate(profile16, -0.003, 0.015, 0.0025, 1), Coordinate(profile16, 0.003, 0.015, 0.0025, 0), Coordinate(profile16, 0.003, 0.015, 0.0025, 1))
+2999: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.003, 0.015, 0.0075, 0), Coordinate(profile16, 0.003, 0.015, 0.0075, 1), Coordinate(profile16, -0.003, 0.015, 0.0075, 0), Coordinate(profile16, -0.003, 0.015, 0.0075, 1))
 3000: stepName = "profile16.Lines2d.AddBy2Points"
-3001: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.003, 0.015, 0.0025, 0), Coordinate(profile16, 0.003, 0.015, 0.0025, 1), Coordinate(profile16, 0.003, 0.015, 0.0075, 0), Coordinate(profile16, 0.003, 0.015, 0.0075, 1))
-3002: stepName = "profile16.Lines2d.AddBy2Points"
-3003: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.003, 0.015, 0.0075, 0), Coordinate(profile16, 0.003, 0.015, 0.0075, 1), Coordinate(profile16, -0.003, 0.015, 0.0075, 0), Coordinate(profile16, -0.003, 0.015, 0.0075, 1))
-3004: stepName = "profile16.Lines2d.AddBy2Points"
-3005: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.003, 0.015, 0.0075, 0), Coordinate(profile16, -0.003, 0.015, 0.0075, 1), Coordinate(profile16, -0.003, 0.015, 0.0025, 0), Coordinate(profile16, -0.003, 0.015, 0.0025, 1))
+3001: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.003, 0.015, 0.0075, 0), Coordinate(profile16, -0.003, 0.015, 0.0075, 1), Coordinate(profile16, -0.003, 0.015, 0.0025, 0), Coordinate(profile16, -0.003, 0.015, 0.0025, 1))
+3002: stepName = "profile16.Relations2d.AddKeypoint"
+3003: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
+3004: stepName = "profile16.Relations2d.AddKeypoint"
+3005: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
 3006: stepName = "profile16.Relations2d.AddKeypoint"
-3007: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
+3007: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
 3008: stepName = "profile16.Relations2d.AddKeypoint"
-3009: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
-3010: stepName = "profile16.Relations2d.AddKeypoint"
-3011: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
-3012: stepName = "profile16.Relations2d.AddKeypoint"
-3013: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
-3014: stepName = "profile16.Relations2d.AddFix"
-3015: profile16.Relations2d.AddFix(line17)
-3016: stepName = "profile16.Relations2d.AddFix"
-3017: profile16.Relations2d.AddFix(line19)
-3018: stepName = "profile16.Dimensions.Constraint"
-3019: profile16.Dimensions.Constraint = False
-3020: stepName = "profile16.Dimensions.AddLength"
-3021: dimension21 = profile16.Dimensions.AddLength(line17)
-3022: stepName = "profile16.Dimensions.AddLength"
-3023: dimension22 = profile16.Dimensions.AddLength(line18)
-3024: stepName = "profile16.End"
-3025: validation23 = profile16.[End](1)
-3026: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
-3027: stepName = "profile16.Visible"
-3028: profile16.Visible = False
-3029: stepName = "helpers.BodyVolume"
-3030: volume25 = BodyVolume(doc)
-3031: stepName = "model.ExtrudedProtrusions.AddFinite"
-3032: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
-3033: stepName = "helpers.CheckFeature"
-3034: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
-3035: stepName = "helpers.BasePlane"
-3036: plane26 = BasePlane(doc, "XZ")
-3037: stepName = "helpers.BodyVolume"
-3038: volume28 = BodyVolume(doc)
-3039: stepName = "model.MirrorCopies.Add"
-3040: array53 = TypedArray("ExtrudedProtrusion", New Object() {feature24})
-3041: mirror27 = model.MirrorCopies.Add(plane26, 1, array53)
-3042: stepName = "helpers.CheckFeature"
-3043: CheckFeature(doc, mirror27, volume28, "add", "model.MirrorCopies.Add", False)
+3009: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
+3010: stepName = "profile16.Relations2d.AddFix"
+3011: profile16.Relations2d.AddFix(line17)
+3012: stepName = "profile16.Relations2d.AddFix"
+3013: profile16.Relations2d.AddFix(line19)
+3014: stepName = "profile16.Dimensions.Constraint"
+3015: profile16.Dimensions.Constraint = False
+3016: stepName = "profile16.Dimensions.AddLength"
+3017: dimension21 = profile16.Dimensions.AddLength(line17)
+3018: stepName = "profile16.Dimensions.AddLength"
+3019: dimension22 = profile16.Dimensions.AddLength(line18)
+3020: stepName = "profile16.End"
+3021: validation23 = profile16.[End](1)
+3022: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
+3023: stepName = "profile16.Visible"
+3024: profile16.Visible = False
+3025: stepName = "helpers.BodyVolume"
+3026: volume25 = BodyVolume(doc)
+3027: stepName = "model.ExtrudedProtrusions.AddFinite"
+3028: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
+3029: stepName = "helpers.CheckFeature"
+3030: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
+3031: stepName = "helpers.BasePlane"
+3032: plane26 = BasePlane(doc, "XZ")
+3033: stepName = "helpers.BodyVolume"
+3034: volume28 = BodyVolume(doc)
+3035: stepName = "model.MirrorCopies.Add"
+3036: array53 = TypedArray("ExtrudedProtrusion", New Object() {feature24})
+3037: mirror27 = model.MirrorCopies.Add(plane26, 1, array53)
+3038: stepName = "helpers.CheckFeature"
+3039: CheckFeature(doc, mirror27, volume28, "add", "model.MirrorCopies.Add", False)
             Case "P10a"
-3045: stepName = "helpers.BasePlane"
-3046: plane1 = BasePlane(doc, "XY")
-3047: stepName = "doc.ProfileSets.Add"
-3048: ps2 = doc.ProfileSets.Add()
-3049: stepName = "ps2.Profiles.Add"
-3050: profile3 = ps2.Profiles.Add(plane1)
-3051: stepName = "profile3.Lines2d.AddBy2Points"
-3052: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
-3053: stepName = "profile3.Dimensions.Constraint"
-3054: profile3.Dimensions.Constraint = False
-3055: stepName = "profile3.Dimensions.AddLength"
-3056: dimension5 = profile3.Dimensions.AddLength(line4)
-3057: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-3058: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1))
-3059: stepName = "profile3.Dimensions.Constraint"
-3060: profile3.Dimensions.Constraint = False
-3061: stepName = "profile3.Dimensions.AddCircularDiameter"
-3062: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
-3063: stepName = "profile3.Lines2d.AddBy2Points"
-3064: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1), Coordinate(profile3, 0.04, 0.03, 0.0, 0), Coordinate(profile3, 0.04, 0.03, 0.0, 1))
-3065: stepName = "profile3.Dimensions.Constraint"
-3066: profile3.Dimensions.Constraint = False
-3067: stepName = "profile3.Dimensions.AddLength"
-3068: dimension9 = profile3.Dimensions.AddLength(line8)
-3069: stepName = "profile3.Relations2d.AddKeypoint"
-3070: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
-3071: stepName = "profile3.Relations2d.AddKeypoint"
-3072: profile3.Relations2d.AddKeypoint(arc6, 2, line8, 0)
-3073: stepName = "profile3.Relations2d.AddFix"
-3074: profile3.Relations2d.AddFix(line4)
-3075: stepName = "profile3.End"
-3076: validation10 = profile3.[End](12)
-3077: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3078: stepName = "profile3.Visible"
-3079: profile3.Visible = False
-3080: stepName = "helpers.BasePlane"
-3081: plane11 = BasePlane(doc, "YZ")
-3082: stepName = "doc.ProfileSets.Add"
-3083: ps12 = doc.ProfileSets.Add()
-3084: stepName = "ps12.Profiles.Add"
-3085: profile13 = ps12.Profiles.Add(plane11)
-3086: stepName = "profile13.Circles2d.AddByCenterRadius"
-3087: circle14 = profile13.Circles2d.AddByCenterRadius(Coordinate(profile13, 0.0, 0.0, 0.0, 0), Coordinate(profile13, 0.0, 0.0, 0.0, 1), 0.002)
-3088: stepName = "profile13.Relations2d.AddFix"
-3089: profile13.Relations2d.AddFix(circle14)
-3090: stepName = "profile13.Dimensions.Constraint"
-3091: profile13.Dimensions.Constraint = False
-3092: stepName = "profile13.Dimensions.AddCircularDiameter"
-3093: dimension15 = profile13.Dimensions.AddCircularDiameter(circle14)
-3094: stepName = "profile13.End"
-3095: validation16 = profile13.[End](1)
-3096: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
-3097: stepName = "profile13.Visible"
-3098: profile13.Visible = False
-3099: stepName = "helpers.BodyVolume"
-3100: volume17 = BodyVolume(doc)
-3101: stepName = "doc.Models.AddSweptProtrusion"
-3102: array54 = TypedArray("Profile", New Object() {profile3})
-3103: array55 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
-3104: array56 = TypedArray("Profile", New Object() {profile13})
-3105: array57 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
-3106: array58 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {0, 0})})
-3107: model = TrySectionShapes(doc.Models, "AddSweptProtrusion", New Object() {1, array54, array55, 1, array56, array57, array58, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing})
-3108: stepName = "helpers.CheckFeature"
-3109: CheckFeature(doc, model, volume17, "add", "doc.Models.AddSweptProtrusion", True)
-3110: stepName = "model.SweptProtrusions.Item"
-3111: feature18 = model.SweptProtrusions.Item(1)
+3041: stepName = "helpers.BasePlane"
+3042: plane1 = BasePlane(doc, "XY")
+3043: stepName = "doc.ProfileSets.Add"
+3044: ps2 = doc.ProfileSets.Add()
+3045: stepName = "ps2.Profiles.Add"
+3046: profile3 = ps2.Profiles.Add(plane1)
+3047: stepName = "profile3.Lines2d.AddBy2Points"
+3048: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+3049: stepName = "profile3.Dimensions.Constraint"
+3050: profile3.Dimensions.Constraint = False
+3051: stepName = "profile3.Dimensions.AddLength"
+3052: dimension5 = profile3.Dimensions.AddLength(line4)
+3053: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+3054: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1))
+3055: stepName = "profile3.Dimensions.Constraint"
+3056: profile3.Dimensions.Constraint = False
+3057: stepName = "profile3.Dimensions.AddCircularDiameter"
+3058: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
+3059: stepName = "profile3.Lines2d.AddBy2Points"
+3060: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1), Coordinate(profile3, 0.04, 0.03, 0.0, 0), Coordinate(profile3, 0.04, 0.03, 0.0, 1))
+3061: stepName = "profile3.Dimensions.Constraint"
+3062: profile3.Dimensions.Constraint = False
+3063: stepName = "profile3.Dimensions.AddLength"
+3064: dimension9 = profile3.Dimensions.AddLength(line8)
+3065: stepName = "profile3.Relations2d.AddKeypoint"
+3066: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
+3067: stepName = "profile3.Relations2d.AddKeypoint"
+3068: profile3.Relations2d.AddKeypoint(arc6, 2, line8, 0)
+3069: stepName = "profile3.Relations2d.AddFix"
+3070: profile3.Relations2d.AddFix(line4)
+3071: stepName = "profile3.End"
+3072: validation10 = profile3.[End](12)
+3073: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3074: stepName = "profile3.Visible"
+3075: profile3.Visible = False
+3076: stepName = "helpers.BasePlane"
+3077: plane11 = BasePlane(doc, "YZ")
+3078: stepName = "doc.ProfileSets.Add"
+3079: ps12 = doc.ProfileSets.Add()
+3080: stepName = "ps12.Profiles.Add"
+3081: profile13 = ps12.Profiles.Add(plane11)
+3082: stepName = "profile13.Circles2d.AddByCenterRadius"
+3083: circle14 = profile13.Circles2d.AddByCenterRadius(Coordinate(profile13, 0.0, 0.0, 0.0, 0), Coordinate(profile13, 0.0, 0.0, 0.0, 1), 0.002)
+3084: stepName = "profile13.Relations2d.AddFix"
+3085: profile13.Relations2d.AddFix(circle14)
+3086: stepName = "profile13.Dimensions.Constraint"
+3087: profile13.Dimensions.Constraint = False
+3088: stepName = "profile13.Dimensions.AddCircularDiameter"
+3089: dimension15 = profile13.Dimensions.AddCircularDiameter(circle14)
+3090: stepName = "profile13.End"
+3091: validation16 = profile13.[End](1)
+3092: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
+3093: stepName = "profile13.Visible"
+3094: profile13.Visible = False
+3095: stepName = "helpers.BodyVolume"
+3096: volume17 = BodyVolume(doc)
+3097: stepName = "doc.Models.AddSweptProtrusion"
+3098: array54 = TypedArray("Profile", New Object() {profile3})
+3099: array55 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
+3100: array56 = TypedArray("Profile", New Object() {profile13})
+3101: array57 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
+3102: array58 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {0, 0})})
+3103: model = TrySectionShapes(doc.Models, "AddSweptProtrusion", New Object() {1, array54, array55, 1, array56, array57, array58, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing})
+3104: stepName = "helpers.CheckFeature"
+3105: CheckFeature(doc, model, volume17, "add", "doc.Models.AddSweptProtrusion", True)
+3106: stepName = "model.SweptProtrusions.Item"
+3107: feature18 = model.SweptProtrusions.Item(1)
             Case "P10b"
-3113: stepName = "helpers.BasePlane"
-3114: plane1 = BasePlane(doc, "XY")
-3115: stepName = "doc.ProfileSets.Add"
-3116: ps2 = doc.ProfileSets.Add()
-3117: stepName = "ps2.Profiles.Add"
-3118: profile3 = ps2.Profiles.Add(plane1)
-3119: stepName = "profile3.Lines2d.AddBy2Points"
-3120: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
-3121: stepName = "profile3.Dimensions.Constraint"
-3122: profile3.Dimensions.Constraint = False
-3123: stepName = "profile3.Dimensions.AddLength"
-3124: dimension5 = profile3.Dimensions.AddLength(line4)
-3125: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-3126: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1))
-3127: stepName = "profile3.Dimensions.Constraint"
-3128: profile3.Dimensions.Constraint = False
-3129: stepName = "profile3.Dimensions.AddCircularDiameter"
-3130: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
-3131: stepName = "profile3.Lines2d.AddBy2Points"
-3132: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1), Coordinate(profile3, 0.04, 0.03, 0.0, 0), Coordinate(profile3, 0.04, 0.03, 0.0, 1))
-3133: stepName = "profile3.Dimensions.Constraint"
-3134: profile3.Dimensions.Constraint = False
-3135: stepName = "profile3.Dimensions.AddLength"
-3136: dimension9 = profile3.Dimensions.AddLength(line8)
-3137: stepName = "profile3.Relations2d.AddKeypoint"
-3138: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
-3139: stepName = "profile3.Relations2d.AddKeypoint"
-3140: profile3.Relations2d.AddKeypoint(arc6, 2, line8, 0)
-3141: stepName = "profile3.Relations2d.AddFix"
-3142: profile3.Relations2d.AddFix(line4)
-3143: stepName = "profile3.End"
-3144: validation10 = profile3.[End](12)
-3145: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3146: stepName = "profile3.Visible"
-3147: profile3.Visible = False
-3148: stepName = "helpers.BasePlane"
-3149: plane11 = BasePlane(doc, "YZ")
-3150: stepName = "doc.ProfileSets.Add"
-3151: ps12 = doc.ProfileSets.Add()
-3152: stepName = "ps12.Profiles.Add"
-3153: profile13 = ps12.Profiles.Add(plane11)
-3154: stepName = "profile13.Circles2d.AddByCenterRadius"
-3155: circle14 = profile13.Circles2d.AddByCenterRadius(Coordinate(profile13, 0.0, 0.0, 0.0, 0), Coordinate(profile13, 0.0, 0.0, 0.0, 1), 0.0025)
-3156: stepName = "profile13.Relations2d.AddFix"
-3157: profile13.Relations2d.AddFix(circle14)
-3158: stepName = "profile13.Dimensions.Constraint"
-3159: profile13.Dimensions.Constraint = False
-3160: stepName = "profile13.Dimensions.AddCircularDiameter"
-3161: dimension15 = profile13.Dimensions.AddCircularDiameter(circle14)
-3162: stepName = "profile13.End"
-3163: validation16 = profile13.[End](1)
-3164: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
-3165: stepName = "profile13.Visible"
-3166: profile13.Visible = False
-3167: stepName = "helpers.BodyVolume"
-3168: volume17 = BodyVolume(doc)
-3169: stepName = "doc.Models.AddSweptProtrusion"
-3170: array59 = TypedArray("Profile", New Object() {profile3})
-3171: array60 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
-3172: array61 = TypedArray("Profile", New Object() {profile13})
-3173: array62 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
-3174: array63 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {0, 0})})
-3175: model = TrySectionShapes(doc.Models, "AddSweptProtrusion", New Object() {1, array59, array60, 1, array61, array62, array63, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing})
-3176: stepName = "helpers.CheckFeature"
-3177: CheckFeature(doc, model, volume17, "add", "doc.Models.AddSweptProtrusion", True)
-3178: stepName = "model.SweptProtrusions.Item"
-3179: feature18 = model.SweptProtrusions.Item(1)
+3109: stepName = "helpers.BasePlane"
+3110: plane1 = BasePlane(doc, "XY")
+3111: stepName = "doc.ProfileSets.Add"
+3112: ps2 = doc.ProfileSets.Add()
+3113: stepName = "ps2.Profiles.Add"
+3114: profile3 = ps2.Profiles.Add(plane1)
+3115: stepName = "profile3.Lines2d.AddBy2Points"
+3116: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+3117: stepName = "profile3.Dimensions.Constraint"
+3118: profile3.Dimensions.Constraint = False
+3119: stepName = "profile3.Dimensions.AddLength"
+3120: dimension5 = profile3.Dimensions.AddLength(line4)
+3121: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+3122: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1))
+3123: stepName = "profile3.Dimensions.Constraint"
+3124: profile3.Dimensions.Constraint = False
+3125: stepName = "profile3.Dimensions.AddCircularDiameter"
+3126: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
+3127: stepName = "profile3.Lines2d.AddBy2Points"
+3128: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.01, 0.0, 0), Coordinate(profile3, 0.04, 0.01, 0.0, 1), Coordinate(profile3, 0.04, 0.03, 0.0, 0), Coordinate(profile3, 0.04, 0.03, 0.0, 1))
+3129: stepName = "profile3.Dimensions.Constraint"
+3130: profile3.Dimensions.Constraint = False
+3131: stepName = "profile3.Dimensions.AddLength"
+3132: dimension9 = profile3.Dimensions.AddLength(line8)
+3133: stepName = "profile3.Relations2d.AddKeypoint"
+3134: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
+3135: stepName = "profile3.Relations2d.AddKeypoint"
+3136: profile3.Relations2d.AddKeypoint(arc6, 2, line8, 0)
+3137: stepName = "profile3.Relations2d.AddFix"
+3138: profile3.Relations2d.AddFix(line4)
+3139: stepName = "profile3.End"
+3140: validation10 = profile3.[End](12)
+3141: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3142: stepName = "profile3.Visible"
+3143: profile3.Visible = False
+3144: stepName = "helpers.BasePlane"
+3145: plane11 = BasePlane(doc, "YZ")
+3146: stepName = "doc.ProfileSets.Add"
+3147: ps12 = doc.ProfileSets.Add()
+3148: stepName = "ps12.Profiles.Add"
+3149: profile13 = ps12.Profiles.Add(plane11)
+3150: stepName = "profile13.Circles2d.AddByCenterRadius"
+3151: circle14 = profile13.Circles2d.AddByCenterRadius(Coordinate(profile13, 0.0, 0.0, 0.0, 0), Coordinate(profile13, 0.0, 0.0, 0.0, 1), 0.0025)
+3152: stepName = "profile13.Relations2d.AddFix"
+3153: profile13.Relations2d.AddFix(circle14)
+3154: stepName = "profile13.Dimensions.Constraint"
+3155: profile13.Dimensions.Constraint = False
+3156: stepName = "profile13.Dimensions.AddCircularDiameter"
+3157: dimension15 = profile13.Dimensions.AddCircularDiameter(circle14)
+3158: stepName = "profile13.End"
+3159: validation16 = profile13.[End](1)
+3160: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
+3161: stepName = "profile13.Visible"
+3162: profile13.Visible = False
+3163: stepName = "helpers.BodyVolume"
+3164: volume17 = BodyVolume(doc)
+3165: stepName = "doc.Models.AddSweptProtrusion"
+3166: array59 = TypedArray("Profile", New Object() {profile3})
+3167: array60 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
+3168: array61 = TypedArray("Profile", New Object() {profile13})
+3169: array62 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
+3170: array63 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {0, 0})})
+3171: model = TrySectionShapes(doc.Models, "AddSweptProtrusion", New Object() {1, array59, array60, 1, array61, array62, array63, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing})
+3172: stepName = "helpers.CheckFeature"
+3173: CheckFeature(doc, model, volume17, "add", "doc.Models.AddSweptProtrusion", True)
+3174: stepName = "model.SweptProtrusions.Item"
+3175: feature18 = model.SweptProtrusions.Item(1)
             Case "P11a"
-3181: stepName = "helpers.BasePlane"
-3182: plane1 = BasePlane(doc, "XY")
-3183: stepName = "doc.ProfileSets.Add"
-3184: ps2 = doc.ProfileSets.Add()
-3185: stepName = "ps2.Profiles.Add"
-3186: profile3 = ps2.Profiles.Add(plane1)
+3177: stepName = "helpers.BasePlane"
+3178: plane1 = BasePlane(doc, "XY")
+3179: stepName = "doc.ProfileSets.Add"
+3180: ps2 = doc.ProfileSets.Add()
+3181: stepName = "ps2.Profiles.Add"
+3182: profile3 = ps2.Profiles.Add(plane1)
+3183: stepName = "profile3.Lines2d.AddBy2Points"
+3184: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1))
+3185: stepName = "profile3.Lines2d.AddBy2Points"
+3186: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1))
 3187: stepName = "profile3.Lines2d.AddBy2Points"
-3188: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1))
+3188: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1))
 3189: stepName = "profile3.Lines2d.AddBy2Points"
-3190: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1))
-3191: stepName = "profile3.Lines2d.AddBy2Points"
-3192: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1))
-3193: stepName = "profile3.Lines2d.AddBy2Points"
-3194: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1))
+3190: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1))
+3191: stepName = "profile3.Relations2d.AddKeypoint"
+3192: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3193: stepName = "profile3.Relations2d.AddKeypoint"
+3194: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3195: stepName = "profile3.Relations2d.AddKeypoint"
-3196: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3196: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3197: stepName = "profile3.Relations2d.AddKeypoint"
-3198: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3199: stepName = "profile3.Relations2d.AddKeypoint"
-3200: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3201: stepName = "profile3.Relations2d.AddKeypoint"
-3202: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3203: stepName = "profile3.Relations2d.AddFix"
-3204: profile3.Relations2d.AddFix(line4)
-3205: stepName = "profile3.Relations2d.AddFix"
-3206: profile3.Relations2d.AddFix(line6)
-3207: stepName = "profile3.Dimensions.Constraint"
-3208: profile3.Dimensions.Constraint = False
-3209: stepName = "profile3.Dimensions.AddLength"
-3210: dimension8 = profile3.Dimensions.AddLength(line4)
-3211: stepName = "profile3.Dimensions.AddLength"
-3212: dimension9 = profile3.Dimensions.AddLength(line5)
-3213: stepName = "profile3.End"
-3214: validation10 = profile3.[End](1)
-3215: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3216: stepName = "profile3.Visible"
-3217: profile3.Visible = False
-3218: stepName = "helpers.BasePlane"
-3219: plane11 = BasePlane(doc, "XY")
-3220: stepName = "doc.RefPlanes.AddParallelByDistance"
-3221: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.03, PlaneSide(plane11, 2, 2))
-3222: stepName = "doc.ProfileSets.Add"
-3223: ps13 = doc.ProfileSets.Add()
-3224: stepName = "ps13.Profiles.Add"
-3225: profile14 = ps13.Profiles.Add(plane12)
-3226: stepName = "profile14.Circles2d.AddByCenterRadius"
-3227: circle15 = profile14.Circles2d.AddByCenterRadius(Coordinate(profile14, 0.0, 0.0, 0.03, 0), Coordinate(profile14, 0.0, 0.0, 0.03, 1), 0.005)
-3228: stepName = "profile14.Relations2d.AddFix"
-3229: profile14.Relations2d.AddFix(circle15)
-3230: stepName = "profile14.Dimensions.Constraint"
-3231: profile14.Dimensions.Constraint = False
-3232: stepName = "profile14.Dimensions.AddCircularDiameter"
-3233: dimension16 = profile14.Dimensions.AddCircularDiameter(circle15)
-3234: stepName = "profile14.End"
-3235: validation17 = profile14.[End](1)
-3236: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
-3237: stepName = "profile14.Visible"
-3238: profile14.Visible = False
-3239: stepName = "helpers.ValidateLoftSections"
-3240: array64 = TypedArray("Profile", New Object() {profile3, profile14})
-3241: array65 = TypedArray("Object", New Object() {plane1, plane12})
-3242: ValidateLoftSections(array64, array65)
-3243: stepName = "helpers.BodyVolume"
-3244: volume18 = BodyVolume(doc)
-3245: stepName = "doc.Models.AddLoftedProtrusion"
-3246: array66 = TypedArray("Profile", New Object() {profile3, profile14})
-3247: array67 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection"), ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
-3248: array68 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1)}), TypedArray("Double", New Object() {0, 0})})
-3249: model = TrySectionShapes(doc.Models, "AddLoftedProtrusion", New Object() {2, array66, array67, array68, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, ApiConstant("FeaturePropertyConstants", "igNone"), 0})
-3250: stepName = "helpers.CheckFeature"
-3251: CheckFeature(doc, model, volume18, "add", "doc.Models.AddLoftedProtrusion", True)
-3252: stepName = "model.LoftedProtrusions.Item"
-3253: feature19 = model.LoftedProtrusions.Item(1)
+3198: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3199: stepName = "profile3.Relations2d.AddFix"
+3200: profile3.Relations2d.AddFix(line4)
+3201: stepName = "profile3.Relations2d.AddFix"
+3202: profile3.Relations2d.AddFix(line6)
+3203: stepName = "profile3.Dimensions.Constraint"
+3204: profile3.Dimensions.Constraint = False
+3205: stepName = "profile3.Dimensions.AddLength"
+3206: dimension8 = profile3.Dimensions.AddLength(line4)
+3207: stepName = "profile3.Dimensions.AddLength"
+3208: dimension9 = profile3.Dimensions.AddLength(line5)
+3209: stepName = "profile3.End"
+3210: validation10 = profile3.[End](1)
+3211: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3212: stepName = "profile3.Visible"
+3213: profile3.Visible = False
+3214: stepName = "helpers.BasePlane"
+3215: plane11 = BasePlane(doc, "XY")
+3216: stepName = "doc.RefPlanes.AddParallelByDistance"
+3217: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.03, PlaneSide(plane11, 2, 2))
+3218: stepName = "doc.ProfileSets.Add"
+3219: ps13 = doc.ProfileSets.Add()
+3220: stepName = "ps13.Profiles.Add"
+3221: profile14 = ps13.Profiles.Add(plane12)
+3222: stepName = "profile14.Circles2d.AddByCenterRadius"
+3223: circle15 = profile14.Circles2d.AddByCenterRadius(Coordinate(profile14, 0.0, 0.0, 0.03, 0), Coordinate(profile14, 0.0, 0.0, 0.03, 1), 0.005)
+3224: stepName = "profile14.Relations2d.AddFix"
+3225: profile14.Relations2d.AddFix(circle15)
+3226: stepName = "profile14.Dimensions.Constraint"
+3227: profile14.Dimensions.Constraint = False
+3228: stepName = "profile14.Dimensions.AddCircularDiameter"
+3229: dimension16 = profile14.Dimensions.AddCircularDiameter(circle15)
+3230: stepName = "profile14.End"
+3231: validation17 = profile14.[End](1)
+3232: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
+3233: stepName = "profile14.Visible"
+3234: profile14.Visible = False
+3235: stepName = "helpers.ValidateLoftSections"
+3236: array64 = TypedArray("Profile", New Object() {profile3, profile14})
+3237: array65 = TypedArray("Object", New Object() {plane1, plane12})
+3238: ValidateLoftSections(array64, array65)
+3239: stepName = "helpers.BodyVolume"
+3240: volume18 = BodyVolume(doc)
+3241: stepName = "doc.Models.AddLoftedProtrusion"
+3242: array66 = TypedArray("Profile", New Object() {profile3, profile14})
+3243: array67 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection"), ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
+3244: array68 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1)}), TypedArray("Double", New Object() {0, 0})})
+3245: model = TrySectionShapes(doc.Models, "AddLoftedProtrusion", New Object() {2, array66, array67, array68, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, ApiConstant("FeaturePropertyConstants", "igNone"), 0})
+3246: stepName = "helpers.CheckFeature"
+3247: CheckFeature(doc, model, volume18, "add", "doc.Models.AddLoftedProtrusion", True)
+3248: stepName = "model.LoftedProtrusions.Item"
+3249: feature19 = model.LoftedProtrusions.Item(1)
             Case "P11b"
-3255: stepName = "helpers.BasePlane"
-3256: plane1 = BasePlane(doc, "XY")
-3257: stepName = "doc.ProfileSets.Add"
-3258: ps2 = doc.ProfileSets.Add()
-3259: stepName = "ps2.Profiles.Add"
-3260: profile3 = ps2.Profiles.Add(plane1)
+3251: stepName = "helpers.BasePlane"
+3252: plane1 = BasePlane(doc, "XY")
+3253: stepName = "doc.ProfileSets.Add"
+3254: ps2 = doc.ProfileSets.Add()
+3255: stepName = "ps2.Profiles.Add"
+3256: profile3 = ps2.Profiles.Add(plane1)
+3257: stepName = "profile3.Lines2d.AddBy2Points"
+3258: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1))
+3259: stepName = "profile3.Lines2d.AddBy2Points"
+3260: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1))
 3261: stepName = "profile3.Lines2d.AddBy2Points"
-3262: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1))
+3262: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1))
 3263: stepName = "profile3.Lines2d.AddBy2Points"
-3264: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.01, 0.0, 0), Coordinate(profile3, 0.01, -0.01, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1))
-3265: stepName = "profile3.Lines2d.AddBy2Points"
-3266: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1))
-3267: stepName = "profile3.Lines2d.AddBy2Points"
-3268: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1))
+3264: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.01, 0.0, 0), Coordinate(profile3, -0.01, 0.01, 0.0, 1), Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1))
+3265: stepName = "profile3.Relations2d.AddKeypoint"
+3266: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3267: stepName = "profile3.Relations2d.AddKeypoint"
+3268: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3269: stepName = "profile3.Relations2d.AddKeypoint"
-3270: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3270: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3271: stepName = "profile3.Relations2d.AddKeypoint"
-3272: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3273: stepName = "profile3.Relations2d.AddKeypoint"
-3274: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3275: stepName = "profile3.Relations2d.AddKeypoint"
-3276: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3277: stepName = "profile3.Relations2d.AddFix"
-3278: profile3.Relations2d.AddFix(line4)
-3279: stepName = "profile3.Relations2d.AddFix"
-3280: profile3.Relations2d.AddFix(line6)
-3281: stepName = "profile3.Dimensions.Constraint"
-3282: profile3.Dimensions.Constraint = False
-3283: stepName = "profile3.Dimensions.AddLength"
-3284: dimension8 = profile3.Dimensions.AddLength(line4)
-3285: stepName = "profile3.Dimensions.AddLength"
-3286: dimension9 = profile3.Dimensions.AddLength(line5)
-3287: stepName = "profile3.End"
-3288: validation10 = profile3.[End](1)
-3289: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3290: stepName = "profile3.Visible"
-3291: profile3.Visible = False
-3292: stepName = "helpers.BasePlane"
-3293: plane11 = BasePlane(doc, "XY")
-3294: stepName = "doc.RefPlanes.AddParallelByDistance"
-3295: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.04, PlaneSide(plane11, 2, 2))
-3296: stepName = "doc.ProfileSets.Add"
-3297: ps13 = doc.ProfileSets.Add()
-3298: stepName = "ps13.Profiles.Add"
-3299: profile14 = ps13.Profiles.Add(plane12)
-3300: stepName = "profile14.Circles2d.AddByCenterRadius"
-3301: circle15 = profile14.Circles2d.AddByCenterRadius(Coordinate(profile14, 0.0, 0.0, 0.04, 0), Coordinate(profile14, 0.0, 0.0, 0.04, 1), 0.005)
-3302: stepName = "profile14.Relations2d.AddFix"
-3303: profile14.Relations2d.AddFix(circle15)
-3304: stepName = "profile14.Dimensions.Constraint"
-3305: profile14.Dimensions.Constraint = False
-3306: stepName = "profile14.Dimensions.AddCircularDiameter"
-3307: dimension16 = profile14.Dimensions.AddCircularDiameter(circle15)
-3308: stepName = "profile14.End"
-3309: validation17 = profile14.[End](1)
-3310: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
-3311: stepName = "profile14.Visible"
-3312: profile14.Visible = False
-3313: stepName = "helpers.ValidateLoftSections"
-3314: array69 = TypedArray("Profile", New Object() {profile3, profile14})
-3315: array70 = TypedArray("Object", New Object() {plane1, plane12})
-3316: ValidateLoftSections(array69, array70)
-3317: stepName = "helpers.BodyVolume"
-3318: volume18 = BodyVolume(doc)
-3319: stepName = "doc.Models.AddLoftedProtrusion"
-3320: array71 = TypedArray("Profile", New Object() {profile3, profile14})
-3321: array72 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection"), ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
-3322: array73 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1)}), TypedArray("Double", New Object() {0, 0})})
-3323: model = TrySectionShapes(doc.Models, "AddLoftedProtrusion", New Object() {2, array71, array72, array73, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, ApiConstant("FeaturePropertyConstants", "igNone"), 0})
-3324: stepName = "helpers.CheckFeature"
-3325: CheckFeature(doc, model, volume18, "add", "doc.Models.AddLoftedProtrusion", True)
-3326: stepName = "model.LoftedProtrusions.Item"
-3327: feature19 = model.LoftedProtrusions.Item(1)
+3272: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3273: stepName = "profile3.Relations2d.AddFix"
+3274: profile3.Relations2d.AddFix(line4)
+3275: stepName = "profile3.Relations2d.AddFix"
+3276: profile3.Relations2d.AddFix(line6)
+3277: stepName = "profile3.Dimensions.Constraint"
+3278: profile3.Dimensions.Constraint = False
+3279: stepName = "profile3.Dimensions.AddLength"
+3280: dimension8 = profile3.Dimensions.AddLength(line4)
+3281: stepName = "profile3.Dimensions.AddLength"
+3282: dimension9 = profile3.Dimensions.AddLength(line5)
+3283: stepName = "profile3.End"
+3284: validation10 = profile3.[End](1)
+3285: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3286: stepName = "profile3.Visible"
+3287: profile3.Visible = False
+3288: stepName = "helpers.BasePlane"
+3289: plane11 = BasePlane(doc, "XY")
+3290: stepName = "doc.RefPlanes.AddParallelByDistance"
+3291: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.04, PlaneSide(plane11, 2, 2))
+3292: stepName = "doc.ProfileSets.Add"
+3293: ps13 = doc.ProfileSets.Add()
+3294: stepName = "ps13.Profiles.Add"
+3295: profile14 = ps13.Profiles.Add(plane12)
+3296: stepName = "profile14.Circles2d.AddByCenterRadius"
+3297: circle15 = profile14.Circles2d.AddByCenterRadius(Coordinate(profile14, 0.0, 0.0, 0.04, 0), Coordinate(profile14, 0.0, 0.0, 0.04, 1), 0.005)
+3298: stepName = "profile14.Relations2d.AddFix"
+3299: profile14.Relations2d.AddFix(circle15)
+3300: stepName = "profile14.Dimensions.Constraint"
+3301: profile14.Dimensions.Constraint = False
+3302: stepName = "profile14.Dimensions.AddCircularDiameter"
+3303: dimension16 = profile14.Dimensions.AddCircularDiameter(circle15)
+3304: stepName = "profile14.End"
+3305: validation17 = profile14.[End](1)
+3306: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
+3307: stepName = "profile14.Visible"
+3308: profile14.Visible = False
+3309: stepName = "helpers.ValidateLoftSections"
+3310: array69 = TypedArray("Profile", New Object() {profile3, profile14})
+3311: array70 = TypedArray("Object", New Object() {plane1, plane12})
+3312: ValidateLoftSections(array69, array70)
+3313: stepName = "helpers.BodyVolume"
+3314: volume18 = BodyVolume(doc)
+3315: stepName = "doc.Models.AddLoftedProtrusion"
+3316: array71 = TypedArray("Profile", New Object() {profile3, profile14})
+3317: array72 = TypedArray("Int32", New Object() {ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection"), ApiConstant("FeaturePropertyConstants", "igProfileBasedCrossSection")})
+3318: array73 = TypedArray("Object", New Object() {TypedArray("Double", New Object() {Coordinate(profile3, -0.01, -0.01, 0.0, 0), Coordinate(profile3, -0.01, -0.01, 0.0, 1)}), TypedArray("Double", New Object() {0, 0})})
+3319: model = TrySectionShapes(doc.Models, "AddLoftedProtrusion", New Object() {2, array71, array72, array73, Nothing, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, Nothing, ApiConstant("FeaturePropertyConstants", "igNone"), 0, ApiConstant("FeaturePropertyConstants", "igNone"), 0})
+3320: stepName = "helpers.CheckFeature"
+3321: CheckFeature(doc, model, volume18, "add", "doc.Models.AddLoftedProtrusion", True)
+3322: stepName = "model.LoftedProtrusions.Item"
+3323: feature19 = model.LoftedProtrusions.Item(1)
             Case "P12a"
-3329: stepName = "helpers.ParametricPlate"
-3330: model = ParametricPlate(doc, "plate_w", 20, 30, 10, "plate_w/2")
-3331: stepName = "helpers.CheckFeature"
-3332: CheckFeature(doc, model, 0.0, "add", "parametric plate", True)
+3325: stepName = "helpers.ParametricPlate"
+3326: model = ParametricPlate(doc, "plate_w", 20, 30, 10, "plate_w/2")
+3327: stepName = "helpers.CheckFeature"
+3328: CheckFeature(doc, model, 0.0, "add", "parametric plate", True)
             Case "P12b"
-3334: stepName = "helpers.ParametricPlate"
-3335: model = ParametricPlate(doc, "plate_w", 25, 30, 12.5, "plate_w/2")
-3336: stepName = "helpers.CheckFeature"
-3337: CheckFeature(doc, model, 0.0, "add", "parametric plate", True)
+3330: stepName = "helpers.ParametricPlate"
+3331: model = ParametricPlate(doc, "plate_w", 25, 30, 12.5, "plate_w/2")
+3332: stepName = "helpers.CheckFeature"
+3333: CheckFeature(doc, model, 0.0, "add", "parametric plate", True)
             Case "P13a"
-3339: stepName = "helpers.BasePlane"
-3340: plane1 = BasePlane(doc, "XY")
-3341: stepName = "doc.RefPlanes.AddParallelByDistance"
-3342: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.015, PlaneSide(plane1, 2, 2))
-3343: stepName = "doc.ProfileSets.Add"
-3344: ps3 = doc.ProfileSets.Add()
-3345: stepName = "ps3.Profiles.Add"
-3346: profile4 = ps3.Profiles.Add(plane2)
-3347: stepName = "profile4.Circles2d.AddByCenterRadius"
-3348: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.015, 0), Coordinate(profile4, 0.0, 0.0, 0.015, 1), 0.005)
-3349: stepName = "profile4.Relations2d.AddFix"
-3350: profile4.Relations2d.AddFix(circle5)
-3351: stepName = "profile4.Dimensions.Constraint"
-3352: profile4.Dimensions.Constraint = False
-3353: stepName = "profile4.Dimensions.AddCircularDiameter"
-3354: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
-3355: stepName = "profile4.End"
-3356: validation7 = profile4.[End](12)
-3357: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
-3358: stepName = "profile4.Visible"
-3359: profile4.Visible = False
-3360: stepName = "helpers.BodyVolume"
-3361: volume8 = BodyVolume(doc)
-3362: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-3363: array74 = TypedArray("Profile", New Object() {profile4})
-3364: model = doc.Models.AddFiniteExtrudedProtrusion(1, array74, PlaneSide(plane2, 2, 2), 0.005)
-3365: stepName = "helpers.CheckFeature"
-3366: CheckFeature(doc, model, volume8, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-3367: stepName = "model.ExtrudedProtrusions.Item"
-3368: feature9 = model.ExtrudedProtrusions.Item(1)
+3335: stepName = "helpers.BasePlane"
+3336: plane1 = BasePlane(doc, "XY")
+3337: stepName = "doc.RefPlanes.AddParallelByDistance"
+3338: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.015, PlaneSide(plane1, 2, 2))
+3339: stepName = "doc.ProfileSets.Add"
+3340: ps3 = doc.ProfileSets.Add()
+3341: stepName = "ps3.Profiles.Add"
+3342: profile4 = ps3.Profiles.Add(plane2)
+3343: stepName = "profile4.Circles2d.AddByCenterRadius"
+3344: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.015, 0), Coordinate(profile4, 0.0, 0.0, 0.015, 1), 0.005)
+3345: stepName = "profile4.Relations2d.AddFix"
+3346: profile4.Relations2d.AddFix(circle5)
+3347: stepName = "profile4.Dimensions.Constraint"
+3348: profile4.Dimensions.Constraint = False
+3349: stepName = "profile4.Dimensions.AddCircularDiameter"
+3350: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
+3351: stepName = "profile4.End"
+3352: validation7 = profile4.[End](12)
+3353: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
+3354: stepName = "profile4.Visible"
+3355: profile4.Visible = False
+3356: stepName = "helpers.BodyVolume"
+3357: volume8 = BodyVolume(doc)
+3358: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+3359: array74 = TypedArray("Profile", New Object() {profile4})
+3360: model = doc.Models.AddFiniteExtrudedProtrusion(1, array74, PlaneSide(plane2, 2, 2), 0.005)
+3361: stepName = "helpers.CheckFeature"
+3362: CheckFeature(doc, model, volume8, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+3363: stepName = "model.ExtrudedProtrusions.Item"
+3364: feature9 = model.ExtrudedProtrusions.Item(1)
             Case "P13b"
-3370: stepName = "helpers.BasePlane"
-3371: plane1 = BasePlane(doc, "XY")
-3372: stepName = "doc.RefPlanes.AddParallelByDistance"
-3373: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.02, PlaneSide(plane1, 2, 2))
-3374: stepName = "doc.ProfileSets.Add"
-3375: ps3 = doc.ProfileSets.Add()
-3376: stepName = "ps3.Profiles.Add"
-3377: profile4 = ps3.Profiles.Add(plane2)
-3378: stepName = "profile4.Circles2d.AddByCenterRadius"
-3379: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.02, 0), Coordinate(profile4, 0.0, 0.0, 0.02, 1), 0.005)
-3380: stepName = "profile4.Relations2d.AddFix"
-3381: profile4.Relations2d.AddFix(circle5)
-3382: stepName = "profile4.Dimensions.Constraint"
-3383: profile4.Dimensions.Constraint = False
-3384: stepName = "profile4.Dimensions.AddCircularDiameter"
-3385: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
-3386: stepName = "profile4.End"
-3387: validation7 = profile4.[End](12)
-3388: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
-3389: stepName = "profile4.Visible"
-3390: profile4.Visible = False
-3391: stepName = "helpers.BodyVolume"
-3392: volume8 = BodyVolume(doc)
-3393: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-3394: array75 = TypedArray("Profile", New Object() {profile4})
-3395: model = doc.Models.AddFiniteExtrudedProtrusion(1, array75, PlaneSide(plane2, 2, 2), 0.005)
-3396: stepName = "helpers.CheckFeature"
-3397: CheckFeature(doc, model, volume8, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-3398: stepName = "model.ExtrudedProtrusions.Item"
-3399: feature9 = model.ExtrudedProtrusions.Item(1)
+3366: stepName = "helpers.BasePlane"
+3367: plane1 = BasePlane(doc, "XY")
+3368: stepName = "doc.RefPlanes.AddParallelByDistance"
+3369: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.02, PlaneSide(plane1, 2, 2))
+3370: stepName = "doc.ProfileSets.Add"
+3371: ps3 = doc.ProfileSets.Add()
+3372: stepName = "ps3.Profiles.Add"
+3373: profile4 = ps3.Profiles.Add(plane2)
+3374: stepName = "profile4.Circles2d.AddByCenterRadius"
+3375: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.02, 0), Coordinate(profile4, 0.0, 0.0, 0.02, 1), 0.005)
+3376: stepName = "profile4.Relations2d.AddFix"
+3377: profile4.Relations2d.AddFix(circle5)
+3378: stepName = "profile4.Dimensions.Constraint"
+3379: profile4.Dimensions.Constraint = False
+3380: stepName = "profile4.Dimensions.AddCircularDiameter"
+3381: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
+3382: stepName = "profile4.End"
+3383: validation7 = profile4.[End](12)
+3384: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
+3385: stepName = "profile4.Visible"
+3386: profile4.Visible = False
+3387: stepName = "helpers.BodyVolume"
+3388: volume8 = BodyVolume(doc)
+3389: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+3390: array75 = TypedArray("Profile", New Object() {profile4})
+3391: model = doc.Models.AddFiniteExtrudedProtrusion(1, array75, PlaneSide(plane2, 2, 2), 0.005)
+3392: stepName = "helpers.CheckFeature"
+3393: CheckFeature(doc, model, volume8, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+3394: stepName = "model.ExtrudedProtrusions.Item"
+3395: feature9 = model.ExtrudedProtrusions.Item(1)
             Case "P14a"
-3401: stepName = "helpers.Path3D"
-3402: array76 = TypedArray("Double", New Object() {0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.02, 0.02, 0.01})
-3403: path1 = Path3D(doc, array76)
-3404: stepName = "helpers.BasePlane"
-3405: plane2 = BasePlane(doc, "YZ")
-3406: stepName = "doc.ProfileSets.Add"
-3407: ps3 = doc.ProfileSets.Add()
-3408: stepName = "ps3.Profiles.Add"
-3409: profile4 = ps3.Profiles.Add(plane2)
-3410: stepName = "profile4.Circles2d.AddByCenterRadius"
-3411: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.0, 0), Coordinate(profile4, 0.0, 0.0, 0.0, 1), 0.0015)
-3412: stepName = "profile4.Relations2d.AddFix"
-3413: profile4.Relations2d.AddFix(circle5)
-3414: stepName = "profile4.Dimensions.Constraint"
-3415: profile4.Dimensions.Constraint = False
-3416: stepName = "profile4.Dimensions.AddCircularDiameter"
-3417: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
-3418: stepName = "profile4.End"
-3419: validation7 = profile4.[End](1)
-3420: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
-3421: stepName = "profile4.Visible"
-3422: profile4.Visible = False
-3423: stepName = "helpers.BodyVolume"
-3424: volume8 = BodyVolume(doc)
-3425: stepName = "helpers.Sweep3D"
-3426: model = Sweep3D(doc, path1, profile4)
-3427: stepName = "helpers.CheckFeature"
-3428: CheckFeature(doc, model, volume8, "add", "doc.Models.AddSweptProtrusion", True)
-3429: stepName = "model.SweptProtrusions.Item"
-3430: feature9 = model.SweptProtrusions.Item(1)
+3397: stepName = "helpers.Path3D"
+3398: array76 = TypedArray("Double", New Object() {0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.02, 0.02, 0.01})
+3399: path1 = Path3D(doc, array76)
+3400: stepName = "helpers.BasePlane"
+3401: plane2 = BasePlane(doc, "YZ")
+3402: stepName = "doc.ProfileSets.Add"
+3403: ps3 = doc.ProfileSets.Add()
+3404: stepName = "ps3.Profiles.Add"
+3405: profile4 = ps3.Profiles.Add(plane2)
+3406: stepName = "profile4.Circles2d.AddByCenterRadius"
+3407: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.0, 0), Coordinate(profile4, 0.0, 0.0, 0.0, 1), 0.0015)
+3408: stepName = "profile4.Relations2d.AddFix"
+3409: profile4.Relations2d.AddFix(circle5)
+3410: stepName = "profile4.Dimensions.Constraint"
+3411: profile4.Dimensions.Constraint = False
+3412: stepName = "profile4.Dimensions.AddCircularDiameter"
+3413: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
+3414: stepName = "profile4.End"
+3415: validation7 = profile4.[End](1)
+3416: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
+3417: stepName = "profile4.Visible"
+3418: profile4.Visible = False
+3419: stepName = "helpers.BodyVolume"
+3420: volume8 = BodyVolume(doc)
+3421: stepName = "helpers.Sweep3D"
+3422: model = Sweep3D(doc, path1, profile4)
+3423: stepName = "helpers.CheckFeature"
+3424: CheckFeature(doc, model, volume8, "add", "doc.Models.AddSweptProtrusion", True)
+3425: stepName = "model.SweptProtrusions.Item"
+3426: feature9 = model.SweptProtrusions.Item(1)
             Case "P14b"
-3432: stepName = "helpers.Path3D"
-3433: array77 = TypedArray("Double", New Object() {0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.02, 0.02, 0.015})
-3434: path1 = Path3D(doc, array77)
-3435: stepName = "helpers.BasePlane"
-3436: plane2 = BasePlane(doc, "YZ")
-3437: stepName = "doc.ProfileSets.Add"
-3438: ps3 = doc.ProfileSets.Add()
-3439: stepName = "ps3.Profiles.Add"
-3440: profile4 = ps3.Profiles.Add(plane2)
-3441: stepName = "profile4.Circles2d.AddByCenterRadius"
-3442: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.0, 0), Coordinate(profile4, 0.0, 0.0, 0.0, 1), 0.0015)
-3443: stepName = "profile4.Relations2d.AddFix"
-3444: profile4.Relations2d.AddFix(circle5)
-3445: stepName = "profile4.Dimensions.Constraint"
-3446: profile4.Dimensions.Constraint = False
-3447: stepName = "profile4.Dimensions.AddCircularDiameter"
-3448: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
-3449: stepName = "profile4.End"
-3450: validation7 = profile4.[End](1)
-3451: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
-3452: stepName = "profile4.Visible"
-3453: profile4.Visible = False
-3454: stepName = "helpers.BodyVolume"
-3455: volume8 = BodyVolume(doc)
-3456: stepName = "helpers.Sweep3D"
-3457: model = Sweep3D(doc, path1, profile4)
-3458: stepName = "helpers.CheckFeature"
-3459: CheckFeature(doc, model, volume8, "add", "doc.Models.AddSweptProtrusion", True)
-3460: stepName = "model.SweptProtrusions.Item"
-3461: feature9 = model.SweptProtrusions.Item(1)
+3428: stepName = "helpers.Path3D"
+3429: array77 = TypedArray("Double", New Object() {0.0, 0.0, 0.0, 0.02, 0.0, 0.0, 0.02, 0.02, 0.015})
+3430: path1 = Path3D(doc, array77)
+3431: stepName = "helpers.BasePlane"
+3432: plane2 = BasePlane(doc, "YZ")
+3433: stepName = "doc.ProfileSets.Add"
+3434: ps3 = doc.ProfileSets.Add()
+3435: stepName = "ps3.Profiles.Add"
+3436: profile4 = ps3.Profiles.Add(plane2)
+3437: stepName = "profile4.Circles2d.AddByCenterRadius"
+3438: circle5 = profile4.Circles2d.AddByCenterRadius(Coordinate(profile4, 0.0, 0.0, 0.0, 0), Coordinate(profile4, 0.0, 0.0, 0.0, 1), 0.0015)
+3439: stepName = "profile4.Relations2d.AddFix"
+3440: profile4.Relations2d.AddFix(circle5)
+3441: stepName = "profile4.Dimensions.Constraint"
+3442: profile4.Dimensions.Constraint = False
+3443: stepName = "profile4.Dimensions.AddCircularDiameter"
+3444: dimension6 = profile4.Dimensions.AddCircularDiameter(circle5)
+3445: stepName = "profile4.End"
+3446: validation7 = profile4.[End](1)
+3447: If CInt(validation7) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation7))
+3448: stepName = "profile4.Visible"
+3449: profile4.Visible = False
+3450: stepName = "helpers.BodyVolume"
+3451: volume8 = BodyVolume(doc)
+3452: stepName = "helpers.Sweep3D"
+3453: model = Sweep3D(doc, path1, profile4)
+3454: stepName = "helpers.CheckFeature"
+3455: CheckFeature(doc, model, volume8, "add", "doc.Models.AddSweptProtrusion", True)
+3456: stepName = "model.SweptProtrusions.Item"
+3457: feature9 = model.SweptProtrusions.Item(1)
             Case "P15a"
-3463: stepName = "helpers.BasePlane"
-3464: plane1 = BasePlane(doc, "XY")
-3465: stepName = "doc.ProfileSets.Add"
-3466: ps2 = doc.ProfileSets.Add()
-3467: stepName = "ps2.Profiles.Add"
-3468: profile3 = ps2.Profiles.Add(plane1)
+3459: stepName = "helpers.BasePlane"
+3460: plane1 = BasePlane(doc, "XY")
+3461: stepName = "doc.ProfileSets.Add"
+3462: ps2 = doc.ProfileSets.Add()
+3463: stepName = "ps2.Profiles.Add"
+3464: profile3 = ps2.Profiles.Add(plane1)
+3465: stepName = "profile3.Lines2d.AddBy2Points"
+3466: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+3467: stepName = "profile3.Lines2d.AddBy2Points"
+3468: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 3469: stepName = "profile3.Lines2d.AddBy2Points"
-3470: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+3470: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 3471: stepName = "profile3.Lines2d.AddBy2Points"
-3472: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-3473: stepName = "profile3.Lines2d.AddBy2Points"
-3474: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-3475: stepName = "profile3.Lines2d.AddBy2Points"
-3476: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+3472: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+3473: stepName = "profile3.Relations2d.AddKeypoint"
+3474: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3475: stepName = "profile3.Relations2d.AddKeypoint"
+3476: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3477: stepName = "profile3.Relations2d.AddKeypoint"
-3478: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3478: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3479: stepName = "profile3.Relations2d.AddKeypoint"
-3480: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3481: stepName = "profile3.Relations2d.AddKeypoint"
-3482: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3483: stepName = "profile3.Relations2d.AddKeypoint"
-3484: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3485: stepName = "profile3.Relations2d.AddFix"
-3486: profile3.Relations2d.AddFix(line4)
-3487: stepName = "profile3.Relations2d.AddFix"
-3488: profile3.Relations2d.AddFix(line6)
-3489: stepName = "profile3.Dimensions.Constraint"
-3490: profile3.Dimensions.Constraint = False
-3491: stepName = "profile3.Dimensions.AddLength"
-3492: dimension8 = profile3.Dimensions.AddLength(line4)
-3493: stepName = "profile3.Dimensions.AddLength"
-3494: dimension9 = profile3.Dimensions.AddLength(line5)
-3495: stepName = "profile3.End"
-3496: validation10 = profile3.[End](12)
-3497: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3498: stepName = "profile3.Visible"
-3499: profile3.Visible = False
-3500: stepName = "helpers.BodyVolume"
-3501: volume11 = BodyVolume(doc)
-3502: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-3503: array78 = TypedArray("Profile", New Object() {profile3})
-3504: model = doc.Models.AddFiniteExtrudedProtrusion(1, array78, PlaneSide(plane1, 2, 2), 0.01)
-3505: stepName = "helpers.CheckFeature"
-3506: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-3507: stepName = "model.ExtrudedProtrusions.Item"
-3508: feature12 = model.ExtrudedProtrusions.Item(1)
-3509: stepName = "helpers.ApplyAppearance"
-3510: ApplyAppearance(doc, model, "red", "model")
+3480: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3481: stepName = "profile3.Relations2d.AddFix"
+3482: profile3.Relations2d.AddFix(line4)
+3483: stepName = "profile3.Relations2d.AddFix"
+3484: profile3.Relations2d.AddFix(line6)
+3485: stepName = "profile3.Dimensions.Constraint"
+3486: profile3.Dimensions.Constraint = False
+3487: stepName = "profile3.Dimensions.AddLength"
+3488: dimension8 = profile3.Dimensions.AddLength(line4)
+3489: stepName = "profile3.Dimensions.AddLength"
+3490: dimension9 = profile3.Dimensions.AddLength(line5)
+3491: stepName = "profile3.End"
+3492: validation10 = profile3.[End](12)
+3493: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3494: stepName = "profile3.Visible"
+3495: profile3.Visible = False
+3496: stepName = "helpers.BodyVolume"
+3497: volume11 = BodyVolume(doc)
+3498: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+3499: array78 = TypedArray("Profile", New Object() {profile3})
+3500: model = doc.Models.AddFiniteExtrudedProtrusion(1, array78, PlaneSide(plane1, 2, 2), 0.01)
+3501: stepName = "helpers.CheckFeature"
+3502: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+3503: stepName = "model.ExtrudedProtrusions.Item"
+3504: feature12 = model.ExtrudedProtrusions.Item(1)
+3505: stepName = "helpers.ApplyAppearance"
+3506: ApplyAppearance(doc, model, "red", "model")
             Case "P15b"
-3512: stepName = "helpers.BasePlane"
-3513: plane1 = BasePlane(doc, "XY")
-3514: stepName = "doc.ProfileSets.Add"
-3515: ps2 = doc.ProfileSets.Add()
-3516: stepName = "ps2.Profiles.Add"
-3517: profile3 = ps2.Profiles.Add(plane1)
+3508: stepName = "helpers.BasePlane"
+3509: plane1 = BasePlane(doc, "XY")
+3510: stepName = "doc.ProfileSets.Add"
+3511: ps2 = doc.ProfileSets.Add()
+3512: stepName = "ps2.Profiles.Add"
+3513: profile3 = ps2.Profiles.Add(plane1)
+3514: stepName = "profile3.Lines2d.AddBy2Points"
+3515: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+3516: stepName = "profile3.Lines2d.AddBy2Points"
+3517: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
 3518: stepName = "profile3.Lines2d.AddBy2Points"
-3519: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+3519: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 3520: stepName = "profile3.Lines2d.AddBy2Points"
-3521: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-3522: stepName = "profile3.Lines2d.AddBy2Points"
-3523: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
-3524: stepName = "profile3.Lines2d.AddBy2Points"
-3525: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+3521: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+3522: stepName = "profile3.Relations2d.AddKeypoint"
+3523: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3524: stepName = "profile3.Relations2d.AddKeypoint"
+3525: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3526: stepName = "profile3.Relations2d.AddKeypoint"
-3527: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3527: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3528: stepName = "profile3.Relations2d.AddKeypoint"
-3529: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3530: stepName = "profile3.Relations2d.AddKeypoint"
-3531: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3532: stepName = "profile3.Relations2d.AddKeypoint"
-3533: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3534: stepName = "profile3.Relations2d.AddFix"
-3535: profile3.Relations2d.AddFix(line4)
-3536: stepName = "profile3.Relations2d.AddFix"
-3537: profile3.Relations2d.AddFix(line6)
-3538: stepName = "profile3.Dimensions.Constraint"
-3539: profile3.Dimensions.Constraint = False
-3540: stepName = "profile3.Dimensions.AddLength"
-3541: dimension8 = profile3.Dimensions.AddLength(line4)
-3542: stepName = "profile3.Dimensions.AddLength"
-3543: dimension9 = profile3.Dimensions.AddLength(line5)
-3544: stepName = "profile3.End"
-3545: validation10 = profile3.[End](12)
-3546: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3547: stepName = "profile3.Visible"
-3548: profile3.Visible = False
-3549: stepName = "helpers.BodyVolume"
-3550: volume11 = BodyVolume(doc)
-3551: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-3552: array79 = TypedArray("Profile", New Object() {profile3})
-3553: model = doc.Models.AddFiniteExtrudedProtrusion(1, array79, PlaneSide(plane1, 2, 2), 0.01)
-3554: stepName = "helpers.CheckFeature"
-3555: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-3556: stepName = "model.ExtrudedProtrusions.Item"
-3557: feature12 = model.ExtrudedProtrusions.Item(1)
-3558: stepName = "helpers.ApplyAppearance"
-3559: ApplyAppearance(doc, model, "red", "model")
+3529: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3530: stepName = "profile3.Relations2d.AddFix"
+3531: profile3.Relations2d.AddFix(line4)
+3532: stepName = "profile3.Relations2d.AddFix"
+3533: profile3.Relations2d.AddFix(line6)
+3534: stepName = "profile3.Dimensions.Constraint"
+3535: profile3.Dimensions.Constraint = False
+3536: stepName = "profile3.Dimensions.AddLength"
+3537: dimension8 = profile3.Dimensions.AddLength(line4)
+3538: stepName = "profile3.Dimensions.AddLength"
+3539: dimension9 = profile3.Dimensions.AddLength(line5)
+3540: stepName = "profile3.End"
+3541: validation10 = profile3.[End](12)
+3542: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3543: stepName = "profile3.Visible"
+3544: profile3.Visible = False
+3545: stepName = "helpers.BodyVolume"
+3546: volume11 = BodyVolume(doc)
+3547: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+3548: array79 = TypedArray("Profile", New Object() {profile3})
+3549: model = doc.Models.AddFiniteExtrudedProtrusion(1, array79, PlaneSide(plane1, 2, 2), 0.01)
+3550: stepName = "helpers.CheckFeature"
+3551: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+3552: stepName = "model.ExtrudedProtrusions.Item"
+3553: feature12 = model.ExtrudedProtrusions.Item(1)
+3554: stepName = "helpers.ApplyAppearance"
+3555: ApplyAppearance(doc, model, "red", "model")
+3556: stepName = "helpers.ApplyAppearance"
+3557: ApplyAppearance(doc, model, "red", "model")
+3558: stepName = "helpers.FaceAt"
+3559: face13 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
 3560: stepName = "helpers.ApplyAppearance"
-3561: ApplyAppearance(doc, model, "red", "model")
-3562: stepName = "helpers.FaceAt"
-3563: face13 = FaceAt(model, 0.0, 0.0, 0.01, 0, 0, 1)
-3564: stepName = "helpers.ApplyAppearance"
-3565: ApplyAppearance(doc, face13, "blue", "face")
+3561: ApplyAppearance(doc, face13, "blue", "face")
             Case "P16a"
-3567: stepName = "helpers.BasePlane"
-3568: plane1 = BasePlane(doc, "XY")
-3569: stepName = "doc.ProfileSets.Add"
-3570: ps2 = doc.ProfileSets.Add()
-3571: stepName = "ps2.Profiles.Add"
-3572: profile3 = ps2.Profiles.Add(plane1)
-3573: stepName = "profile3.Circles2d.AddByCenterRadius"
-3574: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
-3575: stepName = "profile3.Relations2d.AddFix"
-3576: profile3.Relations2d.AddFix(circle4)
-3577: stepName = "profile3.Dimensions.Constraint"
-3578: profile3.Dimensions.Constraint = False
-3579: stepName = "profile3.Dimensions.AddCircularDiameter"
-3580: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
-3581: stepName = "profile3.End"
-3582: validation6 = profile3.[End](12)
-3583: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
-3584: stepName = "profile3.Visible"
-3585: profile3.Visible = False
-3586: stepName = "helpers.BodyVolume"
-3587: volume7 = BodyVolume(doc)
-3588: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-3589: array80 = TypedArray("Profile", New Object() {profile3})
-3590: model = doc.Models.AddFiniteExtrudedProtrusion(1, array80, PlaneSide(plane1, 2, 2), 0.02)
-3591: stepName = "helpers.CheckFeature"
-3592: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-3593: stepName = "model.ExtrudedProtrusions.Item"
-3594: feature8 = model.ExtrudedProtrusions.Item(1)
+3563: stepName = "helpers.BasePlane"
+3564: plane1 = BasePlane(doc, "XY")
+3565: stepName = "doc.ProfileSets.Add"
+3566: ps2 = doc.ProfileSets.Add()
+3567: stepName = "ps2.Profiles.Add"
+3568: profile3 = ps2.Profiles.Add(plane1)
+3569: stepName = "profile3.Circles2d.AddByCenterRadius"
+3570: circle4 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.0025)
+3571: stepName = "profile3.Relations2d.AddFix"
+3572: profile3.Relations2d.AddFix(circle4)
+3573: stepName = "profile3.Dimensions.Constraint"
+3574: profile3.Dimensions.Constraint = False
+3575: stepName = "profile3.Dimensions.AddCircularDiameter"
+3576: dimension5 = profile3.Dimensions.AddCircularDiameter(circle4)
+3577: stepName = "profile3.End"
+3578: validation6 = profile3.[End](12)
+3579: If CInt(validation6) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation6))
+3580: stepName = "profile3.Visible"
+3581: profile3.Visible = False
+3582: stepName = "helpers.BodyVolume"
+3583: volume7 = BodyVolume(doc)
+3584: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+3585: array80 = TypedArray("Profile", New Object() {profile3})
+3586: model = doc.Models.AddFiniteExtrudedProtrusion(1, array80, PlaneSide(plane1, 2, 2), 0.02)
+3587: stepName = "helpers.CheckFeature"
+3588: CheckFeature(doc, model, volume7, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+3589: stepName = "model.ExtrudedProtrusions.Item"
+3590: feature8 = model.ExtrudedProtrusions.Item(1)
             Case "S01a"
-3596: stepName = "helpers.BasePlane"
-3597: plane1 = BasePlane(doc, "XY")
-3598: stepName = "doc.ProfileSets.Add"
-3599: ps2 = doc.ProfileSets.Add()
-3600: stepName = "ps2.Profiles.Add"
-3601: profile3 = ps2.Profiles.Add(plane1)
+3592: stepName = "helpers.BasePlane"
+3593: plane1 = BasePlane(doc, "XY")
+3594: stepName = "doc.ProfileSets.Add"
+3595: ps2 = doc.ProfileSets.Add()
+3596: stepName = "ps2.Profiles.Add"
+3597: profile3 = ps2.Profiles.Add(plane1)
+3598: stepName = "profile3.Lines2d.AddBy2Points"
+3599: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3600: stepName = "profile3.Lines2d.AddBy2Points"
+3601: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 3602: stepName = "profile3.Lines2d.AddBy2Points"
-3603: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3603: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 3604: stepName = "profile3.Lines2d.AddBy2Points"
-3605: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-3606: stepName = "profile3.Lines2d.AddBy2Points"
-3607: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-3608: stepName = "profile3.Lines2d.AddBy2Points"
-3609: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3605: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3606: stepName = "profile3.Relations2d.AddKeypoint"
+3607: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3608: stepName = "profile3.Relations2d.AddKeypoint"
+3609: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3610: stepName = "profile3.Relations2d.AddKeypoint"
-3611: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3611: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3612: stepName = "profile3.Relations2d.AddKeypoint"
-3613: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3614: stepName = "profile3.Relations2d.AddKeypoint"
-3615: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3616: stepName = "profile3.Relations2d.AddKeypoint"
-3617: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3618: stepName = "profile3.Relations2d.AddFix"
-3619: profile3.Relations2d.AddFix(line4)
-3620: stepName = "profile3.Relations2d.AddFix"
-3621: profile3.Relations2d.AddFix(line6)
-3622: stepName = "profile3.Dimensions.Constraint"
-3623: profile3.Dimensions.Constraint = False
-3624: stepName = "profile3.Dimensions.AddLength"
-3625: dimension8 = profile3.Dimensions.AddLength(line4)
-3626: stepName = "profile3.Dimensions.AddLength"
-3627: dimension9 = profile3.Dimensions.AddLength(line5)
-3628: stepName = "profile3.End"
-3629: validation10 = profile3.[End](12)
-3630: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3631: stepName = "profile3.Visible"
-3632: profile3.Visible = False
+3613: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3614: stepName = "profile3.Relations2d.AddFix"
+3615: profile3.Relations2d.AddFix(line4)
+3616: stepName = "profile3.Relations2d.AddFix"
+3617: profile3.Relations2d.AddFix(line6)
+3618: stepName = "profile3.Dimensions.Constraint"
+3619: profile3.Dimensions.Constraint = False
+3620: stepName = "profile3.Dimensions.AddLength"
+3621: dimension8 = profile3.Dimensions.AddLength(line4)
+3622: stepName = "profile3.Dimensions.AddLength"
+3623: dimension9 = profile3.Dimensions.AddLength(line5)
+3624: stepName = "profile3.End"
+3625: validation10 = profile3.[End](12)
+3626: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3627: stepName = "profile3.Visible"
+3628: profile3.Visible = False
+3629: stepName = "doc.SetGlobalParameter"
+3630: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+3631: stepName = "doc.SetGlobalParameter"
+3632: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 3633: stepName = "doc.SetGlobalParameter"
-3634: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-3635: stepName = "doc.SetGlobalParameter"
-3636: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-3637: stepName = "doc.SetGlobalParameter"
-3638: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-3639: stepName = "helpers.BodyVolume"
-3640: volume11 = BodyVolume(doc)
-3641: stepName = "doc.Models.AddBaseTab"
-3642: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-3643: stepName = "helpers.CheckFeature"
-3644: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+3634: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+3635: stepName = "helpers.BodyVolume"
+3636: volume11 = BodyVolume(doc)
+3637: stepName = "doc.Models.AddBaseTab"
+3638: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+3639: stepName = "helpers.CheckFeature"
+3640: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
             Case "S01b"
-3646: stepName = "helpers.BasePlane"
-3647: plane1 = BasePlane(doc, "XY")
-3648: stepName = "doc.ProfileSets.Add"
-3649: ps2 = doc.ProfileSets.Add()
-3650: stepName = "ps2.Profiles.Add"
-3651: profile3 = ps2.Profiles.Add(plane1)
+3642: stepName = "helpers.BasePlane"
+3643: plane1 = BasePlane(doc, "XY")
+3644: stepName = "doc.ProfileSets.Add"
+3645: ps2 = doc.ProfileSets.Add()
+3646: stepName = "ps2.Profiles.Add"
+3647: profile3 = ps2.Profiles.Add(plane1)
+3648: stepName = "profile3.Lines2d.AddBy2Points"
+3649: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3650: stepName = "profile3.Lines2d.AddBy2Points"
+3651: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 3652: stepName = "profile3.Lines2d.AddBy2Points"
-3653: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3653: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 3654: stepName = "profile3.Lines2d.AddBy2Points"
-3655: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-3656: stepName = "profile3.Lines2d.AddBy2Points"
-3657: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-3658: stepName = "profile3.Lines2d.AddBy2Points"
-3659: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3655: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3656: stepName = "profile3.Relations2d.AddKeypoint"
+3657: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3658: stepName = "profile3.Relations2d.AddKeypoint"
+3659: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3660: stepName = "profile3.Relations2d.AddKeypoint"
-3661: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3661: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3662: stepName = "profile3.Relations2d.AddKeypoint"
-3663: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3664: stepName = "profile3.Relations2d.AddKeypoint"
-3665: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3666: stepName = "profile3.Relations2d.AddKeypoint"
-3667: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3668: stepName = "profile3.Relations2d.AddFix"
-3669: profile3.Relations2d.AddFix(line4)
-3670: stepName = "profile3.Relations2d.AddFix"
-3671: profile3.Relations2d.AddFix(line6)
-3672: stepName = "profile3.Dimensions.Constraint"
-3673: profile3.Dimensions.Constraint = False
-3674: stepName = "profile3.Dimensions.AddLength"
-3675: dimension8 = profile3.Dimensions.AddLength(line4)
-3676: stepName = "profile3.Dimensions.AddLength"
-3677: dimension9 = profile3.Dimensions.AddLength(line5)
-3678: stepName = "profile3.End"
-3679: validation10 = profile3.[End](12)
-3680: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3681: stepName = "profile3.Visible"
-3682: profile3.Visible = False
+3663: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3664: stepName = "profile3.Relations2d.AddFix"
+3665: profile3.Relations2d.AddFix(line4)
+3666: stepName = "profile3.Relations2d.AddFix"
+3667: profile3.Relations2d.AddFix(line6)
+3668: stepName = "profile3.Dimensions.Constraint"
+3669: profile3.Dimensions.Constraint = False
+3670: stepName = "profile3.Dimensions.AddLength"
+3671: dimension8 = profile3.Dimensions.AddLength(line4)
+3672: stepName = "profile3.Dimensions.AddLength"
+3673: dimension9 = profile3.Dimensions.AddLength(line5)
+3674: stepName = "profile3.End"
+3675: validation10 = profile3.[End](12)
+3676: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3677: stepName = "profile3.Visible"
+3678: profile3.Visible = False
+3679: stepName = "doc.SetGlobalParameter"
+3680: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.0025)
+3681: stepName = "doc.SetGlobalParameter"
+3682: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 3683: stepName = "doc.SetGlobalParameter"
-3684: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.0025)
-3685: stepName = "doc.SetGlobalParameter"
-3686: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-3687: stepName = "doc.SetGlobalParameter"
-3688: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-3689: stepName = "helpers.BodyVolume"
-3690: volume11 = BodyVolume(doc)
-3691: stepName = "doc.Models.AddBaseTab"
-3692: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-3693: stepName = "helpers.CheckFeature"
-3694: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+3684: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+3685: stepName = "helpers.BodyVolume"
+3686: volume11 = BodyVolume(doc)
+3687: stepName = "doc.Models.AddBaseTab"
+3688: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+3689: stepName = "helpers.CheckFeature"
+3690: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
             Case "S02a"
-3696: stepName = "helpers.BasePlane"
-3697: plane1 = BasePlane(doc, "XY")
-3698: stepName = "doc.ProfileSets.Add"
-3699: ps2 = doc.ProfileSets.Add()
-3700: stepName = "ps2.Profiles.Add"
-3701: profile3 = ps2.Profiles.Add(plane1)
+3692: stepName = "helpers.BasePlane"
+3693: plane1 = BasePlane(doc, "XY")
+3694: stepName = "doc.ProfileSets.Add"
+3695: ps2 = doc.ProfileSets.Add()
+3696: stepName = "ps2.Profiles.Add"
+3697: profile3 = ps2.Profiles.Add(plane1)
+3698: stepName = "profile3.Lines2d.AddBy2Points"
+3699: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3700: stepName = "profile3.Lines2d.AddBy2Points"
+3701: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 3702: stepName = "profile3.Lines2d.AddBy2Points"
-3703: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3703: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 3704: stepName = "profile3.Lines2d.AddBy2Points"
-3705: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-3706: stepName = "profile3.Lines2d.AddBy2Points"
-3707: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-3708: stepName = "profile3.Lines2d.AddBy2Points"
-3709: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3705: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3706: stepName = "profile3.Relations2d.AddKeypoint"
+3707: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3708: stepName = "profile3.Relations2d.AddKeypoint"
+3709: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3710: stepName = "profile3.Relations2d.AddKeypoint"
-3711: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3711: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3712: stepName = "profile3.Relations2d.AddKeypoint"
-3713: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3714: stepName = "profile3.Relations2d.AddKeypoint"
-3715: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3716: stepName = "profile3.Relations2d.AddKeypoint"
-3717: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3718: stepName = "profile3.Relations2d.AddFix"
-3719: profile3.Relations2d.AddFix(line4)
-3720: stepName = "profile3.Relations2d.AddFix"
-3721: profile3.Relations2d.AddFix(line6)
-3722: stepName = "profile3.Dimensions.Constraint"
-3723: profile3.Dimensions.Constraint = False
-3724: stepName = "profile3.Dimensions.AddLength"
-3725: dimension8 = profile3.Dimensions.AddLength(line4)
-3726: stepName = "profile3.Dimensions.AddLength"
-3727: dimension9 = profile3.Dimensions.AddLength(line5)
-3728: stepName = "profile3.End"
-3729: validation10 = profile3.[End](12)
-3730: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3731: stepName = "profile3.Visible"
-3732: profile3.Visible = False
+3713: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3714: stepName = "profile3.Relations2d.AddFix"
+3715: profile3.Relations2d.AddFix(line4)
+3716: stepName = "profile3.Relations2d.AddFix"
+3717: profile3.Relations2d.AddFix(line6)
+3718: stepName = "profile3.Dimensions.Constraint"
+3719: profile3.Dimensions.Constraint = False
+3720: stepName = "profile3.Dimensions.AddLength"
+3721: dimension8 = profile3.Dimensions.AddLength(line4)
+3722: stepName = "profile3.Dimensions.AddLength"
+3723: dimension9 = profile3.Dimensions.AddLength(line5)
+3724: stepName = "profile3.End"
+3725: validation10 = profile3.[End](12)
+3726: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3727: stepName = "profile3.Visible"
+3728: profile3.Visible = False
+3729: stepName = "doc.SetGlobalParameter"
+3730: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+3731: stepName = "doc.SetGlobalParameter"
+3732: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 3733: stepName = "doc.SetGlobalParameter"
-3734: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-3735: stepName = "doc.SetGlobalParameter"
-3736: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-3737: stepName = "doc.SetGlobalParameter"
-3738: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-3739: stepName = "helpers.BodyVolume"
-3740: volume11 = BodyVolume(doc)
-3741: stepName = "doc.Models.AddBaseTab"
-3742: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-3743: stepName = "helpers.CheckFeature"
-3744: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-3745: stepName = "helpers.EdgeAt"
-3746: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-3747: stepName = "helpers.FlangeDiagnostic"
-3748: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-3749: stepName = "helpers.BodyVolume"
-3750: volume15 = BodyVolume(doc)
-3751: stepName = "model.MultiEdgeFlanges.Add"
-3752: array81 = TypedArray("Object", New Object() {edge12})
-3753: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array81, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-3754: stepName = "helpers.CheckFeature"
-3755: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+3734: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+3735: stepName = "helpers.BodyVolume"
+3736: volume11 = BodyVolume(doc)
+3737: stepName = "doc.Models.AddBaseTab"
+3738: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+3739: stepName = "helpers.CheckFeature"
+3740: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+3741: stepName = "helpers.EdgeAt"
+3742: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+3743: stepName = "helpers.FlangeDiagnostic"
+3744: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+3745: stepName = "helpers.BodyVolume"
+3746: volume15 = BodyVolume(doc)
+3747: stepName = "model.MultiEdgeFlanges.Add"
+3748: array81 = TypedArray("Object", New Object() {edge12})
+3749: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array81, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+3750: stepName = "helpers.CheckFeature"
+3751: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
             Case "S02b"
-3757: stepName = "helpers.BasePlane"
-3758: plane1 = BasePlane(doc, "XY")
-3759: stepName = "doc.ProfileSets.Add"
-3760: ps2 = doc.ProfileSets.Add()
-3761: stepName = "ps2.Profiles.Add"
-3762: profile3 = ps2.Profiles.Add(plane1)
+3753: stepName = "helpers.BasePlane"
+3754: plane1 = BasePlane(doc, "XY")
+3755: stepName = "doc.ProfileSets.Add"
+3756: ps2 = doc.ProfileSets.Add()
+3757: stepName = "ps2.Profiles.Add"
+3758: profile3 = ps2.Profiles.Add(plane1)
+3759: stepName = "profile3.Lines2d.AddBy2Points"
+3760: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3761: stepName = "profile3.Lines2d.AddBy2Points"
+3762: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 3763: stepName = "profile3.Lines2d.AddBy2Points"
-3764: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3764: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 3765: stepName = "profile3.Lines2d.AddBy2Points"
-3766: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-3767: stepName = "profile3.Lines2d.AddBy2Points"
-3768: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-3769: stepName = "profile3.Lines2d.AddBy2Points"
-3770: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3766: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3767: stepName = "profile3.Relations2d.AddKeypoint"
+3768: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3769: stepName = "profile3.Relations2d.AddKeypoint"
+3770: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3771: stepName = "profile3.Relations2d.AddKeypoint"
-3772: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3772: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3773: stepName = "profile3.Relations2d.AddKeypoint"
-3774: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3775: stepName = "profile3.Relations2d.AddKeypoint"
-3776: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3777: stepName = "profile3.Relations2d.AddKeypoint"
-3778: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3779: stepName = "profile3.Relations2d.AddFix"
-3780: profile3.Relations2d.AddFix(line4)
-3781: stepName = "profile3.Relations2d.AddFix"
-3782: profile3.Relations2d.AddFix(line6)
-3783: stepName = "profile3.Dimensions.Constraint"
-3784: profile3.Dimensions.Constraint = False
-3785: stepName = "profile3.Dimensions.AddLength"
-3786: dimension8 = profile3.Dimensions.AddLength(line4)
-3787: stepName = "profile3.Dimensions.AddLength"
-3788: dimension9 = profile3.Dimensions.AddLength(line5)
-3789: stepName = "profile3.End"
-3790: validation10 = profile3.[End](12)
-3791: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3792: stepName = "profile3.Visible"
-3793: profile3.Visible = False
+3774: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3775: stepName = "profile3.Relations2d.AddFix"
+3776: profile3.Relations2d.AddFix(line4)
+3777: stepName = "profile3.Relations2d.AddFix"
+3778: profile3.Relations2d.AddFix(line6)
+3779: stepName = "profile3.Dimensions.Constraint"
+3780: profile3.Dimensions.Constraint = False
+3781: stepName = "profile3.Dimensions.AddLength"
+3782: dimension8 = profile3.Dimensions.AddLength(line4)
+3783: stepName = "profile3.Dimensions.AddLength"
+3784: dimension9 = profile3.Dimensions.AddLength(line5)
+3785: stepName = "profile3.End"
+3786: validation10 = profile3.[End](12)
+3787: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3788: stepName = "profile3.Visible"
+3789: profile3.Visible = False
+3790: stepName = "doc.SetGlobalParameter"
+3791: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+3792: stepName = "doc.SetGlobalParameter"
+3793: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 3794: stepName = "doc.SetGlobalParameter"
-3795: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-3796: stepName = "doc.SetGlobalParameter"
-3797: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-3798: stepName = "doc.SetGlobalParameter"
-3799: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-3800: stepName = "helpers.BodyVolume"
-3801: volume11 = BodyVolume(doc)
-3802: stepName = "doc.Models.AddBaseTab"
-3803: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-3804: stepName = "helpers.CheckFeature"
-3805: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-3806: stepName = "helpers.EdgeAt"
-3807: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-3808: stepName = "helpers.FlangeDiagnostic"
-3809: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.025, 0.001, 0.44, 1.5707963267948966)
-3810: stepName = "helpers.BodyVolume"
-3811: volume15 = BodyVolume(doc)
-3812: stepName = "model.MultiEdgeFlanges.Add"
-3813: array82 = TypedArray("Object", New Object() {edge12})
-3814: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array82, 2, 0.025, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-3815: stepName = "helpers.CheckFeature"
-3816: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+3795: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+3796: stepName = "helpers.BodyVolume"
+3797: volume11 = BodyVolume(doc)
+3798: stepName = "doc.Models.AddBaseTab"
+3799: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+3800: stepName = "helpers.CheckFeature"
+3801: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+3802: stepName = "helpers.EdgeAt"
+3803: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+3804: stepName = "helpers.FlangeDiagnostic"
+3805: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.025, 0.001, 0.44, 1.5707963267948966)
+3806: stepName = "helpers.BodyVolume"
+3807: volume15 = BodyVolume(doc)
+3808: stepName = "model.MultiEdgeFlanges.Add"
+3809: array82 = TypedArray("Object", New Object() {edge12})
+3810: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array82, 2, 0.025, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+3811: stepName = "helpers.CheckFeature"
+3812: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
             Case "S02c"
-3818: stepName = "helpers.BasePlane"
-3819: plane1 = BasePlane(doc, "XY")
-3820: stepName = "doc.ProfileSets.Add"
-3821: ps2 = doc.ProfileSets.Add()
-3822: stepName = "ps2.Profiles.Add"
-3823: profile3 = ps2.Profiles.Add(plane1)
+3814: stepName = "helpers.BasePlane"
+3815: plane1 = BasePlane(doc, "XY")
+3816: stepName = "doc.ProfileSets.Add"
+3817: ps2 = doc.ProfileSets.Add()
+3818: stepName = "ps2.Profiles.Add"
+3819: profile3 = ps2.Profiles.Add(plane1)
+3820: stepName = "profile3.Lines2d.AddBy2Points"
+3821: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3822: stepName = "profile3.Lines2d.AddBy2Points"
+3823: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 3824: stepName = "profile3.Lines2d.AddBy2Points"
-3825: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3825: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 3826: stepName = "profile3.Lines2d.AddBy2Points"
-3827: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-3828: stepName = "profile3.Lines2d.AddBy2Points"
-3829: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-3830: stepName = "profile3.Lines2d.AddBy2Points"
-3831: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3827: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3828: stepName = "profile3.Relations2d.AddKeypoint"
+3829: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3830: stepName = "profile3.Relations2d.AddKeypoint"
+3831: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3832: stepName = "profile3.Relations2d.AddKeypoint"
-3833: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3833: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3834: stepName = "profile3.Relations2d.AddKeypoint"
-3835: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3836: stepName = "profile3.Relations2d.AddKeypoint"
-3837: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3838: stepName = "profile3.Relations2d.AddKeypoint"
-3839: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3840: stepName = "profile3.Relations2d.AddFix"
-3841: profile3.Relations2d.AddFix(line4)
-3842: stepName = "profile3.Relations2d.AddFix"
-3843: profile3.Relations2d.AddFix(line6)
-3844: stepName = "profile3.Dimensions.Constraint"
-3845: profile3.Dimensions.Constraint = False
-3846: stepName = "profile3.Dimensions.AddLength"
-3847: dimension8 = profile3.Dimensions.AddLength(line4)
-3848: stepName = "profile3.Dimensions.AddLength"
-3849: dimension9 = profile3.Dimensions.AddLength(line5)
-3850: stepName = "profile3.End"
-3851: validation10 = profile3.[End](12)
-3852: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3853: stepName = "profile3.Visible"
-3854: profile3.Visible = False
+3835: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3836: stepName = "profile3.Relations2d.AddFix"
+3837: profile3.Relations2d.AddFix(line4)
+3838: stepName = "profile3.Relations2d.AddFix"
+3839: profile3.Relations2d.AddFix(line6)
+3840: stepName = "profile3.Dimensions.Constraint"
+3841: profile3.Dimensions.Constraint = False
+3842: stepName = "profile3.Dimensions.AddLength"
+3843: dimension8 = profile3.Dimensions.AddLength(line4)
+3844: stepName = "profile3.Dimensions.AddLength"
+3845: dimension9 = profile3.Dimensions.AddLength(line5)
+3846: stepName = "profile3.End"
+3847: validation10 = profile3.[End](12)
+3848: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3849: stepName = "profile3.Visible"
+3850: profile3.Visible = False
+3851: stepName = "doc.SetGlobalParameter"
+3852: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+3853: stepName = "doc.SetGlobalParameter"
+3854: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 3855: stepName = "doc.SetGlobalParameter"
-3856: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-3857: stepName = "doc.SetGlobalParameter"
-3858: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-3859: stepName = "doc.SetGlobalParameter"
-3860: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-3861: stepName = "helpers.BodyVolume"
-3862: volume11 = BodyVolume(doc)
-3863: stepName = "doc.Models.AddBaseTab"
-3864: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-3865: stepName = "helpers.CheckFeature"
-3866: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-3867: stepName = "helpers.EdgeAt"
-3868: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-3869: stepName = "helpers.FlangeDiagnostic"
-3870: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.0471975511965976)
-3871: stepName = "helpers.BodyVolume"
-3872: volume15 = BodyVolume(doc)
-3873: stepName = "model.MultiEdgeFlanges.Add"
-3874: array83 = TypedArray("Object", New Object() {edge12})
-3875: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array83, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.0471975511965976, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-3876: stepName = "helpers.CheckFeature"
-3877: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+3856: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+3857: stepName = "helpers.BodyVolume"
+3858: volume11 = BodyVolume(doc)
+3859: stepName = "doc.Models.AddBaseTab"
+3860: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+3861: stepName = "helpers.CheckFeature"
+3862: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+3863: stepName = "helpers.EdgeAt"
+3864: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+3865: stepName = "helpers.FlangeDiagnostic"
+3866: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.0471975511965976)
+3867: stepName = "helpers.BodyVolume"
+3868: volume15 = BodyVolume(doc)
+3869: stepName = "model.MultiEdgeFlanges.Add"
+3870: array83 = TypedArray("Object", New Object() {edge12})
+3871: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array83, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.0471975511965976, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+3872: stepName = "helpers.CheckFeature"
+3873: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
             Case "S02d"
-3879: stepName = "helpers.BasePlane"
-3880: plane1 = BasePlane(doc, "XY")
-3881: stepName = "doc.ProfileSets.Add"
-3882: ps2 = doc.ProfileSets.Add()
-3883: stepName = "ps2.Profiles.Add"
-3884: profile3 = ps2.Profiles.Add(plane1)
+3875: stepName = "helpers.BasePlane"
+3876: plane1 = BasePlane(doc, "XY")
+3877: stepName = "doc.ProfileSets.Add"
+3878: ps2 = doc.ProfileSets.Add()
+3879: stepName = "ps2.Profiles.Add"
+3880: profile3 = ps2.Profiles.Add(plane1)
+3881: stepName = "profile3.Lines2d.AddBy2Points"
+3882: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3883: stepName = "profile3.Lines2d.AddBy2Points"
+3884: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 3885: stepName = "profile3.Lines2d.AddBy2Points"
-3886: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3886: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 3887: stepName = "profile3.Lines2d.AddBy2Points"
-3888: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-3889: stepName = "profile3.Lines2d.AddBy2Points"
-3890: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-3891: stepName = "profile3.Lines2d.AddBy2Points"
-3892: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3888: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3889: stepName = "profile3.Relations2d.AddKeypoint"
+3890: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3891: stepName = "profile3.Relations2d.AddKeypoint"
+3892: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3893: stepName = "profile3.Relations2d.AddKeypoint"
-3894: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3894: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3895: stepName = "profile3.Relations2d.AddKeypoint"
-3896: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3897: stepName = "profile3.Relations2d.AddKeypoint"
-3898: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3899: stepName = "profile3.Relations2d.AddKeypoint"
-3900: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3901: stepName = "profile3.Relations2d.AddFix"
-3902: profile3.Relations2d.AddFix(line4)
-3903: stepName = "profile3.Relations2d.AddFix"
-3904: profile3.Relations2d.AddFix(line6)
-3905: stepName = "profile3.Dimensions.Constraint"
-3906: profile3.Dimensions.Constraint = False
-3907: stepName = "profile3.Dimensions.AddLength"
-3908: dimension8 = profile3.Dimensions.AddLength(line4)
-3909: stepName = "profile3.Dimensions.AddLength"
-3910: dimension9 = profile3.Dimensions.AddLength(line5)
-3911: stepName = "profile3.End"
-3912: validation10 = profile3.[End](12)
-3913: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3914: stepName = "profile3.Visible"
-3915: profile3.Visible = False
+3896: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3897: stepName = "profile3.Relations2d.AddFix"
+3898: profile3.Relations2d.AddFix(line4)
+3899: stepName = "profile3.Relations2d.AddFix"
+3900: profile3.Relations2d.AddFix(line6)
+3901: stepName = "profile3.Dimensions.Constraint"
+3902: profile3.Dimensions.Constraint = False
+3903: stepName = "profile3.Dimensions.AddLength"
+3904: dimension8 = profile3.Dimensions.AddLength(line4)
+3905: stepName = "profile3.Dimensions.AddLength"
+3906: dimension9 = profile3.Dimensions.AddLength(line5)
+3907: stepName = "profile3.End"
+3908: validation10 = profile3.[End](12)
+3909: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3910: stepName = "profile3.Visible"
+3911: profile3.Visible = False
+3912: stepName = "doc.SetGlobalParameter"
+3913: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+3914: stepName = "doc.SetGlobalParameter"
+3915: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 3916: stepName = "doc.SetGlobalParameter"
-3917: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-3918: stepName = "doc.SetGlobalParameter"
-3919: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-3920: stepName = "doc.SetGlobalParameter"
-3921: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-3922: stepName = "helpers.BodyVolume"
-3923: volume11 = BodyVolume(doc)
-3924: stepName = "doc.Models.AddBaseTab"
-3925: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-3926: stepName = "helpers.CheckFeature"
-3927: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-3928: stepName = "helpers.EdgeAt"
-3929: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-3930: stepName = "helpers.FlangeDiagnostic"
-3931: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-3932: stepName = "helpers.BodyVolume"
-3933: volume15 = BodyVolume(doc)
-3934: stepName = "model.MultiEdgeFlanges.Add"
-3935: array84 = TypedArray("Object", New Object() {edge12})
-3936: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array84, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igLeft"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-3937: stepName = "helpers.CheckFeature"
-3938: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+3917: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+3918: stepName = "helpers.BodyVolume"
+3919: volume11 = BodyVolume(doc)
+3920: stepName = "doc.Models.AddBaseTab"
+3921: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+3922: stepName = "helpers.CheckFeature"
+3923: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+3924: stepName = "helpers.EdgeAt"
+3925: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+3926: stepName = "helpers.FlangeDiagnostic"
+3927: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+3928: stepName = "helpers.BodyVolume"
+3929: volume15 = BodyVolume(doc)
+3930: stepName = "model.MultiEdgeFlanges.Add"
+3931: array84 = TypedArray("Object", New Object() {edge12})
+3932: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array84, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igInsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+3933: stepName = "helpers.CheckFeature"
+3934: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
             Case "S02e"
-3940: stepName = "helpers.BasePlane"
-3941: plane1 = BasePlane(doc, "XY")
-3942: stepName = "doc.ProfileSets.Add"
-3943: ps2 = doc.ProfileSets.Add()
-3944: stepName = "ps2.Profiles.Add"
-3945: profile3 = ps2.Profiles.Add(plane1)
+3936: stepName = "helpers.BasePlane"
+3937: plane1 = BasePlane(doc, "XY")
+3938: stepName = "doc.ProfileSets.Add"
+3939: ps2 = doc.ProfileSets.Add()
+3940: stepName = "ps2.Profiles.Add"
+3941: profile3 = ps2.Profiles.Add(plane1)
+3942: stepName = "profile3.Lines2d.AddBy2Points"
+3943: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3944: stepName = "profile3.Lines2d.AddBy2Points"
+3945: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 3946: stepName = "profile3.Lines2d.AddBy2Points"
-3947: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+3947: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 3948: stepName = "profile3.Lines2d.AddBy2Points"
-3949: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-3950: stepName = "profile3.Lines2d.AddBy2Points"
-3951: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-3952: stepName = "profile3.Lines2d.AddBy2Points"
-3953: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3949: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+3950: stepName = "profile3.Relations2d.AddKeypoint"
+3951: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3952: stepName = "profile3.Relations2d.AddKeypoint"
+3953: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 3954: stepName = "profile3.Relations2d.AddKeypoint"
-3955: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+3955: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 3956: stepName = "profile3.Relations2d.AddKeypoint"
-3957: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-3958: stepName = "profile3.Relations2d.AddKeypoint"
-3959: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-3960: stepName = "profile3.Relations2d.AddKeypoint"
-3961: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-3962: stepName = "profile3.Relations2d.AddFix"
-3963: profile3.Relations2d.AddFix(line4)
-3964: stepName = "profile3.Relations2d.AddFix"
-3965: profile3.Relations2d.AddFix(line6)
-3966: stepName = "profile3.Dimensions.Constraint"
-3967: profile3.Dimensions.Constraint = False
-3968: stepName = "profile3.Dimensions.AddLength"
-3969: dimension8 = profile3.Dimensions.AddLength(line4)
-3970: stepName = "profile3.Dimensions.AddLength"
-3971: dimension9 = profile3.Dimensions.AddLength(line5)
-3972: stepName = "profile3.End"
-3973: validation10 = profile3.[End](12)
-3974: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-3975: stepName = "profile3.Visible"
-3976: profile3.Visible = False
+3957: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+3958: stepName = "profile3.Relations2d.AddFix"
+3959: profile3.Relations2d.AddFix(line4)
+3960: stepName = "profile3.Relations2d.AddFix"
+3961: profile3.Relations2d.AddFix(line6)
+3962: stepName = "profile3.Dimensions.Constraint"
+3963: profile3.Dimensions.Constraint = False
+3964: stepName = "profile3.Dimensions.AddLength"
+3965: dimension8 = profile3.Dimensions.AddLength(line4)
+3966: stepName = "profile3.Dimensions.AddLength"
+3967: dimension9 = profile3.Dimensions.AddLength(line5)
+3968: stepName = "profile3.End"
+3969: validation10 = profile3.[End](12)
+3970: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+3971: stepName = "profile3.Visible"
+3972: profile3.Visible = False
+3973: stepName = "doc.SetGlobalParameter"
+3974: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+3975: stepName = "doc.SetGlobalParameter"
+3976: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 3977: stepName = "doc.SetGlobalParameter"
-3978: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-3979: stepName = "doc.SetGlobalParameter"
-3980: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-3981: stepName = "doc.SetGlobalParameter"
-3982: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-3983: stepName = "helpers.BodyVolume"
-3984: volume11 = BodyVolume(doc)
-3985: stepName = "doc.Models.AddBaseTab"
-3986: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-3987: stepName = "helpers.CheckFeature"
-3988: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-3989: stepName = "helpers.EdgeAt"
-3990: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-3991: stepName = "helpers.FlangeDiagnostic"
-3992: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-3993: stepName = "helpers.BodyVolume"
-3994: volume15 = BodyVolume(doc)
-3995: stepName = "model.MultiEdgeFlanges.Add"
-3996: array85 = TypedArray("Object", New Object() {edge12})
-3997: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array85, 2, 0.02, ApiConstant("FeaturePropertyConstants", "igOutside"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-3998: stepName = "helpers.CheckFeature"
-3999: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+3978: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+3979: stepName = "helpers.BodyVolume"
+3980: volume11 = BodyVolume(doc)
+3981: stepName = "doc.Models.AddBaseTab"
+3982: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+3983: stepName = "helpers.CheckFeature"
+3984: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+3985: stepName = "helpers.EdgeAt"
+3986: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+3987: stepName = "helpers.FlangeDiagnostic"
+3988: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+3989: stepName = "helpers.BodyVolume"
+3990: volume15 = BodyVolume(doc)
+3991: stepName = "model.MultiEdgeFlanges.Add"
+3992: array85 = TypedArray("Object", New Object() {edge12})
+3993: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array85, 2, 0.02, ApiConstant("FeaturePropertyConstants", "igOutside"), System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+3994: stepName = "helpers.CheckFeature"
+3995: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
             Case "S02f"
-4001: stepName = "helpers.BasePlane"
-4002: plane1 = BasePlane(doc, "XY")
-4003: stepName = "doc.ProfileSets.Add"
-4004: ps2 = doc.ProfileSets.Add()
-4005: stepName = "ps2.Profiles.Add"
-4006: profile3 = ps2.Profiles.Add(plane1)
+3997: stepName = "helpers.BasePlane"
+3998: plane1 = BasePlane(doc, "XY")
+3999: stepName = "doc.ProfileSets.Add"
+4000: ps2 = doc.ProfileSets.Add()
+4001: stepName = "ps2.Profiles.Add"
+4002: profile3 = ps2.Profiles.Add(plane1)
+4003: stepName = "profile3.Lines2d.AddBy2Points"
+4004: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4005: stepName = "profile3.Lines2d.AddBy2Points"
+4006: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 4007: stepName = "profile3.Lines2d.AddBy2Points"
-4008: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4008: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
 4009: stepName = "profile3.Lines2d.AddBy2Points"
-4010: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4011: stepName = "profile3.Lines2d.AddBy2Points"
-4012: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
-4013: stepName = "profile3.Lines2d.AddBy2Points"
-4014: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+4010: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+4011: stepName = "profile3.Relations2d.AddKeypoint"
+4012: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4013: stepName = "profile3.Relations2d.AddKeypoint"
+4014: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 4015: stepName = "profile3.Relations2d.AddKeypoint"
-4016: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4016: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
 4017: stepName = "profile3.Relations2d.AddKeypoint"
-4018: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4019: stepName = "profile3.Relations2d.AddKeypoint"
-4020: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
-4021: stepName = "profile3.Relations2d.AddKeypoint"
-4022: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4023: stepName = "profile3.Relations2d.AddFix"
-4024: profile3.Relations2d.AddFix(line4)
-4025: stepName = "profile3.Relations2d.AddFix"
-4026: profile3.Relations2d.AddFix(line6)
-4027: stepName = "profile3.Dimensions.Constraint"
-4028: profile3.Dimensions.Constraint = False
-4029: stepName = "profile3.Dimensions.AddLength"
-4030: dimension8 = profile3.Dimensions.AddLength(line4)
-4031: stepName = "profile3.Dimensions.AddLength"
-4032: dimension9 = profile3.Dimensions.AddLength(line5)
-4033: stepName = "profile3.End"
-4034: validation10 = profile3.[End](12)
-4035: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4036: stepName = "profile3.Visible"
-4037: profile3.Visible = False
+4018: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4019: stepName = "profile3.Relations2d.AddFix"
+4020: profile3.Relations2d.AddFix(line4)
+4021: stepName = "profile3.Relations2d.AddFix"
+4022: profile3.Relations2d.AddFix(line6)
+4023: stepName = "profile3.Dimensions.Constraint"
+4024: profile3.Dimensions.Constraint = False
+4025: stepName = "profile3.Dimensions.AddLength"
+4026: dimension8 = profile3.Dimensions.AddLength(line4)
+4027: stepName = "profile3.Dimensions.AddLength"
+4028: dimension9 = profile3.Dimensions.AddLength(line5)
+4029: stepName = "profile3.End"
+4030: validation10 = profile3.[End](12)
+4031: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4032: stepName = "profile3.Visible"
+4033: profile3.Visible = False
+4034: stepName = "doc.SetGlobalParameter"
+4035: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4036: stepName = "doc.SetGlobalParameter"
+4037: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
 4038: stepName = "doc.SetGlobalParameter"
-4039: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4040: stepName = "doc.SetGlobalParameter"
-4041: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4042: stepName = "doc.SetGlobalParameter"
-4043: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4044: stepName = "helpers.BodyVolume"
-4045: volume11 = BodyVolume(doc)
-4046: stepName = "doc.Models.AddBaseTab"
-4047: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4048: stepName = "helpers.CheckFeature"
-4049: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4050: stepName = "helpers.EdgeAt"
-4051: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4052: stepName = "helpers.FlangeDiagnostic"
-4053: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4054: stepName = "helpers.BodyVolume"
-4055: volume15 = BodyVolume(doc)
-4056: stepName = "model.MultiEdgeFlanges.Add"
-4057: array86 = TypedArray("Object", New Object() {edge12})
-4058: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array86, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeCenterOfEdge"), 0.05, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4059: stepName = "helpers.CheckFeature"
-4060: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4061: stepName = "helpers.PartialFlange"
-4062: PartialFlange(doc, model, 0.02, 0.05, -1.0)
+4039: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4040: stepName = "helpers.BodyVolume"
+4041: volume11 = BodyVolume(doc)
+4042: stepName = "doc.Models.AddBaseTab"
+4043: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4044: stepName = "helpers.CheckFeature"
+4045: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4046: stepName = "helpers.EdgeAt"
+4047: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4048: stepName = "helpers.FlangeExtent"
+4049: extent13 = FlangeExtent(edge12, "width")
+4050: stepName = "helpers.FlangeWidth1"
+4051: width114 = FlangeWidth1(edge12, "width", 0.02, 0.05)
+4052: stepName = "helpers.FlangeWidth2"
+4053: width215 = FlangeWidth2(edge12, "width", 0.02, 0.05)
+4054: stepName = "helpers.FlangeDiagnostic"
+4055: diagnostic16 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4056: stepName = "helpers.BodyVolume"
+4057: volume18 = BodyVolume(doc)
+4058: stepName = "model.MultiEdgeFlanges.Add"
+4059: array86 = TypedArray("Object", New Object() {edge12})
+4060: flange17 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array86, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, extent13, width114, width215, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+4061: stepName = "helpers.CheckFeature"
+4062: CheckFeature(doc, flange17, volume18, "add", "model.MultiEdgeFlanges.Add", False)
+4063: stepName = "helpers.PartialFlange"
+4064: PartialFlange(doc, model, 0.02, 0.05, -1.0)
             Case "S02g"
-4064: stepName = "helpers.BasePlane"
-4065: plane1 = BasePlane(doc, "XY")
-4066: stepName = "doc.ProfileSets.Add"
-4067: ps2 = doc.ProfileSets.Add()
-4068: stepName = "ps2.Profiles.Add"
-4069: profile3 = ps2.Profiles.Add(plane1)
-4070: stepName = "profile3.Lines2d.AddBy2Points"
-4071: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4066: stepName = "helpers.BasePlane"
+4067: plane1 = BasePlane(doc, "XY")
+4068: stepName = "doc.ProfileSets.Add"
+4069: ps2 = doc.ProfileSets.Add()
+4070: stepName = "ps2.Profiles.Add"
+4071: profile3 = ps2.Profiles.Add(plane1)
 4072: stepName = "profile3.Lines2d.AddBy2Points"
-4073: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4073: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
 4074: stepName = "profile3.Lines2d.AddBy2Points"
-4075: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4075: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
 4076: stepName = "profile3.Lines2d.AddBy2Points"
-4077: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4078: stepName = "profile3.Relations2d.AddKeypoint"
-4079: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4077: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4078: stepName = "profile3.Lines2d.AddBy2Points"
+4079: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4080: stepName = "profile3.Relations2d.AddKeypoint"
-4081: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4081: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
 4082: stepName = "profile3.Relations2d.AddKeypoint"
-4083: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4083: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
 4084: stepName = "profile3.Relations2d.AddKeypoint"
-4085: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4086: stepName = "profile3.Relations2d.AddFix"
-4087: profile3.Relations2d.AddFix(line4)
+4085: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4086: stepName = "profile3.Relations2d.AddKeypoint"
+4087: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
 4088: stepName = "profile3.Relations2d.AddFix"
-4089: profile3.Relations2d.AddFix(line6)
-4090: stepName = "profile3.Dimensions.Constraint"
-4091: profile3.Dimensions.Constraint = False
-4092: stepName = "profile3.Dimensions.AddLength"
-4093: dimension8 = profile3.Dimensions.AddLength(line4)
+4089: profile3.Relations2d.AddFix(line4)
+4090: stepName = "profile3.Relations2d.AddFix"
+4091: profile3.Relations2d.AddFix(line6)
+4092: stepName = "profile3.Dimensions.Constraint"
+4093: profile3.Dimensions.Constraint = False
 4094: stepName = "profile3.Dimensions.AddLength"
-4095: dimension9 = profile3.Dimensions.AddLength(line5)
-4096: stepName = "profile3.End"
-4097: validation10 = profile3.[End](12)
-4098: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4099: stepName = "profile3.Visible"
-4100: profile3.Visible = False
-4101: stepName = "doc.SetGlobalParameter"
-4102: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4095: dimension8 = profile3.Dimensions.AddLength(line4)
+4096: stepName = "profile3.Dimensions.AddLength"
+4097: dimension9 = profile3.Dimensions.AddLength(line5)
+4098: stepName = "profile3.End"
+4099: validation10 = profile3.[End](12)
+4100: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4101: stepName = "profile3.Visible"
+4102: profile3.Visible = False
 4103: stepName = "doc.SetGlobalParameter"
-4104: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4104: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
 4105: stepName = "doc.SetGlobalParameter"
-4106: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4107: stepName = "helpers.BodyVolume"
-4108: volume11 = BodyVolume(doc)
-4109: stepName = "doc.Models.AddBaseTab"
-4110: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4111: stepName = "helpers.CheckFeature"
-4112: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4113: stepName = "helpers.EdgeAt"
-4114: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4115: stepName = "helpers.OffsetWidth"
-4116: span13 = OffsetWidth(edge12, 0.01, 0.03)
-4117: stepName = "helpers.FlangeDiagnostic"
-4118: diagnostic14 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4119: stepName = "helpers.BodyVolume"
-4120: volume16 = BodyVolume(doc)
-4121: stepName = "model.MultiEdgeFlanges.Add"
-4122: array87 = TypedArray("Object", New Object() {edge12})
-4123: flange15 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array87, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeCenterOfEdge"), span13, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4124: stepName = "helpers.CheckFeature"
-4125: CheckFeature(doc, flange15, volume16, "add", "model.MultiEdgeFlanges.Add", False)
-4126: stepName = "helpers.PartialFlange"
-4127: PartialFlange(doc, model, 0.01, -1.0, 0.03)
+4106: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4107: stepName = "doc.SetGlobalParameter"
+4108: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4109: stepName = "helpers.BodyVolume"
+4110: volume11 = BodyVolume(doc)
+4111: stepName = "doc.Models.AddBaseTab"
+4112: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4113: stepName = "helpers.CheckFeature"
+4114: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4115: stepName = "helpers.EdgeAt"
+4116: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4117: stepName = "helpers.FlangeExtent"
+4118: extent13 = FlangeExtent(edge12, "offset")
+4119: stepName = "helpers.FlangeWidth1"
+4120: width114 = FlangeWidth1(edge12, "offset", 0.01, 0.03)
+4121: stepName = "helpers.FlangeWidth2"
+4122: width215 = FlangeWidth2(edge12, "offset", 0.01, 0.03)
+4123: stepName = "helpers.FlangeDiagnostic"
+4124: diagnostic16 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4125: stepName = "helpers.BodyVolume"
+4126: volume18 = BodyVolume(doc)
+4127: stepName = "model.MultiEdgeFlanges.Add"
+4128: array87 = TypedArray("Object", New Object() {edge12})
+4129: flange17 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array87, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, extent13, width114, width215, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+4130: stepName = "helpers.CheckFeature"
+4131: CheckFeature(doc, flange17, volume18, "add", "model.MultiEdgeFlanges.Add", False)
+4132: stepName = "helpers.PartialFlange"
+4133: PartialFlange(doc, model, 0.01, -1.0, 0.03)
             Case "S02h"
-4129: stepName = "helpers.BasePlane"
-4130: plane1 = BasePlane(doc, "XY")
-4131: stepName = "doc.ProfileSets.Add"
-4132: ps2 = doc.ProfileSets.Add()
-4133: stepName = "ps2.Profiles.Add"
-4134: profile3 = ps2.Profiles.Add(plane1)
-4135: stepName = "profile3.Lines2d.AddBy2Points"
-4136: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4137: stepName = "profile3.Lines2d.AddBy2Points"
-4138: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4139: stepName = "profile3.Lines2d.AddBy2Points"
-4140: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4135: stepName = "helpers.BasePlane"
+4136: plane1 = BasePlane(doc, "XY")
+4137: stepName = "doc.ProfileSets.Add"
+4138: ps2 = doc.ProfileSets.Add()
+4139: stepName = "ps2.Profiles.Add"
+4140: profile3 = ps2.Profiles.Add(plane1)
 4141: stepName = "profile3.Lines2d.AddBy2Points"
-4142: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4143: stepName = "profile3.Relations2d.AddKeypoint"
-4144: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4145: stepName = "profile3.Relations2d.AddKeypoint"
-4146: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4147: stepName = "profile3.Relations2d.AddKeypoint"
-4148: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4142: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4143: stepName = "profile3.Lines2d.AddBy2Points"
+4144: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4145: stepName = "profile3.Lines2d.AddBy2Points"
+4146: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4147: stepName = "profile3.Lines2d.AddBy2Points"
+4148: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4149: stepName = "profile3.Relations2d.AddKeypoint"
-4150: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4151: stepName = "profile3.Relations2d.AddFix"
-4152: profile3.Relations2d.AddFix(line4)
-4153: stepName = "profile3.Relations2d.AddFix"
-4154: profile3.Relations2d.AddFix(line6)
-4155: stepName = "profile3.Dimensions.Constraint"
-4156: profile3.Dimensions.Constraint = False
-4157: stepName = "profile3.Dimensions.AddLength"
-4158: dimension8 = profile3.Dimensions.AddLength(line4)
-4159: stepName = "profile3.Dimensions.AddLength"
-4160: dimension9 = profile3.Dimensions.AddLength(line5)
-4161: stepName = "profile3.End"
-4162: validation10 = profile3.[End](12)
-4163: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4164: stepName = "profile3.Visible"
-4165: profile3.Visible = False
-4166: stepName = "doc.SetGlobalParameter"
-4167: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4168: stepName = "doc.SetGlobalParameter"
-4169: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4170: stepName = "doc.SetGlobalParameter"
-4171: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4172: stepName = "helpers.BodyVolume"
-4173: volume11 = BodyVolume(doc)
-4174: stepName = "doc.Models.AddBaseTab"
-4175: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4176: stepName = "helpers.CheckFeature"
-4177: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4178: stepName = "helpers.EdgeAt"
-4179: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4180: stepName = "helpers.FlangeDiagnostic"
-4181: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4182: stepName = "helpers.BodyVolume"
-4183: volume15 = BodyVolume(doc)
-4184: stepName = "model.MultiEdgeFlanges.Add"
-4185: array88 = TypedArray("Object", New Object() {edge12})
-4186: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array88, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4187: stepName = "helpers.CheckFeature"
-4188: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4189: stepName = "helpers.FlangeRelief"
-4190: FlangeRelief(flange14, "default", -1.0, 0.001)
+4150: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4151: stepName = "profile3.Relations2d.AddKeypoint"
+4152: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4153: stepName = "profile3.Relations2d.AddKeypoint"
+4154: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4155: stepName = "profile3.Relations2d.AddKeypoint"
+4156: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4157: stepName = "profile3.Relations2d.AddFix"
+4158: profile3.Relations2d.AddFix(line4)
+4159: stepName = "profile3.Relations2d.AddFix"
+4160: profile3.Relations2d.AddFix(line6)
+4161: stepName = "profile3.Dimensions.Constraint"
+4162: profile3.Dimensions.Constraint = False
+4163: stepName = "profile3.Dimensions.AddLength"
+4164: dimension8 = profile3.Dimensions.AddLength(line4)
+4165: stepName = "profile3.Dimensions.AddLength"
+4166: dimension9 = profile3.Dimensions.AddLength(line5)
+4167: stepName = "profile3.End"
+4168: validation10 = profile3.[End](12)
+4169: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4170: stepName = "profile3.Visible"
+4171: profile3.Visible = False
+4172: stepName = "doc.SetGlobalParameter"
+4173: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4174: stepName = "doc.SetGlobalParameter"
+4175: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4176: stepName = "doc.SetGlobalParameter"
+4177: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4178: stepName = "helpers.BodyVolume"
+4179: volume11 = BodyVolume(doc)
+4180: stepName = "doc.Models.AddBaseTab"
+4181: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4182: stepName = "helpers.CheckFeature"
+4183: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4184: stepName = "helpers.EdgeAt"
+4185: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4186: stepName = "helpers.FlangeDiagnostic"
+4187: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4188: stepName = "helpers.BodyVolume"
+4189: volume15 = BodyVolume(doc)
+4190: stepName = "model.MultiEdgeFlanges.Add"
+4191: array88 = TypedArray("Object", New Object() {edge12})
+4192: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array88, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+4193: stepName = "helpers.CheckFeature"
+4194: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4195: stepName = "helpers.FlangeRelief"
+4196: FlangeRelief(flange14, "default", -1.0, 0.001)
             Case "S03a"
-4192: stepName = "helpers.BasePlane"
-4193: plane1 = BasePlane(doc, "XY")
-4194: stepName = "doc.ProfileSets.Add"
-4195: ps2 = doc.ProfileSets.Add()
-4196: stepName = "ps2.Profiles.Add"
-4197: profile3 = ps2.Profiles.Add(plane1)
-4198: stepName = "profile3.Lines2d.AddBy2Points"
-4199: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4200: stepName = "profile3.Lines2d.AddBy2Points"
-4201: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4202: stepName = "profile3.Lines2d.AddBy2Points"
-4203: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4198: stepName = "helpers.BasePlane"
+4199: plane1 = BasePlane(doc, "XY")
+4200: stepName = "doc.ProfileSets.Add"
+4201: ps2 = doc.ProfileSets.Add()
+4202: stepName = "ps2.Profiles.Add"
+4203: profile3 = ps2.Profiles.Add(plane1)
 4204: stepName = "profile3.Lines2d.AddBy2Points"
-4205: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4206: stepName = "profile3.Relations2d.AddKeypoint"
-4207: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4208: stepName = "profile3.Relations2d.AddKeypoint"
-4209: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4210: stepName = "profile3.Relations2d.AddKeypoint"
-4211: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4205: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4206: stepName = "profile3.Lines2d.AddBy2Points"
+4207: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4208: stepName = "profile3.Lines2d.AddBy2Points"
+4209: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4210: stepName = "profile3.Lines2d.AddBy2Points"
+4211: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4212: stepName = "profile3.Relations2d.AddKeypoint"
-4213: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4214: stepName = "profile3.Relations2d.AddFix"
-4215: profile3.Relations2d.AddFix(line4)
-4216: stepName = "profile3.Relations2d.AddFix"
-4217: profile3.Relations2d.AddFix(line6)
-4218: stepName = "profile3.Dimensions.Constraint"
-4219: profile3.Dimensions.Constraint = False
-4220: stepName = "profile3.Dimensions.AddLength"
-4221: dimension8 = profile3.Dimensions.AddLength(line4)
-4222: stepName = "profile3.Dimensions.AddLength"
-4223: dimension9 = profile3.Dimensions.AddLength(line5)
-4224: stepName = "profile3.End"
-4225: validation10 = profile3.[End](12)
-4226: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4227: stepName = "profile3.Visible"
-4228: profile3.Visible = False
-4229: stepName = "doc.SetGlobalParameter"
-4230: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4231: stepName = "doc.SetGlobalParameter"
-4232: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4233: stepName = "doc.SetGlobalParameter"
-4234: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4235: stepName = "helpers.BodyVolume"
-4236: volume11 = BodyVolume(doc)
-4237: stepName = "doc.Models.AddBaseTab"
-4238: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4239: stepName = "helpers.CheckFeature"
-4240: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4213: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4214: stepName = "profile3.Relations2d.AddKeypoint"
+4215: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4216: stepName = "profile3.Relations2d.AddKeypoint"
+4217: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4218: stepName = "profile3.Relations2d.AddKeypoint"
+4219: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4220: stepName = "profile3.Relations2d.AddFix"
+4221: profile3.Relations2d.AddFix(line4)
+4222: stepName = "profile3.Relations2d.AddFix"
+4223: profile3.Relations2d.AddFix(line6)
+4224: stepName = "profile3.Dimensions.Constraint"
+4225: profile3.Dimensions.Constraint = False
+4226: stepName = "profile3.Dimensions.AddLength"
+4227: dimension8 = profile3.Dimensions.AddLength(line4)
+4228: stepName = "profile3.Dimensions.AddLength"
+4229: dimension9 = profile3.Dimensions.AddLength(line5)
+4230: stepName = "profile3.End"
+4231: validation10 = profile3.[End](12)
+4232: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4233: stepName = "profile3.Visible"
+4234: profile3.Visible = False
+4235: stepName = "doc.SetGlobalParameter"
+4236: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4237: stepName = "doc.SetGlobalParameter"
+4238: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4239: stepName = "doc.SetGlobalParameter"
+4240: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
 4241: stepName = "helpers.BodyVolume"
-4242: volume12 = BodyVolume(doc)
-4243: stepName = "helpers.MultiFlange"
-4244: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4242: volume11 = BodyVolume(doc)
+4243: stepName = "doc.Models.AddBaseTab"
+4244: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
 4245: stepName = "helpers.CheckFeature"
-4246: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
+4246: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4247: stepName = "helpers.BodyVolume"
+4248: volume12 = BodyVolume(doc)
+4249: stepName = "helpers.MultiFlange"
+4250: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4251: stepName = "helpers.CheckFeature"
+4252: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
             Case "S03b"
-4248: stepName = "helpers.BasePlane"
-4249: plane1 = BasePlane(doc, "XY")
-4250: stepName = "doc.ProfileSets.Add"
-4251: ps2 = doc.ProfileSets.Add()
-4252: stepName = "ps2.Profiles.Add"
-4253: profile3 = ps2.Profiles.Add(plane1)
-4254: stepName = "profile3.Lines2d.AddBy2Points"
-4255: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4256: stepName = "profile3.Lines2d.AddBy2Points"
-4257: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4258: stepName = "profile3.Lines2d.AddBy2Points"
-4259: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4254: stepName = "helpers.BasePlane"
+4255: plane1 = BasePlane(doc, "XY")
+4256: stepName = "doc.ProfileSets.Add"
+4257: ps2 = doc.ProfileSets.Add()
+4258: stepName = "ps2.Profiles.Add"
+4259: profile3 = ps2.Profiles.Add(plane1)
 4260: stepName = "profile3.Lines2d.AddBy2Points"
-4261: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4262: stepName = "profile3.Relations2d.AddKeypoint"
-4263: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4264: stepName = "profile3.Relations2d.AddKeypoint"
-4265: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4266: stepName = "profile3.Relations2d.AddKeypoint"
-4267: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4261: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4262: stepName = "profile3.Lines2d.AddBy2Points"
+4263: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4264: stepName = "profile3.Lines2d.AddBy2Points"
+4265: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4266: stepName = "profile3.Lines2d.AddBy2Points"
+4267: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4268: stepName = "profile3.Relations2d.AddKeypoint"
-4269: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4270: stepName = "profile3.Relations2d.AddFix"
-4271: profile3.Relations2d.AddFix(line4)
-4272: stepName = "profile3.Relations2d.AddFix"
-4273: profile3.Relations2d.AddFix(line6)
-4274: stepName = "profile3.Dimensions.Constraint"
-4275: profile3.Dimensions.Constraint = False
-4276: stepName = "profile3.Dimensions.AddLength"
-4277: dimension8 = profile3.Dimensions.AddLength(line4)
-4278: stepName = "profile3.Dimensions.AddLength"
-4279: dimension9 = profile3.Dimensions.AddLength(line5)
-4280: stepName = "profile3.End"
-4281: validation10 = profile3.[End](12)
-4282: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4283: stepName = "profile3.Visible"
-4284: profile3.Visible = False
-4285: stepName = "doc.SetGlobalParameter"
-4286: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4287: stepName = "doc.SetGlobalParameter"
-4288: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4289: stepName = "doc.SetGlobalParameter"
-4290: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4291: stepName = "helpers.BodyVolume"
-4292: volume11 = BodyVolume(doc)
-4293: stepName = "doc.Models.AddBaseTab"
-4294: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4295: stepName = "helpers.CheckFeature"
-4296: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4269: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4270: stepName = "profile3.Relations2d.AddKeypoint"
+4271: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4272: stepName = "profile3.Relations2d.AddKeypoint"
+4273: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4274: stepName = "profile3.Relations2d.AddKeypoint"
+4275: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4276: stepName = "profile3.Relations2d.AddFix"
+4277: profile3.Relations2d.AddFix(line4)
+4278: stepName = "profile3.Relations2d.AddFix"
+4279: profile3.Relations2d.AddFix(line6)
+4280: stepName = "profile3.Dimensions.Constraint"
+4281: profile3.Dimensions.Constraint = False
+4282: stepName = "profile3.Dimensions.AddLength"
+4283: dimension8 = profile3.Dimensions.AddLength(line4)
+4284: stepName = "profile3.Dimensions.AddLength"
+4285: dimension9 = profile3.Dimensions.AddLength(line5)
+4286: stepName = "profile3.End"
+4287: validation10 = profile3.[End](12)
+4288: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4289: stepName = "profile3.Visible"
+4290: profile3.Visible = False
+4291: stepName = "doc.SetGlobalParameter"
+4292: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4293: stepName = "doc.SetGlobalParameter"
+4294: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4295: stepName = "doc.SetGlobalParameter"
+4296: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
 4297: stepName = "helpers.BodyVolume"
-4298: volume12 = BodyVolume(doc)
-4299: stepName = "helpers.MultiFlange"
-4300: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""square"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4298: volume11 = BodyVolume(doc)
+4299: stepName = "doc.Models.AddBaseTab"
+4300: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
 4301: stepName = "helpers.CheckFeature"
-4302: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
+4302: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4303: stepName = "helpers.BodyVolume"
+4304: volume12 = BodyVolume(doc)
+4305: stepName = "helpers.MultiFlange"
+4306: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""square"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4307: stepName = "helpers.CheckFeature"
+4308: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
             Case "S03c"
-4304: stepName = "helpers.BasePlane"
-4305: plane1 = BasePlane(doc, "XY")
-4306: stepName = "doc.ProfileSets.Add"
-4307: ps2 = doc.ProfileSets.Add()
-4308: stepName = "ps2.Profiles.Add"
-4309: profile3 = ps2.Profiles.Add(plane1)
-4310: stepName = "profile3.Lines2d.AddBy2Points"
-4311: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4312: stepName = "profile3.Lines2d.AddBy2Points"
-4313: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4314: stepName = "profile3.Lines2d.AddBy2Points"
-4315: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4310: stepName = "helpers.BasePlane"
+4311: plane1 = BasePlane(doc, "XY")
+4312: stepName = "doc.ProfileSets.Add"
+4313: ps2 = doc.ProfileSets.Add()
+4314: stepName = "ps2.Profiles.Add"
+4315: profile3 = ps2.Profiles.Add(plane1)
 4316: stepName = "profile3.Lines2d.AddBy2Points"
-4317: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4318: stepName = "profile3.Relations2d.AddKeypoint"
-4319: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4320: stepName = "profile3.Relations2d.AddKeypoint"
-4321: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4322: stepName = "profile3.Relations2d.AddKeypoint"
-4323: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4317: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4318: stepName = "profile3.Lines2d.AddBy2Points"
+4319: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4320: stepName = "profile3.Lines2d.AddBy2Points"
+4321: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4322: stepName = "profile3.Lines2d.AddBy2Points"
+4323: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4324: stepName = "profile3.Relations2d.AddKeypoint"
-4325: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4326: stepName = "profile3.Relations2d.AddFix"
-4327: profile3.Relations2d.AddFix(line4)
-4328: stepName = "profile3.Relations2d.AddFix"
-4329: profile3.Relations2d.AddFix(line6)
-4330: stepName = "profile3.Dimensions.Constraint"
-4331: profile3.Dimensions.Constraint = False
-4332: stepName = "profile3.Dimensions.AddLength"
-4333: dimension8 = profile3.Dimensions.AddLength(line4)
-4334: stepName = "profile3.Dimensions.AddLength"
-4335: dimension9 = profile3.Dimensions.AddLength(line5)
-4336: stepName = "profile3.End"
-4337: validation10 = profile3.[End](12)
-4338: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4339: stepName = "profile3.Visible"
-4340: profile3.Visible = False
-4341: stepName = "doc.SetGlobalParameter"
-4342: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4343: stepName = "doc.SetGlobalParameter"
-4344: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4345: stepName = "doc.SetGlobalParameter"
-4346: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4347: stepName = "helpers.BodyVolume"
-4348: volume11 = BodyVolume(doc)
-4349: stepName = "doc.Models.AddBaseTab"
-4350: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4351: stepName = "helpers.CheckFeature"
-4352: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4325: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4326: stepName = "profile3.Relations2d.AddKeypoint"
+4327: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4328: stepName = "profile3.Relations2d.AddKeypoint"
+4329: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4330: stepName = "profile3.Relations2d.AddKeypoint"
+4331: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4332: stepName = "profile3.Relations2d.AddFix"
+4333: profile3.Relations2d.AddFix(line4)
+4334: stepName = "profile3.Relations2d.AddFix"
+4335: profile3.Relations2d.AddFix(line6)
+4336: stepName = "profile3.Dimensions.Constraint"
+4337: profile3.Dimensions.Constraint = False
+4338: stepName = "profile3.Dimensions.AddLength"
+4339: dimension8 = profile3.Dimensions.AddLength(line4)
+4340: stepName = "profile3.Dimensions.AddLength"
+4341: dimension9 = profile3.Dimensions.AddLength(line5)
+4342: stepName = "profile3.End"
+4343: validation10 = profile3.[End](12)
+4344: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4345: stepName = "profile3.Visible"
+4346: profile3.Visible = False
+4347: stepName = "doc.SetGlobalParameter"
+4348: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4349: stepName = "doc.SetGlobalParameter"
+4350: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4351: stepName = "doc.SetGlobalParameter"
+4352: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
 4353: stepName = "helpers.BodyVolume"
-4354: volume12 = BodyVolume(doc)
-4355: stepName = "helpers.MultiFlange"
-4356: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""tear"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4354: volume11 = BodyVolume(doc)
+4355: stepName = "doc.Models.AddBaseTab"
+4356: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
 4357: stepName = "helpers.CheckFeature"
-4358: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
+4358: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4359: stepName = "helpers.BodyVolume"
+4360: volume12 = BodyVolume(doc)
+4361: stepName = "helpers.MultiFlange"
+4362: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""tear"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4363: stepName = "helpers.CheckFeature"
+4364: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
             Case "S03d"
-4360: stepName = "helpers.BasePlane"
-4361: plane1 = BasePlane(doc, "XY")
-4362: stepName = "doc.ProfileSets.Add"
-4363: ps2 = doc.ProfileSets.Add()
-4364: stepName = "ps2.Profiles.Add"
-4365: profile3 = ps2.Profiles.Add(plane1)
-4366: stepName = "profile3.Lines2d.AddBy2Points"
-4367: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4368: stepName = "profile3.Lines2d.AddBy2Points"
-4369: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4370: stepName = "profile3.Lines2d.AddBy2Points"
-4371: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4366: stepName = "helpers.BasePlane"
+4367: plane1 = BasePlane(doc, "XY")
+4368: stepName = "doc.ProfileSets.Add"
+4369: ps2 = doc.ProfileSets.Add()
+4370: stepName = "ps2.Profiles.Add"
+4371: profile3 = ps2.Profiles.Add(plane1)
 4372: stepName = "profile3.Lines2d.AddBy2Points"
-4373: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4374: stepName = "profile3.Relations2d.AddKeypoint"
-4375: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4376: stepName = "profile3.Relations2d.AddKeypoint"
-4377: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4378: stepName = "profile3.Relations2d.AddKeypoint"
-4379: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4373: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4374: stepName = "profile3.Lines2d.AddBy2Points"
+4375: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4376: stepName = "profile3.Lines2d.AddBy2Points"
+4377: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4378: stepName = "profile3.Lines2d.AddBy2Points"
+4379: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4380: stepName = "profile3.Relations2d.AddKeypoint"
-4381: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4382: stepName = "profile3.Relations2d.AddFix"
-4383: profile3.Relations2d.AddFix(line4)
-4384: stepName = "profile3.Relations2d.AddFix"
-4385: profile3.Relations2d.AddFix(line6)
-4386: stepName = "profile3.Dimensions.Constraint"
-4387: profile3.Dimensions.Constraint = False
-4388: stepName = "profile3.Dimensions.AddLength"
-4389: dimension8 = profile3.Dimensions.AddLength(line4)
-4390: stepName = "profile3.Dimensions.AddLength"
-4391: dimension9 = profile3.Dimensions.AddLength(line5)
-4392: stepName = "profile3.End"
-4393: validation10 = profile3.[End](12)
-4394: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4395: stepName = "profile3.Visible"
-4396: profile3.Visible = False
-4397: stepName = "doc.SetGlobalParameter"
-4398: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4399: stepName = "doc.SetGlobalParameter"
-4400: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4401: stepName = "doc.SetGlobalParameter"
-4402: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4403: stepName = "helpers.BodyVolume"
-4404: volume11 = BodyVolume(doc)
-4405: stepName = "doc.Models.AddBaseTab"
-4406: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4407: stepName = "helpers.CheckFeature"
-4408: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4381: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4382: stepName = "profile3.Relations2d.AddKeypoint"
+4383: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4384: stepName = "profile3.Relations2d.AddKeypoint"
+4385: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4386: stepName = "profile3.Relations2d.AddKeypoint"
+4387: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4388: stepName = "profile3.Relations2d.AddFix"
+4389: profile3.Relations2d.AddFix(line4)
+4390: stepName = "profile3.Relations2d.AddFix"
+4391: profile3.Relations2d.AddFix(line6)
+4392: stepName = "profile3.Dimensions.Constraint"
+4393: profile3.Dimensions.Constraint = False
+4394: stepName = "profile3.Dimensions.AddLength"
+4395: dimension8 = profile3.Dimensions.AddLength(line4)
+4396: stepName = "profile3.Dimensions.AddLength"
+4397: dimension9 = profile3.Dimensions.AddLength(line5)
+4398: stepName = "profile3.End"
+4399: validation10 = profile3.[End](12)
+4400: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4401: stepName = "profile3.Visible"
+4402: profile3.Visible = False
+4403: stepName = "doc.SetGlobalParameter"
+4404: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4405: stepName = "doc.SetGlobalParameter"
+4406: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4407: stepName = "doc.SetGlobalParameter"
+4408: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
 4409: stepName = "helpers.BodyVolume"
-4410: volume12 = BodyVolume(doc)
-4411: stepName = "helpers.MultiFlange"
-4412: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":5,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4410: volume11 = BodyVolume(doc)
+4411: stepName = "doc.Models.AddBaseTab"
+4412: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
 4413: stepName = "helpers.CheckFeature"
-4414: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
+4414: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4415: stepName = "helpers.BodyVolume"
+4416: volume12 = BodyVolume(doc)
+4417: stepName = "helpers.MultiFlange"
+4418: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":5,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4419: stepName = "helpers.CheckFeature"
+4420: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
             Case "S03e"
-4416: stepName = "helpers.BasePlane"
-4417: plane1 = BasePlane(doc, "XY")
-4418: stepName = "doc.ProfileSets.Add"
-4419: ps2 = doc.ProfileSets.Add()
-4420: stepName = "ps2.Profiles.Add"
-4421: profile3 = ps2.Profiles.Add(plane1)
-4422: stepName = "profile3.Lines2d.AddBy2Points"
-4423: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4424: stepName = "profile3.Lines2d.AddBy2Points"
-4425: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4426: stepName = "profile3.Lines2d.AddBy2Points"
-4427: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4422: stepName = "helpers.BasePlane"
+4423: plane1 = BasePlane(doc, "XY")
+4424: stepName = "doc.ProfileSets.Add"
+4425: ps2 = doc.ProfileSets.Add()
+4426: stepName = "ps2.Profiles.Add"
+4427: profile3 = ps2.Profiles.Add(plane1)
 4428: stepName = "profile3.Lines2d.AddBy2Points"
-4429: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4430: stepName = "profile3.Relations2d.AddKeypoint"
-4431: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4432: stepName = "profile3.Relations2d.AddKeypoint"
-4433: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4434: stepName = "profile3.Relations2d.AddKeypoint"
-4435: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4429: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4430: stepName = "profile3.Lines2d.AddBy2Points"
+4431: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4432: stepName = "profile3.Lines2d.AddBy2Points"
+4433: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4434: stepName = "profile3.Lines2d.AddBy2Points"
+4435: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4436: stepName = "profile3.Relations2d.AddKeypoint"
-4437: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4438: stepName = "profile3.Relations2d.AddFix"
-4439: profile3.Relations2d.AddFix(line4)
-4440: stepName = "profile3.Relations2d.AddFix"
-4441: profile3.Relations2d.AddFix(line6)
-4442: stepName = "profile3.Dimensions.Constraint"
-4443: profile3.Dimensions.Constraint = False
-4444: stepName = "profile3.Dimensions.AddLength"
-4445: dimension8 = profile3.Dimensions.AddLength(line4)
-4446: stepName = "profile3.Dimensions.AddLength"
-4447: dimension9 = profile3.Dimensions.AddLength(line5)
-4448: stepName = "profile3.End"
-4449: validation10 = profile3.[End](12)
-4450: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4451: stepName = "profile3.Visible"
-4452: profile3.Visible = False
-4453: stepName = "doc.SetGlobalParameter"
-4454: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4455: stepName = "doc.SetGlobalParameter"
-4456: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4457: stepName = "doc.SetGlobalParameter"
-4458: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4459: stepName = "helpers.BodyVolume"
-4460: volume11 = BodyVolume(doc)
-4461: stepName = "doc.Models.AddBaseTab"
-4462: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4463: stepName = "helpers.CheckFeature"
-4464: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4437: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4438: stepName = "profile3.Relations2d.AddKeypoint"
+4439: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4440: stepName = "profile3.Relations2d.AddKeypoint"
+4441: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4442: stepName = "profile3.Relations2d.AddKeypoint"
+4443: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4444: stepName = "profile3.Relations2d.AddFix"
+4445: profile3.Relations2d.AddFix(line4)
+4446: stepName = "profile3.Relations2d.AddFix"
+4447: profile3.Relations2d.AddFix(line6)
+4448: stepName = "profile3.Dimensions.Constraint"
+4449: profile3.Dimensions.Constraint = False
+4450: stepName = "profile3.Dimensions.AddLength"
+4451: dimension8 = profile3.Dimensions.AddLength(line4)
+4452: stepName = "profile3.Dimensions.AddLength"
+4453: dimension9 = profile3.Dimensions.AddLength(line5)
+4454: stepName = "profile3.End"
+4455: validation10 = profile3.[End](12)
+4456: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4457: stepName = "profile3.Visible"
+4458: profile3.Visible = False
+4459: stepName = "doc.SetGlobalParameter"
+4460: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4461: stepName = "doc.SetGlobalParameter"
+4462: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4463: stepName = "doc.SetGlobalParameter"
+4464: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
 4465: stepName = "helpers.BodyVolume"
-4466: volume12 = BodyVolume(doc)
-4467: stepName = "helpers.MultiFlange"
-4468: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.8}", 0.002, 0.001, 0.44)
+4466: volume11 = BodyVolume(doc)
+4467: stepName = "doc.Models.AddBaseTab"
+4468: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
 4469: stepName = "helpers.CheckFeature"
-4470: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
+4470: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4471: stepName = "helpers.BodyVolume"
+4472: volume12 = BodyVolume(doc)
+4473: stepName = "helpers.MultiFlange"
+4474: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.8}", 0.002, 0.001, 0.44)
+4475: stepName = "helpers.CheckFeature"
+4476: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
             Case "S04a"
-4472: stepName = "helpers.BasePlane"
-4473: plane1 = BasePlane(doc, "XY")
-4474: stepName = "doc.ProfileSets.Add"
-4475: ps2 = doc.ProfileSets.Add()
-4476: stepName = "ps2.Profiles.Add"
-4477: profile3 = ps2.Profiles.Add(plane1)
-4478: stepName = "profile3.Lines2d.AddBy2Points"
-4479: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4480: stepName = "profile3.Lines2d.AddBy2Points"
-4481: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4482: stepName = "profile3.Lines2d.AddBy2Points"
-4483: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4478: stepName = "helpers.BasePlane"
+4479: plane1 = BasePlane(doc, "XY")
+4480: stepName = "doc.ProfileSets.Add"
+4481: ps2 = doc.ProfileSets.Add()
+4482: stepName = "ps2.Profiles.Add"
+4483: profile3 = ps2.Profiles.Add(plane1)
 4484: stepName = "profile3.Lines2d.AddBy2Points"
-4485: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4486: stepName = "profile3.Relations2d.AddKeypoint"
-4487: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4488: stepName = "profile3.Relations2d.AddKeypoint"
-4489: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4490: stepName = "profile3.Relations2d.AddKeypoint"
-4491: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4485: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4486: stepName = "profile3.Lines2d.AddBy2Points"
+4487: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4488: stepName = "profile3.Lines2d.AddBy2Points"
+4489: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4490: stepName = "profile3.Lines2d.AddBy2Points"
+4491: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4492: stepName = "profile3.Relations2d.AddKeypoint"
-4493: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4494: stepName = "profile3.Relations2d.AddFix"
-4495: profile3.Relations2d.AddFix(line4)
-4496: stepName = "profile3.Relations2d.AddFix"
-4497: profile3.Relations2d.AddFix(line6)
-4498: stepName = "profile3.Dimensions.Constraint"
-4499: profile3.Dimensions.Constraint = False
-4500: stepName = "profile3.Dimensions.AddLength"
-4501: dimension8 = profile3.Dimensions.AddLength(line4)
-4502: stepName = "profile3.Dimensions.AddLength"
-4503: dimension9 = profile3.Dimensions.AddLength(line5)
-4504: stepName = "profile3.End"
-4505: validation10 = profile3.[End](12)
-4506: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4507: stepName = "profile3.Visible"
-4508: profile3.Visible = False
-4509: stepName = "doc.SetGlobalParameter"
-4510: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4511: stepName = "doc.SetGlobalParameter"
-4512: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4513: stepName = "doc.SetGlobalParameter"
-4514: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4515: stepName = "helpers.BodyVolume"
-4516: volume11 = BodyVolume(doc)
-4517: stepName = "doc.Models.AddBaseTab"
-4518: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4519: stepName = "helpers.CheckFeature"
-4520: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4521: stepName = "helpers.EdgeAt"
-4522: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4523: stepName = "helpers.FlangeDiagnostic"
-4524: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4525: stepName = "helpers.BodyVolume"
-4526: volume15 = BodyVolume(doc)
-4527: stepName = "model.MultiEdgeFlanges.Add"
-4528: array89 = TypedArray("Object", New Object() {edge12})
-4529: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array89, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4530: stepName = "helpers.CheckFeature"
-4531: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4532: stepName = "helpers.BodyVolume"
-4533: volume16 = BodyVolume(doc)
-4534: stepName = "helpers.MakeHem"
-4535: hem17 = MakeHem(doc, model, "single", "-Y", 0.001, 0.008, 0.002, 0.44)
+4493: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4494: stepName = "profile3.Relations2d.AddKeypoint"
+4495: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4496: stepName = "profile3.Relations2d.AddKeypoint"
+4497: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4498: stepName = "profile3.Relations2d.AddKeypoint"
+4499: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4500: stepName = "profile3.Relations2d.AddFix"
+4501: profile3.Relations2d.AddFix(line4)
+4502: stepName = "profile3.Relations2d.AddFix"
+4503: profile3.Relations2d.AddFix(line6)
+4504: stepName = "profile3.Dimensions.Constraint"
+4505: profile3.Dimensions.Constraint = False
+4506: stepName = "profile3.Dimensions.AddLength"
+4507: dimension8 = profile3.Dimensions.AddLength(line4)
+4508: stepName = "profile3.Dimensions.AddLength"
+4509: dimension9 = profile3.Dimensions.AddLength(line5)
+4510: stepName = "profile3.End"
+4511: validation10 = profile3.[End](12)
+4512: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4513: stepName = "profile3.Visible"
+4514: profile3.Visible = False
+4515: stepName = "doc.SetGlobalParameter"
+4516: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4517: stepName = "doc.SetGlobalParameter"
+4518: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4519: stepName = "doc.SetGlobalParameter"
+4520: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4521: stepName = "helpers.BodyVolume"
+4522: volume11 = BodyVolume(doc)
+4523: stepName = "doc.Models.AddBaseTab"
+4524: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4525: stepName = "helpers.CheckFeature"
+4526: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4527: stepName = "helpers.EdgeAt"
+4528: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4529: stepName = "helpers.FlangeDiagnostic"
+4530: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4531: stepName = "helpers.BodyVolume"
+4532: volume15 = BodyVolume(doc)
+4533: stepName = "model.MultiEdgeFlanges.Add"
+4534: array89 = TypedArray("Object", New Object() {edge12})
+4535: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array89, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 4536: stepName = "helpers.CheckFeature"
-4537: CheckFeature(doc, hem17, volume16, "add", "hem", False)
+4537: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4538: stepName = "helpers.BodyVolume"
+4539: volume16 = BodyVolume(doc)
+4540: stepName = "helpers.MakeHem"
+4541: hem17 = MakeHem(doc, model, "single", "-Y", 0.001, 0.008, 0.002, 0.44)
+4542: stepName = "helpers.CheckFeature"
+4543: CheckFeature(doc, hem17, volume16, "add", "hem", False)
             Case "S04b"
-4539: stepName = "helpers.BasePlane"
-4540: plane1 = BasePlane(doc, "XY")
-4541: stepName = "doc.ProfileSets.Add"
-4542: ps2 = doc.ProfileSets.Add()
-4543: stepName = "ps2.Profiles.Add"
-4544: profile3 = ps2.Profiles.Add(plane1)
-4545: stepName = "profile3.Lines2d.AddBy2Points"
-4546: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4547: stepName = "profile3.Lines2d.AddBy2Points"
-4548: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4549: stepName = "profile3.Lines2d.AddBy2Points"
-4550: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4545: stepName = "helpers.BasePlane"
+4546: plane1 = BasePlane(doc, "XY")
+4547: stepName = "doc.ProfileSets.Add"
+4548: ps2 = doc.ProfileSets.Add()
+4549: stepName = "ps2.Profiles.Add"
+4550: profile3 = ps2.Profiles.Add(plane1)
 4551: stepName = "profile3.Lines2d.AddBy2Points"
-4552: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4553: stepName = "profile3.Relations2d.AddKeypoint"
-4554: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4555: stepName = "profile3.Relations2d.AddKeypoint"
-4556: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4557: stepName = "profile3.Relations2d.AddKeypoint"
-4558: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4552: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4553: stepName = "profile3.Lines2d.AddBy2Points"
+4554: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4555: stepName = "profile3.Lines2d.AddBy2Points"
+4556: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4557: stepName = "profile3.Lines2d.AddBy2Points"
+4558: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4559: stepName = "profile3.Relations2d.AddKeypoint"
-4560: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4561: stepName = "profile3.Relations2d.AddFix"
-4562: profile3.Relations2d.AddFix(line4)
-4563: stepName = "profile3.Relations2d.AddFix"
-4564: profile3.Relations2d.AddFix(line6)
-4565: stepName = "profile3.Dimensions.Constraint"
-4566: profile3.Dimensions.Constraint = False
-4567: stepName = "profile3.Dimensions.AddLength"
-4568: dimension8 = profile3.Dimensions.AddLength(line4)
-4569: stepName = "profile3.Dimensions.AddLength"
-4570: dimension9 = profile3.Dimensions.AddLength(line5)
-4571: stepName = "profile3.End"
-4572: validation10 = profile3.[End](12)
-4573: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4574: stepName = "profile3.Visible"
-4575: profile3.Visible = False
-4576: stepName = "doc.SetGlobalParameter"
-4577: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4578: stepName = "doc.SetGlobalParameter"
-4579: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4580: stepName = "doc.SetGlobalParameter"
-4581: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4582: stepName = "helpers.BodyVolume"
-4583: volume11 = BodyVolume(doc)
-4584: stepName = "doc.Models.AddBaseTab"
-4585: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4586: stepName = "helpers.CheckFeature"
-4587: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4588: stepName = "helpers.EdgeAt"
-4589: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4590: stepName = "helpers.FlangeDiagnostic"
-4591: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4592: stepName = "helpers.BodyVolume"
-4593: volume15 = BodyVolume(doc)
-4594: stepName = "model.MultiEdgeFlanges.Add"
-4595: array90 = TypedArray("Object", New Object() {edge12})
-4596: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array90, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4597: stepName = "helpers.CheckFeature"
-4598: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4599: stepName = "helpers.BodyVolume"
-4600: volume16 = BodyVolume(doc)
-4601: stepName = "helpers.MakeHem"
-4602: hem17 = MakeHem(doc, model, "single", "-Y", 0.0015, 0.008, 0.002, 0.44)
+4560: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4561: stepName = "profile3.Relations2d.AddKeypoint"
+4562: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4563: stepName = "profile3.Relations2d.AddKeypoint"
+4564: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4565: stepName = "profile3.Relations2d.AddKeypoint"
+4566: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4567: stepName = "profile3.Relations2d.AddFix"
+4568: profile3.Relations2d.AddFix(line4)
+4569: stepName = "profile3.Relations2d.AddFix"
+4570: profile3.Relations2d.AddFix(line6)
+4571: stepName = "profile3.Dimensions.Constraint"
+4572: profile3.Dimensions.Constraint = False
+4573: stepName = "profile3.Dimensions.AddLength"
+4574: dimension8 = profile3.Dimensions.AddLength(line4)
+4575: stepName = "profile3.Dimensions.AddLength"
+4576: dimension9 = profile3.Dimensions.AddLength(line5)
+4577: stepName = "profile3.End"
+4578: validation10 = profile3.[End](12)
+4579: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4580: stepName = "profile3.Visible"
+4581: profile3.Visible = False
+4582: stepName = "doc.SetGlobalParameter"
+4583: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4584: stepName = "doc.SetGlobalParameter"
+4585: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4586: stepName = "doc.SetGlobalParameter"
+4587: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4588: stepName = "helpers.BodyVolume"
+4589: volume11 = BodyVolume(doc)
+4590: stepName = "doc.Models.AddBaseTab"
+4591: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4592: stepName = "helpers.CheckFeature"
+4593: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4594: stepName = "helpers.EdgeAt"
+4595: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4596: stepName = "helpers.FlangeDiagnostic"
+4597: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4598: stepName = "helpers.BodyVolume"
+4599: volume15 = BodyVolume(doc)
+4600: stepName = "model.MultiEdgeFlanges.Add"
+4601: array90 = TypedArray("Object", New Object() {edge12})
+4602: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array90, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 4603: stepName = "helpers.CheckFeature"
-4604: CheckFeature(doc, hem17, volume16, "add", "hem", False)
+4604: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4605: stepName = "helpers.BodyVolume"
+4606: volume16 = BodyVolume(doc)
+4607: stepName = "helpers.MakeHem"
+4608: hem17 = MakeHem(doc, model, "single", "-Y", 0.0015, 0.008, 0.002, 0.44)
+4609: stepName = "helpers.CheckFeature"
+4610: CheckFeature(doc, hem17, volume16, "add", "hem", False)
             Case "S04c"
-4606: stepName = "helpers.BasePlane"
-4607: plane1 = BasePlane(doc, "XY")
-4608: stepName = "doc.ProfileSets.Add"
-4609: ps2 = doc.ProfileSets.Add()
-4610: stepName = "ps2.Profiles.Add"
-4611: profile3 = ps2.Profiles.Add(plane1)
-4612: stepName = "profile3.Lines2d.AddBy2Points"
-4613: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4614: stepName = "profile3.Lines2d.AddBy2Points"
-4615: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4616: stepName = "profile3.Lines2d.AddBy2Points"
-4617: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4612: stepName = "helpers.BasePlane"
+4613: plane1 = BasePlane(doc, "XY")
+4614: stepName = "doc.ProfileSets.Add"
+4615: ps2 = doc.ProfileSets.Add()
+4616: stepName = "ps2.Profiles.Add"
+4617: profile3 = ps2.Profiles.Add(plane1)
 4618: stepName = "profile3.Lines2d.AddBy2Points"
-4619: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4620: stepName = "profile3.Relations2d.AddKeypoint"
-4621: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4622: stepName = "profile3.Relations2d.AddKeypoint"
-4623: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4624: stepName = "profile3.Relations2d.AddKeypoint"
-4625: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4619: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4620: stepName = "profile3.Lines2d.AddBy2Points"
+4621: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4622: stepName = "profile3.Lines2d.AddBy2Points"
+4623: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4624: stepName = "profile3.Lines2d.AddBy2Points"
+4625: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4626: stepName = "profile3.Relations2d.AddKeypoint"
-4627: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4628: stepName = "profile3.Relations2d.AddFix"
-4629: profile3.Relations2d.AddFix(line4)
-4630: stepName = "profile3.Relations2d.AddFix"
-4631: profile3.Relations2d.AddFix(line6)
-4632: stepName = "profile3.Dimensions.Constraint"
-4633: profile3.Dimensions.Constraint = False
-4634: stepName = "profile3.Dimensions.AddLength"
-4635: dimension8 = profile3.Dimensions.AddLength(line4)
-4636: stepName = "profile3.Dimensions.AddLength"
-4637: dimension9 = profile3.Dimensions.AddLength(line5)
-4638: stepName = "profile3.End"
-4639: validation10 = profile3.[End](12)
-4640: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4641: stepName = "profile3.Visible"
-4642: profile3.Visible = False
-4643: stepName = "doc.SetGlobalParameter"
-4644: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4645: stepName = "doc.SetGlobalParameter"
-4646: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4647: stepName = "doc.SetGlobalParameter"
-4648: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4649: stepName = "helpers.BodyVolume"
-4650: volume11 = BodyVolume(doc)
-4651: stepName = "doc.Models.AddBaseTab"
-4652: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4653: stepName = "helpers.CheckFeature"
-4654: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4655: stepName = "helpers.EdgeAt"
-4656: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4657: stepName = "helpers.FlangeDiagnostic"
-4658: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4659: stepName = "helpers.BodyVolume"
-4660: volume15 = BodyVolume(doc)
-4661: stepName = "model.MultiEdgeFlanges.Add"
-4662: array91 = TypedArray("Object", New Object() {edge12})
-4663: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array91, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4664: stepName = "helpers.CheckFeature"
-4665: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4666: stepName = "helpers.BodyVolume"
-4667: volume16 = BodyVolume(doc)
-4668: stepName = "helpers.MakeHem"
-4669: hem17 = MakeHem(doc, model, "double", "-Y", -1.0, -1.0, 0.002, 0.44)
+4627: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4628: stepName = "profile3.Relations2d.AddKeypoint"
+4629: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4630: stepName = "profile3.Relations2d.AddKeypoint"
+4631: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4632: stepName = "profile3.Relations2d.AddKeypoint"
+4633: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4634: stepName = "profile3.Relations2d.AddFix"
+4635: profile3.Relations2d.AddFix(line4)
+4636: stepName = "profile3.Relations2d.AddFix"
+4637: profile3.Relations2d.AddFix(line6)
+4638: stepName = "profile3.Dimensions.Constraint"
+4639: profile3.Dimensions.Constraint = False
+4640: stepName = "profile3.Dimensions.AddLength"
+4641: dimension8 = profile3.Dimensions.AddLength(line4)
+4642: stepName = "profile3.Dimensions.AddLength"
+4643: dimension9 = profile3.Dimensions.AddLength(line5)
+4644: stepName = "profile3.End"
+4645: validation10 = profile3.[End](12)
+4646: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4647: stepName = "profile3.Visible"
+4648: profile3.Visible = False
+4649: stepName = "doc.SetGlobalParameter"
+4650: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4651: stepName = "doc.SetGlobalParameter"
+4652: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4653: stepName = "doc.SetGlobalParameter"
+4654: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4655: stepName = "helpers.BodyVolume"
+4656: volume11 = BodyVolume(doc)
+4657: stepName = "doc.Models.AddBaseTab"
+4658: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4659: stepName = "helpers.CheckFeature"
+4660: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4661: stepName = "helpers.EdgeAt"
+4662: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4663: stepName = "helpers.FlangeDiagnostic"
+4664: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4665: stepName = "helpers.BodyVolume"
+4666: volume15 = BodyVolume(doc)
+4667: stepName = "model.MultiEdgeFlanges.Add"
+4668: array91 = TypedArray("Object", New Object() {edge12})
+4669: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array91, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 4670: stepName = "helpers.CheckFeature"
-4671: CheckFeature(doc, hem17, volume16, "add", "hem", False)
+4671: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4672: stepName = "helpers.BodyVolume"
+4673: volume16 = BodyVolume(doc)
+4674: stepName = "helpers.MakeHem"
+4675: hem17 = MakeHem(doc, model, "double", "-Y", -1.0, -1.0, 0.002, 0.44)
+4676: stepName = "helpers.CheckFeature"
+4677: CheckFeature(doc, hem17, volume16, "add", "hem", False)
             Case "S04d"
-4673: stepName = "helpers.BasePlane"
-4674: plane1 = BasePlane(doc, "XY")
-4675: stepName = "doc.ProfileSets.Add"
-4676: ps2 = doc.ProfileSets.Add()
-4677: stepName = "ps2.Profiles.Add"
-4678: profile3 = ps2.Profiles.Add(plane1)
-4679: stepName = "profile3.Lines2d.AddBy2Points"
-4680: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4681: stepName = "profile3.Lines2d.AddBy2Points"
-4682: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4683: stepName = "profile3.Lines2d.AddBy2Points"
-4684: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4679: stepName = "helpers.BasePlane"
+4680: plane1 = BasePlane(doc, "XY")
+4681: stepName = "doc.ProfileSets.Add"
+4682: ps2 = doc.ProfileSets.Add()
+4683: stepName = "ps2.Profiles.Add"
+4684: profile3 = ps2.Profiles.Add(plane1)
 4685: stepName = "profile3.Lines2d.AddBy2Points"
-4686: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4687: stepName = "profile3.Relations2d.AddKeypoint"
-4688: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4689: stepName = "profile3.Relations2d.AddKeypoint"
-4690: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4691: stepName = "profile3.Relations2d.AddKeypoint"
-4692: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4686: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4687: stepName = "profile3.Lines2d.AddBy2Points"
+4688: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4689: stepName = "profile3.Lines2d.AddBy2Points"
+4690: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4691: stepName = "profile3.Lines2d.AddBy2Points"
+4692: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4693: stepName = "profile3.Relations2d.AddKeypoint"
-4694: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4695: stepName = "profile3.Relations2d.AddFix"
-4696: profile3.Relations2d.AddFix(line4)
-4697: stepName = "profile3.Relations2d.AddFix"
-4698: profile3.Relations2d.AddFix(line6)
-4699: stepName = "profile3.Dimensions.Constraint"
-4700: profile3.Dimensions.Constraint = False
-4701: stepName = "profile3.Dimensions.AddLength"
-4702: dimension8 = profile3.Dimensions.AddLength(line4)
-4703: stepName = "profile3.Dimensions.AddLength"
-4704: dimension9 = profile3.Dimensions.AddLength(line5)
-4705: stepName = "profile3.End"
-4706: validation10 = profile3.[End](12)
-4707: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4708: stepName = "profile3.Visible"
-4709: profile3.Visible = False
-4710: stepName = "doc.SetGlobalParameter"
-4711: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4712: stepName = "doc.SetGlobalParameter"
-4713: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4714: stepName = "doc.SetGlobalParameter"
-4715: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4716: stepName = "helpers.BodyVolume"
-4717: volume11 = BodyVolume(doc)
-4718: stepName = "doc.Models.AddBaseTab"
-4719: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4720: stepName = "helpers.CheckFeature"
-4721: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4722: stepName = "helpers.EdgeAt"
-4723: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4724: stepName = "helpers.FlangeDiagnostic"
-4725: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4726: stepName = "helpers.BodyVolume"
-4727: volume15 = BodyVolume(doc)
-4728: stepName = "model.MultiEdgeFlanges.Add"
-4729: array92 = TypedArray("Object", New Object() {edge12})
-4730: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array92, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4731: stepName = "helpers.CheckFeature"
-4732: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4733: stepName = "helpers.BodyVolume"
-4734: volume16 = BodyVolume(doc)
-4735: stepName = "helpers.MakeHem"
-4736: hem17 = MakeHem(doc, model, "teardrop", "-Y", -1.0, -1.0, 0.002, 0.44)
+4694: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4695: stepName = "profile3.Relations2d.AddKeypoint"
+4696: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4697: stepName = "profile3.Relations2d.AddKeypoint"
+4698: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4699: stepName = "profile3.Relations2d.AddKeypoint"
+4700: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4701: stepName = "profile3.Relations2d.AddFix"
+4702: profile3.Relations2d.AddFix(line4)
+4703: stepName = "profile3.Relations2d.AddFix"
+4704: profile3.Relations2d.AddFix(line6)
+4705: stepName = "profile3.Dimensions.Constraint"
+4706: profile3.Dimensions.Constraint = False
+4707: stepName = "profile3.Dimensions.AddLength"
+4708: dimension8 = profile3.Dimensions.AddLength(line4)
+4709: stepName = "profile3.Dimensions.AddLength"
+4710: dimension9 = profile3.Dimensions.AddLength(line5)
+4711: stepName = "profile3.End"
+4712: validation10 = profile3.[End](12)
+4713: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4714: stepName = "profile3.Visible"
+4715: profile3.Visible = False
+4716: stepName = "doc.SetGlobalParameter"
+4717: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4718: stepName = "doc.SetGlobalParameter"
+4719: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4720: stepName = "doc.SetGlobalParameter"
+4721: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4722: stepName = "helpers.BodyVolume"
+4723: volume11 = BodyVolume(doc)
+4724: stepName = "doc.Models.AddBaseTab"
+4725: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4726: stepName = "helpers.CheckFeature"
+4727: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4728: stepName = "helpers.EdgeAt"
+4729: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4730: stepName = "helpers.FlangeDiagnostic"
+4731: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4732: stepName = "helpers.BodyVolume"
+4733: volume15 = BodyVolume(doc)
+4734: stepName = "model.MultiEdgeFlanges.Add"
+4735: array92 = TypedArray("Object", New Object() {edge12})
+4736: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array92, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 4737: stepName = "helpers.CheckFeature"
-4738: CheckFeature(doc, hem17, volume16, "add", "hem", False)
+4738: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4739: stepName = "helpers.BodyVolume"
+4740: volume16 = BodyVolume(doc)
+4741: stepName = "helpers.MakeHem"
+4742: hem17 = MakeHem(doc, model, "teardrop", "-Y", -1.0, -1.0, 0.002, 0.44)
+4743: stepName = "helpers.CheckFeature"
+4744: CheckFeature(doc, hem17, volume16, "add", "hem", False)
             Case "S04e"
-4740: stepName = "helpers.BasePlane"
-4741: plane1 = BasePlane(doc, "XY")
-4742: stepName = "doc.ProfileSets.Add"
-4743: ps2 = doc.ProfileSets.Add()
-4744: stepName = "ps2.Profiles.Add"
-4745: profile3 = ps2.Profiles.Add(plane1)
-4746: stepName = "profile3.Lines2d.AddBy2Points"
-4747: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4748: stepName = "profile3.Lines2d.AddBy2Points"
-4749: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4750: stepName = "profile3.Lines2d.AddBy2Points"
-4751: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4746: stepName = "helpers.BasePlane"
+4747: plane1 = BasePlane(doc, "XY")
+4748: stepName = "doc.ProfileSets.Add"
+4749: ps2 = doc.ProfileSets.Add()
+4750: stepName = "ps2.Profiles.Add"
+4751: profile3 = ps2.Profiles.Add(plane1)
 4752: stepName = "profile3.Lines2d.AddBy2Points"
-4753: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4754: stepName = "profile3.Relations2d.AddKeypoint"
-4755: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4756: stepName = "profile3.Relations2d.AddKeypoint"
-4757: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4758: stepName = "profile3.Relations2d.AddKeypoint"
-4759: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4753: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4754: stepName = "profile3.Lines2d.AddBy2Points"
+4755: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4756: stepName = "profile3.Lines2d.AddBy2Points"
+4757: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4758: stepName = "profile3.Lines2d.AddBy2Points"
+4759: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4760: stepName = "profile3.Relations2d.AddKeypoint"
-4761: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4762: stepName = "profile3.Relations2d.AddFix"
-4763: profile3.Relations2d.AddFix(line4)
-4764: stepName = "profile3.Relations2d.AddFix"
-4765: profile3.Relations2d.AddFix(line6)
-4766: stepName = "profile3.Dimensions.Constraint"
-4767: profile3.Dimensions.Constraint = False
-4768: stepName = "profile3.Dimensions.AddLength"
-4769: dimension8 = profile3.Dimensions.AddLength(line4)
-4770: stepName = "profile3.Dimensions.AddLength"
-4771: dimension9 = profile3.Dimensions.AddLength(line5)
-4772: stepName = "profile3.End"
-4773: validation10 = profile3.[End](12)
-4774: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4775: stepName = "profile3.Visible"
-4776: profile3.Visible = False
-4777: stepName = "doc.SetGlobalParameter"
-4778: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4779: stepName = "doc.SetGlobalParameter"
-4780: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4781: stepName = "doc.SetGlobalParameter"
-4782: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4783: stepName = "helpers.BodyVolume"
-4784: volume11 = BodyVolume(doc)
-4785: stepName = "doc.Models.AddBaseTab"
-4786: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4787: stepName = "helpers.CheckFeature"
-4788: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4789: stepName = "helpers.EdgeAt"
-4790: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4791: stepName = "helpers.FlangeDiagnostic"
-4792: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4793: stepName = "helpers.BodyVolume"
-4794: volume15 = BodyVolume(doc)
-4795: stepName = "model.MultiEdgeFlanges.Add"
-4796: array93 = TypedArray("Object", New Object() {edge12})
-4797: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array93, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4798: stepName = "helpers.CheckFeature"
-4799: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4800: stepName = "helpers.BodyVolume"
-4801: volume16 = BodyVolume(doc)
-4802: stepName = "helpers.MakeHem"
-4803: hem17 = MakeHem(doc, model, "rolled", "-Y", -1.0, -1.0, 0.002, 0.44)
+4761: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4762: stepName = "profile3.Relations2d.AddKeypoint"
+4763: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4764: stepName = "profile3.Relations2d.AddKeypoint"
+4765: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4766: stepName = "profile3.Relations2d.AddKeypoint"
+4767: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4768: stepName = "profile3.Relations2d.AddFix"
+4769: profile3.Relations2d.AddFix(line4)
+4770: stepName = "profile3.Relations2d.AddFix"
+4771: profile3.Relations2d.AddFix(line6)
+4772: stepName = "profile3.Dimensions.Constraint"
+4773: profile3.Dimensions.Constraint = False
+4774: stepName = "profile3.Dimensions.AddLength"
+4775: dimension8 = profile3.Dimensions.AddLength(line4)
+4776: stepName = "profile3.Dimensions.AddLength"
+4777: dimension9 = profile3.Dimensions.AddLength(line5)
+4778: stepName = "profile3.End"
+4779: validation10 = profile3.[End](12)
+4780: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4781: stepName = "profile3.Visible"
+4782: profile3.Visible = False
+4783: stepName = "doc.SetGlobalParameter"
+4784: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4785: stepName = "doc.SetGlobalParameter"
+4786: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4787: stepName = "doc.SetGlobalParameter"
+4788: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4789: stepName = "helpers.BodyVolume"
+4790: volume11 = BodyVolume(doc)
+4791: stepName = "doc.Models.AddBaseTab"
+4792: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4793: stepName = "helpers.CheckFeature"
+4794: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4795: stepName = "helpers.EdgeAt"
+4796: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4797: stepName = "helpers.FlangeDiagnostic"
+4798: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4799: stepName = "helpers.BodyVolume"
+4800: volume15 = BodyVolume(doc)
+4801: stepName = "model.MultiEdgeFlanges.Add"
+4802: array93 = TypedArray("Object", New Object() {edge12})
+4803: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array93, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 4804: stepName = "helpers.CheckFeature"
-4805: CheckFeature(doc, hem17, volume16, "add", "hem", False)
+4805: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4806: stepName = "helpers.BodyVolume"
+4807: volume16 = BodyVolume(doc)
+4808: stepName = "helpers.MakeHem"
+4809: hem17 = MakeHem(doc, model, "rolled", "-Y", -1.0, -1.0, 0.002, 0.44)
+4810: stepName = "helpers.CheckFeature"
+4811: CheckFeature(doc, hem17, volume16, "add", "hem", False)
             Case "S04f"
-4807: stepName = "helpers.BasePlane"
-4808: plane1 = BasePlane(doc, "XY")
-4809: stepName = "doc.ProfileSets.Add"
-4810: ps2 = doc.ProfileSets.Add()
-4811: stepName = "ps2.Profiles.Add"
-4812: profile3 = ps2.Profiles.Add(plane1)
-4813: stepName = "profile3.Lines2d.AddBy2Points"
-4814: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4815: stepName = "profile3.Lines2d.AddBy2Points"
-4816: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4817: stepName = "profile3.Lines2d.AddBy2Points"
-4818: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4813: stepName = "helpers.BasePlane"
+4814: plane1 = BasePlane(doc, "XY")
+4815: stepName = "doc.ProfileSets.Add"
+4816: ps2 = doc.ProfileSets.Add()
+4817: stepName = "ps2.Profiles.Add"
+4818: profile3 = ps2.Profiles.Add(plane1)
 4819: stepName = "profile3.Lines2d.AddBy2Points"
-4820: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4821: stepName = "profile3.Relations2d.AddKeypoint"
-4822: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4823: stepName = "profile3.Relations2d.AddKeypoint"
-4824: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4825: stepName = "profile3.Relations2d.AddKeypoint"
-4826: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4820: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4821: stepName = "profile3.Lines2d.AddBy2Points"
+4822: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4823: stepName = "profile3.Lines2d.AddBy2Points"
+4824: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4825: stepName = "profile3.Lines2d.AddBy2Points"
+4826: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4827: stepName = "profile3.Relations2d.AddKeypoint"
-4828: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4829: stepName = "profile3.Relations2d.AddFix"
-4830: profile3.Relations2d.AddFix(line4)
-4831: stepName = "profile3.Relations2d.AddFix"
-4832: profile3.Relations2d.AddFix(line6)
-4833: stepName = "profile3.Dimensions.Constraint"
-4834: profile3.Dimensions.Constraint = False
-4835: stepName = "profile3.Dimensions.AddLength"
-4836: dimension8 = profile3.Dimensions.AddLength(line4)
-4837: stepName = "profile3.Dimensions.AddLength"
-4838: dimension9 = profile3.Dimensions.AddLength(line5)
-4839: stepName = "profile3.End"
-4840: validation10 = profile3.[End](12)
-4841: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4842: stepName = "profile3.Visible"
-4843: profile3.Visible = False
-4844: stepName = "doc.SetGlobalParameter"
-4845: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4846: stepName = "doc.SetGlobalParameter"
-4847: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4848: stepName = "doc.SetGlobalParameter"
-4849: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4850: stepName = "helpers.BodyVolume"
-4851: volume11 = BodyVolume(doc)
-4852: stepName = "doc.Models.AddBaseTab"
-4853: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4854: stepName = "helpers.CheckFeature"
-4855: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4856: stepName = "helpers.EdgeAt"
-4857: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4858: stepName = "helpers.FlangeDiagnostic"
-4859: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4860: stepName = "helpers.BodyVolume"
-4861: volume15 = BodyVolume(doc)
-4862: stepName = "model.MultiEdgeFlanges.Add"
-4863: array94 = TypedArray("Object", New Object() {edge12})
-4864: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array94, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4865: stepName = "helpers.CheckFeature"
-4866: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4867: stepName = "helpers.BodyVolume"
-4868: volume16 = BodyVolume(doc)
-4869: stepName = "helpers.MakeHem"
-4870: hem17 = MakeHem(doc, model, "single", "+Y", 0.001, 0.008, 0.002, 0.44)
+4828: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4829: stepName = "profile3.Relations2d.AddKeypoint"
+4830: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4831: stepName = "profile3.Relations2d.AddKeypoint"
+4832: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4833: stepName = "profile3.Relations2d.AddKeypoint"
+4834: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4835: stepName = "profile3.Relations2d.AddFix"
+4836: profile3.Relations2d.AddFix(line4)
+4837: stepName = "profile3.Relations2d.AddFix"
+4838: profile3.Relations2d.AddFix(line6)
+4839: stepName = "profile3.Dimensions.Constraint"
+4840: profile3.Dimensions.Constraint = False
+4841: stepName = "profile3.Dimensions.AddLength"
+4842: dimension8 = profile3.Dimensions.AddLength(line4)
+4843: stepName = "profile3.Dimensions.AddLength"
+4844: dimension9 = profile3.Dimensions.AddLength(line5)
+4845: stepName = "profile3.End"
+4846: validation10 = profile3.[End](12)
+4847: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4848: stepName = "profile3.Visible"
+4849: profile3.Visible = False
+4850: stepName = "doc.SetGlobalParameter"
+4851: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4852: stepName = "doc.SetGlobalParameter"
+4853: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4854: stepName = "doc.SetGlobalParameter"
+4855: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4856: stepName = "helpers.BodyVolume"
+4857: volume11 = BodyVolume(doc)
+4858: stepName = "doc.Models.AddBaseTab"
+4859: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4860: stepName = "helpers.CheckFeature"
+4861: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4862: stepName = "helpers.EdgeAt"
+4863: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4864: stepName = "helpers.FlangeDiagnostic"
+4865: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4866: stepName = "helpers.BodyVolume"
+4867: volume15 = BodyVolume(doc)
+4868: stepName = "model.MultiEdgeFlanges.Add"
+4869: array94 = TypedArray("Object", New Object() {edge12})
+4870: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array94, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 4871: stepName = "helpers.CheckFeature"
-4872: CheckFeature(doc, hem17, volume16, "add", "hem", False)
+4872: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4873: stepName = "helpers.BodyVolume"
+4874: volume16 = BodyVolume(doc)
+4875: stepName = "helpers.MakeHem"
+4876: hem17 = MakeHem(doc, model, "single", "+Y", 0.001, 0.008, 0.002, 0.44)
+4877: stepName = "helpers.CheckFeature"
+4878: CheckFeature(doc, hem17, volume16, "add", "hem", False)
             Case "S04g"
-4874: stepName = "helpers.BasePlane"
-4875: plane1 = BasePlane(doc, "XY")
-4876: stepName = "doc.ProfileSets.Add"
-4877: ps2 = doc.ProfileSets.Add()
-4878: stepName = "ps2.Profiles.Add"
-4879: profile3 = ps2.Profiles.Add(plane1)
-4880: stepName = "profile3.Lines2d.AddBy2Points"
-4881: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4882: stepName = "profile3.Lines2d.AddBy2Points"
-4883: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4884: stepName = "profile3.Lines2d.AddBy2Points"
-4885: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4880: stepName = "helpers.BasePlane"
+4881: plane1 = BasePlane(doc, "XY")
+4882: stepName = "doc.ProfileSets.Add"
+4883: ps2 = doc.ProfileSets.Add()
+4884: stepName = "ps2.Profiles.Add"
+4885: profile3 = ps2.Profiles.Add(plane1)
 4886: stepName = "profile3.Lines2d.AddBy2Points"
-4887: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4888: stepName = "profile3.Relations2d.AddKeypoint"
-4889: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4890: stepName = "profile3.Relations2d.AddKeypoint"
-4891: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4892: stepName = "profile3.Relations2d.AddKeypoint"
-4893: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4887: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4888: stepName = "profile3.Lines2d.AddBy2Points"
+4889: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4890: stepName = "profile3.Lines2d.AddBy2Points"
+4891: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4892: stepName = "profile3.Lines2d.AddBy2Points"
+4893: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4894: stepName = "profile3.Relations2d.AddKeypoint"
-4895: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4896: stepName = "profile3.Relations2d.AddFix"
-4897: profile3.Relations2d.AddFix(line4)
-4898: stepName = "profile3.Relations2d.AddFix"
-4899: profile3.Relations2d.AddFix(line6)
-4900: stepName = "profile3.Dimensions.Constraint"
-4901: profile3.Dimensions.Constraint = False
-4902: stepName = "profile3.Dimensions.AddLength"
-4903: dimension8 = profile3.Dimensions.AddLength(line4)
-4904: stepName = "profile3.Dimensions.AddLength"
-4905: dimension9 = profile3.Dimensions.AddLength(line5)
-4906: stepName = "profile3.End"
-4907: validation10 = profile3.[End](12)
-4908: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4909: stepName = "profile3.Visible"
-4910: profile3.Visible = False
-4911: stepName = "doc.SetGlobalParameter"
-4912: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4913: stepName = "doc.SetGlobalParameter"
-4914: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4915: stepName = "doc.SetGlobalParameter"
-4916: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4917: stepName = "helpers.BodyVolume"
-4918: volume11 = BodyVolume(doc)
-4919: stepName = "doc.Models.AddBaseTab"
-4920: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4921: stepName = "helpers.CheckFeature"
-4922: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-4923: stepName = "helpers.EdgeAt"
-4924: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-4925: stepName = "helpers.FlangeDiagnostic"
-4926: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-4927: stepName = "helpers.BodyVolume"
-4928: volume15 = BodyVolume(doc)
-4929: stepName = "model.MultiEdgeFlanges.Add"
-4930: array95 = TypedArray("Object", New Object() {edge12})
-4931: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array95, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-4932: stepName = "helpers.CheckFeature"
-4933: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-4934: stepName = "helpers.BodyVolume"
-4935: volume16 = BodyVolume(doc)
-4936: stepName = "helpers.MakeHem"
-4937: hem17 = MakeHem(doc, model, "single", "-Y", 0.001, 0.012, 0.002, 0.44)
+4895: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4896: stepName = "profile3.Relations2d.AddKeypoint"
+4897: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4898: stepName = "profile3.Relations2d.AddKeypoint"
+4899: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4900: stepName = "profile3.Relations2d.AddKeypoint"
+4901: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4902: stepName = "profile3.Relations2d.AddFix"
+4903: profile3.Relations2d.AddFix(line4)
+4904: stepName = "profile3.Relations2d.AddFix"
+4905: profile3.Relations2d.AddFix(line6)
+4906: stepName = "profile3.Dimensions.Constraint"
+4907: profile3.Dimensions.Constraint = False
+4908: stepName = "profile3.Dimensions.AddLength"
+4909: dimension8 = profile3.Dimensions.AddLength(line4)
+4910: stepName = "profile3.Dimensions.AddLength"
+4911: dimension9 = profile3.Dimensions.AddLength(line5)
+4912: stepName = "profile3.End"
+4913: validation10 = profile3.[End](12)
+4914: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4915: stepName = "profile3.Visible"
+4916: profile3.Visible = False
+4917: stepName = "doc.SetGlobalParameter"
+4918: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4919: stepName = "doc.SetGlobalParameter"
+4920: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4921: stepName = "doc.SetGlobalParameter"
+4922: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+4923: stepName = "helpers.BodyVolume"
+4924: volume11 = BodyVolume(doc)
+4925: stepName = "doc.Models.AddBaseTab"
+4926: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+4927: stepName = "helpers.CheckFeature"
+4928: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4929: stepName = "helpers.EdgeAt"
+4930: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+4931: stepName = "helpers.FlangeDiagnostic"
+4932: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+4933: stepName = "helpers.BodyVolume"
+4934: volume15 = BodyVolume(doc)
+4935: stepName = "model.MultiEdgeFlanges.Add"
+4936: array95 = TypedArray("Object", New Object() {edge12})
+4937: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array95, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 4938: stepName = "helpers.CheckFeature"
-4939: CheckFeature(doc, hem17, volume16, "add", "hem", False)
+4939: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+4940: stepName = "helpers.BodyVolume"
+4941: volume16 = BodyVolume(doc)
+4942: stepName = "helpers.MakeHem"
+4943: hem17 = MakeHem(doc, model, "single", "-Y", 0.001, 0.012, 0.002, 0.44)
+4944: stepName = "helpers.CheckFeature"
+4945: CheckFeature(doc, hem17, volume16, "add", "hem", False)
             Case "S05a"
-4941: stepName = "helpers.BasePlane"
-4942: plane1 = BasePlane(doc, "XY")
-4943: stepName = "doc.ProfileSets.Add"
-4944: ps2 = doc.ProfileSets.Add()
-4945: stepName = "ps2.Profiles.Add"
-4946: profile3 = ps2.Profiles.Add(plane1)
-4947: stepName = "profile3.Lines2d.AddBy2Points"
-4948: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-4949: stepName = "profile3.Lines2d.AddBy2Points"
-4950: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-4951: stepName = "profile3.Lines2d.AddBy2Points"
-4952: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4947: stepName = "helpers.BasePlane"
+4948: plane1 = BasePlane(doc, "XY")
+4949: stepName = "doc.ProfileSets.Add"
+4950: ps2 = doc.ProfileSets.Add()
+4951: stepName = "ps2.Profiles.Add"
+4952: profile3 = ps2.Profiles.Add(plane1)
 4953: stepName = "profile3.Lines2d.AddBy2Points"
-4954: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-4955: stepName = "profile3.Relations2d.AddKeypoint"
-4956: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-4957: stepName = "profile3.Relations2d.AddKeypoint"
-4958: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-4959: stepName = "profile3.Relations2d.AddKeypoint"
-4960: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4954: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+4955: stepName = "profile3.Lines2d.AddBy2Points"
+4956: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+4957: stepName = "profile3.Lines2d.AddBy2Points"
+4958: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+4959: stepName = "profile3.Lines2d.AddBy2Points"
+4960: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 4961: stepName = "profile3.Relations2d.AddKeypoint"
-4962: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-4963: stepName = "profile3.Relations2d.AddFix"
-4964: profile3.Relations2d.AddFix(line4)
-4965: stepName = "profile3.Relations2d.AddFix"
-4966: profile3.Relations2d.AddFix(line6)
-4967: stepName = "profile3.Dimensions.Constraint"
-4968: profile3.Dimensions.Constraint = False
-4969: stepName = "profile3.Dimensions.AddLength"
-4970: dimension8 = profile3.Dimensions.AddLength(line4)
-4971: stepName = "profile3.Dimensions.AddLength"
-4972: dimension9 = profile3.Dimensions.AddLength(line5)
-4973: stepName = "profile3.End"
-4974: validation10 = profile3.[End](12)
-4975: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-4976: stepName = "profile3.Visible"
-4977: profile3.Visible = False
-4978: stepName = "doc.SetGlobalParameter"
-4979: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-4980: stepName = "doc.SetGlobalParameter"
-4981: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-4982: stepName = "doc.SetGlobalParameter"
-4983: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-4984: stepName = "helpers.BodyVolume"
-4985: volume11 = BodyVolume(doc)
-4986: stepName = "doc.Models.AddBaseTab"
-4987: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-4988: stepName = "helpers.CheckFeature"
-4989: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4962: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+4963: stepName = "profile3.Relations2d.AddKeypoint"
+4964: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+4965: stepName = "profile3.Relations2d.AddKeypoint"
+4966: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+4967: stepName = "profile3.Relations2d.AddKeypoint"
+4968: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+4969: stepName = "profile3.Relations2d.AddFix"
+4970: profile3.Relations2d.AddFix(line4)
+4971: stepName = "profile3.Relations2d.AddFix"
+4972: profile3.Relations2d.AddFix(line6)
+4973: stepName = "profile3.Dimensions.Constraint"
+4974: profile3.Dimensions.Constraint = False
+4975: stepName = "profile3.Dimensions.AddLength"
+4976: dimension8 = profile3.Dimensions.AddLength(line4)
+4977: stepName = "profile3.Dimensions.AddLength"
+4978: dimension9 = profile3.Dimensions.AddLength(line5)
+4979: stepName = "profile3.End"
+4980: validation10 = profile3.[End](12)
+4981: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+4982: stepName = "profile3.Visible"
+4983: profile3.Visible = False
+4984: stepName = "doc.SetGlobalParameter"
+4985: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+4986: stepName = "doc.SetGlobalParameter"
+4987: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+4988: stepName = "doc.SetGlobalParameter"
+4989: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
 4990: stepName = "helpers.BodyVolume"
-4991: volume12 = BodyVolume(doc)
-4992: stepName = "helpers.MultiFlange"
-4993: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+4991: volume11 = BodyVolume(doc)
+4992: stepName = "doc.Models.AddBaseTab"
+4993: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
 4994: stepName = "helpers.CheckFeature"
-4995: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
-4996: stepName = "helpers.MakeFlatPattern"
-4997: MakeFlatPattern(doc, model)
+4995: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+4996: stepName = "helpers.BodyVolume"
+4997: volume12 = BodyVolume(doc)
+4998: stepName = "helpers.MultiFlange"
+4999: corner13 = MultiFlange(doc, model, "{""edges"":[{""edge"":{""through"":[50,60,2],""dir"":""X""}},{""edge"":{""through"":[100,30,2],""dir"":""Y""}}],""height"":20,""angle"":90,""direction"":""+Z"",""height_datum"":""default"",""bend_position"":""default"",""bend_radius"":1,""corner_relief"":""round"",""corner_relief_size"":4,""corner_gap"":0.5}", 0.002, 0.001, 0.44)
+5000: stepName = "helpers.CheckFeature"
+5001: CheckFeature(doc, corner13, volume12, "add", "multi-edge flange", False)
+5002: stepName = "helpers.MakeFlatPattern"
+5003: MakeFlatPattern(doc, model)
             Case "S06a"
-4999: stepName = "helpers.BasePlane"
-5000: plane1 = BasePlane(doc, "XY")
-5001: stepName = "doc.ProfileSets.Add"
-5002: ps2 = doc.ProfileSets.Add()
-5003: stepName = "ps2.Profiles.Add"
-5004: profile3 = ps2.Profiles.Add(plane1)
-5005: stepName = "profile3.Lines2d.AddBy2Points"
-5006: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5007: stepName = "profile3.Lines2d.AddBy2Points"
-5008: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5009: stepName = "profile3.Lines2d.AddBy2Points"
-5010: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5005: stepName = "helpers.BasePlane"
+5006: plane1 = BasePlane(doc, "XY")
+5007: stepName = "doc.ProfileSets.Add"
+5008: ps2 = doc.ProfileSets.Add()
+5009: stepName = "ps2.Profiles.Add"
+5010: profile3 = ps2.Profiles.Add(plane1)
 5011: stepName = "profile3.Lines2d.AddBy2Points"
-5012: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5013: stepName = "profile3.Relations2d.AddKeypoint"
-5014: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5015: stepName = "profile3.Relations2d.AddKeypoint"
-5016: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5017: stepName = "profile3.Relations2d.AddKeypoint"
-5018: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5012: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5013: stepName = "profile3.Lines2d.AddBy2Points"
+5014: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5015: stepName = "profile3.Lines2d.AddBy2Points"
+5016: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5017: stepName = "profile3.Lines2d.AddBy2Points"
+5018: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5019: stepName = "profile3.Relations2d.AddKeypoint"
-5020: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5021: stepName = "profile3.Relations2d.AddFix"
-5022: profile3.Relations2d.AddFix(line4)
-5023: stepName = "profile3.Relations2d.AddFix"
-5024: profile3.Relations2d.AddFix(line6)
-5025: stepName = "profile3.Dimensions.Constraint"
-5026: profile3.Dimensions.Constraint = False
-5027: stepName = "profile3.Dimensions.AddLength"
-5028: dimension8 = profile3.Dimensions.AddLength(line4)
-5029: stepName = "profile3.Dimensions.AddLength"
-5030: dimension9 = profile3.Dimensions.AddLength(line5)
-5031: stepName = "profile3.End"
-5032: validation10 = profile3.[End](12)
-5033: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5034: stepName = "profile3.Visible"
-5035: profile3.Visible = False
-5036: stepName = "doc.SetGlobalParameter"
-5037: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5038: stepName = "doc.SetGlobalParameter"
-5039: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5040: stepName = "doc.SetGlobalParameter"
-5041: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5042: stepName = "helpers.BodyVolume"
-5043: volume11 = BodyVolume(doc)
-5044: stepName = "doc.Models.AddBaseTab"
-5045: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5046: stepName = "helpers.CheckFeature"
-5047: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5048: stepName = "helpers.EdgeAt"
-5049: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-5050: stepName = "helpers.FlangeDiagnostic"
-5051: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-5052: stepName = "helpers.BodyVolume"
-5053: volume15 = BodyVolume(doc)
-5054: stepName = "model.MultiEdgeFlanges.Add"
-5055: array96 = TypedArray("Object", New Object() {edge12})
-5056: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array96, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FlangeFeatureConstants", "seFlangeBendReliefRound"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-5057: stepName = "helpers.CheckFeature"
-5058: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-5059: stepName = "helpers.FlangeRelief"
-5060: FlangeRelief(flange14, "round", 0.003, -1.0)
+5020: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5021: stepName = "profile3.Relations2d.AddKeypoint"
+5022: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5023: stepName = "profile3.Relations2d.AddKeypoint"
+5024: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5025: stepName = "profile3.Relations2d.AddKeypoint"
+5026: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5027: stepName = "profile3.Relations2d.AddFix"
+5028: profile3.Relations2d.AddFix(line4)
+5029: stepName = "profile3.Relations2d.AddFix"
+5030: profile3.Relations2d.AddFix(line6)
+5031: stepName = "profile3.Dimensions.Constraint"
+5032: profile3.Dimensions.Constraint = False
+5033: stepName = "profile3.Dimensions.AddLength"
+5034: dimension8 = profile3.Dimensions.AddLength(line4)
+5035: stepName = "profile3.Dimensions.AddLength"
+5036: dimension9 = profile3.Dimensions.AddLength(line5)
+5037: stepName = "profile3.End"
+5038: validation10 = profile3.[End](12)
+5039: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5040: stepName = "profile3.Visible"
+5041: profile3.Visible = False
+5042: stepName = "doc.SetGlobalParameter"
+5043: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5044: stepName = "doc.SetGlobalParameter"
+5045: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5046: stepName = "doc.SetGlobalParameter"
+5047: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5048: stepName = "helpers.BodyVolume"
+5049: volume11 = BodyVolume(doc)
+5050: stepName = "doc.Models.AddBaseTab"
+5051: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5052: stepName = "helpers.CheckFeature"
+5053: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5054: stepName = "helpers.EdgeAt"
+5055: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+5056: stepName = "helpers.FlangeDiagnostic"
+5057: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+5058: stepName = "helpers.BodyVolume"
+5059: volume15 = BodyVolume(doc)
+5060: stepName = "model.MultiEdgeFlanges.Add"
+5061: array96 = TypedArray("Object", New Object() {edge12})
+5062: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array96, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), ApiConstant("FlangeFeatureConstants", "seFlangeBendReliefRound"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+5063: stepName = "helpers.CheckFeature"
+5064: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+5065: stepName = "helpers.FlangeRelief"
+5066: FlangeRelief(flange14, "round", 0.003, -1.0)
             Case "S06b"
-5062: stepName = "helpers.BasePlane"
-5063: plane1 = BasePlane(doc, "XY")
-5064: stepName = "doc.ProfileSets.Add"
-5065: ps2 = doc.ProfileSets.Add()
-5066: stepName = "ps2.Profiles.Add"
-5067: profile3 = ps2.Profiles.Add(plane1)
-5068: stepName = "profile3.Lines2d.AddBy2Points"
-5069: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5070: stepName = "profile3.Lines2d.AddBy2Points"
-5071: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5072: stepName = "profile3.Lines2d.AddBy2Points"
-5073: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5068: stepName = "helpers.BasePlane"
+5069: plane1 = BasePlane(doc, "XY")
+5070: stepName = "doc.ProfileSets.Add"
+5071: ps2 = doc.ProfileSets.Add()
+5072: stepName = "ps2.Profiles.Add"
+5073: profile3 = ps2.Profiles.Add(plane1)
 5074: stepName = "profile3.Lines2d.AddBy2Points"
-5075: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5076: stepName = "profile3.Relations2d.AddKeypoint"
-5077: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5078: stepName = "profile3.Relations2d.AddKeypoint"
-5079: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5080: stepName = "profile3.Relations2d.AddKeypoint"
-5081: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5075: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5076: stepName = "profile3.Lines2d.AddBy2Points"
+5077: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5078: stepName = "profile3.Lines2d.AddBy2Points"
+5079: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5080: stepName = "profile3.Lines2d.AddBy2Points"
+5081: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5082: stepName = "profile3.Relations2d.AddKeypoint"
-5083: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5084: stepName = "profile3.Relations2d.AddFix"
-5085: profile3.Relations2d.AddFix(line4)
-5086: stepName = "profile3.Relations2d.AddFix"
-5087: profile3.Relations2d.AddFix(line6)
-5088: stepName = "profile3.Dimensions.Constraint"
-5089: profile3.Dimensions.Constraint = False
-5090: stepName = "profile3.Dimensions.AddLength"
-5091: dimension8 = profile3.Dimensions.AddLength(line4)
-5092: stepName = "profile3.Dimensions.AddLength"
-5093: dimension9 = profile3.Dimensions.AddLength(line5)
-5094: stepName = "profile3.End"
-5095: validation10 = profile3.[End](12)
-5096: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5097: stepName = "profile3.Visible"
-5098: profile3.Visible = False
-5099: stepName = "doc.SetGlobalParameter"
-5100: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5101: stepName = "doc.SetGlobalParameter"
-5102: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5103: stepName = "doc.SetGlobalParameter"
-5104: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5105: stepName = "helpers.BodyVolume"
-5106: volume11 = BodyVolume(doc)
-5107: stepName = "doc.Models.AddBaseTab"
-5108: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5109: stepName = "helpers.CheckFeature"
-5110: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5111: stepName = "helpers.EdgeAt"
-5112: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-5113: stepName = "helpers.FlangeDiagnostic"
-5114: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-5115: stepName = "helpers.BodyVolume"
-5116: volume15 = BodyVolume(doc)
-5117: stepName = "model.MultiEdgeFlanges.Add"
-5118: array97 = TypedArray("Object", New Object() {edge12})
-5119: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array97, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-5120: stepName = "helpers.CheckFeature"
-5121: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-5122: stepName = "helpers.FlangeRelief"
-5123: FlangeRelief(flange14, "straight", 0.003, -1.0)
+5083: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5084: stepName = "profile3.Relations2d.AddKeypoint"
+5085: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5086: stepName = "profile3.Relations2d.AddKeypoint"
+5087: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5088: stepName = "profile3.Relations2d.AddKeypoint"
+5089: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5090: stepName = "profile3.Relations2d.AddFix"
+5091: profile3.Relations2d.AddFix(line4)
+5092: stepName = "profile3.Relations2d.AddFix"
+5093: profile3.Relations2d.AddFix(line6)
+5094: stepName = "profile3.Dimensions.Constraint"
+5095: profile3.Dimensions.Constraint = False
+5096: stepName = "profile3.Dimensions.AddLength"
+5097: dimension8 = profile3.Dimensions.AddLength(line4)
+5098: stepName = "profile3.Dimensions.AddLength"
+5099: dimension9 = profile3.Dimensions.AddLength(line5)
+5100: stepName = "profile3.End"
+5101: validation10 = profile3.[End](12)
+5102: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5103: stepName = "profile3.Visible"
+5104: profile3.Visible = False
+5105: stepName = "doc.SetGlobalParameter"
+5106: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5107: stepName = "doc.SetGlobalParameter"
+5108: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5109: stepName = "doc.SetGlobalParameter"
+5110: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5111: stepName = "helpers.BodyVolume"
+5112: volume11 = BodyVolume(doc)
+5113: stepName = "doc.Models.AddBaseTab"
+5114: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5115: stepName = "helpers.CheckFeature"
+5116: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5117: stepName = "helpers.EdgeAt"
+5118: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+5119: stepName = "helpers.FlangeDiagnostic"
+5120: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+5121: stepName = "helpers.BodyVolume"
+5122: volume15 = BodyVolume(doc)
+5123: stepName = "model.MultiEdgeFlanges.Add"
+5124: array97 = TypedArray("Object", New Object() {edge12})
+5125: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array97, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+5126: stepName = "helpers.CheckFeature"
+5127: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+5128: stepName = "helpers.FlangeRelief"
+5129: FlangeRelief(flange14, "straight", 0.003, -1.0)
             Case "S06c"
-5125: stepName = "helpers.BasePlane"
-5126: plane1 = BasePlane(doc, "XY")
-5127: stepName = "doc.ProfileSets.Add"
-5128: ps2 = doc.ProfileSets.Add()
-5129: stepName = "ps2.Profiles.Add"
-5130: profile3 = ps2.Profiles.Add(plane1)
-5131: stepName = "profile3.Lines2d.AddBy2Points"
-5132: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5133: stepName = "profile3.Lines2d.AddBy2Points"
-5134: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5135: stepName = "profile3.Lines2d.AddBy2Points"
-5136: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5131: stepName = "helpers.BasePlane"
+5132: plane1 = BasePlane(doc, "XY")
+5133: stepName = "doc.ProfileSets.Add"
+5134: ps2 = doc.ProfileSets.Add()
+5135: stepName = "ps2.Profiles.Add"
+5136: profile3 = ps2.Profiles.Add(plane1)
 5137: stepName = "profile3.Lines2d.AddBy2Points"
-5138: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5139: stepName = "profile3.Relations2d.AddKeypoint"
-5140: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5141: stepName = "profile3.Relations2d.AddKeypoint"
-5142: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5143: stepName = "profile3.Relations2d.AddKeypoint"
-5144: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5138: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5139: stepName = "profile3.Lines2d.AddBy2Points"
+5140: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5141: stepName = "profile3.Lines2d.AddBy2Points"
+5142: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5143: stepName = "profile3.Lines2d.AddBy2Points"
+5144: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5145: stepName = "profile3.Relations2d.AddKeypoint"
-5146: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5147: stepName = "profile3.Relations2d.AddFix"
-5148: profile3.Relations2d.AddFix(line4)
-5149: stepName = "profile3.Relations2d.AddFix"
-5150: profile3.Relations2d.AddFix(line6)
-5151: stepName = "profile3.Dimensions.Constraint"
-5152: profile3.Dimensions.Constraint = False
-5153: stepName = "profile3.Dimensions.AddLength"
-5154: dimension8 = profile3.Dimensions.AddLength(line4)
-5155: stepName = "profile3.Dimensions.AddLength"
-5156: dimension9 = profile3.Dimensions.AddLength(line5)
-5157: stepName = "profile3.End"
-5158: validation10 = profile3.[End](12)
-5159: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5160: stepName = "profile3.Visible"
-5161: profile3.Visible = False
-5162: stepName = "doc.SetGlobalParameter"
-5163: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5164: stepName = "doc.SetGlobalParameter"
-5165: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5166: stepName = "doc.SetGlobalParameter"
-5167: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5168: stepName = "helpers.BodyVolume"
-5169: volume11 = BodyVolume(doc)
-5170: stepName = "doc.Models.AddBaseTab"
-5171: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5172: stepName = "helpers.CheckFeature"
-5173: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5174: stepName = "helpers.EdgeAt"
-5175: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-5176: stepName = "helpers.FlangeDiagnostic"
-5177: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-5178: stepName = "helpers.BodyVolume"
-5179: volume15 = BodyVolume(doc)
-5180: stepName = "model.MultiEdgeFlanges.Add"
-5181: array98 = TypedArray("Object", New Object() {edge12})
-5182: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array98, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-5183: stepName = "helpers.CheckFeature"
-5184: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-5185: stepName = "helpers.FlangeRelief"
-5186: FlangeRelief(flange14, "default", 0.003, -1.0)
+5146: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5147: stepName = "profile3.Relations2d.AddKeypoint"
+5148: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5149: stepName = "profile3.Relations2d.AddKeypoint"
+5150: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5151: stepName = "profile3.Relations2d.AddKeypoint"
+5152: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5153: stepName = "profile3.Relations2d.AddFix"
+5154: profile3.Relations2d.AddFix(line4)
+5155: stepName = "profile3.Relations2d.AddFix"
+5156: profile3.Relations2d.AddFix(line6)
+5157: stepName = "profile3.Dimensions.Constraint"
+5158: profile3.Dimensions.Constraint = False
+5159: stepName = "profile3.Dimensions.AddLength"
+5160: dimension8 = profile3.Dimensions.AddLength(line4)
+5161: stepName = "profile3.Dimensions.AddLength"
+5162: dimension9 = profile3.Dimensions.AddLength(line5)
+5163: stepName = "profile3.End"
+5164: validation10 = profile3.[End](12)
+5165: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5166: stepName = "profile3.Visible"
+5167: profile3.Visible = False
+5168: stepName = "doc.SetGlobalParameter"
+5169: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5170: stepName = "doc.SetGlobalParameter"
+5171: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5172: stepName = "doc.SetGlobalParameter"
+5173: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5174: stepName = "helpers.BodyVolume"
+5175: volume11 = BodyVolume(doc)
+5176: stepName = "doc.Models.AddBaseTab"
+5177: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5178: stepName = "helpers.CheckFeature"
+5179: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5180: stepName = "helpers.EdgeAt"
+5181: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+5182: stepName = "helpers.FlangeDiagnostic"
+5183: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+5184: stepName = "helpers.BodyVolume"
+5185: volume15 = BodyVolume(doc)
+5186: stepName = "model.MultiEdgeFlanges.Add"
+5187: array98 = TypedArray("Object", New Object() {edge12})
+5188: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array98, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+5189: stepName = "helpers.CheckFeature"
+5190: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+5191: stepName = "helpers.FlangeRelief"
+5192: FlangeRelief(flange14, "default", 0.003, -1.0)
             Case "S06d"
-5188: stepName = "helpers.BasePlane"
-5189: plane1 = BasePlane(doc, "XY")
-5190: stepName = "doc.ProfileSets.Add"
-5191: ps2 = doc.ProfileSets.Add()
-5192: stepName = "ps2.Profiles.Add"
-5193: profile3 = ps2.Profiles.Add(plane1)
-5194: stepName = "profile3.Lines2d.AddBy2Points"
-5195: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5196: stepName = "profile3.Lines2d.AddBy2Points"
-5197: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5198: stepName = "profile3.Lines2d.AddBy2Points"
-5199: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5194: stepName = "helpers.BasePlane"
+5195: plane1 = BasePlane(doc, "XY")
+5196: stepName = "doc.ProfileSets.Add"
+5197: ps2 = doc.ProfileSets.Add()
+5198: stepName = "ps2.Profiles.Add"
+5199: profile3 = ps2.Profiles.Add(plane1)
 5200: stepName = "profile3.Lines2d.AddBy2Points"
-5201: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5202: stepName = "profile3.Relations2d.AddKeypoint"
-5203: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5204: stepName = "profile3.Relations2d.AddKeypoint"
-5205: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5206: stepName = "profile3.Relations2d.AddKeypoint"
-5207: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5201: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5202: stepName = "profile3.Lines2d.AddBy2Points"
+5203: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5204: stepName = "profile3.Lines2d.AddBy2Points"
+5205: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5206: stepName = "profile3.Lines2d.AddBy2Points"
+5207: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5208: stepName = "profile3.Relations2d.AddKeypoint"
-5209: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5210: stepName = "profile3.Relations2d.AddFix"
-5211: profile3.Relations2d.AddFix(line4)
-5212: stepName = "profile3.Relations2d.AddFix"
-5213: profile3.Relations2d.AddFix(line6)
-5214: stepName = "profile3.Dimensions.Constraint"
-5215: profile3.Dimensions.Constraint = False
-5216: stepName = "profile3.Dimensions.AddLength"
-5217: dimension8 = profile3.Dimensions.AddLength(line4)
-5218: stepName = "profile3.Dimensions.AddLength"
-5219: dimension9 = profile3.Dimensions.AddLength(line5)
-5220: stepName = "profile3.End"
-5221: validation10 = profile3.[End](12)
-5222: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5223: stepName = "profile3.Visible"
-5224: profile3.Visible = False
-5225: stepName = "doc.SetGlobalParameter"
-5226: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5227: stepName = "doc.SetGlobalParameter"
-5228: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5229: stepName = "doc.SetGlobalParameter"
-5230: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5231: stepName = "helpers.BodyVolume"
-5232: volume11 = BodyVolume(doc)
-5233: stepName = "doc.Models.AddBaseTab"
-5234: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5235: stepName = "helpers.CheckFeature"
-5236: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5237: stepName = "helpers.EdgeAt"
-5238: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
-5239: stepName = "helpers.FlangeDiagnostic"
-5240: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
-5241: stepName = "helpers.BodyVolume"
-5242: volume15 = BodyVolume(doc)
-5243: stepName = "model.MultiEdgeFlanges.Add"
-5244: array99 = TypedArray("Object", New Object() {edge12})
-5245: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array99, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FlangeFeatureConstants", "seFlangeBendReliefRound"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
-5246: stepName = "helpers.CheckFeature"
-5247: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
-5248: stepName = "helpers.FlangeRelief"
-5249: FlangeRelief(flange14, "round", -1.0, -1.0)
+5209: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5210: stepName = "profile3.Relations2d.AddKeypoint"
+5211: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5212: stepName = "profile3.Relations2d.AddKeypoint"
+5213: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5214: stepName = "profile3.Relations2d.AddKeypoint"
+5215: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5216: stepName = "profile3.Relations2d.AddFix"
+5217: profile3.Relations2d.AddFix(line4)
+5218: stepName = "profile3.Relations2d.AddFix"
+5219: profile3.Relations2d.AddFix(line6)
+5220: stepName = "profile3.Dimensions.Constraint"
+5221: profile3.Dimensions.Constraint = False
+5222: stepName = "profile3.Dimensions.AddLength"
+5223: dimension8 = profile3.Dimensions.AddLength(line4)
+5224: stepName = "profile3.Dimensions.AddLength"
+5225: dimension9 = profile3.Dimensions.AddLength(line5)
+5226: stepName = "profile3.End"
+5227: validation10 = profile3.[End](12)
+5228: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5229: stepName = "profile3.Visible"
+5230: profile3.Visible = False
+5231: stepName = "doc.SetGlobalParameter"
+5232: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5233: stepName = "doc.SetGlobalParameter"
+5234: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5235: stepName = "doc.SetGlobalParameter"
+5236: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5237: stepName = "helpers.BodyVolume"
+5238: volume11 = BodyVolume(doc)
+5239: stepName = "doc.Models.AddBaseTab"
+5240: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5241: stepName = "helpers.CheckFeature"
+5242: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5243: stepName = "helpers.EdgeAt"
+5244: edge12 = EdgeAt(model, 0.05, 0.06, 0.002, 0)
+5245: stepName = "helpers.FlangeDiagnostic"
+5246: diagnostic13 = FlangeDiagnostic(model, "+Z", edge12, 2, 0.02, 0.001, 0.44, 1.5707963267948966)
+5247: stepName = "helpers.BodyVolume"
+5248: volume15 = BodyVolume(doc)
+5249: stepName = "model.MultiEdgeFlanges.Add"
+5250: array99 = TypedArray("Object", New Object() {edge12})
+5251: flange14 = InvokeMultiEdgeFlange(model.MultiEdgeFlanges, New Object() {1, array99, 2, 0.02, System.Reflection.Missing.Value, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igOutsideDimension"), ApiConstant("FlangeFeatureConstants", "seFlangeBendReliefRound"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, 1.5707963267948966, ApiConstant("FeaturePropertyConstants", "igFlangeFullEdge"), System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+5252: stepName = "helpers.CheckFeature"
+5253: CheckFeature(doc, flange14, volume15, "add", "model.MultiEdgeFlanges.Add", False)
+5254: stepName = "helpers.FlangeRelief"
+5255: FlangeRelief(flange14, "round", -1.0, -1.0)
             Case "S07a"
-5251: stepName = "helpers.BasePlane"
-5252: plane1 = BasePlane(doc, "XY")
-5253: stepName = "doc.ProfileSets.Add"
-5254: ps2 = doc.ProfileSets.Add()
-5255: stepName = "ps2.Profiles.Add"
-5256: profile3 = ps2.Profiles.Add(plane1)
-5257: stepName = "profile3.Lines2d.AddBy2Points"
-5258: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5259: stepName = "profile3.Lines2d.AddBy2Points"
-5260: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5261: stepName = "profile3.Lines2d.AddBy2Points"
-5262: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5257: stepName = "helpers.BasePlane"
+5258: plane1 = BasePlane(doc, "XY")
+5259: stepName = "doc.ProfileSets.Add"
+5260: ps2 = doc.ProfileSets.Add()
+5261: stepName = "ps2.Profiles.Add"
+5262: profile3 = ps2.Profiles.Add(plane1)
 5263: stepName = "profile3.Lines2d.AddBy2Points"
-5264: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5265: stepName = "profile3.Relations2d.AddKeypoint"
-5266: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5267: stepName = "profile3.Relations2d.AddKeypoint"
-5268: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5269: stepName = "profile3.Relations2d.AddKeypoint"
-5270: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5264: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5265: stepName = "profile3.Lines2d.AddBy2Points"
+5266: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5267: stepName = "profile3.Lines2d.AddBy2Points"
+5268: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5269: stepName = "profile3.Lines2d.AddBy2Points"
+5270: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5271: stepName = "profile3.Relations2d.AddKeypoint"
-5272: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5273: stepName = "profile3.Relations2d.AddFix"
-5274: profile3.Relations2d.AddFix(line4)
-5275: stepName = "profile3.Relations2d.AddFix"
-5276: profile3.Relations2d.AddFix(line6)
-5277: stepName = "profile3.Dimensions.Constraint"
-5278: profile3.Dimensions.Constraint = False
-5279: stepName = "profile3.Dimensions.AddLength"
-5280: dimension8 = profile3.Dimensions.AddLength(line4)
-5281: stepName = "profile3.Dimensions.AddLength"
-5282: dimension9 = profile3.Dimensions.AddLength(line5)
-5283: stepName = "profile3.End"
-5284: validation10 = profile3.[End](12)
-5285: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5286: stepName = "profile3.Visible"
-5287: profile3.Visible = False
-5288: stepName = "doc.SetGlobalParameter"
-5289: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5290: stepName = "doc.SetGlobalParameter"
-5291: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5292: stepName = "doc.SetGlobalParameter"
-5293: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5294: stepName = "helpers.BodyVolume"
-5295: volume11 = BodyVolume(doc)
-5296: stepName = "doc.Models.AddBaseTab"
-5297: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5298: stepName = "helpers.CheckFeature"
-5299: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5300: stepName = "helpers.EdgeAt"
-5301: edge12 = EdgeAt(model, 0.1, 0.06, 0.001, 2)
-5302: stepName = "helpers.BodyVolume"
-5303: volume14 = BodyVolume(doc)
-5304: stepName = "model.Rounds.Add"
-5305: array100 = TypedArray("Edge", New Object() {edge12})
-5306: array101 = TypedArray("Double", New Object() {0.003})
-5307: round13 = model.Rounds.Add(1, array100, array101)
-5308: stepName = "helpers.CheckFeature"
-5309: CheckFeature(doc, round13, volume14, "change", "model.Rounds.Add", False)
+5272: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5273: stepName = "profile3.Relations2d.AddKeypoint"
+5274: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5275: stepName = "profile3.Relations2d.AddKeypoint"
+5276: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5277: stepName = "profile3.Relations2d.AddKeypoint"
+5278: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5279: stepName = "profile3.Relations2d.AddFix"
+5280: profile3.Relations2d.AddFix(line4)
+5281: stepName = "profile3.Relations2d.AddFix"
+5282: profile3.Relations2d.AddFix(line6)
+5283: stepName = "profile3.Dimensions.Constraint"
+5284: profile3.Dimensions.Constraint = False
+5285: stepName = "profile3.Dimensions.AddLength"
+5286: dimension8 = profile3.Dimensions.AddLength(line4)
+5287: stepName = "profile3.Dimensions.AddLength"
+5288: dimension9 = profile3.Dimensions.AddLength(line5)
+5289: stepName = "profile3.End"
+5290: validation10 = profile3.[End](12)
+5291: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5292: stepName = "profile3.Visible"
+5293: profile3.Visible = False
+5294: stepName = "doc.SetGlobalParameter"
+5295: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5296: stepName = "doc.SetGlobalParameter"
+5297: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5298: stepName = "doc.SetGlobalParameter"
+5299: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5300: stepName = "helpers.BodyVolume"
+5301: volume11 = BodyVolume(doc)
+5302: stepName = "doc.Models.AddBaseTab"
+5303: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5304: stepName = "helpers.CheckFeature"
+5305: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5306: stepName = "helpers.EdgeAt"
+5307: edge12 = EdgeAt(model, 0.1, 0.06, 0.001, 2)
+5308: stepName = "helpers.BodyVolume"
+5309: volume14 = BodyVolume(doc)
+5310: stepName = "model.Rounds.Add"
+5311: array100 = TypedArray("Edge", New Object() {edge12})
+5312: array101 = TypedArray("Double", New Object() {0.003})
+5313: round13 = model.Rounds.Add(1, array100, array101)
+5314: stepName = "helpers.CheckFeature"
+5315: CheckFeature(doc, round13, volume14, "change", "model.Rounds.Add", False)
             Case "S07b"
-5311: stepName = "helpers.BasePlane"
-5312: plane1 = BasePlane(doc, "XY")
-5313: stepName = "doc.ProfileSets.Add"
-5314: ps2 = doc.ProfileSets.Add()
-5315: stepName = "ps2.Profiles.Add"
-5316: profile3 = ps2.Profiles.Add(plane1)
-5317: stepName = "profile3.Lines2d.AddBy2Points"
-5318: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5319: stepName = "profile3.Lines2d.AddBy2Points"
-5320: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5321: stepName = "profile3.Lines2d.AddBy2Points"
-5322: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5317: stepName = "helpers.BasePlane"
+5318: plane1 = BasePlane(doc, "XY")
+5319: stepName = "doc.ProfileSets.Add"
+5320: ps2 = doc.ProfileSets.Add()
+5321: stepName = "ps2.Profiles.Add"
+5322: profile3 = ps2.Profiles.Add(plane1)
 5323: stepName = "profile3.Lines2d.AddBy2Points"
-5324: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5325: stepName = "profile3.Relations2d.AddKeypoint"
-5326: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5327: stepName = "profile3.Relations2d.AddKeypoint"
-5328: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5329: stepName = "profile3.Relations2d.AddKeypoint"
-5330: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5324: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5325: stepName = "profile3.Lines2d.AddBy2Points"
+5326: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5327: stepName = "profile3.Lines2d.AddBy2Points"
+5328: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5329: stepName = "profile3.Lines2d.AddBy2Points"
+5330: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5331: stepName = "profile3.Relations2d.AddKeypoint"
-5332: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5333: stepName = "profile3.Relations2d.AddFix"
-5334: profile3.Relations2d.AddFix(line4)
-5335: stepName = "profile3.Relations2d.AddFix"
-5336: profile3.Relations2d.AddFix(line6)
-5337: stepName = "profile3.Dimensions.Constraint"
-5338: profile3.Dimensions.Constraint = False
-5339: stepName = "profile3.Dimensions.AddLength"
-5340: dimension8 = profile3.Dimensions.AddLength(line4)
-5341: stepName = "profile3.Dimensions.AddLength"
-5342: dimension9 = profile3.Dimensions.AddLength(line5)
-5343: stepName = "profile3.End"
-5344: validation10 = profile3.[End](12)
-5345: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5346: stepName = "profile3.Visible"
-5347: profile3.Visible = False
-5348: stepName = "doc.SetGlobalParameter"
-5349: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5350: stepName = "doc.SetGlobalParameter"
-5351: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5352: stepName = "doc.SetGlobalParameter"
-5353: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5354: stepName = "helpers.BodyVolume"
-5355: volume11 = BodyVolume(doc)
-5356: stepName = "doc.Models.AddBaseTab"
-5357: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5358: stepName = "helpers.CheckFeature"
-5359: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5360: stepName = "helpers.EdgeAt"
-5361: edge12 = EdgeAt(model, 0.1, 0.06, 0.001, 2)
-5362: stepName = "helpers.BodyVolume"
-5363: volume14 = BodyVolume(doc)
-5364: stepName = "model.Rounds.Add"
-5365: array102 = TypedArray("Edge", New Object() {edge12})
-5366: array103 = TypedArray("Double", New Object() {0.005})
-5367: round13 = model.Rounds.Add(1, array102, array103)
-5368: stepName = "helpers.CheckFeature"
-5369: CheckFeature(doc, round13, volume14, "change", "model.Rounds.Add", False)
+5332: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5333: stepName = "profile3.Relations2d.AddKeypoint"
+5334: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5335: stepName = "profile3.Relations2d.AddKeypoint"
+5336: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5337: stepName = "profile3.Relations2d.AddKeypoint"
+5338: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5339: stepName = "profile3.Relations2d.AddFix"
+5340: profile3.Relations2d.AddFix(line4)
+5341: stepName = "profile3.Relations2d.AddFix"
+5342: profile3.Relations2d.AddFix(line6)
+5343: stepName = "profile3.Dimensions.Constraint"
+5344: profile3.Dimensions.Constraint = False
+5345: stepName = "profile3.Dimensions.AddLength"
+5346: dimension8 = profile3.Dimensions.AddLength(line4)
+5347: stepName = "profile3.Dimensions.AddLength"
+5348: dimension9 = profile3.Dimensions.AddLength(line5)
+5349: stepName = "profile3.End"
+5350: validation10 = profile3.[End](12)
+5351: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5352: stepName = "profile3.Visible"
+5353: profile3.Visible = False
+5354: stepName = "doc.SetGlobalParameter"
+5355: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5356: stepName = "doc.SetGlobalParameter"
+5357: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5358: stepName = "doc.SetGlobalParameter"
+5359: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5360: stepName = "helpers.BodyVolume"
+5361: volume11 = BodyVolume(doc)
+5362: stepName = "doc.Models.AddBaseTab"
+5363: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5364: stepName = "helpers.CheckFeature"
+5365: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5366: stepName = "helpers.EdgeAt"
+5367: edge12 = EdgeAt(model, 0.1, 0.06, 0.001, 2)
+5368: stepName = "helpers.BodyVolume"
+5369: volume14 = BodyVolume(doc)
+5370: stepName = "model.Rounds.Add"
+5371: array102 = TypedArray("Edge", New Object() {edge12})
+5372: array103 = TypedArray("Double", New Object() {0.005})
+5373: round13 = model.Rounds.Add(1, array102, array103)
+5374: stepName = "helpers.CheckFeature"
+5375: CheckFeature(doc, round13, volume14, "change", "model.Rounds.Add", False)
             Case "S07c"
-5371: stepName = "helpers.BasePlane"
-5372: plane1 = BasePlane(doc, "XY")
-5373: stepName = "doc.ProfileSets.Add"
-5374: ps2 = doc.ProfileSets.Add()
-5375: stepName = "ps2.Profiles.Add"
-5376: profile3 = ps2.Profiles.Add(plane1)
-5377: stepName = "profile3.Lines2d.AddBy2Points"
-5378: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5379: stepName = "profile3.Lines2d.AddBy2Points"
-5380: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5381: stepName = "profile3.Lines2d.AddBy2Points"
-5382: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5377: stepName = "helpers.BasePlane"
+5378: plane1 = BasePlane(doc, "XY")
+5379: stepName = "doc.ProfileSets.Add"
+5380: ps2 = doc.ProfileSets.Add()
+5381: stepName = "ps2.Profiles.Add"
+5382: profile3 = ps2.Profiles.Add(plane1)
 5383: stepName = "profile3.Lines2d.AddBy2Points"
-5384: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5385: stepName = "profile3.Relations2d.AddKeypoint"
-5386: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5387: stepName = "profile3.Relations2d.AddKeypoint"
-5388: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5389: stepName = "profile3.Relations2d.AddKeypoint"
-5390: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5384: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5385: stepName = "profile3.Lines2d.AddBy2Points"
+5386: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5387: stepName = "profile3.Lines2d.AddBy2Points"
+5388: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5389: stepName = "profile3.Lines2d.AddBy2Points"
+5390: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5391: stepName = "profile3.Relations2d.AddKeypoint"
-5392: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5393: stepName = "profile3.Relations2d.AddFix"
-5394: profile3.Relations2d.AddFix(line4)
-5395: stepName = "profile3.Relations2d.AddFix"
-5396: profile3.Relations2d.AddFix(line6)
-5397: stepName = "profile3.Dimensions.Constraint"
-5398: profile3.Dimensions.Constraint = False
-5399: stepName = "profile3.Dimensions.AddLength"
-5400: dimension8 = profile3.Dimensions.AddLength(line4)
-5401: stepName = "profile3.Dimensions.AddLength"
-5402: dimension9 = profile3.Dimensions.AddLength(line5)
-5403: stepName = "profile3.End"
-5404: validation10 = profile3.[End](12)
-5405: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5406: stepName = "profile3.Visible"
-5407: profile3.Visible = False
-5408: stepName = "doc.SetGlobalParameter"
-5409: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5410: stepName = "doc.SetGlobalParameter"
-5411: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5412: stepName = "doc.SetGlobalParameter"
-5413: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5414: stepName = "helpers.BodyVolume"
-5415: volume11 = BodyVolume(doc)
-5416: stepName = "doc.Models.AddBaseTab"
-5417: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5418: stepName = "helpers.CheckFeature"
-5419: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5420: stepName = "helpers.EdgeAt"
-5421: edge12 = EdgeAt(model, 0.0, 0.0, 0.001, 2)
-5422: stepName = "helpers.EdgeAt"
-5423: edge13 = EdgeAt(model, 0.1, 0.0, 0.001, 2)
-5424: stepName = "helpers.EdgeAt"
-5425: edge14 = EdgeAt(model, 0.1, 0.06, 0.001, 2)
+5392: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5393: stepName = "profile3.Relations2d.AddKeypoint"
+5394: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5395: stepName = "profile3.Relations2d.AddKeypoint"
+5396: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5397: stepName = "profile3.Relations2d.AddKeypoint"
+5398: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5399: stepName = "profile3.Relations2d.AddFix"
+5400: profile3.Relations2d.AddFix(line4)
+5401: stepName = "profile3.Relations2d.AddFix"
+5402: profile3.Relations2d.AddFix(line6)
+5403: stepName = "profile3.Dimensions.Constraint"
+5404: profile3.Dimensions.Constraint = False
+5405: stepName = "profile3.Dimensions.AddLength"
+5406: dimension8 = profile3.Dimensions.AddLength(line4)
+5407: stepName = "profile3.Dimensions.AddLength"
+5408: dimension9 = profile3.Dimensions.AddLength(line5)
+5409: stepName = "profile3.End"
+5410: validation10 = profile3.[End](12)
+5411: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5412: stepName = "profile3.Visible"
+5413: profile3.Visible = False
+5414: stepName = "doc.SetGlobalParameter"
+5415: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5416: stepName = "doc.SetGlobalParameter"
+5417: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5418: stepName = "doc.SetGlobalParameter"
+5419: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5420: stepName = "helpers.BodyVolume"
+5421: volume11 = BodyVolume(doc)
+5422: stepName = "doc.Models.AddBaseTab"
+5423: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5424: stepName = "helpers.CheckFeature"
+5425: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
 5426: stepName = "helpers.EdgeAt"
-5427: edge15 = EdgeAt(model, 0.0, 0.06, 0.001, 2)
-5428: stepName = "helpers.BodyVolume"
-5429: volume17 = BodyVolume(doc)
-5430: stepName = "model.Rounds.Add"
-5431: array104 = TypedArray("Edge", New Object() {edge12, edge13, edge14, edge15})
-5432: array105 = TypedArray("Double", New Object() {0.003, 0.003, 0.003, 0.003})
-5433: round16 = model.Rounds.Add(4, array104, array105)
-5434: stepName = "helpers.CheckFeature"
-5435: CheckFeature(doc, round16, volume17, "change", "model.Rounds.Add", False)
+5427: edge12 = EdgeAt(model, 0.0, 0.0, 0.001, 2)
+5428: stepName = "helpers.EdgeAt"
+5429: edge13 = EdgeAt(model, 0.1, 0.0, 0.001, 2)
+5430: stepName = "helpers.EdgeAt"
+5431: edge14 = EdgeAt(model, 0.1, 0.06, 0.001, 2)
+5432: stepName = "helpers.EdgeAt"
+5433: edge15 = EdgeAt(model, 0.0, 0.06, 0.001, 2)
+5434: stepName = "helpers.BodyVolume"
+5435: volume17 = BodyVolume(doc)
+5436: stepName = "model.Rounds.Add"
+5437: array104 = TypedArray("Edge", New Object() {edge12, edge13, edge14, edge15})
+5438: array105 = TypedArray("Double", New Object() {0.003, 0.003, 0.003, 0.003})
+5439: round16 = model.Rounds.Add(4, array104, array105)
+5440: stepName = "helpers.CheckFeature"
+5441: CheckFeature(doc, round16, volume17, "change", "model.Rounds.Add", False)
             Case "S13a"
-5437: stepName = "helpers.BasePlane"
-5438: plane1 = BasePlane(doc, "XY")
-5439: stepName = "doc.ProfileSets.Add"
-5440: ps2 = doc.ProfileSets.Add()
-5441: stepName = "ps2.Profiles.Add"
-5442: profile3 = ps2.Profiles.Add(plane1)
-5443: stepName = "profile3.Lines2d.AddBy2Points"
-5444: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5445: stepName = "profile3.Lines2d.AddBy2Points"
-5446: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5447: stepName = "profile3.Lines2d.AddBy2Points"
-5448: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5443: stepName = "helpers.BasePlane"
+5444: plane1 = BasePlane(doc, "XY")
+5445: stepName = "doc.ProfileSets.Add"
+5446: ps2 = doc.ProfileSets.Add()
+5447: stepName = "ps2.Profiles.Add"
+5448: profile3 = ps2.Profiles.Add(plane1)
 5449: stepName = "profile3.Lines2d.AddBy2Points"
-5450: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5451: stepName = "profile3.Relations2d.AddKeypoint"
-5452: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5453: stepName = "profile3.Relations2d.AddKeypoint"
-5454: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5455: stepName = "profile3.Relations2d.AddKeypoint"
-5456: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5450: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5451: stepName = "profile3.Lines2d.AddBy2Points"
+5452: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5453: stepName = "profile3.Lines2d.AddBy2Points"
+5454: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5455: stepName = "profile3.Lines2d.AddBy2Points"
+5456: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5457: stepName = "profile3.Relations2d.AddKeypoint"
-5458: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5459: stepName = "profile3.Relations2d.AddFix"
-5460: profile3.Relations2d.AddFix(line4)
-5461: stepName = "profile3.Relations2d.AddFix"
-5462: profile3.Relations2d.AddFix(line6)
-5463: stepName = "profile3.Dimensions.Constraint"
-5464: profile3.Dimensions.Constraint = False
-5465: stepName = "profile3.Dimensions.AddLength"
-5466: dimension8 = profile3.Dimensions.AddLength(line4)
-5467: stepName = "profile3.Dimensions.AddLength"
-5468: dimension9 = profile3.Dimensions.AddLength(line5)
-5469: stepName = "profile3.End"
-5470: validation10 = profile3.[End](12)
-5471: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5472: stepName = "profile3.Visible"
-5473: profile3.Visible = False
-5474: stepName = "doc.SetGlobalParameter"
-5475: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5476: stepName = "doc.SetGlobalParameter"
-5477: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5478: stepName = "doc.SetGlobalParameter"
-5479: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5480: stepName = "helpers.BodyVolume"
-5481: volume11 = BodyVolume(doc)
-5482: stepName = "doc.Models.AddBaseTab"
-5483: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5484: stepName = "helpers.CheckFeature"
-5485: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5486: stepName = "helpers.FaceAt"
-5487: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
-5488: stepName = "doc.RefPlanes.AddParallelByDistance"
-5489: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-5490: stepName = "doc.ProfileSets.Add"
-5491: ps14 = doc.ProfileSets.Add()
-5492: stepName = "ps14.Profiles.Add"
-5493: profile15 = ps14.Profiles.Add(plane13)
-5494: stepName = "profile15.Holes2d.Add"
-5495: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
-5496: stepName = "profile15.End"
-5497: validation17 = profile15.[End](1)
-5498: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
-5499: stepName = "profile15.Visible"
-5500: profile15.Visible = False
-5501: stepName = "doc.HoleDataCollection.Add"
-5502: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-5503: stepName = "helpers.BodyVolume"
-5504: volume20 = BodyVolume(doc)
-5505: stepName = "model.Holes.AddThroughAll"
-5506: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
-5507: stepName = "helpers.CheckFeature"
-5508: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
+5458: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5459: stepName = "profile3.Relations2d.AddKeypoint"
+5460: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5461: stepName = "profile3.Relations2d.AddKeypoint"
+5462: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5463: stepName = "profile3.Relations2d.AddKeypoint"
+5464: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5465: stepName = "profile3.Relations2d.AddFix"
+5466: profile3.Relations2d.AddFix(line4)
+5467: stepName = "profile3.Relations2d.AddFix"
+5468: profile3.Relations2d.AddFix(line6)
+5469: stepName = "profile3.Dimensions.Constraint"
+5470: profile3.Dimensions.Constraint = False
+5471: stepName = "profile3.Dimensions.AddLength"
+5472: dimension8 = profile3.Dimensions.AddLength(line4)
+5473: stepName = "profile3.Dimensions.AddLength"
+5474: dimension9 = profile3.Dimensions.AddLength(line5)
+5475: stepName = "profile3.End"
+5476: validation10 = profile3.[End](12)
+5477: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5478: stepName = "profile3.Visible"
+5479: profile3.Visible = False
+5480: stepName = "doc.SetGlobalParameter"
+5481: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5482: stepName = "doc.SetGlobalParameter"
+5483: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5484: stepName = "doc.SetGlobalParameter"
+5485: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5486: stepName = "helpers.BodyVolume"
+5487: volume11 = BodyVolume(doc)
+5488: stepName = "doc.Models.AddBaseTab"
+5489: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5490: stepName = "helpers.CheckFeature"
+5491: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5492: stepName = "helpers.FaceAt"
+5493: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
+5494: stepName = "doc.RefPlanes.AddParallelByDistance"
+5495: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+5496: stepName = "doc.ProfileSets.Add"
+5497: ps14 = doc.ProfileSets.Add()
+5498: stepName = "ps14.Profiles.Add"
+5499: profile15 = ps14.Profiles.Add(plane13)
+5500: stepName = "profile15.Holes2d.Add"
+5501: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
+5502: stepName = "profile15.End"
+5503: validation17 = profile15.[End](1)
+5504: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
+5505: stepName = "profile15.Visible"
+5506: profile15.Visible = False
+5507: stepName = "doc.HoleDataCollection.Add"
+5508: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+5509: stepName = "helpers.BodyVolume"
+5510: volume20 = BodyVolume(doc)
+5511: stepName = "model.Holes.AddThroughAll"
+5512: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
+5513: stepName = "helpers.CheckFeature"
+5514: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
             Case "S13b"
-5510: stepName = "helpers.BasePlane"
-5511: plane1 = BasePlane(doc, "XY")
-5512: stepName = "doc.ProfileSets.Add"
-5513: ps2 = doc.ProfileSets.Add()
-5514: stepName = "ps2.Profiles.Add"
-5515: profile3 = ps2.Profiles.Add(plane1)
-5516: stepName = "profile3.Lines2d.AddBy2Points"
-5517: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5518: stepName = "profile3.Lines2d.AddBy2Points"
-5519: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5520: stepName = "profile3.Lines2d.AddBy2Points"
-5521: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5516: stepName = "helpers.BasePlane"
+5517: plane1 = BasePlane(doc, "XY")
+5518: stepName = "doc.ProfileSets.Add"
+5519: ps2 = doc.ProfileSets.Add()
+5520: stepName = "ps2.Profiles.Add"
+5521: profile3 = ps2.Profiles.Add(plane1)
 5522: stepName = "profile3.Lines2d.AddBy2Points"
-5523: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5524: stepName = "profile3.Relations2d.AddKeypoint"
-5525: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5526: stepName = "profile3.Relations2d.AddKeypoint"
-5527: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5528: stepName = "profile3.Relations2d.AddKeypoint"
-5529: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5523: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5524: stepName = "profile3.Lines2d.AddBy2Points"
+5525: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5526: stepName = "profile3.Lines2d.AddBy2Points"
+5527: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5528: stepName = "profile3.Lines2d.AddBy2Points"
+5529: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5530: stepName = "profile3.Relations2d.AddKeypoint"
-5531: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5532: stepName = "profile3.Relations2d.AddFix"
-5533: profile3.Relations2d.AddFix(line4)
-5534: stepName = "profile3.Relations2d.AddFix"
-5535: profile3.Relations2d.AddFix(line6)
-5536: stepName = "profile3.Dimensions.Constraint"
-5537: profile3.Dimensions.Constraint = False
-5538: stepName = "profile3.Dimensions.AddLength"
-5539: dimension8 = profile3.Dimensions.AddLength(line4)
-5540: stepName = "profile3.Dimensions.AddLength"
-5541: dimension9 = profile3.Dimensions.AddLength(line5)
-5542: stepName = "profile3.End"
-5543: validation10 = profile3.[End](12)
-5544: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5545: stepName = "profile3.Visible"
-5546: profile3.Visible = False
-5547: stepName = "doc.SetGlobalParameter"
-5548: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5549: stepName = "doc.SetGlobalParameter"
-5550: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5551: stepName = "doc.SetGlobalParameter"
-5552: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5553: stepName = "helpers.BodyVolume"
-5554: volume11 = BodyVolume(doc)
-5555: stepName = "doc.Models.AddBaseTab"
-5556: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5557: stepName = "helpers.CheckFeature"
-5558: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5559: stepName = "helpers.FaceAt"
-5560: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
-5561: stepName = "doc.RefPlanes.AddParallelByDistance"
-5562: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-5563: stepName = "doc.ProfileSets.Add"
-5564: ps14 = doc.ProfileSets.Add()
-5565: stepName = "ps14.Profiles.Add"
-5566: profile15 = ps14.Profiles.Add(plane13)
-5567: stepName = "profile15.Holes2d.Add"
-5568: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
-5569: stepName = "profile15.End"
-5570: validation17 = profile15.[End](1)
-5571: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
-5572: stepName = "profile15.Visible"
-5573: profile15.Visible = False
-5574: stepName = "doc.HoleDataCollection.Add"
-5575: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-5576: stepName = "helpers.BodyVolume"
-5577: volume20 = BodyVolume(doc)
-5578: stepName = "model.Holes.AddThroughAll"
-5579: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
-5580: stepName = "helpers.CheckFeature"
-5581: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
-5582: stepName = "helpers.BasePlane"
-5583: plane21 = BasePlane(doc, "XY")
-5584: stepName = "helpers.BodyVolume"
-5585: volume23 = BodyVolume(doc)
-5586: stepName = "model.Patterns.AddByRectangular"
-5587: array106 = TypedArray("Hole", New Object() {hole19})
-5588: pattern22 = model.Patterns.AddByRectangular(1, array106, plane21, 3, 1, 0.015, 0.015, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
-5589: stepName = "helpers.CheckFeature"
-5590: CheckFeature(doc, pattern22, volume23, "change", "model.Patterns.AddByRectangular", False)
+5531: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5532: stepName = "profile3.Relations2d.AddKeypoint"
+5533: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5534: stepName = "profile3.Relations2d.AddKeypoint"
+5535: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5536: stepName = "profile3.Relations2d.AddKeypoint"
+5537: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5538: stepName = "profile3.Relations2d.AddFix"
+5539: profile3.Relations2d.AddFix(line4)
+5540: stepName = "profile3.Relations2d.AddFix"
+5541: profile3.Relations2d.AddFix(line6)
+5542: stepName = "profile3.Dimensions.Constraint"
+5543: profile3.Dimensions.Constraint = False
+5544: stepName = "profile3.Dimensions.AddLength"
+5545: dimension8 = profile3.Dimensions.AddLength(line4)
+5546: stepName = "profile3.Dimensions.AddLength"
+5547: dimension9 = profile3.Dimensions.AddLength(line5)
+5548: stepName = "profile3.End"
+5549: validation10 = profile3.[End](12)
+5550: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5551: stepName = "profile3.Visible"
+5552: profile3.Visible = False
+5553: stepName = "doc.SetGlobalParameter"
+5554: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5555: stepName = "doc.SetGlobalParameter"
+5556: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5557: stepName = "doc.SetGlobalParameter"
+5558: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5559: stepName = "helpers.BodyVolume"
+5560: volume11 = BodyVolume(doc)
+5561: stepName = "doc.Models.AddBaseTab"
+5562: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5563: stepName = "helpers.CheckFeature"
+5564: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5565: stepName = "helpers.FaceAt"
+5566: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
+5567: stepName = "doc.RefPlanes.AddParallelByDistance"
+5568: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+5569: stepName = "doc.ProfileSets.Add"
+5570: ps14 = doc.ProfileSets.Add()
+5571: stepName = "ps14.Profiles.Add"
+5572: profile15 = ps14.Profiles.Add(plane13)
+5573: stepName = "profile15.Holes2d.Add"
+5574: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
+5575: stepName = "profile15.End"
+5576: validation17 = profile15.[End](1)
+5577: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
+5578: stepName = "profile15.Visible"
+5579: profile15.Visible = False
+5580: stepName = "doc.HoleDataCollection.Add"
+5581: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+5582: stepName = "helpers.BodyVolume"
+5583: volume20 = BodyVolume(doc)
+5584: stepName = "model.Holes.AddThroughAll"
+5585: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
+5586: stepName = "helpers.CheckFeature"
+5587: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
+5588: stepName = "helpers.BasePlane"
+5589: plane21 = BasePlane(doc, "XY")
+5590: stepName = "helpers.BodyVolume"
+5591: volume23 = BodyVolume(doc)
+5592: stepName = "model.Patterns.AddByRectangular"
+5593: array106 = TypedArray("Hole", New Object() {hole19})
+5594: pattern22 = model.Patterns.AddByRectangular(1, array106, plane21, 3, 1, 0.015, 0.015, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
+5595: stepName = "helpers.CheckFeature"
+5596: CheckFeature(doc, pattern22, volume23, "change", "model.Patterns.AddByRectangular", False)
             Case "S13c"
-5592: stepName = "helpers.BasePlane"
-5593: plane1 = BasePlane(doc, "XY")
-5594: stepName = "doc.ProfileSets.Add"
-5595: ps2 = doc.ProfileSets.Add()
-5596: stepName = "ps2.Profiles.Add"
-5597: profile3 = ps2.Profiles.Add(plane1)
-5598: stepName = "profile3.Lines2d.AddBy2Points"
-5599: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5600: stepName = "profile3.Lines2d.AddBy2Points"
-5601: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5602: stepName = "profile3.Lines2d.AddBy2Points"
-5603: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5598: stepName = "helpers.BasePlane"
+5599: plane1 = BasePlane(doc, "XY")
+5600: stepName = "doc.ProfileSets.Add"
+5601: ps2 = doc.ProfileSets.Add()
+5602: stepName = "ps2.Profiles.Add"
+5603: profile3 = ps2.Profiles.Add(plane1)
 5604: stepName = "profile3.Lines2d.AddBy2Points"
-5605: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5606: stepName = "profile3.Relations2d.AddKeypoint"
-5607: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5608: stepName = "profile3.Relations2d.AddKeypoint"
-5609: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5610: stepName = "profile3.Relations2d.AddKeypoint"
-5611: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5605: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5606: stepName = "profile3.Lines2d.AddBy2Points"
+5607: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5608: stepName = "profile3.Lines2d.AddBy2Points"
+5609: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5610: stepName = "profile3.Lines2d.AddBy2Points"
+5611: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5612: stepName = "profile3.Relations2d.AddKeypoint"
-5613: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5614: stepName = "profile3.Relations2d.AddFix"
-5615: profile3.Relations2d.AddFix(line4)
-5616: stepName = "profile3.Relations2d.AddFix"
-5617: profile3.Relations2d.AddFix(line6)
-5618: stepName = "profile3.Dimensions.Constraint"
-5619: profile3.Dimensions.Constraint = False
-5620: stepName = "profile3.Dimensions.AddLength"
-5621: dimension8 = profile3.Dimensions.AddLength(line4)
-5622: stepName = "profile3.Dimensions.AddLength"
-5623: dimension9 = profile3.Dimensions.AddLength(line5)
-5624: stepName = "profile3.End"
-5625: validation10 = profile3.[End](12)
-5626: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5627: stepName = "profile3.Visible"
-5628: profile3.Visible = False
-5629: stepName = "doc.SetGlobalParameter"
-5630: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5631: stepName = "doc.SetGlobalParameter"
-5632: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5633: stepName = "doc.SetGlobalParameter"
-5634: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5635: stepName = "helpers.BodyVolume"
-5636: volume11 = BodyVolume(doc)
-5637: stepName = "doc.Models.AddBaseTab"
-5638: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5639: stepName = "helpers.CheckFeature"
-5640: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5641: stepName = "helpers.FaceAt"
-5642: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
-5643: stepName = "doc.RefPlanes.AddParallelByDistance"
-5644: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-5645: stepName = "doc.ProfileSets.Add"
-5646: ps14 = doc.ProfileSets.Add()
-5647: stepName = "ps14.Profiles.Add"
-5648: profile15 = ps14.Profiles.Add(plane13)
-5649: stepName = "profile15.Holes2d.Add"
-5650: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
-5651: stepName = "profile15.End"
-5652: validation17 = profile15.[End](1)
-5653: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
-5654: stepName = "profile15.Visible"
-5655: profile15.Visible = False
-5656: stepName = "doc.HoleDataCollection.Add"
-5657: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-5658: stepName = "helpers.BodyVolume"
-5659: volume20 = BodyVolume(doc)
-5660: stepName = "model.Holes.AddThroughAll"
-5661: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
-5662: stepName = "helpers.CheckFeature"
-5663: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
-5664: stepName = "helpers.BasePlane"
-5665: plane21 = BasePlane(doc, "XY")
-5666: stepName = "helpers.BodyVolume"
-5667: volume23 = BodyVolume(doc)
-5668: stepName = "model.Patterns.AddByRectangular"
-5669: array107 = TypedArray("Hole", New Object() {hole19})
-5670: pattern22 = model.Patterns.AddByRectangular(1, array107, plane21, 3, 1, 0.015, 0.015, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
-5671: stepName = "helpers.CheckFeature"
-5672: CheckFeature(doc, pattern22, volume23, "change", "model.Patterns.AddByRectangular", False)
-5673: stepName = "helpers.BasePlane"
-5674: plane24 = BasePlane(doc, "YZ")
-5675: stepName = "doc.RefPlanes.AddParallelByDistance"
-5676: plane25 = doc.RefPlanes.AddParallelByDistance(plane24, 0.05, PlaneSide(plane24, 0, 2))
-5677: stepName = "helpers.BasePlane"
-5678: plane26 = BasePlane(doc, "YZ")
-5679: stepName = "doc.RefPlanes.AddParallelByDistance"
-5680: plane27 = doc.RefPlanes.AddParallelByDistance(plane26, 0.05, PlaneSide(plane26, 0, 2))
-5681: stepName = "helpers.BodyVolume"
-5682: volume29 = BodyVolume(doc)
-5683: stepName = "model.MirrorCopies.Add"
-5684: array108 = TypedArray("Object", New Object() {hole19, pattern22})
-5685: mirror28 = model.MirrorCopies.Add(plane27, 2, array108)
-5686: stepName = "helpers.CheckFeature"
-5687: CheckFeature(doc, mirror28, volume29, "change", "model.MirrorCopies.Add", False)
+5613: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5614: stepName = "profile3.Relations2d.AddKeypoint"
+5615: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5616: stepName = "profile3.Relations2d.AddKeypoint"
+5617: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5618: stepName = "profile3.Relations2d.AddKeypoint"
+5619: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5620: stepName = "profile3.Relations2d.AddFix"
+5621: profile3.Relations2d.AddFix(line4)
+5622: stepName = "profile3.Relations2d.AddFix"
+5623: profile3.Relations2d.AddFix(line6)
+5624: stepName = "profile3.Dimensions.Constraint"
+5625: profile3.Dimensions.Constraint = False
+5626: stepName = "profile3.Dimensions.AddLength"
+5627: dimension8 = profile3.Dimensions.AddLength(line4)
+5628: stepName = "profile3.Dimensions.AddLength"
+5629: dimension9 = profile3.Dimensions.AddLength(line5)
+5630: stepName = "profile3.End"
+5631: validation10 = profile3.[End](12)
+5632: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5633: stepName = "profile3.Visible"
+5634: profile3.Visible = False
+5635: stepName = "doc.SetGlobalParameter"
+5636: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5637: stepName = "doc.SetGlobalParameter"
+5638: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5639: stepName = "doc.SetGlobalParameter"
+5640: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5641: stepName = "helpers.BodyVolume"
+5642: volume11 = BodyVolume(doc)
+5643: stepName = "doc.Models.AddBaseTab"
+5644: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5645: stepName = "helpers.CheckFeature"
+5646: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5647: stepName = "helpers.FaceAt"
+5648: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
+5649: stepName = "doc.RefPlanes.AddParallelByDistance"
+5650: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+5651: stepName = "doc.ProfileSets.Add"
+5652: ps14 = doc.ProfileSets.Add()
+5653: stepName = "ps14.Profiles.Add"
+5654: profile15 = ps14.Profiles.Add(plane13)
+5655: stepName = "profile15.Holes2d.Add"
+5656: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
+5657: stepName = "profile15.End"
+5658: validation17 = profile15.[End](1)
+5659: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
+5660: stepName = "profile15.Visible"
+5661: profile15.Visible = False
+5662: stepName = "doc.HoleDataCollection.Add"
+5663: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+5664: stepName = "helpers.BodyVolume"
+5665: volume20 = BodyVolume(doc)
+5666: stepName = "model.Holes.AddThroughAll"
+5667: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
+5668: stepName = "helpers.CheckFeature"
+5669: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
+5670: stepName = "helpers.BasePlane"
+5671: plane21 = BasePlane(doc, "XY")
+5672: stepName = "helpers.BodyVolume"
+5673: volume23 = BodyVolume(doc)
+5674: stepName = "model.Patterns.AddByRectangular"
+5675: array107 = TypedArray("Hole", New Object() {hole19})
+5676: pattern22 = model.Patterns.AddByRectangular(1, array107, plane21, 3, 1, 0.015, 0.015, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
+5677: stepName = "helpers.CheckFeature"
+5678: CheckFeature(doc, pattern22, volume23, "change", "model.Patterns.AddByRectangular", False)
+5679: stepName = "helpers.BasePlane"
+5680: plane24 = BasePlane(doc, "YZ")
+5681: stepName = "doc.RefPlanes.AddParallelByDistance"
+5682: plane25 = doc.RefPlanes.AddParallelByDistance(plane24, 0.05, PlaneSide(plane24, 0, 2))
+5683: stepName = "helpers.BasePlane"
+5684: plane26 = BasePlane(doc, "YZ")
+5685: stepName = "doc.RefPlanes.AddParallelByDistance"
+5686: plane27 = doc.RefPlanes.AddParallelByDistance(plane26, 0.05, PlaneSide(plane26, 0, 2))
+5687: stepName = "helpers.BodyVolume"
+5688: volume29 = BodyVolume(doc)
+5689: stepName = "model.MirrorCopies.Add"
+5690: array108 = TypedArray("Object", New Object() {hole19, pattern22})
+5691: mirror28 = model.MirrorCopies.Add(plane27, 2, array108)
+5692: stepName = "helpers.CheckFeature"
+5693: CheckFeature(doc, mirror28, volume29, "change", "model.MirrorCopies.Add", False)
             Case "S13d"
-5689: stepName = "helpers.BasePlane"
-5690: plane1 = BasePlane(doc, "XY")
-5691: stepName = "doc.ProfileSets.Add"
-5692: ps2 = doc.ProfileSets.Add()
-5693: stepName = "ps2.Profiles.Add"
-5694: profile3 = ps2.Profiles.Add(plane1)
-5695: stepName = "profile3.Lines2d.AddBy2Points"
-5696: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
-5697: stepName = "profile3.Lines2d.AddBy2Points"
-5698: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
-5699: stepName = "profile3.Lines2d.AddBy2Points"
-5700: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5695: stepName = "helpers.BasePlane"
+5696: plane1 = BasePlane(doc, "XY")
+5697: stepName = "doc.ProfileSets.Add"
+5698: ps2 = doc.ProfileSets.Add()
+5699: stepName = "ps2.Profiles.Add"
+5700: profile3 = ps2.Profiles.Add(plane1)
 5701: stepName = "profile3.Lines2d.AddBy2Points"
-5702: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-5703: stepName = "profile3.Relations2d.AddKeypoint"
-5704: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-5705: stepName = "profile3.Relations2d.AddKeypoint"
-5706: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-5707: stepName = "profile3.Relations2d.AddKeypoint"
-5708: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5702: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1))
+5703: stepName = "profile3.Lines2d.AddBy2Points"
+5704: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.0, 0.0, 0), Coordinate(profile3, 0.1, 0.0, 0.0, 1), Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1))
+5705: stepName = "profile3.Lines2d.AddBy2Points"
+5706: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.1, 0.06, 0.0, 0), Coordinate(profile3, 0.1, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1))
+5707: stepName = "profile3.Lines2d.AddBy2Points"
+5708: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.06, 0.0, 0), Coordinate(profile3, 0.0, 0.06, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 5709: stepName = "profile3.Relations2d.AddKeypoint"
-5710: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-5711: stepName = "profile3.Relations2d.AddFix"
-5712: profile3.Relations2d.AddFix(line4)
-5713: stepName = "profile3.Relations2d.AddFix"
-5714: profile3.Relations2d.AddFix(line6)
-5715: stepName = "profile3.Dimensions.Constraint"
-5716: profile3.Dimensions.Constraint = False
-5717: stepName = "profile3.Dimensions.AddLength"
-5718: dimension8 = profile3.Dimensions.AddLength(line4)
-5719: stepName = "profile3.Dimensions.AddLength"
-5720: dimension9 = profile3.Dimensions.AddLength(line5)
-5721: stepName = "profile3.End"
-5722: validation10 = profile3.[End](12)
-5723: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-5724: stepName = "profile3.Visible"
-5725: profile3.Visible = False
-5726: stepName = "doc.SetGlobalParameter"
-5727: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
-5728: stepName = "doc.SetGlobalParameter"
-5729: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
-5730: stepName = "doc.SetGlobalParameter"
-5731: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
-5732: stepName = "helpers.BodyVolume"
-5733: volume11 = BodyVolume(doc)
-5734: stepName = "doc.Models.AddBaseTab"
-5735: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
-5736: stepName = "helpers.CheckFeature"
-5737: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
-5738: stepName = "helpers.FaceAt"
-5739: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
-5740: stepName = "doc.RefPlanes.AddParallelByDistance"
-5741: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-5742: stepName = "doc.ProfileSets.Add"
-5743: ps14 = doc.ProfileSets.Add()
-5744: stepName = "ps14.Profiles.Add"
-5745: profile15 = ps14.Profiles.Add(plane13)
-5746: stepName = "profile15.Holes2d.Add"
-5747: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
-5748: stepName = "profile15.End"
-5749: validation17 = profile15.[End](1)
-5750: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
-5751: stepName = "profile15.Visible"
-5752: profile15.Visible = False
-5753: stepName = "doc.HoleDataCollection.Add"
-5754: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-5755: stepName = "helpers.BodyVolume"
-5756: volume20 = BodyVolume(doc)
-5757: stepName = "model.Holes.AddThroughAll"
-5758: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
-5759: stepName = "helpers.CheckFeature"
-5760: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
-5761: stepName = "helpers.BasePlane"
-5762: plane21 = BasePlane(doc, "XY")
-5763: stepName = "helpers.BodyVolume"
-5764: volume23 = BodyVolume(doc)
-5765: stepName = "model.Patterns.AddByRectangular"
-5766: array109 = TypedArray("Hole", New Object() {hole19})
-5767: pattern22 = model.Patterns.AddByRectangular(1, array109, plane21, 3, 1, 0.015, 0.015, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
-5768: stepName = "helpers.CheckFeature"
-5769: CheckFeature(doc, pattern22, volume23, "change", "model.Patterns.AddByRectangular", False)
-5770: stepName = "helpers.BasePlane"
-5771: plane24 = BasePlane(doc, "YZ")
-5772: stepName = "doc.RefPlanes.AddParallelByDistance"
-5773: plane25 = doc.RefPlanes.AddParallelByDistance(plane24, 0.05, PlaneSide(plane24, 0, 2))
-5774: stepName = "helpers.BasePlane"
-5775: plane26 = BasePlane(doc, "YZ")
-5776: stepName = "doc.RefPlanes.AddParallelByDistance"
-5777: plane27 = doc.RefPlanes.AddParallelByDistance(plane26, 0.05, PlaneSide(plane26, 0, 2))
-5778: stepName = "helpers.BodyVolume"
-5779: volume29 = BodyVolume(doc)
-5780: stepName = "model.MirrorCopies.Add"
-5781: array110 = TypedArray("Object", New Object() {hole19, pattern22})
-5782: mirror28 = model.MirrorCopies.Add(plane27, 2, array110)
-5783: stepName = "helpers.CheckFeature"
-5784: CheckFeature(doc, mirror28, volume29, "change", "model.MirrorCopies.Add", False)
-5785: stepName = "helpers.MakeFlatPattern"
-5786: MakeFlatPattern(doc, model)
+5710: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+5711: stepName = "profile3.Relations2d.AddKeypoint"
+5712: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+5713: stepName = "profile3.Relations2d.AddKeypoint"
+5714: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+5715: stepName = "profile3.Relations2d.AddKeypoint"
+5716: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+5717: stepName = "profile3.Relations2d.AddFix"
+5718: profile3.Relations2d.AddFix(line4)
+5719: stepName = "profile3.Relations2d.AddFix"
+5720: profile3.Relations2d.AddFix(line6)
+5721: stepName = "profile3.Dimensions.Constraint"
+5722: profile3.Dimensions.Constraint = False
+5723: stepName = "profile3.Dimensions.AddLength"
+5724: dimension8 = profile3.Dimensions.AddLength(line4)
+5725: stepName = "profile3.Dimensions.AddLength"
+5726: dimension9 = profile3.Dimensions.AddLength(line5)
+5727: stepName = "profile3.End"
+5728: validation10 = profile3.[End](12)
+5729: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+5730: stepName = "profile3.Visible"
+5731: profile3.Visible = False
+5732: stepName = "doc.SetGlobalParameter"
+5733: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalMaterialThickness"), 0.002)
+5734: stepName = "doc.SetGlobalParameter"
+5735: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalBendRadius"), 0.001)
+5736: stepName = "doc.SetGlobalParameter"
+5737: doc.SetGlobalParameter(ApiConstant("SheetMetalGlobalConstants", "seSheetMetalGlobalNeutralFactor"), 0.44)
+5738: stepName = "helpers.BodyVolume"
+5739: volume11 = BodyVolume(doc)
+5740: stepName = "doc.Models.AddBaseTab"
+5741: model = doc.Models.AddBaseTab(profile3, PlaneSide(plane1, 2, 2))
+5742: stepName = "helpers.CheckFeature"
+5743: CheckFeature(doc, model, volume11, "add", "doc.Models.AddBaseTab", True)
+5744: stepName = "helpers.FaceAt"
+5745: face12 = FaceAt(model, 0.01, 0.01, 0.002, 0, 0, 1)
+5746: stepName = "doc.RefPlanes.AddParallelByDistance"
+5747: plane13 = doc.RefPlanes.AddParallelByDistance(face12, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+5748: stepName = "doc.ProfileSets.Add"
+5749: ps14 = doc.ProfileSets.Add()
+5750: stepName = "ps14.Profiles.Add"
+5751: profile15 = ps14.Profiles.Add(plane13)
+5752: stepName = "profile15.Holes2d.Add"
+5753: point16 = profile15.Holes2d.Add(Coordinate(profile15, 0.01, 0.01, 0.002, 0), Coordinate(profile15, 0.01, 0.01, 0.002, 1))
+5754: stepName = "profile15.End"
+5755: validation17 = profile15.[End](1)
+5756: If CInt(validation17) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation17))
+5757: stepName = "profile15.Visible"
+5758: profile15.Visible = False
+5759: stepName = "doc.HoleDataCollection.Add"
+5760: holedata18 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+5761: stepName = "helpers.BodyVolume"
+5762: volume20 = BodyVolume(doc)
+5763: stepName = "model.Holes.AddThroughAll"
+5764: hole19 = model.Holes.AddThroughAll(profile15, 1, holedata18)
+5765: stepName = "helpers.CheckFeature"
+5766: CheckFeature(doc, hole19, volume20, "change", "model.Holes.AddThroughAll", False)
+5767: stepName = "helpers.BasePlane"
+5768: plane21 = BasePlane(doc, "XY")
+5769: stepName = "helpers.BodyVolume"
+5770: volume23 = BodyVolume(doc)
+5771: stepName = "model.Patterns.AddByRectangular"
+5772: array109 = TypedArray("Hole", New Object() {hole19})
+5773: pattern22 = model.Patterns.AddByRectangular(1, array109, plane21, 3, 1, 0.015, 0.015, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
+5774: stepName = "helpers.CheckFeature"
+5775: CheckFeature(doc, pattern22, volume23, "change", "model.Patterns.AddByRectangular", False)
+5776: stepName = "helpers.BasePlane"
+5777: plane24 = BasePlane(doc, "YZ")
+5778: stepName = "doc.RefPlanes.AddParallelByDistance"
+5779: plane25 = doc.RefPlanes.AddParallelByDistance(plane24, 0.05, PlaneSide(plane24, 0, 2))
+5780: stepName = "helpers.BasePlane"
+5781: plane26 = BasePlane(doc, "YZ")
+5782: stepName = "doc.RefPlanes.AddParallelByDistance"
+5783: plane27 = doc.RefPlanes.AddParallelByDistance(plane26, 0.05, PlaneSide(plane26, 0, 2))
+5784: stepName = "helpers.BodyVolume"
+5785: volume29 = BodyVolume(doc)
+5786: stepName = "model.MirrorCopies.Add"
+5787: array110 = TypedArray("Object", New Object() {hole19, pattern22})
+5788: mirror28 = model.MirrorCopies.Add(plane27, 2, array110)
+5789: stepName = "helpers.CheckFeature"
+5790: CheckFeature(doc, mirror28, volume29, "change", "model.MirrorCopies.Add", False)
+5791: stepName = "helpers.MakeFlatPattern"
+5792: MakeFlatPattern(doc, model)
             Case "A01a"
-5788: stepName = "helpers.Dependency"
-5789: filename1 = Dependency("P01a")
-5790: stepName = "doc.Occurrences.AddByFilename"
-5791: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5792: stepName = "helpers.ClearInitialRelations"
-5793: ClearInitialRelations(occurrence2)
-5794: stepName = "occurrence2.PutTransform"
-5795: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5796: stepName = "doc.Relations3d.AddGround"
-5797: ground3 = doc.Relations3d.AddGround(occurrence2)
-5798: stepName = "helpers.Dependency"
-5799: filename4 = Dependency("P02a")
-5800: stepName = "doc.Occurrences.AddByFilename"
-5801: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-5802: stepName = "helpers.ClearInitialRelations"
-5803: ClearInitialRelations(occurrence5)
-5804: stepName = "occurrence5.PutTransform"
-5805: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-5806: stepName = "helpers.CheckAssembly"
-5807: CheckAssembly(doc, 2, 1, 0)
+5794: stepName = "helpers.Dependency"
+5795: filename1 = Dependency("P01a")
+5796: stepName = "doc.Occurrences.AddByFilename"
+5797: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+5798: stepName = "helpers.ClearInitialRelations"
+5799: ClearInitialRelations(occurrence2)
+5800: stepName = "occurrence2.PutTransform"
+5801: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+5802: stepName = "doc.Relations3d.AddGround"
+5803: ground3 = doc.Relations3d.AddGround(occurrence2)
+5804: stepName = "helpers.Dependency"
+5805: filename4 = Dependency("P02a")
+5806: stepName = "doc.Occurrences.AddByFilename"
+5807: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+5808: stepName = "helpers.ClearInitialRelations"
+5809: ClearInitialRelations(occurrence5)
+5810: stepName = "occurrence5.PutTransform"
+5811: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+5812: stepName = "helpers.CheckAssembly"
+5813: CheckAssembly(doc, 2, 1, 0)
             Case "A01b"
-5809: stepName = "helpers.Dependency"
-5810: filename1 = Dependency("P01a")
-5811: stepName = "doc.Occurrences.AddByFilename"
-5812: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5813: stepName = "helpers.ClearInitialRelations"
-5814: ClearInitialRelations(occurrence2)
-5815: stepName = "occurrence2.PutTransform"
-5816: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5817: stepName = "doc.Relations3d.AddGround"
-5818: ground3 = doc.Relations3d.AddGround(occurrence2)
-5819: stepName = "helpers.Dependency"
-5820: filename4 = Dependency("P02a")
-5821: stepName = "doc.Occurrences.AddByFilename"
-5822: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-5823: stepName = "helpers.ClearInitialRelations"
-5824: ClearInitialRelations(occurrence5)
-5825: stepName = "occurrence5.PutTransform"
-5826: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-5827: stepName = "ground3.Delete"
-5828: ground3.Delete()
-5829: stepName = "helpers.CheckAssembly"
-5830: CheckAssembly(doc, 2, 0, 0)
+5815: stepName = "helpers.Dependency"
+5816: filename1 = Dependency("P01a")
+5817: stepName = "doc.Occurrences.AddByFilename"
+5818: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+5819: stepName = "helpers.ClearInitialRelations"
+5820: ClearInitialRelations(occurrence2)
+5821: stepName = "occurrence2.PutTransform"
+5822: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+5823: stepName = "doc.Relations3d.AddGround"
+5824: ground3 = doc.Relations3d.AddGround(occurrence2)
+5825: stepName = "helpers.Dependency"
+5826: filename4 = Dependency("P02a")
+5827: stepName = "doc.Occurrences.AddByFilename"
+5828: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+5829: stepName = "helpers.ClearInitialRelations"
+5830: ClearInitialRelations(occurrence5)
+5831: stepName = "occurrence5.PutTransform"
+5832: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+5833: stepName = "ground3.Delete"
+5834: ground3.Delete()
+5835: stepName = "helpers.CheckAssembly"
+5836: CheckAssembly(doc, 2, 0, 0)
             Case "A01c"
-5832: stepName = "helpers.Dependency"
-5833: filename1 = Dependency("P01a")
-5834: stepName = "doc.Occurrences.AddByFilename"
-5835: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5836: stepName = "helpers.ClearInitialRelations"
-5837: ClearInitialRelations(occurrence2)
-5838: stepName = "occurrence2.PutTransform"
-5839: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5840: stepName = "doc.Relations3d.AddGround"
-5841: ground3 = doc.Relations3d.AddGround(occurrence2)
-5842: stepName = "helpers.Dependency"
-5843: filename4 = Dependency("P02a")
-5844: stepName = "doc.Occurrences.AddByFilename"
-5845: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-5846: stepName = "helpers.ClearInitialRelations"
-5847: ClearInitialRelations(occurrence5)
-5848: stepName = "occurrence5.PutTransform"
-5849: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-5850: stepName = "doc.Relations3d.AddGround"
-5851: ground6 = doc.Relations3d.AddGround(occurrence5)
-5852: stepName = "helpers.CheckAssembly"
-5853: CheckAssembly(doc, 2, 2, 0)
+5838: stepName = "helpers.Dependency"
+5839: filename1 = Dependency("P01a")
+5840: stepName = "doc.Occurrences.AddByFilename"
+5841: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+5842: stepName = "helpers.ClearInitialRelations"
+5843: ClearInitialRelations(occurrence2)
+5844: stepName = "occurrence2.PutTransform"
+5845: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+5846: stepName = "doc.Relations3d.AddGround"
+5847: ground3 = doc.Relations3d.AddGround(occurrence2)
+5848: stepName = "helpers.Dependency"
+5849: filename4 = Dependency("P02a")
+5850: stepName = "doc.Occurrences.AddByFilename"
+5851: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+5852: stepName = "helpers.ClearInitialRelations"
+5853: ClearInitialRelations(occurrence5)
+5854: stepName = "occurrence5.PutTransform"
+5855: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+5856: stepName = "doc.Relations3d.AddGround"
+5857: ground6 = doc.Relations3d.AddGround(occurrence5)
+5858: stepName = "helpers.CheckAssembly"
+5859: CheckAssembly(doc, 2, 2, 0)
             Case "A01d"
-5855: stepName = "helpers.Dependency"
-5856: filename1 = Dependency("P01a")
-5857: stepName = "doc.Occurrences.AddByFilename"
-5858: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5859: stepName = "helpers.ClearInitialRelations"
-5860: ClearInitialRelations(occurrence2)
-5861: stepName = "occurrence2.PutTransform"
-5862: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5863: stepName = "doc.Relations3d.AddGround"
-5864: ground3 = doc.Relations3d.AddGround(occurrence2)
-5865: stepName = "helpers.Dependency"
-5866: filename4 = Dependency("P02a")
-5867: stepName = "doc.Occurrences.AddByFilename"
-5868: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-5869: stepName = "helpers.ClearInitialRelations"
-5870: ClearInitialRelations(occurrence5)
-5871: stepName = "occurrence5.PutTransform"
-5872: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-5873: stepName = "occurrence5.Visible"
-5874: occurrence5.Visible = False
-5875: stepName = "helpers.CheckAssembly"
-5876: CheckAssembly(doc, 2, 1, 0)
+5861: stepName = "helpers.Dependency"
+5862: filename1 = Dependency("P01a")
+5863: stepName = "doc.Occurrences.AddByFilename"
+5864: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+5865: stepName = "helpers.ClearInitialRelations"
+5866: ClearInitialRelations(occurrence2)
+5867: stepName = "occurrence2.PutTransform"
+5868: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+5869: stepName = "doc.Relations3d.AddGround"
+5870: ground3 = doc.Relations3d.AddGround(occurrence2)
+5871: stepName = "helpers.Dependency"
+5872: filename4 = Dependency("P02a")
+5873: stepName = "doc.Occurrences.AddByFilename"
+5874: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+5875: stepName = "helpers.ClearInitialRelations"
+5876: ClearInitialRelations(occurrence5)
+5877: stepName = "occurrence5.PutTransform"
+5878: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+5879: stepName = "occurrence5.Visible"
+5880: occurrence5.Visible = False
+5881: stepName = "helpers.CheckAssembly"
+5882: CheckAssembly(doc, 2, 1, 0)
             Case "A01e"
-5878: stepName = "helpers.Dependency"
-5879: filename1 = Dependency("P01a")
-5880: stepName = "doc.Occurrences.AddByFilename"
-5881: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5882: stepName = "helpers.ClearInitialRelations"
-5883: ClearInitialRelations(occurrence2)
-5884: stepName = "occurrence2.PutTransform"
-5885: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5886: stepName = "doc.Relations3d.AddGround"
-5887: ground3 = doc.Relations3d.AddGround(occurrence2)
-5888: stepName = "helpers.Dependency"
-5889: filename4 = Dependency("P02a")
-5890: stepName = "doc.Occurrences.AddByFilename"
-5891: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-5892: stepName = "helpers.ClearInitialRelations"
-5893: ClearInitialRelations(occurrence5)
-5894: stepName = "occurrence5.PutTransform"
-5895: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-5896: stepName = "helpers.SuppressOccurrence"
-5897: SuppressOccurrence(occurrence5, True)
-5898: stepName = "helpers.CheckAssembly"
-5899: CheckAssembly(doc, 1, 1, 0)
+5884: stepName = "helpers.Dependency"
+5885: filename1 = Dependency("P01a")
+5886: stepName = "doc.Occurrences.AddByFilename"
+5887: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+5888: stepName = "helpers.ClearInitialRelations"
+5889: ClearInitialRelations(occurrence2)
+5890: stepName = "occurrence2.PutTransform"
+5891: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+5892: stepName = "doc.Relations3d.AddGround"
+5893: ground3 = doc.Relations3d.AddGround(occurrence2)
+5894: stepName = "helpers.Dependency"
+5895: filename4 = Dependency("P02a")
+5896: stepName = "doc.Occurrences.AddByFilename"
+5897: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+5898: stepName = "helpers.ClearInitialRelations"
+5899: ClearInitialRelations(occurrence5)
+5900: stepName = "occurrence5.PutTransform"
+5901: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+5902: stepName = "helpers.SuppressOccurrence"
+5903: SuppressOccurrence(occurrence5, True)
+5904: stepName = "helpers.CheckAssembly"
+5905: CheckAssembly(doc, 1, 1, 0)
             Case "A02a"
-5901: stepName = "helpers.Dependency"
-5902: filename1 = Dependency("P01a")
-5903: stepName = "doc.Occurrences.AddByFilename"
-5904: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5905: stepName = "helpers.ClearInitialRelations"
-5906: ClearInitialRelations(occurrence2)
-5907: stepName = "occurrence2.PutTransform"
-5908: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5909: stepName = "doc.Relations3d.AddGround"
-5910: ground3 = doc.Relations3d.AddGround(occurrence2)
-5911: stepName = "helpers.Dependency"
-5912: filename4 = Dependency("P02a")
-5913: stepName = "doc.Occurrences.AddByFilename"
-5914: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-5915: stepName = "helpers.ClearInitialRelations"
-5916: ClearInitialRelations(occurrence5)
-5917: stepName = "occurrence5.PutTransform"
-5918: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-5919: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-5920: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-5921: stepName = "helpers.FaceAt"
-5922: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
-5923: stepName = "doc.CreateReference"
-5924: reference8 = doc.CreateReference(occurrence5, face7)
-5925: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-5926: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+5907: stepName = "helpers.Dependency"
+5908: filename1 = Dependency("P01a")
+5909: stepName = "doc.Occurrences.AddByFilename"
+5910: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+5911: stepName = "helpers.ClearInitialRelations"
+5912: ClearInitialRelations(occurrence2)
+5913: stepName = "occurrence2.PutTransform"
+5914: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+5915: stepName = "doc.Relations3d.AddGround"
+5916: ground3 = doc.Relations3d.AddGround(occurrence2)
+5917: stepName = "helpers.Dependency"
+5918: filename4 = Dependency("P02a")
+5919: stepName = "doc.Occurrences.AddByFilename"
+5920: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+5921: stepName = "helpers.ClearInitialRelations"
+5922: ClearInitialRelations(occurrence5)
+5923: stepName = "occurrence5.PutTransform"
+5924: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+5925: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+5926: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 5927: stepName = "helpers.FaceAt"
-5928: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+5928: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
 5929: stepName = "doc.CreateReference"
-5930: reference11 = doc.CreateReference(occurrence2, face10)
-5931: stepName = "doc.Relations3d.AddPlanar"
-5932: array111 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
-5933: array112 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
-5934: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array111, array112)
-5935: stepName = "relation12.FixedOffset"
-5936: relation12.FixedOffset = True
-5937: stepName = "relation12.Offset"
-5938: relation12.Offset = 0.0
-5939: stepName = "relation12.NormalsAligned"
-5940: relation12.NormalsAligned = False
-5941: stepName = "helpers.CheckJoint"
-5942: CheckJoint(relation12, "planar", 0.0, 0.0, False)
-5943: stepName = "helpers.CheckAssembly"
-5944: CheckAssembly(doc, 2, 2, 1)
+5930: reference8 = doc.CreateReference(occurrence5, face7)
+5931: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+5932: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+5933: stepName = "helpers.FaceAt"
+5934: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+5935: stepName = "doc.CreateReference"
+5936: reference11 = doc.CreateReference(occurrence2, face10)
+5937: stepName = "doc.Relations3d.AddPlanar"
+5938: array111 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
+5939: array112 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
+5940: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array111, array112)
+5941: stepName = "relation12.FixedOffset"
+5942: relation12.FixedOffset = True
+5943: stepName = "relation12.Offset"
+5944: relation12.Offset = 0.0
+5945: stepName = "relation12.NormalsAligned"
+5946: relation12.NormalsAligned = False
+5947: stepName = "helpers.CheckJoint"
+5948: CheckJoint(relation12, "planar", 0.0, 0.0, False)
+5949: stepName = "helpers.CheckAssembly"
+5950: CheckAssembly(doc, 2, 2, 1)
             Case "A02b"
-5946: stepName = "helpers.Dependency"
-5947: filename1 = Dependency("P01a")
-5948: stepName = "doc.Occurrences.AddByFilename"
-5949: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5950: stepName = "helpers.ClearInitialRelations"
-5951: ClearInitialRelations(occurrence2)
-5952: stepName = "occurrence2.PutTransform"
-5953: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5954: stepName = "doc.Relations3d.AddGround"
-5955: ground3 = doc.Relations3d.AddGround(occurrence2)
-5956: stepName = "helpers.Dependency"
-5957: filename4 = Dependency("P02a")
-5958: stepName = "doc.Occurrences.AddByFilename"
-5959: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-5960: stepName = "helpers.ClearInitialRelations"
-5961: ClearInitialRelations(occurrence5)
-5962: stepName = "occurrence5.PutTransform"
-5963: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-5964: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-5965: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-5966: stepName = "helpers.FaceAt"
-5967: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
-5968: stepName = "doc.CreateReference"
-5969: reference8 = doc.CreateReference(occurrence5, face7)
-5970: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-5971: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+5952: stepName = "helpers.Dependency"
+5953: filename1 = Dependency("P01a")
+5954: stepName = "doc.Occurrences.AddByFilename"
+5955: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+5956: stepName = "helpers.ClearInitialRelations"
+5957: ClearInitialRelations(occurrence2)
+5958: stepName = "occurrence2.PutTransform"
+5959: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+5960: stepName = "doc.Relations3d.AddGround"
+5961: ground3 = doc.Relations3d.AddGround(occurrence2)
+5962: stepName = "helpers.Dependency"
+5963: filename4 = Dependency("P02a")
+5964: stepName = "doc.Occurrences.AddByFilename"
+5965: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+5966: stepName = "helpers.ClearInitialRelations"
+5967: ClearInitialRelations(occurrence5)
+5968: stepName = "occurrence5.PutTransform"
+5969: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+5970: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+5971: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 5972: stepName = "helpers.FaceAt"
-5973: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+5973: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
 5974: stepName = "doc.CreateReference"
-5975: reference11 = doc.CreateReference(occurrence2, face10)
-5976: stepName = "doc.Relations3d.AddPlanar"
-5977: array113 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
-5978: array114 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
-5979: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array113, array114)
-5980: stepName = "relation12.FixedOffset"
-5981: relation12.FixedOffset = True
-5982: stepName = "relation12.Offset"
-5983: relation12.Offset = 0.005
-5984: stepName = "relation12.NormalsAligned"
-5985: relation12.NormalsAligned = False
-5986: stepName = "helpers.CheckJoint"
-5987: CheckJoint(relation12, "planar", 0.005, 0.0, False)
-5988: stepName = "helpers.CheckAssembly"
-5989: CheckAssembly(doc, 2, 2, 1)
+5975: reference8 = doc.CreateReference(occurrence5, face7)
+5976: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+5977: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+5978: stepName = "helpers.FaceAt"
+5979: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+5980: stepName = "doc.CreateReference"
+5981: reference11 = doc.CreateReference(occurrence2, face10)
+5982: stepName = "doc.Relations3d.AddPlanar"
+5983: array113 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
+5984: array114 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
+5985: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, False, array113, array114)
+5986: stepName = "relation12.FixedOffset"
+5987: relation12.FixedOffset = True
+5988: stepName = "relation12.Offset"
+5989: relation12.Offset = 0.005
+5990: stepName = "relation12.NormalsAligned"
+5991: relation12.NormalsAligned = False
+5992: stepName = "helpers.CheckJoint"
+5993: CheckJoint(relation12, "planar", 0.005, 0.0, False)
+5994: stepName = "helpers.CheckAssembly"
+5995: CheckAssembly(doc, 2, 2, 1)
             Case "A03a"
-5991: stepName = "helpers.Dependency"
-5992: filename1 = Dependency("P01a")
-5993: stepName = "doc.Occurrences.AddByFilename"
-5994: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-5995: stepName = "helpers.ClearInitialRelations"
-5996: ClearInitialRelations(occurrence2)
-5997: stepName = "occurrence2.PutTransform"
-5998: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-5999: stepName = "doc.Relations3d.AddGround"
-6000: ground3 = doc.Relations3d.AddGround(occurrence2)
-6001: stepName = "helpers.Dependency"
-6002: filename4 = Dependency("P02a")
-6003: stepName = "doc.Occurrences.AddByFilename"
-6004: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6005: stepName = "helpers.ClearInitialRelations"
-6006: ClearInitialRelations(occurrence5)
-6007: stepName = "occurrence5.PutTransform"
-6008: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6009: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6010: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-6011: stepName = "helpers.FaceAt"
-6012: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
-6013: stepName = "doc.CreateReference"
-6014: reference8 = doc.CreateReference(occurrence5, face7)
-6015: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6016: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+5997: stepName = "helpers.Dependency"
+5998: filename1 = Dependency("P01a")
+5999: stepName = "doc.Occurrences.AddByFilename"
+6000: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6001: stepName = "helpers.ClearInitialRelations"
+6002: ClearInitialRelations(occurrence2)
+6003: stepName = "occurrence2.PutTransform"
+6004: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6005: stepName = "doc.Relations3d.AddGround"
+6006: ground3 = doc.Relations3d.AddGround(occurrence2)
+6007: stepName = "helpers.Dependency"
+6008: filename4 = Dependency("P02a")
+6009: stepName = "doc.Occurrences.AddByFilename"
+6010: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6011: stepName = "helpers.ClearInitialRelations"
+6012: ClearInitialRelations(occurrence5)
+6013: stepName = "occurrence5.PutTransform"
+6014: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6015: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6016: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 6017: stepName = "helpers.FaceAt"
-6018: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.0, 0, 0, -1)
+6018: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
 6019: stepName = "doc.CreateReference"
-6020: reference11 = doc.CreateReference(occurrence2, face10)
-6021: stepName = "doc.Relations3d.AddPlanar"
-6022: array115 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
-6023: array116 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
-6024: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, True, array115, array116)
-6025: stepName = "relation12.FixedOffset"
-6026: relation12.FixedOffset = True
-6027: stepName = "relation12.Offset"
-6028: relation12.Offset = 0.0
-6029: stepName = "relation12.NormalsAligned"
-6030: relation12.NormalsAligned = True
-6031: stepName = "helpers.CheckJoint"
-6032: CheckJoint(relation12, "planar", 0.0, 0.0, True)
-6033: stepName = "helpers.CheckAssembly"
-6034: CheckAssembly(doc, 2, 2, 1)
+6020: reference8 = doc.CreateReference(occurrence5, face7)
+6021: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6022: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6023: stepName = "helpers.FaceAt"
+6024: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.0, 0, 0, -1)
+6025: stepName = "doc.CreateReference"
+6026: reference11 = doc.CreateReference(occurrence2, face10)
+6027: stepName = "doc.Relations3d.AddPlanar"
+6028: array115 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
+6029: array116 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
+6030: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, True, array115, array116)
+6031: stepName = "relation12.FixedOffset"
+6032: relation12.FixedOffset = True
+6033: stepName = "relation12.Offset"
+6034: relation12.Offset = 0.0
+6035: stepName = "relation12.NormalsAligned"
+6036: relation12.NormalsAligned = True
+6037: stepName = "helpers.CheckJoint"
+6038: CheckJoint(relation12, "planar", 0.0, 0.0, True)
+6039: stepName = "helpers.CheckAssembly"
+6040: CheckAssembly(doc, 2, 2, 1)
             Case "A03b"
-6036: stepName = "helpers.Dependency"
-6037: filename1 = Dependency("P01a")
-6038: stepName = "doc.Occurrences.AddByFilename"
-6039: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6040: stepName = "helpers.ClearInitialRelations"
-6041: ClearInitialRelations(occurrence2)
-6042: stepName = "occurrence2.PutTransform"
-6043: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6044: stepName = "doc.Relations3d.AddGround"
-6045: ground3 = doc.Relations3d.AddGround(occurrence2)
-6046: stepName = "helpers.Dependency"
-6047: filename4 = Dependency("P02a")
-6048: stepName = "doc.Occurrences.AddByFilename"
-6049: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6050: stepName = "helpers.ClearInitialRelations"
-6051: ClearInitialRelations(occurrence5)
-6052: stepName = "occurrence5.PutTransform"
-6053: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6054: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6055: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-6056: stepName = "helpers.FaceAt"
-6057: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
-6058: stepName = "doc.CreateReference"
-6059: reference8 = doc.CreateReference(occurrence5, face7)
-6060: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6061: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6042: stepName = "helpers.Dependency"
+6043: filename1 = Dependency("P01a")
+6044: stepName = "doc.Occurrences.AddByFilename"
+6045: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6046: stepName = "helpers.ClearInitialRelations"
+6047: ClearInitialRelations(occurrence2)
+6048: stepName = "occurrence2.PutTransform"
+6049: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6050: stepName = "doc.Relations3d.AddGround"
+6051: ground3 = doc.Relations3d.AddGround(occurrence2)
+6052: stepName = "helpers.Dependency"
+6053: filename4 = Dependency("P02a")
+6054: stepName = "doc.Occurrences.AddByFilename"
+6055: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6056: stepName = "helpers.ClearInitialRelations"
+6057: ClearInitialRelations(occurrence5)
+6058: stepName = "occurrence5.PutTransform"
+6059: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6060: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6061: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 6062: stepName = "helpers.FaceAt"
-6063: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.0, 0, 0, -1)
+6063: face7 = FaceAt(componentmodel6, 0.025, 0.0, 0.0, 0, 0, -1)
 6064: stepName = "doc.CreateReference"
-6065: reference11 = doc.CreateReference(occurrence2, face10)
-6066: stepName = "doc.Relations3d.AddPlanar"
-6067: array117 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
-6068: array118 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
-6069: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, True, array117, array118)
-6070: stepName = "relation12.FixedOffset"
-6071: relation12.FixedOffset = True
-6072: stepName = "relation12.Offset"
-6073: relation12.Offset = 0.005
-6074: stepName = "relation12.NormalsAligned"
-6075: relation12.NormalsAligned = True
-6076: stepName = "helpers.CheckJoint"
-6077: CheckJoint(relation12, "planar", 0.005, 0.0, True)
-6078: stepName = "helpers.CheckAssembly"
-6079: CheckAssembly(doc, 2, 2, 1)
+6065: reference8 = doc.CreateReference(occurrence5, face7)
+6066: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6067: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6068: stepName = "helpers.FaceAt"
+6069: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.0, 0, 0, -1)
+6070: stepName = "doc.CreateReference"
+6071: reference11 = doc.CreateReference(occurrence2, face10)
+6072: stepName = "doc.Relations3d.AddPlanar"
+6073: array117 = TypedArray("Double", New Object() {0.025, 0.0, 0.0})
+6074: array118 = TypedArray("Double", New Object() {0.0, 0.0, 0.0})
+6075: relation12 = doc.Relations3d.AddPlanar(reference8, reference11, True, array117, array118)
+6076: stepName = "relation12.FixedOffset"
+6077: relation12.FixedOffset = True
+6078: stepName = "relation12.Offset"
+6079: relation12.Offset = 0.005
+6080: stepName = "relation12.NormalsAligned"
+6081: relation12.NormalsAligned = True
+6082: stepName = "helpers.CheckJoint"
+6083: CheckJoint(relation12, "planar", 0.005, 0.0, True)
+6084: stepName = "helpers.CheckAssembly"
+6085: CheckAssembly(doc, 2, 2, 1)
             Case "A04a"
-6081: stepName = "helpers.Dependency"
-6082: filename1 = Dependency("P01a")
-6083: stepName = "doc.Occurrences.AddByFilename"
-6084: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6085: stepName = "helpers.ClearInitialRelations"
-6086: ClearInitialRelations(occurrence2)
-6087: stepName = "occurrence2.PutTransform"
-6088: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6089: stepName = "doc.Relations3d.AddGround"
-6090: ground3 = doc.Relations3d.AddGround(occurrence2)
-6091: stepName = "helpers.Dependency"
-6092: filename4 = Dependency("P02a")
-6093: stepName = "doc.Occurrences.AddByFilename"
-6094: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6095: stepName = "helpers.ClearInitialRelations"
-6096: ClearInitialRelations(occurrence5)
-6097: stepName = "occurrence5.PutTransform"
-6098: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6099: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6100: componentmodel6 = occurrence2.OccurrenceDocument.Models.Item(1)
-6101: stepName = "helpers.FaceAt"
-6102: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.01, 0, 0, 1)
-6103: stepName = "doc.CreateReference"
-6104: reference8 = doc.CreateReference(occurrence2, face7)
-6105: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6106: componentmodel9 = occurrence5.OccurrenceDocument.Models.Item(1)
+6087: stepName = "helpers.Dependency"
+6088: filename1 = Dependency("P01a")
+6089: stepName = "doc.Occurrences.AddByFilename"
+6090: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6091: stepName = "helpers.ClearInitialRelations"
+6092: ClearInitialRelations(occurrence2)
+6093: stepName = "occurrence2.PutTransform"
+6094: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6095: stepName = "doc.Relations3d.AddGround"
+6096: ground3 = doc.Relations3d.AddGround(occurrence2)
+6097: stepName = "helpers.Dependency"
+6098: filename4 = Dependency("P02a")
+6099: stepName = "doc.Occurrences.AddByFilename"
+6100: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6101: stepName = "helpers.ClearInitialRelations"
+6102: ClearInitialRelations(occurrence5)
+6103: stepName = "occurrence5.PutTransform"
+6104: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6105: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6106: componentmodel6 = occurrence2.OccurrenceDocument.Models.Item(1)
 6107: stepName = "helpers.FaceAt"
-6108: face10 = FaceAt(componentmodel9, 0.025, 0.0, 0.04, 0, 0, 1)
+6108: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.01, 0, 0, 1)
 6109: stepName = "doc.CreateReference"
-6110: reference11 = doc.CreateReference(occurrence5, face10)
-6111: stepName = "doc.Relations3d.AddAngular"
-6112: relation12 = doc.Relations3d.AddAngular(reference8, reference11, False, False, occurrence2, occurrence5, 0.5235987755982988, True, True, True)
-6113: stepName = "helpers.CheckJoint"
-6114: CheckJoint(relation12, "angular", 0.0, 0.5235987755982988, False)
-6115: stepName = "helpers.CheckAssembly"
-6116: CheckAssembly(doc, 2, 2, 1)
+6110: reference8 = doc.CreateReference(occurrence2, face7)
+6111: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6112: componentmodel9 = occurrence5.OccurrenceDocument.Models.Item(1)
+6113: stepName = "helpers.FaceAt"
+6114: face10 = FaceAt(componentmodel9, 0.025, 0.0, 0.04, 0, 0, 1)
+6115: stepName = "doc.CreateReference"
+6116: reference11 = doc.CreateReference(occurrence5, face10)
+6117: stepName = "doc.Relations3d.AddAngular"
+6118: relation12 = doc.Relations3d.AddAngular(reference8, reference11, False, False, occurrence2, occurrence5, 0.5235987755982988, True, True, True)
+6119: stepName = "helpers.CheckJoint"
+6120: CheckJoint(relation12, "angular", 0.0, 0.5235987755982988, False)
+6121: stepName = "helpers.CheckAssembly"
+6122: CheckAssembly(doc, 2, 2, 1)
             Case "A04b"
-6118: stepName = "helpers.Dependency"
-6119: filename1 = Dependency("P01a")
-6120: stepName = "doc.Occurrences.AddByFilename"
-6121: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6122: stepName = "helpers.ClearInitialRelations"
-6123: ClearInitialRelations(occurrence2)
-6124: stepName = "occurrence2.PutTransform"
-6125: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6126: stepName = "doc.Relations3d.AddGround"
-6127: ground3 = doc.Relations3d.AddGround(occurrence2)
-6128: stepName = "helpers.Dependency"
-6129: filename4 = Dependency("P02a")
-6130: stepName = "doc.Occurrences.AddByFilename"
-6131: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6132: stepName = "helpers.ClearInitialRelations"
-6133: ClearInitialRelations(occurrence5)
-6134: stepName = "occurrence5.PutTransform"
-6135: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6136: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6137: componentmodel6 = occurrence2.OccurrenceDocument.Models.Item(1)
-6138: stepName = "helpers.FaceAt"
-6139: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.01, 0, 0, 1)
-6140: stepName = "doc.CreateReference"
-6141: reference8 = doc.CreateReference(occurrence2, face7)
-6142: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6143: componentmodel9 = occurrence5.OccurrenceDocument.Models.Item(1)
+6124: stepName = "helpers.Dependency"
+6125: filename1 = Dependency("P01a")
+6126: stepName = "doc.Occurrences.AddByFilename"
+6127: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6128: stepName = "helpers.ClearInitialRelations"
+6129: ClearInitialRelations(occurrence2)
+6130: stepName = "occurrence2.PutTransform"
+6131: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6132: stepName = "doc.Relations3d.AddGround"
+6133: ground3 = doc.Relations3d.AddGround(occurrence2)
+6134: stepName = "helpers.Dependency"
+6135: filename4 = Dependency("P02a")
+6136: stepName = "doc.Occurrences.AddByFilename"
+6137: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6138: stepName = "helpers.ClearInitialRelations"
+6139: ClearInitialRelations(occurrence5)
+6140: stepName = "occurrence5.PutTransform"
+6141: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6142: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6143: componentmodel6 = occurrence2.OccurrenceDocument.Models.Item(1)
 6144: stepName = "helpers.FaceAt"
-6145: face10 = FaceAt(componentmodel9, 0.025, 0.0, 0.04, 0, 0, 1)
+6145: face7 = FaceAt(componentmodel6, 0.0, 0.0, 0.01, 0, 0, 1)
 6146: stepName = "doc.CreateReference"
-6147: reference11 = doc.CreateReference(occurrence5, face10)
-6148: stepName = "doc.Relations3d.AddAngular"
-6149: relation12 = doc.Relations3d.AddAngular(reference8, reference11, False, False, occurrence2, occurrence5, 0.7853981633974483, True, True, True)
-6150: stepName = "helpers.CheckJoint"
-6151: CheckJoint(relation12, "angular", 0.0, 0.7853981633974483, False)
-6152: stepName = "helpers.CheckAssembly"
-6153: CheckAssembly(doc, 2, 2, 1)
+6147: reference8 = doc.CreateReference(occurrence2, face7)
+6148: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6149: componentmodel9 = occurrence5.OccurrenceDocument.Models.Item(1)
+6150: stepName = "helpers.FaceAt"
+6151: face10 = FaceAt(componentmodel9, 0.025, 0.0, 0.04, 0, 0, 1)
+6152: stepName = "doc.CreateReference"
+6153: reference11 = doc.CreateReference(occurrence5, face10)
+6154: stepName = "doc.Relations3d.AddAngular"
+6155: relation12 = doc.Relations3d.AddAngular(reference8, reference11, False, False, occurrence2, occurrence5, 0.7853981633974483, True, True, True)
+6156: stepName = "helpers.CheckJoint"
+6157: CheckJoint(relation12, "angular", 0.0, 0.7853981633974483, False)
+6158: stepName = "helpers.CheckAssembly"
+6159: CheckAssembly(doc, 2, 2, 1)
             Case "A05a"
-6155: stepName = "helpers.Dependency"
-6156: filename1 = Dependency("P03a")
-6157: stepName = "doc.Occurrences.AddByFilename"
-6158: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6159: stepName = "helpers.ClearInitialRelations"
-6160: ClearInitialRelations(occurrence2)
-6161: stepName = "occurrence2.PutTransform"
-6162: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6163: stepName = "doc.Relations3d.AddGround"
-6164: ground3 = doc.Relations3d.AddGround(occurrence2)
-6165: stepName = "helpers.Dependency"
-6166: filename4 = Dependency("P16a")
-6167: stepName = "doc.Occurrences.AddByFilename"
-6168: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6169: stepName = "helpers.ClearInitialRelations"
-6170: ClearInitialRelations(occurrence5)
-6171: stepName = "occurrence5.PutTransform"
-6172: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6173: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6174: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-6175: stepName = "helpers.CurvedEdgeAt"
-6176: edge7 = CurvedEdgeAt(componentmodel6, 0.0025, 0.0, 0.0, 0, 1, 0)
-6177: stepName = "doc.CreateReference"
-6178: reference8 = doc.CreateReference(occurrence5, edge7)
-6179: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6180: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6161: stepName = "helpers.Dependency"
+6162: filename1 = Dependency("P03a")
+6163: stepName = "doc.Occurrences.AddByFilename"
+6164: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6165: stepName = "helpers.ClearInitialRelations"
+6166: ClearInitialRelations(occurrence2)
+6167: stepName = "occurrence2.PutTransform"
+6168: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6169: stepName = "doc.Relations3d.AddGround"
+6170: ground3 = doc.Relations3d.AddGround(occurrence2)
+6171: stepName = "helpers.Dependency"
+6172: filename4 = Dependency("P16a")
+6173: stepName = "doc.Occurrences.AddByFilename"
+6174: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6175: stepName = "helpers.ClearInitialRelations"
+6176: ClearInitialRelations(occurrence5)
+6177: stepName = "occurrence5.PutTransform"
+6178: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6179: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6180: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 6181: stepName = "helpers.CurvedEdgeAt"
-6182: edge10 = CurvedEdgeAt(componentmodel9, 0.0025, 0.0, 0.01, 0, 1, 0)
+6182: edge7 = CurvedEdgeAt(componentmodel6, 0.0025, 0.0, 0.0, 0, 1, 0)
 6183: stepName = "doc.CreateReference"
-6184: reference11 = doc.CreateReference(occurrence2, edge10)
-6185: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6186: componentmodel12 = occurrence5.OccurrenceDocument.Models.Item(1)
-6187: stepName = "helpers.FaceAt"
-6188: face13 = FaceAt(componentmodel12, 0.0025, 0.0, 0.0, 1, 0, 0)
+6184: reference8 = doc.CreateReference(occurrence5, edge7)
+6185: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6186: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6187: stepName = "helpers.CurvedEdgeAt"
+6188: edge10 = CurvedEdgeAt(componentmodel9, 0.0025, 0.0, 0.01, 0, 1, 0)
 6189: stepName = "doc.CreateReference"
-6190: reference14 = doc.CreateReference(occurrence5, face13)
-6191: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6192: componentmodel15 = occurrence2.OccurrenceDocument.Models.Item(1)
+6190: reference11 = doc.CreateReference(occurrence2, edge10)
+6191: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6192: componentmodel12 = occurrence5.OccurrenceDocument.Models.Item(1)
 6193: stepName = "helpers.FaceAt"
-6194: face16 = FaceAt(componentmodel15, 0.0025, 0.0, 0.01, -1, 0, 0)
+6194: face13 = FaceAt(componentmodel12, 0.0025, 0.0, 0.0, 1, 0, 0)
 6195: stepName = "doc.CreateReference"
-6196: reference17 = doc.CreateReference(occurrence2, face16)
-6197: stepName = "doc.Relations3d.AddAxial"
-6198: axial18 = doc.Relations3d.AddAxial(reference14, reference17, False)
-6199: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6200: componentmodel19 = occurrence5.OccurrenceDocument.Models.Item(1)
-6201: stepName = "helpers.FaceAt"
-6202: face20 = FaceAt(componentmodel19, 0.0025, 0.0, 0.0, 0, 0, -1)
-6203: stepName = "doc.CreateReference"
-6204: reference21 = doc.CreateReference(occurrence5, face20)
-6205: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6206: componentmodel22 = occurrence2.OccurrenceDocument.Models.Item(1)
+6196: reference14 = doc.CreateReference(occurrence5, face13)
+6197: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6198: componentmodel15 = occurrence2.OccurrenceDocument.Models.Item(1)
+6199: stepName = "helpers.FaceAt"
+6200: face16 = FaceAt(componentmodel15, 0.0025, 0.0, 0.01, -1, 0, 0)
+6201: stepName = "doc.CreateReference"
+6202: reference17 = doc.CreateReference(occurrence2, face16)
+6203: stepName = "doc.Relations3d.AddAxial"
+6204: axial18 = doc.Relations3d.AddAxial(reference14, reference17, False)
+6205: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6206: componentmodel19 = occurrence5.OccurrenceDocument.Models.Item(1)
 6207: stepName = "helpers.FaceAt"
-6208: face23 = FaceAt(componentmodel22, 0.0025, 0.0, 0.01, 0, 0, 1)
+6208: face20 = FaceAt(componentmodel19, 0.0025, 0.0, 0.0, 0, 0, -1)
 6209: stepName = "doc.CreateReference"
-6210: reference24 = doc.CreateReference(occurrence2, face23)
-6211: stepName = "doc.Relations3d.AddPlanar"
-6212: array119 = TypedArray("Double", New Object() {0.0025, 0.0, 0.0})
-6213: array120 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
-6214: relation25 = doc.Relations3d.AddPlanar(reference21, reference24, False, array119, array120)
-6215: stepName = "relation25.FixedOffset"
-6216: relation25.FixedOffset = True
-6217: stepName = "relation25.Offset"
-6218: relation25.Offset = 0.0
-6219: stepName = "relation25.NormalsAligned"
-6220: relation25.NormalsAligned = False
-6221: stepName = "helpers.CheckJoint"
-6222: CheckJoint(axial18, "axial", 0.0, 0.0, False)
-6223: stepName = "helpers.CheckJoint"
-6224: CheckJoint(relation25, "planar", 0.0, 0.0, False)
-6225: stepName = "helpers.CheckAssembly"
-6226: CheckAssembly(doc, 2, 3, 2)
+6210: reference21 = doc.CreateReference(occurrence5, face20)
+6211: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6212: componentmodel22 = occurrence2.OccurrenceDocument.Models.Item(1)
+6213: stepName = "helpers.FaceAt"
+6214: face23 = FaceAt(componentmodel22, 0.0025, 0.0, 0.01, 0, 0, 1)
+6215: stepName = "doc.CreateReference"
+6216: reference24 = doc.CreateReference(occurrence2, face23)
+6217: stepName = "doc.Relations3d.AddPlanar"
+6218: array119 = TypedArray("Double", New Object() {0.0025, 0.0, 0.0})
+6219: array120 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
+6220: relation25 = doc.Relations3d.AddPlanar(reference21, reference24, False, array119, array120)
+6221: stepName = "relation25.FixedOffset"
+6222: relation25.FixedOffset = True
+6223: stepName = "relation25.Offset"
+6224: relation25.Offset = 0.0
+6225: stepName = "relation25.NormalsAligned"
+6226: relation25.NormalsAligned = False
+6227: stepName = "helpers.CheckJoint"
+6228: CheckJoint(axial18, "axial", 0.0, 0.0, False)
+6229: stepName = "helpers.CheckJoint"
+6230: CheckJoint(relation25, "planar", 0.0, 0.0, False)
+6231: stepName = "helpers.CheckAssembly"
+6232: CheckAssembly(doc, 2, 3, 2)
             Case "A05b"
-6228: stepName = "helpers.Dependency"
-6229: filename1 = Dependency("P03a")
-6230: stepName = "doc.Occurrences.AddByFilename"
-6231: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6232: stepName = "helpers.ClearInitialRelations"
-6233: ClearInitialRelations(occurrence2)
-6234: stepName = "occurrence2.PutTransform"
-6235: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6236: stepName = "doc.Relations3d.AddGround"
-6237: ground3 = doc.Relations3d.AddGround(occurrence2)
-6238: stepName = "helpers.Dependency"
-6239: filename4 = Dependency("P16a")
-6240: stepName = "doc.Occurrences.AddByFilename"
-6241: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6242: stepName = "helpers.ClearInitialRelations"
-6243: ClearInitialRelations(occurrence5)
-6244: stepName = "occurrence5.PutTransform"
-6245: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6246: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6247: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-6248: stepName = "helpers.CurvedEdgeAt"
-6249: edge7 = CurvedEdgeAt(componentmodel6, 0.0025, 0.0, 0.0, 0, 1, 0)
-6250: stepName = "doc.CreateReference"
-6251: reference8 = doc.CreateReference(occurrence5, edge7)
-6252: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6253: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6234: stepName = "helpers.Dependency"
+6235: filename1 = Dependency("P03a")
+6236: stepName = "doc.Occurrences.AddByFilename"
+6237: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6238: stepName = "helpers.ClearInitialRelations"
+6239: ClearInitialRelations(occurrence2)
+6240: stepName = "occurrence2.PutTransform"
+6241: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6242: stepName = "doc.Relations3d.AddGround"
+6243: ground3 = doc.Relations3d.AddGround(occurrence2)
+6244: stepName = "helpers.Dependency"
+6245: filename4 = Dependency("P16a")
+6246: stepName = "doc.Occurrences.AddByFilename"
+6247: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6248: stepName = "helpers.ClearInitialRelations"
+6249: ClearInitialRelations(occurrence5)
+6250: stepName = "occurrence5.PutTransform"
+6251: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6252: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6253: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 6254: stepName = "helpers.CurvedEdgeAt"
-6255: edge10 = CurvedEdgeAt(componentmodel9, 0.0025, 0.0, 0.01, 0, 1, 0)
+6255: edge7 = CurvedEdgeAt(componentmodel6, 0.0025, 0.0, 0.0, 0, 1, 0)
 6256: stepName = "doc.CreateReference"
-6257: reference11 = doc.CreateReference(occurrence2, edge10)
-6258: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6259: componentmodel12 = occurrence5.OccurrenceDocument.Models.Item(1)
-6260: stepName = "helpers.FaceAt"
-6261: face13 = FaceAt(componentmodel12, 0.0025, 0.0, 0.0, 1, 0, 0)
+6257: reference8 = doc.CreateReference(occurrence5, edge7)
+6258: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6259: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6260: stepName = "helpers.CurvedEdgeAt"
+6261: edge10 = CurvedEdgeAt(componentmodel9, 0.0025, 0.0, 0.01, 0, 1, 0)
 6262: stepName = "doc.CreateReference"
-6263: reference14 = doc.CreateReference(occurrence5, face13)
-6264: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6265: componentmodel15 = occurrence2.OccurrenceDocument.Models.Item(1)
+6263: reference11 = doc.CreateReference(occurrence2, edge10)
+6264: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6265: componentmodel12 = occurrence5.OccurrenceDocument.Models.Item(1)
 6266: stepName = "helpers.FaceAt"
-6267: face16 = FaceAt(componentmodel15, 0.0025, 0.0, 0.01, -1, 0, 0)
+6267: face13 = FaceAt(componentmodel12, 0.0025, 0.0, 0.0, 1, 0, 0)
 6268: stepName = "doc.CreateReference"
-6269: reference17 = doc.CreateReference(occurrence2, face16)
-6270: stepName = "doc.Relations3d.AddAxial"
-6271: axial18 = doc.Relations3d.AddAxial(reference14, reference17, False)
-6272: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6273: componentmodel19 = occurrence5.OccurrenceDocument.Models.Item(1)
-6274: stepName = "helpers.FaceAt"
-6275: face20 = FaceAt(componentmodel19, 0.0025, 0.0, 0.0, 0, 0, -1)
-6276: stepName = "doc.CreateReference"
-6277: reference21 = doc.CreateReference(occurrence5, face20)
-6278: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6279: componentmodel22 = occurrence2.OccurrenceDocument.Models.Item(1)
+6269: reference14 = doc.CreateReference(occurrence5, face13)
+6270: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6271: componentmodel15 = occurrence2.OccurrenceDocument.Models.Item(1)
+6272: stepName = "helpers.FaceAt"
+6273: face16 = FaceAt(componentmodel15, 0.0025, 0.0, 0.01, -1, 0, 0)
+6274: stepName = "doc.CreateReference"
+6275: reference17 = doc.CreateReference(occurrence2, face16)
+6276: stepName = "doc.Relations3d.AddAxial"
+6277: axial18 = doc.Relations3d.AddAxial(reference14, reference17, False)
+6278: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6279: componentmodel19 = occurrence5.OccurrenceDocument.Models.Item(1)
 6280: stepName = "helpers.FaceAt"
-6281: face23 = FaceAt(componentmodel22, 0.0025, 0.0, 0.01, 0, 0, 1)
+6281: face20 = FaceAt(componentmodel19, 0.0025, 0.0, 0.0, 0, 0, -1)
 6282: stepName = "doc.CreateReference"
-6283: reference24 = doc.CreateReference(occurrence2, face23)
-6284: stepName = "doc.Relations3d.AddPlanar"
-6285: array121 = TypedArray("Double", New Object() {0.0025, 0.0, 0.0})
-6286: array122 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
-6287: relation25 = doc.Relations3d.AddPlanar(reference21, reference24, False, array121, array122)
-6288: stepName = "relation25.FixedOffset"
-6289: relation25.FixedOffset = True
-6290: stepName = "relation25.Offset"
-6291: relation25.Offset = 0.002
-6292: stepName = "relation25.NormalsAligned"
-6293: relation25.NormalsAligned = False
-6294: stepName = "helpers.CheckJoint"
-6295: CheckJoint(axial18, "axial", 0.0, 0.0, False)
-6296: stepName = "helpers.CheckJoint"
-6297: CheckJoint(relation25, "planar", 0.002, 0.0, False)
-6298: stepName = "helpers.CheckAssembly"
-6299: CheckAssembly(doc, 2, 3, 2)
+6283: reference21 = doc.CreateReference(occurrence5, face20)
+6284: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6285: componentmodel22 = occurrence2.OccurrenceDocument.Models.Item(1)
+6286: stepName = "helpers.FaceAt"
+6287: face23 = FaceAt(componentmodel22, 0.0025, 0.0, 0.01, 0, 0, 1)
+6288: stepName = "doc.CreateReference"
+6289: reference24 = doc.CreateReference(occurrence2, face23)
+6290: stepName = "doc.Relations3d.AddPlanar"
+6291: array121 = TypedArray("Double", New Object() {0.0025, 0.0, 0.0})
+6292: array122 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
+6293: relation25 = doc.Relations3d.AddPlanar(reference21, reference24, False, array121, array122)
+6294: stepName = "relation25.FixedOffset"
+6295: relation25.FixedOffset = True
+6296: stepName = "relation25.Offset"
+6297: relation25.Offset = 0.002
+6298: stepName = "relation25.NormalsAligned"
+6299: relation25.NormalsAligned = False
+6300: stepName = "helpers.CheckJoint"
+6301: CheckJoint(axial18, "axial", 0.0, 0.0, False)
+6302: stepName = "helpers.CheckJoint"
+6303: CheckJoint(relation25, "planar", 0.002, 0.0, False)
+6304: stepName = "helpers.CheckAssembly"
+6305: CheckAssembly(doc, 2, 3, 2)
             Case "A06a"
-6301: stepName = "helpers.Dependency"
-6302: filename1 = Dependency("P01a")
-6303: stepName = "doc.Occurrences.AddByFilename"
-6304: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6305: stepName = "helpers.ClearInitialRelations"
-6306: ClearInitialRelations(occurrence2)
-6307: stepName = "occurrence2.PutTransform"
-6308: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6309: stepName = "doc.Relations3d.AddGround"
-6310: ground3 = doc.Relations3d.AddGround(occurrence2)
-6311: stepName = "helpers.Dependency"
-6312: filename4 = Dependency("P16a")
-6313: stepName = "doc.Occurrences.AddByFilename"
-6314: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6315: stepName = "helpers.ClearInitialRelations"
-6316: ClearInitialRelations(occurrence5)
-6317: stepName = "occurrence5.PutTransform"
-6318: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6319: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6320: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-6321: stepName = "helpers.FaceAt"
-6322: face7 = FaceAt(componentmodel6, 0.0025, 0.0, 0.01, 1, 0, 0)
-6323: stepName = "doc.CreateReference"
-6324: reference8 = doc.CreateReference(occurrence5, face7)
-6325: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6326: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6307: stepName = "helpers.Dependency"
+6308: filename1 = Dependency("P01a")
+6309: stepName = "doc.Occurrences.AddByFilename"
+6310: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6311: stepName = "helpers.ClearInitialRelations"
+6312: ClearInitialRelations(occurrence2)
+6313: stepName = "occurrence2.PutTransform"
+6314: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6315: stepName = "doc.Relations3d.AddGround"
+6316: ground3 = doc.Relations3d.AddGround(occurrence2)
+6317: stepName = "helpers.Dependency"
+6318: filename4 = Dependency("P16a")
+6319: stepName = "doc.Occurrences.AddByFilename"
+6320: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6321: stepName = "helpers.ClearInitialRelations"
+6322: ClearInitialRelations(occurrence5)
+6323: stepName = "occurrence5.PutTransform"
+6324: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6325: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6326: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 6327: stepName = "helpers.FaceAt"
-6328: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+6328: face7 = FaceAt(componentmodel6, 0.0025, 0.0, 0.01, 1, 0, 0)
 6329: stepName = "doc.CreateReference"
-6330: reference11 = doc.CreateReference(occurrence2, face10)
-6331: stepName = "doc.Relations3d.AddTangent"
-6332: array123 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
-6333: array124 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
-6334: relation12 = doc.Relations3d.AddTangent(reference8, reference11, array123, array124, 0.0, True)
-6335: stepName = "helpers.CheckJoint"
-6336: CheckJoint(relation12, "tangent", 0.0, 0.0, False)
-6337: stepName = "helpers.CheckAssembly"
-6338: CheckAssembly(doc, 2, 2, 1)
+6330: reference8 = doc.CreateReference(occurrence5, face7)
+6331: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6332: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6333: stepName = "helpers.FaceAt"
+6334: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+6335: stepName = "doc.CreateReference"
+6336: reference11 = doc.CreateReference(occurrence2, face10)
+6337: stepName = "doc.Relations3d.AddTangent"
+6338: array123 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
+6339: array124 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
+6340: relation12 = doc.Relations3d.AddTangent(reference8, reference11, array123, array124, 0.0, True)
+6341: stepName = "helpers.CheckJoint"
+6342: CheckJoint(relation12, "tangent", 0.0, 0.0, False)
+6343: stepName = "helpers.CheckAssembly"
+6344: CheckAssembly(doc, 2, 2, 1)
             Case "A06b"
-6340: stepName = "helpers.Dependency"
-6341: filename1 = Dependency("P01a")
-6342: stepName = "doc.Occurrences.AddByFilename"
-6343: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6344: stepName = "helpers.ClearInitialRelations"
-6345: ClearInitialRelations(occurrence2)
-6346: stepName = "occurrence2.PutTransform"
-6347: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6348: stepName = "doc.Relations3d.AddGround"
-6349: ground3 = doc.Relations3d.AddGround(occurrence2)
-6350: stepName = "helpers.Dependency"
-6351: filename4 = Dependency("P16a")
-6352: stepName = "doc.Occurrences.AddByFilename"
-6353: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6354: stepName = "helpers.ClearInitialRelations"
-6355: ClearInitialRelations(occurrence5)
-6356: stepName = "occurrence5.PutTransform"
-6357: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6358: stepName = "occurrence5.OccurrenceDocument.Models.Item"
-6359: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
-6360: stepName = "helpers.FaceAt"
-6361: face7 = FaceAt(componentmodel6, 0.0025, 0.0, 0.01, 1, 0, 0)
-6362: stepName = "doc.CreateReference"
-6363: reference8 = doc.CreateReference(occurrence5, face7)
-6364: stepName = "occurrence2.OccurrenceDocument.Models.Item"
-6365: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6346: stepName = "helpers.Dependency"
+6347: filename1 = Dependency("P01a")
+6348: stepName = "doc.Occurrences.AddByFilename"
+6349: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6350: stepName = "helpers.ClearInitialRelations"
+6351: ClearInitialRelations(occurrence2)
+6352: stepName = "occurrence2.PutTransform"
+6353: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6354: stepName = "doc.Relations3d.AddGround"
+6355: ground3 = doc.Relations3d.AddGround(occurrence2)
+6356: stepName = "helpers.Dependency"
+6357: filename4 = Dependency("P16a")
+6358: stepName = "doc.Occurrences.AddByFilename"
+6359: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6360: stepName = "helpers.ClearInitialRelations"
+6361: ClearInitialRelations(occurrence5)
+6362: stepName = "occurrence5.PutTransform"
+6363: occurrence5.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6364: stepName = "occurrence5.OccurrenceDocument.Models.Item"
+6365: componentmodel6 = occurrence5.OccurrenceDocument.Models.Item(1)
 6366: stepName = "helpers.FaceAt"
-6367: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+6367: face7 = FaceAt(componentmodel6, 0.0025, 0.0, 0.01, 1, 0, 0)
 6368: stepName = "doc.CreateReference"
-6369: reference11 = doc.CreateReference(occurrence2, face10)
-6370: stepName = "doc.Relations3d.AddTangent"
-6371: array125 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
-6372: array126 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
-6373: relation12 = doc.Relations3d.AddTangent(reference8, reference11, array125, array126, 0.0, False)
-6374: stepName = "helpers.CheckJoint"
-6375: CheckJoint(relation12, "tangent", 0.0, 0.0, False)
-6376: stepName = "helpers.CheckAssembly"
-6377: CheckAssembly(doc, 2, 2, 1)
+6369: reference8 = doc.CreateReference(occurrence5, face7)
+6370: stepName = "occurrence2.OccurrenceDocument.Models.Item"
+6371: componentmodel9 = occurrence2.OccurrenceDocument.Models.Item(1)
+6372: stepName = "helpers.FaceAt"
+6373: face10 = FaceAt(componentmodel9, 0.0, 0.0, 0.01, 0, 0, 1)
+6374: stepName = "doc.CreateReference"
+6375: reference11 = doc.CreateReference(occurrence2, face10)
+6376: stepName = "doc.Relations3d.AddTangent"
+6377: array125 = TypedArray("Double", New Object() {0.0025, 0.0, 0.01})
+6378: array126 = TypedArray("Double", New Object() {0.0, 0.0, 0.01})
+6379: relation12 = doc.Relations3d.AddTangent(reference8, reference11, array125, array126, 0.0, False)
+6380: stepName = "helpers.CheckJoint"
+6381: CheckJoint(relation12, "tangent", 0.0, 0.0, False)
+6382: stepName = "helpers.CheckAssembly"
+6383: CheckAssembly(doc, 2, 2, 1)
             Case "A07a"
-6379: stepName = "helpers.Dependency"
-6380: filename1 = Dependency("P01a")
-6381: stepName = "doc.Occurrences.AddByFilename"
-6382: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6383: stepName = "helpers.ClearInitialRelations"
-6384: ClearInitialRelations(occurrence2)
-6385: stepName = "occurrence2.PutTransform"
-6386: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6387: stepName = "doc.Relations3d.AddGround"
-6388: ground3 = doc.Relations3d.AddGround(occurrence2)
-6389: stepName = "helpers.Dependency"
-6390: filename4 = Dependency("P02a")
-6391: stepName = "doc.Occurrences.AddByFilename"
-6392: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6393: stepName = "helpers.ClearInitialRelations"
-6394: ClearInitialRelations(occurrence5)
-6395: stepName = "occurrence5.PutTransform"
-6396: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6397: stepName = "helpers.CheckAssembly"
-6398: CheckAssembly(doc, 2, 1, 0)
+6385: stepName = "helpers.Dependency"
+6386: filename1 = Dependency("P01a")
+6387: stepName = "doc.Occurrences.AddByFilename"
+6388: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6389: stepName = "helpers.ClearInitialRelations"
+6390: ClearInitialRelations(occurrence2)
+6391: stepName = "occurrence2.PutTransform"
+6392: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6393: stepName = "doc.Relations3d.AddGround"
+6394: ground3 = doc.Relations3d.AddGround(occurrence2)
+6395: stepName = "helpers.Dependency"
+6396: filename4 = Dependency("P02a")
+6397: stepName = "doc.Occurrences.AddByFilename"
+6398: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6399: stepName = "helpers.ClearInitialRelations"
+6400: ClearInitialRelations(occurrence5)
+6401: stepName = "occurrence5.PutTransform"
+6402: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6403: stepName = "helpers.CheckAssembly"
+6404: CheckAssembly(doc, 2, 1, 0)
             Case "A07b"
-6400: stepName = "helpers.Dependency"
-6401: filename1 = Dependency("P01a")
-6402: stepName = "doc.Occurrences.AddByFilename"
-6403: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6404: stepName = "helpers.ClearInitialRelations"
-6405: ClearInitialRelations(occurrence2)
-6406: stepName = "occurrence2.PutTransform"
-6407: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6408: stepName = "doc.Relations3d.AddGround"
-6409: ground3 = doc.Relations3d.AddGround(occurrence2)
-6410: stepName = "helpers.Dependency"
-6411: filename4 = Dependency("P02a")
-6412: stepName = "doc.Occurrences.AddByFilename"
-6413: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6414: stepName = "helpers.ClearInitialRelations"
-6415: ClearInitialRelations(occurrence5)
-6416: stepName = "occurrence5.PutTransform"
-6417: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6418: stepName = "helpers.CheckAssembly"
-6419: CheckAssembly(doc, 2, 1, 0)
+6406: stepName = "helpers.Dependency"
+6407: filename1 = Dependency("P01a")
+6408: stepName = "doc.Occurrences.AddByFilename"
+6409: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6410: stepName = "helpers.ClearInitialRelations"
+6411: ClearInitialRelations(occurrence2)
+6412: stepName = "occurrence2.PutTransform"
+6413: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6414: stepName = "doc.Relations3d.AddGround"
+6415: ground3 = doc.Relations3d.AddGround(occurrence2)
+6416: stepName = "helpers.Dependency"
+6417: filename4 = Dependency("P02a")
+6418: stepName = "doc.Occurrences.AddByFilename"
+6419: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6420: stepName = "helpers.ClearInitialRelations"
+6421: ClearInitialRelations(occurrence5)
+6422: stepName = "occurrence5.PutTransform"
+6423: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6424: stepName = "helpers.CheckAssembly"
+6425: CheckAssembly(doc, 2, 1, 0)
             Case "A08a"
-6421: stepName = "helpers.Dependency"
-6422: filename1 = Dependency("P01a")
-6423: stepName = "doc.Occurrences.AddByFilename"
-6424: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6425: stepName = "helpers.ClearInitialRelations"
-6426: ClearInitialRelations(occurrence2)
-6427: stepName = "occurrence2.PutTransform"
-6428: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6429: stepName = "doc.Relations3d.AddGround"
-6430: ground3 = doc.Relations3d.AddGround(occurrence2)
-6431: stepName = "helpers.Dependency"
-6432: filename4 = Dependency("P02a")
-6433: stepName = "doc.Occurrences.AddByFilename"
-6434: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6435: stepName = "helpers.ClearInitialRelations"
-6436: ClearInitialRelations(occurrence5)
-6437: stepName = "occurrence5.PutTransform"
-6438: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6439: stepName = "helpers.AssemblyState"
-6440: array127 = TypedArray("Occurrence", New Object() {occurrence5})
-6441: AssemblyState(doc, array127, "second", "master", True)
-6442: stepName = "helpers.CheckAssembly"
-6443: CheckAssembly(doc, 2, 1, 0)
+6427: stepName = "helpers.Dependency"
+6428: filename1 = Dependency("P01a")
+6429: stepName = "doc.Occurrences.AddByFilename"
+6430: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6431: stepName = "helpers.ClearInitialRelations"
+6432: ClearInitialRelations(occurrence2)
+6433: stepName = "occurrence2.PutTransform"
+6434: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6435: stepName = "doc.Relations3d.AddGround"
+6436: ground3 = doc.Relations3d.AddGround(occurrence2)
+6437: stepName = "helpers.Dependency"
+6438: filename4 = Dependency("P02a")
+6439: stepName = "doc.Occurrences.AddByFilename"
+6440: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6441: stepName = "helpers.ClearInitialRelations"
+6442: ClearInitialRelations(occurrence5)
+6443: stepName = "occurrence5.PutTransform"
+6444: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6445: stepName = "helpers.AssemblyState"
+6446: array127 = TypedArray("Occurrence", New Object() {occurrence5})
+6447: AssemblyState(doc, array127, "second", "master", True)
+6448: stepName = "helpers.CheckAssembly"
+6449: CheckAssembly(doc, 2, 1, 0)
             Case "A08b"
-6445: stepName = "helpers.Dependency"
-6446: filename1 = Dependency("P01a")
-6447: stepName = "doc.Occurrences.AddByFilename"
-6448: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6449: stepName = "helpers.ClearInitialRelations"
-6450: ClearInitialRelations(occurrence2)
-6451: stepName = "occurrence2.PutTransform"
-6452: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6453: stepName = "doc.Relations3d.AddGround"
-6454: ground3 = doc.Relations3d.AddGround(occurrence2)
-6455: stepName = "helpers.Dependency"
-6456: filename4 = Dependency("P02a")
-6457: stepName = "doc.Occurrences.AddByFilename"
-6458: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6459: stepName = "helpers.ClearInitialRelations"
-6460: ClearInitialRelations(occurrence5)
-6461: stepName = "occurrence5.PutTransform"
-6462: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6463: stepName = "helpers.AssemblyState"
-6464: array128 = TypedArray("Occurrence", New Object() {occurrence5})
-6465: AssemblyState(doc, array128, "second", "second", True)
-6466: stepName = "helpers.CheckAssembly"
-6467: CheckAssembly(doc, 1, 1, 0)
+6451: stepName = "helpers.Dependency"
+6452: filename1 = Dependency("P01a")
+6453: stepName = "doc.Occurrences.AddByFilename"
+6454: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6455: stepName = "helpers.ClearInitialRelations"
+6456: ClearInitialRelations(occurrence2)
+6457: stepName = "occurrence2.PutTransform"
+6458: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6459: stepName = "doc.Relations3d.AddGround"
+6460: ground3 = doc.Relations3d.AddGround(occurrence2)
+6461: stepName = "helpers.Dependency"
+6462: filename4 = Dependency("P02a")
+6463: stepName = "doc.Occurrences.AddByFilename"
+6464: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6465: stepName = "helpers.ClearInitialRelations"
+6466: ClearInitialRelations(occurrence5)
+6467: stepName = "occurrence5.PutTransform"
+6468: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6469: stepName = "helpers.AssemblyState"
+6470: array128 = TypedArray("Occurrence", New Object() {occurrence5})
+6471: AssemblyState(doc, array128, "second", "second", True)
+6472: stepName = "helpers.CheckAssembly"
+6473: CheckAssembly(doc, 1, 1, 0)
             Case "A09a"
-6469: stepName = "helpers.Dependency"
-6470: filename1 = Dependency("P01a")
-6471: stepName = "doc.Occurrences.AddByFilename"
-6472: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6473: stepName = "helpers.ClearInitialRelations"
-6474: ClearInitialRelations(occurrence2)
-6475: stepName = "occurrence2.PutTransform"
-6476: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6477: stepName = "doc.Relations3d.AddGround"
-6478: ground3 = doc.Relations3d.AddGround(occurrence2)
-6479: stepName = "helpers.Dependency"
-6480: filename4 = Dependency("P02a")
-6481: stepName = "doc.Occurrences.AddByFilename"
-6482: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6483: stepName = "helpers.ClearInitialRelations"
-6484: ClearInitialRelations(occurrence5)
-6485: stepName = "occurrence5.PutTransform"
-6486: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6487: stepName = "helpers.AssemblyState"
-6488: array129 = TypedArray("Occurrence", New Object() {occurrence5})
-6489: AssemblyState(doc, array129, "View1", "Default", False)
-6490: stepName = "helpers.CheckAssembly"
-6491: CheckAssembly(doc, 2, 1, 0)
+6475: stepName = "helpers.Dependency"
+6476: filename1 = Dependency("P01a")
+6477: stepName = "doc.Occurrences.AddByFilename"
+6478: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6479: stepName = "helpers.ClearInitialRelations"
+6480: ClearInitialRelations(occurrence2)
+6481: stepName = "occurrence2.PutTransform"
+6482: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6483: stepName = "doc.Relations3d.AddGround"
+6484: ground3 = doc.Relations3d.AddGround(occurrence2)
+6485: stepName = "helpers.Dependency"
+6486: filename4 = Dependency("P02a")
+6487: stepName = "doc.Occurrences.AddByFilename"
+6488: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6489: stepName = "helpers.ClearInitialRelations"
+6490: ClearInitialRelations(occurrence5)
+6491: stepName = "occurrence5.PutTransform"
+6492: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6493: stepName = "helpers.AssemblyState"
+6494: array129 = TypedArray("Occurrence", New Object() {occurrence5})
+6495: AssemblyState(doc, array129, "View1", "Default", False)
+6496: stepName = "helpers.CheckAssembly"
+6497: CheckAssembly(doc, 2, 1, 0)
             Case "A09b"
-6493: stepName = "helpers.Dependency"
-6494: filename1 = Dependency("P01a")
-6495: stepName = "doc.Occurrences.AddByFilename"
-6496: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6497: stepName = "helpers.ClearInitialRelations"
-6498: ClearInitialRelations(occurrence2)
-6499: stepName = "occurrence2.PutTransform"
-6500: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6501: stepName = "doc.Relations3d.AddGround"
-6502: ground3 = doc.Relations3d.AddGround(occurrence2)
-6503: stepName = "helpers.Dependency"
-6504: filename4 = Dependency("P02a")
-6505: stepName = "doc.Occurrences.AddByFilename"
-6506: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6507: stepName = "helpers.ClearInitialRelations"
-6508: ClearInitialRelations(occurrence5)
-6509: stepName = "occurrence5.PutTransform"
-6510: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6511: stepName = "helpers.AssemblyState"
-6512: array130 = TypedArray("Occurrence", New Object() {occurrence5})
-6513: AssemblyState(doc, array130, "View1", "View1", False)
-6514: stepName = "helpers.CheckAssembly"
-6515: CheckAssembly(doc, 2, 1, 0)
+6499: stepName = "helpers.Dependency"
+6500: filename1 = Dependency("P01a")
+6501: stepName = "doc.Occurrences.AddByFilename"
+6502: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6503: stepName = "helpers.ClearInitialRelations"
+6504: ClearInitialRelations(occurrence2)
+6505: stepName = "occurrence2.PutTransform"
+6506: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6507: stepName = "doc.Relations3d.AddGround"
+6508: ground3 = doc.Relations3d.AddGround(occurrence2)
+6509: stepName = "helpers.Dependency"
+6510: filename4 = Dependency("P02a")
+6511: stepName = "doc.Occurrences.AddByFilename"
+6512: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6513: stepName = "helpers.ClearInitialRelations"
+6514: ClearInitialRelations(occurrence5)
+6515: stepName = "occurrence5.PutTransform"
+6516: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6517: stepName = "helpers.AssemblyState"
+6518: array130 = TypedArray("Occurrence", New Object() {occurrence5})
+6519: AssemblyState(doc, array130, "View1", "View1", False)
+6520: stepName = "helpers.CheckAssembly"
+6521: CheckAssembly(doc, 2, 1, 0)
             Case "A10a"
-6517: stepName = "helpers.Dependency"
-6518: filename1 = Dependency("P01a")
-6519: stepName = "doc.Occurrences.AddByFilename"
-6520: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6521: stepName = "helpers.ClearInitialRelations"
-6522: ClearInitialRelations(occurrence2)
-6523: stepName = "occurrence2.PutTransform"
-6524: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6525: stepName = "doc.Relations3d.AddGround"
-6526: ground3 = doc.Relations3d.AddGround(occurrence2)
-6527: stepName = "helpers.Dependency"
-6528: filename4 = Dependency("P02a")
-6529: stepName = "doc.Occurrences.AddByFilename"
-6530: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6531: stepName = "helpers.ClearInitialRelations"
-6532: ClearInitialRelations(occurrence5)
-6533: stepName = "occurrence5.PutTransform"
-6534: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6535: stepName = "helpers.ApplyAppearance"
-6536: ApplyAppearance(doc, occurrence2, "blue", "occurrence")
-6537: stepName = "helpers.CheckAssembly"
-6538: CheckAssembly(doc, 2, 1, 0)
+6523: stepName = "helpers.Dependency"
+6524: filename1 = Dependency("P01a")
+6525: stepName = "doc.Occurrences.AddByFilename"
+6526: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6527: stepName = "helpers.ClearInitialRelations"
+6528: ClearInitialRelations(occurrence2)
+6529: stepName = "occurrence2.PutTransform"
+6530: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6531: stepName = "doc.Relations3d.AddGround"
+6532: ground3 = doc.Relations3d.AddGround(occurrence2)
+6533: stepName = "helpers.Dependency"
+6534: filename4 = Dependency("P02a")
+6535: stepName = "doc.Occurrences.AddByFilename"
+6536: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6537: stepName = "helpers.ClearInitialRelations"
+6538: ClearInitialRelations(occurrence5)
+6539: stepName = "occurrence5.PutTransform"
+6540: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6541: stepName = "helpers.ApplyAppearance"
+6542: ApplyAppearance(doc, occurrence2, "blue", "occurrence")
+6543: stepName = "helpers.CheckAssembly"
+6544: CheckAssembly(doc, 2, 1, 0)
             Case "A10b"
-6540: stepName = "helpers.Dependency"
-6541: filename1 = Dependency("P01a")
-6542: stepName = "doc.Occurrences.AddByFilename"
-6543: occurrence2 = doc.Occurrences.AddByFilename(filename1)
-6544: stepName = "helpers.ClearInitialRelations"
-6545: ClearInitialRelations(occurrence2)
-6546: stepName = "occurrence2.PutTransform"
-6547: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
-6548: stepName = "doc.Relations3d.AddGround"
-6549: ground3 = doc.Relations3d.AddGround(occurrence2)
-6550: stepName = "helpers.Dependency"
-6551: filename4 = Dependency("P02a")
-6552: stepName = "doc.Occurrences.AddByFilename"
-6553: occurrence5 = doc.Occurrences.AddByFilename(filename4)
-6554: stepName = "helpers.ClearInitialRelations"
-6555: ClearInitialRelations(occurrence5)
-6556: stepName = "occurrence5.PutTransform"
-6557: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
-6558: stepName = "helpers.ApplyAppearance"
-6559: ApplyAppearance(doc, occurrence2, "green", "occurrence")
-6560: stepName = "helpers.CheckAssembly"
-6561: CheckAssembly(doc, 2, 1, 0)
+6546: stepName = "helpers.Dependency"
+6547: filename1 = Dependency("P01a")
+6548: stepName = "doc.Occurrences.AddByFilename"
+6549: occurrence2 = doc.Occurrences.AddByFilename(filename1)
+6550: stepName = "helpers.ClearInitialRelations"
+6551: ClearInitialRelations(occurrence2)
+6552: stepName = "occurrence2.PutTransform"
+6553: occurrence2.PutTransform(0.0, 0.0, 0.0, 0, 0, 0)
+6554: stepName = "doc.Relations3d.AddGround"
+6555: ground3 = doc.Relations3d.AddGround(occurrence2)
+6556: stepName = "helpers.Dependency"
+6557: filename4 = Dependency("P02a")
+6558: stepName = "doc.Occurrences.AddByFilename"
+6559: occurrence5 = doc.Occurrences.AddByFilename(filename4)
+6560: stepName = "helpers.ClearInitialRelations"
+6561: ClearInitialRelations(occurrence5)
+6562: stepName = "occurrence5.PutTransform"
+6563: occurrence5.PutTransform(0.07, 0.0, 0.0, 0, 0, 0)
+6564: stepName = "helpers.ApplyAppearance"
+6565: ApplyAppearance(doc, occurrence2, "green", "occurrence")
+6566: stepName = "helpers.CheckAssembly"
+6567: CheckAssembly(doc, 2, 1, 0)
             Case "X01a"
-6563: stepName = "helpers.BasePlane"
-6564: plane1 = BasePlane(doc, "XY")
-6565: stepName = "doc.ProfileSets.Add"
-6566: ps2 = doc.ProfileSets.Add()
-6567: stepName = "ps2.Profiles.Add"
-6568: profile3 = ps2.Profiles.Add(plane1)
-6569: stepName = "profile3.Lines2d.AddBy2Points"
-6570: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
-6571: stepName = "profile3.Lines2d.AddBy2Points"
-6572: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1))
-6573: stepName = "profile3.Lines2d.AddBy2Points"
-6574: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1))
+6569: stepName = "helpers.BasePlane"
+6570: plane1 = BasePlane(doc, "XY")
+6571: stepName = "doc.ProfileSets.Add"
+6572: ps2 = doc.ProfileSets.Add()
+6573: stepName = "ps2.Profiles.Add"
+6574: profile3 = ps2.Profiles.Add(plane1)
 6575: stepName = "profile3.Lines2d.AddBy2Points"
-6576: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-6577: stepName = "profile3.Relations2d.AddKeypoint"
-6578: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-6579: stepName = "profile3.Relations2d.AddKeypoint"
-6580: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-6581: stepName = "profile3.Relations2d.AddKeypoint"
-6582: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6576: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
+6577: stepName = "profile3.Lines2d.AddBy2Points"
+6578: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1))
+6579: stepName = "profile3.Lines2d.AddBy2Points"
+6580: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1))
+6581: stepName = "profile3.Lines2d.AddBy2Points"
+6582: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 6583: stepName = "profile3.Relations2d.AddKeypoint"
-6584: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-6585: stepName = "profile3.Relations2d.AddFix"
-6586: profile3.Relations2d.AddFix(line4)
-6587: stepName = "profile3.Relations2d.AddFix"
-6588: profile3.Relations2d.AddFix(line6)
-6589: stepName = "profile3.Dimensions.Constraint"
-6590: profile3.Dimensions.Constraint = False
-6591: stepName = "profile3.Dimensions.AddLength"
-6592: dimension8 = profile3.Dimensions.AddLength(line4)
-6593: stepName = "profile3.Dimensions.AddLength"
-6594: dimension9 = profile3.Dimensions.AddLength(line5)
-6595: stepName = "profile3.Lines2d.AddBy2Points"
-6596: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1))
-6597: stepName = "profile3.Lines2d.AddBy2Points"
-6598: line11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1))
-6599: stepName = "profile3.Lines2d.AddBy2Points"
-6600: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1))
+6584: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+6585: stepName = "profile3.Relations2d.AddKeypoint"
+6586: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+6587: stepName = "profile3.Relations2d.AddKeypoint"
+6588: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6589: stepName = "profile3.Relations2d.AddKeypoint"
+6590: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+6591: stepName = "profile3.Relations2d.AddFix"
+6592: profile3.Relations2d.AddFix(line4)
+6593: stepName = "profile3.Relations2d.AddFix"
+6594: profile3.Relations2d.AddFix(line6)
+6595: stepName = "profile3.Dimensions.Constraint"
+6596: profile3.Dimensions.Constraint = False
+6597: stepName = "profile3.Dimensions.AddLength"
+6598: dimension8 = profile3.Dimensions.AddLength(line4)
+6599: stepName = "profile3.Dimensions.AddLength"
+6600: dimension9 = profile3.Dimensions.AddLength(line5)
 6601: stepName = "profile3.Lines2d.AddBy2Points"
-6602: line13 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
-6603: stepName = "profile3.Relations2d.AddKeypoint"
-6604: profile3.Relations2d.AddKeypoint(line10, 1, line11, 0)
-6605: stepName = "profile3.Relations2d.AddKeypoint"
-6606: profile3.Relations2d.AddKeypoint(line11, 1, line12, 0)
-6607: stepName = "profile3.Relations2d.AddKeypoint"
-6608: profile3.Relations2d.AddKeypoint(line12, 1, line13, 0)
+6602: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1))
+6603: stepName = "profile3.Lines2d.AddBy2Points"
+6604: line11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1))
+6605: stepName = "profile3.Lines2d.AddBy2Points"
+6606: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1))
+6607: stepName = "profile3.Lines2d.AddBy2Points"
+6608: line13 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
 6609: stepName = "profile3.Relations2d.AddKeypoint"
-6610: profile3.Relations2d.AddKeypoint(line13, 1, line10, 0)
-6611: stepName = "profile3.Relations2d.AddFix"
-6612: profile3.Relations2d.AddFix(line10)
-6613: stepName = "profile3.Relations2d.AddFix"
-6614: profile3.Relations2d.AddFix(line12)
-6615: stepName = "profile3.Dimensions.Constraint"
-6616: profile3.Dimensions.Constraint = False
-6617: stepName = "profile3.Dimensions.AddLength"
-6618: dimension14 = profile3.Dimensions.AddLength(line10)
-6619: stepName = "profile3.Dimensions.AddLength"
-6620: dimension15 = profile3.Dimensions.AddLength(line11)
-6621: stepName = "profile3.End"
-6622: validation16 = profile3.[End](1)
-6623: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
-6624: stepName = "profile3.Visible"
-6625: profile3.Visible = False
-6626: stepName = "helpers.BodyVolume"
-6627: volume17 = BodyVolume(doc)
-6628: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-6629: array131 = TypedArray("Profile", New Object() {profile3})
-6630: model = doc.Models.AddFiniteExtrudedProtrusion(1, array131, PlaneSide(plane1, 2, 2), 0.005)
-6631: stepName = "helpers.CheckFeature"
-6632: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-6633: stepName = "model.ExtrudedProtrusions.Item"
-6634: feature18 = model.ExtrudedProtrusions.Item(1)
+6610: profile3.Relations2d.AddKeypoint(line10, 1, line11, 0)
+6611: stepName = "profile3.Relations2d.AddKeypoint"
+6612: profile3.Relations2d.AddKeypoint(line11, 1, line12, 0)
+6613: stepName = "profile3.Relations2d.AddKeypoint"
+6614: profile3.Relations2d.AddKeypoint(line12, 1, line13, 0)
+6615: stepName = "profile3.Relations2d.AddKeypoint"
+6616: profile3.Relations2d.AddKeypoint(line13, 1, line10, 0)
+6617: stepName = "profile3.Relations2d.AddFix"
+6618: profile3.Relations2d.AddFix(line10)
+6619: stepName = "profile3.Relations2d.AddFix"
+6620: profile3.Relations2d.AddFix(line12)
+6621: stepName = "profile3.Dimensions.Constraint"
+6622: profile3.Dimensions.Constraint = False
+6623: stepName = "profile3.Dimensions.AddLength"
+6624: dimension14 = profile3.Dimensions.AddLength(line10)
+6625: stepName = "profile3.Dimensions.AddLength"
+6626: dimension15 = profile3.Dimensions.AddLength(line11)
+6627: stepName = "profile3.End"
+6628: validation16 = profile3.[End](1)
+6629: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
+6630: stepName = "profile3.Visible"
+6631: profile3.Visible = False
+6632: stepName = "helpers.BodyVolume"
+6633: volume17 = BodyVolume(doc)
+6634: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+6635: array131 = TypedArray("Profile", New Object() {profile3})
+6636: model = doc.Models.AddFiniteExtrudedProtrusion(1, array131, PlaneSide(plane1, 2, 2), 0.005)
+6637: stepName = "helpers.CheckFeature"
+6638: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+6639: stepName = "model.ExtrudedProtrusions.Item"
+6640: feature18 = model.ExtrudedProtrusions.Item(1)
             Case "X01b"
-6636: stepName = "helpers.BasePlane"
-6637: plane1 = BasePlane(doc, "XY")
-6638: stepName = "doc.ProfileSets.Add"
-6639: ps2 = doc.ProfileSets.Add()
-6640: stepName = "ps2.Profiles.Add"
-6641: profile3 = ps2.Profiles.Add(plane1)
-6642: stepName = "profile3.Lines2d.AddBy2Points"
-6643: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
-6644: stepName = "profile3.Lines2d.AddBy2Points"
-6645: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1))
-6646: stepName = "profile3.Lines2d.AddBy2Points"
-6647: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1))
+6642: stepName = "helpers.BasePlane"
+6643: plane1 = BasePlane(doc, "XY")
+6644: stepName = "doc.ProfileSets.Add"
+6645: ps2 = doc.ProfileSets.Add()
+6646: stepName = "ps2.Profiles.Add"
+6647: profile3 = ps2.Profiles.Add(plane1)
 6648: stepName = "profile3.Lines2d.AddBy2Points"
-6649: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
-6650: stepName = "profile3.Relations2d.AddKeypoint"
-6651: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-6652: stepName = "profile3.Relations2d.AddKeypoint"
-6653: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-6654: stepName = "profile3.Relations2d.AddKeypoint"
-6655: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6649: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
+6650: stepName = "profile3.Lines2d.AddBy2Points"
+6651: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1))
+6652: stepName = "profile3.Lines2d.AddBy2Points"
+6653: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.01, 0.0, 0), Coordinate(profile3, 0.02, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1))
+6654: stepName = "profile3.Lines2d.AddBy2Points"
+6655: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.01, 0.0, 0), Coordinate(profile3, 0.0, 0.01, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
 6656: stepName = "profile3.Relations2d.AddKeypoint"
-6657: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-6658: stepName = "profile3.Relations2d.AddFix"
-6659: profile3.Relations2d.AddFix(line4)
-6660: stepName = "profile3.Relations2d.AddFix"
-6661: profile3.Relations2d.AddFix(line6)
-6662: stepName = "profile3.Dimensions.Constraint"
-6663: profile3.Dimensions.Constraint = False
-6664: stepName = "profile3.Dimensions.AddLength"
-6665: dimension8 = profile3.Dimensions.AddLength(line4)
-6666: stepName = "profile3.Dimensions.AddLength"
-6667: dimension9 = profile3.Dimensions.AddLength(line5)
-6668: stepName = "profile3.Lines2d.AddBy2Points"
-6669: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1))
-6670: stepName = "profile3.Lines2d.AddBy2Points"
-6671: line11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1))
-6672: stepName = "profile3.Lines2d.AddBy2Points"
-6673: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1))
+6657: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+6658: stepName = "profile3.Relations2d.AddKeypoint"
+6659: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+6660: stepName = "profile3.Relations2d.AddKeypoint"
+6661: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6662: stepName = "profile3.Relations2d.AddKeypoint"
+6663: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+6664: stepName = "profile3.Relations2d.AddFix"
+6665: profile3.Relations2d.AddFix(line4)
+6666: stepName = "profile3.Relations2d.AddFix"
+6667: profile3.Relations2d.AddFix(line6)
+6668: stepName = "profile3.Dimensions.Constraint"
+6669: profile3.Dimensions.Constraint = False
+6670: stepName = "profile3.Dimensions.AddLength"
+6671: dimension8 = profile3.Dimensions.AddLength(line4)
+6672: stepName = "profile3.Dimensions.AddLength"
+6673: dimension9 = profile3.Dimensions.AddLength(line5)
 6674: stepName = "profile3.Lines2d.AddBy2Points"
-6675: line13 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
-6676: stepName = "profile3.Relations2d.AddKeypoint"
-6677: profile3.Relations2d.AddKeypoint(line10, 1, line11, 0)
-6678: stepName = "profile3.Relations2d.AddKeypoint"
-6679: profile3.Relations2d.AddKeypoint(line11, 1, line12, 0)
-6680: stepName = "profile3.Relations2d.AddKeypoint"
-6681: profile3.Relations2d.AddKeypoint(line12, 1, line13, 0)
+6675: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1))
+6676: stepName = "profile3.Lines2d.AddBy2Points"
+6677: line11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.0, 0.0, 0), Coordinate(profile3, 0.05, 0.0, 0.0, 1), Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1))
+6678: stepName = "profile3.Lines2d.AddBy2Points"
+6679: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.05, 0.01, 0.0, 0), Coordinate(profile3, 0.05, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1))
+6680: stepName = "profile3.Lines2d.AddBy2Points"
+6681: line13 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.01, 0.0, 0), Coordinate(profile3, 0.03, 0.01, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
 6682: stepName = "profile3.Relations2d.AddKeypoint"
-6683: profile3.Relations2d.AddKeypoint(line13, 1, line10, 0)
-6684: stepName = "profile3.Relations2d.AddFix"
-6685: profile3.Relations2d.AddFix(line10)
-6686: stepName = "profile3.Relations2d.AddFix"
-6687: profile3.Relations2d.AddFix(line12)
-6688: stepName = "profile3.Dimensions.Constraint"
-6689: profile3.Dimensions.Constraint = False
-6690: stepName = "profile3.Dimensions.AddLength"
-6691: dimension14 = profile3.Dimensions.AddLength(line10)
-6692: stepName = "profile3.Dimensions.AddLength"
-6693: dimension15 = profile3.Dimensions.AddLength(line11)
-6694: stepName = "profile3.End"
-6695: validation16 = profile3.[End](1)
-6696: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
-6697: stepName = "profile3.Visible"
-6698: profile3.Visible = False
-6699: stepName = "helpers.BodyVolume"
-6700: volume17 = BodyVolume(doc)
-6701: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-6702: array132 = TypedArray("Profile", New Object() {profile3})
-6703: model = doc.Models.AddFiniteExtrudedProtrusion(1, array132, PlaneSide(plane1, 2, 2), 0.005)
-6704: stepName = "helpers.CheckFeature"
-6705: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-6706: stepName = "model.ExtrudedProtrusions.Item"
-6707: feature18 = model.ExtrudedProtrusions.Item(1)
+6683: profile3.Relations2d.AddKeypoint(line10, 1, line11, 0)
+6684: stepName = "profile3.Relations2d.AddKeypoint"
+6685: profile3.Relations2d.AddKeypoint(line11, 1, line12, 0)
+6686: stepName = "profile3.Relations2d.AddKeypoint"
+6687: profile3.Relations2d.AddKeypoint(line12, 1, line13, 0)
+6688: stepName = "profile3.Relations2d.AddKeypoint"
+6689: profile3.Relations2d.AddKeypoint(line13, 1, line10, 0)
+6690: stepName = "profile3.Relations2d.AddFix"
+6691: profile3.Relations2d.AddFix(line10)
+6692: stepName = "profile3.Relations2d.AddFix"
+6693: profile3.Relations2d.AddFix(line12)
+6694: stepName = "profile3.Dimensions.Constraint"
+6695: profile3.Dimensions.Constraint = False
+6696: stepName = "profile3.Dimensions.AddLength"
+6697: dimension14 = profile3.Dimensions.AddLength(line10)
+6698: stepName = "profile3.Dimensions.AddLength"
+6699: dimension15 = profile3.Dimensions.AddLength(line11)
+6700: stepName = "profile3.End"
+6701: validation16 = profile3.[End](1)
+6702: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
+6703: stepName = "profile3.Visible"
+6704: profile3.Visible = False
+6705: stepName = "helpers.BodyVolume"
+6706: volume17 = BodyVolume(doc)
+6707: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+6708: array132 = TypedArray("Profile", New Object() {profile3})
+6709: model = doc.Models.AddFiniteExtrudedProtrusion(1, array132, PlaneSide(plane1, 2, 2), 0.005)
+6710: stepName = "helpers.CheckFeature"
+6711: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+6712: stepName = "model.ExtrudedProtrusions.Item"
+6713: feature18 = model.ExtrudedProtrusions.Item(1)
             Case "X02a"
-6709: stepName = "helpers.BasePlane"
-6710: plane1 = BasePlane(doc, "XY")
-6711: stepName = "doc.ProfileSets.Add"
-6712: ps2 = doc.ProfileSets.Add()
-6713: stepName = "ps2.Profiles.Add"
-6714: profile3 = ps2.Profiles.Add(plane1)
-6715: stepName = "profile3.Lines2d.AddBy2Points"
-6716: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.02, -0.015, 0.0, 0), Coordinate(profile3, -0.02, -0.015, 0.0, 1), Coordinate(profile3, 0.02, -0.015, 0.0, 0), Coordinate(profile3, 0.02, -0.015, 0.0, 1))
-6717: stepName = "profile3.Lines2d.AddBy2Points"
-6718: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, -0.015, 0.0, 0), Coordinate(profile3, 0.02, -0.015, 0.0, 1), Coordinate(profile3, 0.02, 0.015, 0.0, 0), Coordinate(profile3, 0.02, 0.015, 0.0, 1))
-6719: stepName = "profile3.Lines2d.AddBy2Points"
-6720: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.015, 0.0, 0), Coordinate(profile3, 0.02, 0.015, 0.0, 1), Coordinate(profile3, -0.02, 0.015, 0.0, 0), Coordinate(profile3, -0.02, 0.015, 0.0, 1))
+6715: stepName = "helpers.BasePlane"
+6716: plane1 = BasePlane(doc, "XY")
+6717: stepName = "doc.ProfileSets.Add"
+6718: ps2 = doc.ProfileSets.Add()
+6719: stepName = "ps2.Profiles.Add"
+6720: profile3 = ps2.Profiles.Add(plane1)
 6721: stepName = "profile3.Lines2d.AddBy2Points"
-6722: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.02, 0.015, 0.0, 0), Coordinate(profile3, -0.02, 0.015, 0.0, 1), Coordinate(profile3, -0.02, -0.015, 0.0, 0), Coordinate(profile3, -0.02, -0.015, 0.0, 1))
-6723: stepName = "profile3.Relations2d.AddKeypoint"
-6724: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-6725: stepName = "profile3.Relations2d.AddKeypoint"
-6726: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-6727: stepName = "profile3.Relations2d.AddKeypoint"
-6728: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6722: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.02, -0.015, 0.0, 0), Coordinate(profile3, -0.02, -0.015, 0.0, 1), Coordinate(profile3, 0.02, -0.015, 0.0, 0), Coordinate(profile3, 0.02, -0.015, 0.0, 1))
+6723: stepName = "profile3.Lines2d.AddBy2Points"
+6724: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, -0.015, 0.0, 0), Coordinate(profile3, 0.02, -0.015, 0.0, 1), Coordinate(profile3, 0.02, 0.015, 0.0, 0), Coordinate(profile3, 0.02, 0.015, 0.0, 1))
+6725: stepName = "profile3.Lines2d.AddBy2Points"
+6726: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.015, 0.0, 0), Coordinate(profile3, 0.02, 0.015, 0.0, 1), Coordinate(profile3, -0.02, 0.015, 0.0, 0), Coordinate(profile3, -0.02, 0.015, 0.0, 1))
+6727: stepName = "profile3.Lines2d.AddBy2Points"
+6728: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.02, 0.015, 0.0, 0), Coordinate(profile3, -0.02, 0.015, 0.0, 1), Coordinate(profile3, -0.02, -0.015, 0.0, 0), Coordinate(profile3, -0.02, -0.015, 0.0, 1))
 6729: stepName = "profile3.Relations2d.AddKeypoint"
-6730: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-6731: stepName = "profile3.Relations2d.AddFix"
-6732: profile3.Relations2d.AddFix(line4)
-6733: stepName = "profile3.Relations2d.AddFix"
-6734: profile3.Relations2d.AddFix(line6)
-6735: stepName = "profile3.Dimensions.Constraint"
-6736: profile3.Dimensions.Constraint = False
-6737: stepName = "profile3.Dimensions.AddLength"
-6738: dimension8 = profile3.Dimensions.AddLength(line4)
-6739: stepName = "profile3.Dimensions.AddLength"
-6740: dimension9 = profile3.Dimensions.AddLength(line5)
-6741: stepName = "profile3.Circles2d.AddByCenterRadius"
-6742: circle10 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.005)
-6743: stepName = "profile3.Relations2d.AddFix"
-6744: profile3.Relations2d.AddFix(circle10)
-6745: stepName = "profile3.Dimensions.Constraint"
-6746: profile3.Dimensions.Constraint = False
-6747: stepName = "profile3.Dimensions.AddCircularDiameter"
-6748: dimension11 = profile3.Dimensions.AddCircularDiameter(circle10)
-6749: stepName = "profile3.End"
-6750: validation12 = profile3.[End](1)
-6751: If CInt(validation12) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation12))
-6752: stepName = "profile3.Visible"
-6753: profile3.Visible = False
-6754: stepName = "helpers.BodyVolume"
-6755: volume13 = BodyVolume(doc)
-6756: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-6757: array133 = TypedArray("Profile", New Object() {profile3})
-6758: model = doc.Models.AddFiniteExtrudedProtrusion(1, array133, PlaneSide(plane1, 2, 2), 0.005)
-6759: stepName = "helpers.CheckFeature"
-6760: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-6761: stepName = "model.ExtrudedProtrusions.Item"
-6762: feature14 = model.ExtrudedProtrusions.Item(1)
+6730: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+6731: stepName = "profile3.Relations2d.AddKeypoint"
+6732: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+6733: stepName = "profile3.Relations2d.AddKeypoint"
+6734: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6735: stepName = "profile3.Relations2d.AddKeypoint"
+6736: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+6737: stepName = "profile3.Relations2d.AddFix"
+6738: profile3.Relations2d.AddFix(line4)
+6739: stepName = "profile3.Relations2d.AddFix"
+6740: profile3.Relations2d.AddFix(line6)
+6741: stepName = "profile3.Dimensions.Constraint"
+6742: profile3.Dimensions.Constraint = False
+6743: stepName = "profile3.Dimensions.AddLength"
+6744: dimension8 = profile3.Dimensions.AddLength(line4)
+6745: stepName = "profile3.Dimensions.AddLength"
+6746: dimension9 = profile3.Dimensions.AddLength(line5)
+6747: stepName = "profile3.Circles2d.AddByCenterRadius"
+6748: circle10 = profile3.Circles2d.AddByCenterRadius(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), 0.005)
+6749: stepName = "profile3.Relations2d.AddFix"
+6750: profile3.Relations2d.AddFix(circle10)
+6751: stepName = "profile3.Dimensions.Constraint"
+6752: profile3.Dimensions.Constraint = False
+6753: stepName = "profile3.Dimensions.AddCircularDiameter"
+6754: dimension11 = profile3.Dimensions.AddCircularDiameter(circle10)
+6755: stepName = "profile3.End"
+6756: validation12 = profile3.[End](1)
+6757: If CInt(validation12) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation12))
+6758: stepName = "profile3.Visible"
+6759: profile3.Visible = False
+6760: stepName = "helpers.BodyVolume"
+6761: volume13 = BodyVolume(doc)
+6762: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+6763: array133 = TypedArray("Profile", New Object() {profile3})
+6764: model = doc.Models.AddFiniteExtrudedProtrusion(1, array133, PlaneSide(plane1, 2, 2), 0.005)
+6765: stepName = "helpers.CheckFeature"
+6766: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+6767: stepName = "model.ExtrudedProtrusions.Item"
+6768: feature14 = model.ExtrudedProtrusions.Item(1)
             Case "X06a"
-6764: stepName = "helpers.BasePlane"
-6765: plane1 = BasePlane(doc, "XY")
-6766: stepName = "doc.ProfileSets.Add"
-6767: ps2 = doc.ProfileSets.Add()
-6768: stepName = "ps2.Profiles.Add"
-6769: profile3 = ps2.Profiles.Add(plane1)
-6770: stepName = "profile3.Lines2d.AddBy2Points"
-6771: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
-6772: stepName = "profile3.Dimensions.Constraint"
-6773: profile3.Dimensions.Constraint = False
-6774: stepName = "profile3.Dimensions.AddLength"
-6775: dimension5 = profile3.Dimensions.AddLength(line4)
-6776: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-6777: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+6770: stepName = "helpers.BasePlane"
+6771: plane1 = BasePlane(doc, "XY")
+6772: stepName = "doc.ProfileSets.Add"
+6773: ps2 = doc.ProfileSets.Add()
+6774: stepName = "ps2.Profiles.Add"
+6775: profile3 = ps2.Profiles.Add(plane1)
+6776: stepName = "profile3.Lines2d.AddBy2Points"
+6777: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
 6778: stepName = "profile3.Dimensions.Constraint"
 6779: profile3.Dimensions.Constraint = False
-6780: stepName = "profile3.Dimensions.AddCircularDiameter"
-6781: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
-6782: stepName = "profile3.Relations2d.AddKeypoint"
-6783: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
-6784: stepName = "profile3.Relations2d.AddFix"
-6785: profile3.Relations2d.AddFix(line4)
-6786: stepName = "profile3.End"
-6787: validation8 = profile3.[End](12)
-6788: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
-6789: stepName = "profile3.Visible"
-6790: profile3.Visible = False
-6791: stepName = "helpers.BodyVolume"
-6792: volume9 = BodyVolume(doc)
-6793: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-6794: array134 = TypedArray("Profile", New Object() {profile3})
-6795: model = doc.Models.AddFiniteExtrudedProtrusion(1, array134, PlaneSide(plane1, 2, 2), 0.005)
-6796: stepName = "helpers.CheckFeature"
-6797: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-6798: stepName = "model.ExtrudedProtrusions.Item"
-6799: feature10 = model.ExtrudedProtrusions.Item(1)
+6780: stepName = "profile3.Dimensions.AddLength"
+6781: dimension5 = profile3.Dimensions.AddLength(line4)
+6782: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+6783: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+6784: stepName = "profile3.Dimensions.Constraint"
+6785: profile3.Dimensions.Constraint = False
+6786: stepName = "profile3.Dimensions.AddCircularDiameter"
+6787: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
+6788: stepName = "profile3.Relations2d.AddKeypoint"
+6789: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
+6790: stepName = "profile3.Relations2d.AddFix"
+6791: profile3.Relations2d.AddFix(line4)
+6792: stepName = "profile3.End"
+6793: validation8 = profile3.[End](12)
+6794: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
+6795: stepName = "profile3.Visible"
+6796: profile3.Visible = False
+6797: stepName = "helpers.BodyVolume"
+6798: volume9 = BodyVolume(doc)
+6799: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+6800: array134 = TypedArray("Profile", New Object() {profile3})
+6801: model = doc.Models.AddFiniteExtrudedProtrusion(1, array134, PlaneSide(plane1, 2, 2), 0.005)
+6802: stepName = "helpers.CheckFeature"
+6803: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+6804: stepName = "model.ExtrudedProtrusions.Item"
+6805: feature10 = model.ExtrudedProtrusions.Item(1)
             Case "X06b"
-6801: stepName = "helpers.BasePlane"
-6802: plane1 = BasePlane(doc, "XY")
-6803: stepName = "doc.ProfileSets.Add"
-6804: ps2 = doc.ProfileSets.Add()
-6805: stepName = "ps2.Profiles.Add"
-6806: profile3 = ps2.Profiles.Add(plane1)
-6807: stepName = "profile3.Lines2d.AddBy2Points"
-6808: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
-6809: stepName = "profile3.Dimensions.Constraint"
-6810: profile3.Dimensions.Constraint = False
-6811: stepName = "profile3.Dimensions.AddLength"
-6812: dimension5 = profile3.Dimensions.AddLength(line4)
-6813: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-6814: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, -0.0, -0.0, 0.0, 0), Coordinate(profile3, -0.0, -0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+6807: stepName = "helpers.BasePlane"
+6808: plane1 = BasePlane(doc, "XY")
+6809: stepName = "doc.ProfileSets.Add"
+6810: ps2 = doc.ProfileSets.Add()
+6811: stepName = "ps2.Profiles.Add"
+6812: profile3 = ps2.Profiles.Add(plane1)
+6813: stepName = "profile3.Lines2d.AddBy2Points"
+6814: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
 6815: stepName = "profile3.Dimensions.Constraint"
 6816: profile3.Dimensions.Constraint = False
-6817: stepName = "profile3.Dimensions.AddCircularDiameter"
-6818: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
-6819: stepName = "profile3.Relations2d.AddKeypoint"
-6820: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
-6821: stepName = "profile3.Relations2d.AddFix"
-6822: profile3.Relations2d.AddFix(line4)
-6823: stepName = "profile3.End"
-6824: validation8 = profile3.[End](12)
-6825: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
-6826: stepName = "profile3.Visible"
-6827: profile3.Visible = False
-6828: stepName = "helpers.BodyVolume"
-6829: volume9 = BodyVolume(doc)
-6830: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-6831: array135 = TypedArray("Profile", New Object() {profile3})
-6832: model = doc.Models.AddFiniteExtrudedProtrusion(1, array135, PlaneSide(plane1, 2, 2), 0.005)
-6833: stepName = "helpers.CheckFeature"
-6834: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-6835: stepName = "model.ExtrudedProtrusions.Item"
-6836: feature10 = model.ExtrudedProtrusions.Item(1)
+6817: stepName = "profile3.Dimensions.AddLength"
+6818: dimension5 = profile3.Dimensions.AddLength(line4)
+6819: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+6820: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, -0.0, -0.0, 0.0, 0), Coordinate(profile3, -0.0, -0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+6821: stepName = "profile3.Dimensions.Constraint"
+6822: profile3.Dimensions.Constraint = False
+6823: stepName = "profile3.Dimensions.AddCircularDiameter"
+6824: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
+6825: stepName = "profile3.Relations2d.AddKeypoint"
+6826: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
+6827: stepName = "profile3.Relations2d.AddFix"
+6828: profile3.Relations2d.AddFix(line4)
+6829: stepName = "profile3.End"
+6830: validation8 = profile3.[End](12)
+6831: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
+6832: stepName = "profile3.Visible"
+6833: profile3.Visible = False
+6834: stepName = "helpers.BodyVolume"
+6835: volume9 = BodyVolume(doc)
+6836: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+6837: array135 = TypedArray("Profile", New Object() {profile3})
+6838: model = doc.Models.AddFiniteExtrudedProtrusion(1, array135, PlaneSide(plane1, 2, 2), 0.005)
+6839: stepName = "helpers.CheckFeature"
+6840: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+6841: stepName = "model.ExtrudedProtrusions.Item"
+6842: feature10 = model.ExtrudedProtrusions.Item(1)
             Case "X06c"
-6838: stepName = "helpers.BasePlane"
-6839: plane1 = BasePlane(doc, "XY")
-6840: stepName = "doc.ProfileSets.Add"
-6841: ps2 = doc.ProfileSets.Add()
-6842: stepName = "ps2.Profiles.Add"
-6843: profile3 = ps2.Profiles.Add(plane1)
-6844: stepName = "profile3.Lines2d.AddBy2Points"
-6845: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.005, 0.0, 0), Coordinate(profile3, -0.01, -0.005, 0.0, 1), Coordinate(profile3, 0.01, -0.005, 0.0, 0), Coordinate(profile3, 0.01, -0.005, 0.0, 1))
-6846: stepName = "profile3.Dimensions.Constraint"
-6847: profile3.Dimensions.Constraint = False
-6848: stepName = "profile3.Dimensions.AddLength"
-6849: dimension5 = profile3.Dimensions.AddLength(line4)
-6850: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-6851: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, -0.005, 0.0, 0), Coordinate(profile3, 0.01, -0.005, 0.0, 1), Coordinate(profile3, 0.01, 0.005, 0.0, 0), Coordinate(profile3, 0.01, 0.005, 0.0, 1))
+6844: stepName = "helpers.BasePlane"
+6845: plane1 = BasePlane(doc, "XY")
+6846: stepName = "doc.ProfileSets.Add"
+6847: ps2 = doc.ProfileSets.Add()
+6848: stepName = "ps2.Profiles.Add"
+6849: profile3 = ps2.Profiles.Add(plane1)
+6850: stepName = "profile3.Lines2d.AddBy2Points"
+6851: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.005, 0.0, 0), Coordinate(profile3, -0.01, -0.005, 0.0, 1), Coordinate(profile3, 0.01, -0.005, 0.0, 0), Coordinate(profile3, 0.01, -0.005, 0.0, 1))
 6852: stepName = "profile3.Dimensions.Constraint"
 6853: profile3.Dimensions.Constraint = False
-6854: stepName = "profile3.Dimensions.AddCircularDiameter"
-6855: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
-6856: stepName = "profile3.Lines2d.AddBy2Points"
-6857: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.005, 0.0, 0), Coordinate(profile3, 0.01, 0.005, 0.0, 1), Coordinate(profile3, -0.01, 0.005, 0.0, 0), Coordinate(profile3, -0.01, 0.005, 0.0, 1))
+6854: stepName = "profile3.Dimensions.AddLength"
+6855: dimension5 = profile3.Dimensions.AddLength(line4)
+6856: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+6857: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, -0.005, 0.0, 0), Coordinate(profile3, 0.01, -0.005, 0.0, 1), Coordinate(profile3, 0.01, 0.005, 0.0, 0), Coordinate(profile3, 0.01, 0.005, 0.0, 1))
 6858: stepName = "profile3.Dimensions.Constraint"
 6859: profile3.Dimensions.Constraint = False
-6860: stepName = "profile3.Dimensions.AddLength"
-6861: dimension9 = profile3.Dimensions.AddLength(line8)
-6862: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-6863: arc10 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.005, 0.0, 0), Coordinate(profile3, -0.01, 0.005, 0.0, 1), Coordinate(profile3, -0.01, -0.005, 0.0, 0), Coordinate(profile3, -0.01, -0.005, 0.0, 1))
+6860: stepName = "profile3.Dimensions.AddCircularDiameter"
+6861: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
+6862: stepName = "profile3.Lines2d.AddBy2Points"
+6863: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.005, 0.0, 0), Coordinate(profile3, 0.01, 0.005, 0.0, 1), Coordinate(profile3, -0.01, 0.005, 0.0, 0), Coordinate(profile3, -0.01, 0.005, 0.0, 1))
 6864: stepName = "profile3.Dimensions.Constraint"
 6865: profile3.Dimensions.Constraint = False
-6866: stepName = "profile3.Dimensions.AddCircularDiameter"
-6867: dimension11 = profile3.Dimensions.AddCircularDiameter(arc10)
-6868: stepName = "profile3.Relations2d.AddKeypoint"
-6869: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
-6870: stepName = "profile3.Relations2d.AddKeypoint"
-6871: profile3.Relations2d.AddKeypoint(arc6, 2, line8, 0)
-6872: stepName = "profile3.Relations2d.AddKeypoint"
-6873: profile3.Relations2d.AddKeypoint(line8, 1, arc10, 1)
-6874: stepName = "profile3.Relations2d.AddFix"
-6875: profile3.Relations2d.AddFix(line4)
-6876: stepName = "profile3.End"
-6877: validation12 = profile3.[End](12)
-6878: If CInt(validation12) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation12))
-6879: stepName = "profile3.Visible"
-6880: profile3.Visible = False
-6881: stepName = "helpers.BodyVolume"
-6882: volume13 = BodyVolume(doc)
-6883: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-6884: array136 = TypedArray("Profile", New Object() {profile3})
-6885: model = doc.Models.AddFiniteExtrudedProtrusion(1, array136, PlaneSide(plane1, 2, 2), 0.005)
-6886: stepName = "helpers.CheckFeature"
-6887: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-6888: stepName = "model.ExtrudedProtrusions.Item"
-6889: feature14 = model.ExtrudedProtrusions.Item(1)
+6866: stepName = "profile3.Dimensions.AddLength"
+6867: dimension9 = profile3.Dimensions.AddLength(line8)
+6868: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+6869: arc10 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.005, 0.0, 0), Coordinate(profile3, -0.01, 0.005, 0.0, 1), Coordinate(profile3, -0.01, -0.005, 0.0, 0), Coordinate(profile3, -0.01, -0.005, 0.0, 1))
+6870: stepName = "profile3.Dimensions.Constraint"
+6871: profile3.Dimensions.Constraint = False
+6872: stepName = "profile3.Dimensions.AddCircularDiameter"
+6873: dimension11 = profile3.Dimensions.AddCircularDiameter(arc10)
+6874: stepName = "profile3.Relations2d.AddKeypoint"
+6875: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
+6876: stepName = "profile3.Relations2d.AddKeypoint"
+6877: profile3.Relations2d.AddKeypoint(arc6, 2, line8, 0)
+6878: stepName = "profile3.Relations2d.AddKeypoint"
+6879: profile3.Relations2d.AddKeypoint(line8, 1, arc10, 1)
+6880: stepName = "profile3.Relations2d.AddFix"
+6881: profile3.Relations2d.AddFix(line4)
+6882: stepName = "profile3.End"
+6883: validation12 = profile3.[End](12)
+6884: If CInt(validation12) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation12))
+6885: stepName = "profile3.Visible"
+6886: profile3.Visible = False
+6887: stepName = "helpers.BodyVolume"
+6888: volume13 = BodyVolume(doc)
+6889: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+6890: array136 = TypedArray("Profile", New Object() {profile3})
+6891: model = doc.Models.AddFiniteExtrudedProtrusion(1, array136, PlaneSide(plane1, 2, 2), 0.005)
+6892: stepName = "helpers.CheckFeature"
+6893: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+6894: stepName = "model.ExtrudedProtrusions.Item"
+6895: feature14 = model.ExtrudedProtrusions.Item(1)
             Case "X07a"
-6891: stepName = "helpers.BasePlane"
-6892: plane1 = BasePlane(doc, "XY")
-6893: stepName = "doc.ProfileSets.Add"
-6894: ps2 = doc.ProfileSets.Add()
-6895: stepName = "ps2.Profiles.Add"
-6896: profile3 = ps2.Profiles.Add(plane1)
-6897: stepName = "profile3.Lines2d.AddBy2Points"
-6898: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-6899: stepName = "profile3.Lines2d.AddBy2Points"
-6900: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-6901: stepName = "profile3.Lines2d.AddBy2Points"
-6902: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+6897: stepName = "helpers.BasePlane"
+6898: plane1 = BasePlane(doc, "XY")
+6899: stepName = "doc.ProfileSets.Add"
+6900: ps2 = doc.ProfileSets.Add()
+6901: stepName = "ps2.Profiles.Add"
+6902: profile3 = ps2.Profiles.Add(plane1)
 6903: stepName = "profile3.Lines2d.AddBy2Points"
-6904: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-6905: stepName = "profile3.Relations2d.AddKeypoint"
-6906: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-6907: stepName = "profile3.Relations2d.AddKeypoint"
-6908: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-6909: stepName = "profile3.Relations2d.AddKeypoint"
-6910: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6904: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+6905: stepName = "profile3.Lines2d.AddBy2Points"
+6906: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+6907: stepName = "profile3.Lines2d.AddBy2Points"
+6908: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+6909: stepName = "profile3.Lines2d.AddBy2Points"
+6910: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 6911: stepName = "profile3.Relations2d.AddKeypoint"
-6912: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-6913: stepName = "profile3.Relations2d.AddFix"
-6914: profile3.Relations2d.AddFix(line4)
-6915: stepName = "profile3.Relations2d.AddFix"
-6916: profile3.Relations2d.AddFix(line6)
-6917: stepName = "profile3.Dimensions.Constraint"
-6918: profile3.Dimensions.Constraint = False
-6919: stepName = "profile3.Dimensions.AddLength"
-6920: dimension8 = profile3.Dimensions.AddLength(line4)
-6921: stepName = "profile3.Dimensions.AddLength"
-6922: dimension9 = profile3.Dimensions.AddLength(line5)
-6923: stepName = "profile3.Lines2d.AddBy2Points"
-6924: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-6925: stepName = "line10.Construction"
-6926: line10.Construction = True
-6927: stepName = "profile3.Relations2d.AddFix"
-6928: profile3.Relations2d.AddFix(line10)
+6912: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+6913: stepName = "profile3.Relations2d.AddKeypoint"
+6914: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+6915: stepName = "profile3.Relations2d.AddKeypoint"
+6916: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+6917: stepName = "profile3.Relations2d.AddKeypoint"
+6918: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+6919: stepName = "profile3.Relations2d.AddFix"
+6920: profile3.Relations2d.AddFix(line4)
+6921: stepName = "profile3.Relations2d.AddFix"
+6922: profile3.Relations2d.AddFix(line6)
+6923: stepName = "profile3.Dimensions.Constraint"
+6924: profile3.Dimensions.Constraint = False
+6925: stepName = "profile3.Dimensions.AddLength"
+6926: dimension8 = profile3.Dimensions.AddLength(line4)
+6927: stepName = "profile3.Dimensions.AddLength"
+6928: dimension9 = profile3.Dimensions.AddLength(line5)
 6929: stepName = "profile3.Lines2d.AddBy2Points"
-6930: line11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-6931: stepName = "line11.Construction"
-6932: line11.Construction = True
+6930: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+6931: stepName = "line10.Construction"
+6932: line10.Construction = True
 6933: stepName = "profile3.Relations2d.AddFix"
-6934: profile3.Relations2d.AddFix(line11)
-6935: stepName = "profile3.End"
-6936: validation12 = profile3.[End](1)
-6937: If CInt(validation12) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation12))
-6938: stepName = "profile3.Visible"
-6939: profile3.Visible = False
-6940: stepName = "helpers.BodyVolume"
-6941: volume13 = BodyVolume(doc)
-6942: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-6943: array137 = TypedArray("Profile", New Object() {profile3})
-6944: model = doc.Models.AddFiniteExtrudedProtrusion(1, array137, PlaneSide(plane1, 2, 2), 0.01)
-6945: stepName = "helpers.CheckFeature"
-6946: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-6947: stepName = "model.ExtrudedProtrusions.Item"
-6948: feature14 = model.ExtrudedProtrusions.Item(1)
+6934: profile3.Relations2d.AddFix(line10)
+6935: stepName = "profile3.Lines2d.AddBy2Points"
+6936: line11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+6937: stepName = "line11.Construction"
+6938: line11.Construction = True
+6939: stepName = "profile3.Relations2d.AddFix"
+6940: profile3.Relations2d.AddFix(line11)
+6941: stepName = "profile3.End"
+6942: validation12 = profile3.[End](1)
+6943: If CInt(validation12) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation12))
+6944: stepName = "profile3.Visible"
+6945: profile3.Visible = False
+6946: stepName = "helpers.BodyVolume"
+6947: volume13 = BodyVolume(doc)
+6948: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+6949: array137 = TypedArray("Profile", New Object() {profile3})
+6950: model = doc.Models.AddFiniteExtrudedProtrusion(1, array137, PlaneSide(plane1, 2, 2), 0.01)
+6951: stepName = "helpers.CheckFeature"
+6952: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+6953: stepName = "model.ExtrudedProtrusions.Item"
+6954: feature14 = model.ExtrudedProtrusions.Item(1)
             Case "X08a"
-6950: stepName = "helpers.BasePlane"
-6951: plane1 = BasePlane(doc, "XY")
-6952: stepName = "doc.ProfileSets.Add"
-6953: ps2 = doc.ProfileSets.Add()
-6954: stepName = "ps2.Profiles.Add"
-6955: profile3 = ps2.Profiles.Add(plane1)
-6956: stepName = "profile3.Lines2d.AddBy2Points"
-6957: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-6958: stepName = "profile3.Dimensions.Constraint"
-6959: profile3.Dimensions.Constraint = False
-6960: stepName = "profile3.Dimensions.AddLength"
-6961: dimension5 = profile3.Dimensions.AddLength(line4)
+6956: stepName = "helpers.BasePlane"
+6957: plane1 = BasePlane(doc, "XY")
+6958: stepName = "doc.ProfileSets.Add"
+6959: ps2 = doc.ProfileSets.Add()
+6960: stepName = "ps2.Profiles.Add"
+6961: profile3 = ps2.Profiles.Add(plane1)
 6962: stepName = "profile3.Lines2d.AddBy2Points"
-6963: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.012, 0.0, 0), Coordinate(profile3, 0.01, 0.012, 0.0, 1))
+6963: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
 6964: stepName = "profile3.Dimensions.Constraint"
 6965: profile3.Dimensions.Constraint = False
 6966: stepName = "profile3.Dimensions.AddLength"
-6967: dimension7 = profile3.Dimensions.AddLength(line6)
-6968: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-6969: arc8 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.007, 0.012, 0.0, 0), Coordinate(profile3, 0.007, 0.012, 0.0, 1), Coordinate(profile3, 0.01, 0.012, 0.0, 0), Coordinate(profile3, 0.01, 0.012, 0.0, 1), Coordinate(profile3, 0.007, 0.015, 0.0, 0), Coordinate(profile3, 0.007, 0.015, 0.0, 1))
+6967: dimension5 = profile3.Dimensions.AddLength(line4)
+6968: stepName = "profile3.Lines2d.AddBy2Points"
+6969: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.012, 0.0, 0), Coordinate(profile3, 0.01, 0.012, 0.0, 1))
 6970: stepName = "profile3.Dimensions.Constraint"
 6971: profile3.Dimensions.Constraint = False
-6972: stepName = "profile3.Dimensions.AddCircularDiameter"
-6973: dimension9 = profile3.Dimensions.AddCircularDiameter(arc8)
-6974: stepName = "profile3.Lines2d.AddBy2Points"
-6975: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.007, 0.015, 0.0, 0), Coordinate(profile3, 0.007, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+6972: stepName = "profile3.Dimensions.AddLength"
+6973: dimension7 = profile3.Dimensions.AddLength(line6)
+6974: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+6975: arc8 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.007, 0.012, 0.0, 0), Coordinate(profile3, 0.007, 0.012, 0.0, 1), Coordinate(profile3, 0.01, 0.012, 0.0, 0), Coordinate(profile3, 0.01, 0.012, 0.0, 1), Coordinate(profile3, 0.007, 0.015, 0.0, 0), Coordinate(profile3, 0.007, 0.015, 0.0, 1))
 6976: stepName = "profile3.Dimensions.Constraint"
 6977: profile3.Dimensions.Constraint = False
-6978: stepName = "profile3.Dimensions.AddLength"
-6979: dimension11 = profile3.Dimensions.AddLength(line10)
+6978: stepName = "profile3.Dimensions.AddCircularDiameter"
+6979: dimension9 = profile3.Dimensions.AddCircularDiameter(arc8)
 6980: stepName = "profile3.Lines2d.AddBy2Points"
-6981: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+6981: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.007, 0.015, 0.0, 0), Coordinate(profile3, 0.007, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 6982: stepName = "profile3.Dimensions.Constraint"
 6983: profile3.Dimensions.Constraint = False
 6984: stepName = "profile3.Dimensions.AddLength"
-6985: dimension13 = profile3.Dimensions.AddLength(line12)
-6986: stepName = "profile3.Relations2d.AddKeypoint"
-6987: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
-6988: stepName = "profile3.Relations2d.AddKeypoint"
-6989: profile3.Relations2d.AddKeypoint(line6, 1, arc8, 1)
-6990: stepName = "profile3.Relations2d.AddKeypoint"
-6991: profile3.Relations2d.AddKeypoint(arc8, 2, line10, 0)
+6985: dimension11 = profile3.Dimensions.AddLength(line10)
+6986: stepName = "profile3.Lines2d.AddBy2Points"
+6987: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+6988: stepName = "profile3.Dimensions.Constraint"
+6989: profile3.Dimensions.Constraint = False
+6990: stepName = "profile3.Dimensions.AddLength"
+6991: dimension13 = profile3.Dimensions.AddLength(line12)
 6992: stepName = "profile3.Relations2d.AddKeypoint"
-6993: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
-6994: stepName = "profile3.Relations2d.AddFix"
-6995: profile3.Relations2d.AddFix(line4)
-6996: stepName = "profile3.End"
-6997: validation14 = profile3.[End](12)
-6998: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-6999: stepName = "profile3.Visible"
-7000: profile3.Visible = False
-7001: stepName = "helpers.BodyVolume"
-7002: volume15 = BodyVolume(doc)
-7003: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7004: array138 = TypedArray("Profile", New Object() {profile3})
-7005: model = doc.Models.AddFiniteExtrudedProtrusion(1, array138, PlaneSide(plane1, 2, 2), 0.01)
-7006: stepName = "helpers.CheckFeature"
-7007: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7008: stepName = "model.ExtrudedProtrusions.Item"
-7009: feature16 = model.ExtrudedProtrusions.Item(1)
+6993: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
+6994: stepName = "profile3.Relations2d.AddKeypoint"
+6995: profile3.Relations2d.AddKeypoint(line6, 1, arc8, 1)
+6996: stepName = "profile3.Relations2d.AddKeypoint"
+6997: profile3.Relations2d.AddKeypoint(arc8, 2, line10, 0)
+6998: stepName = "profile3.Relations2d.AddKeypoint"
+6999: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
+7000: stepName = "profile3.Relations2d.AddFix"
+7001: profile3.Relations2d.AddFix(line4)
+7002: stepName = "profile3.End"
+7003: validation14 = profile3.[End](12)
+7004: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+7005: stepName = "profile3.Visible"
+7006: profile3.Visible = False
+7007: stepName = "helpers.BodyVolume"
+7008: volume15 = BodyVolume(doc)
+7009: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7010: array138 = TypedArray("Profile", New Object() {profile3})
+7011: model = doc.Models.AddFiniteExtrudedProtrusion(1, array138, PlaneSide(plane1, 2, 2), 0.01)
+7012: stepName = "helpers.CheckFeature"
+7013: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7014: stepName = "model.ExtrudedProtrusions.Item"
+7015: feature16 = model.ExtrudedProtrusions.Item(1)
             Case "X08b"
-7011: stepName = "helpers.BasePlane"
-7012: plane1 = BasePlane(doc, "XY")
-7013: stepName = "doc.ProfileSets.Add"
-7014: ps2 = doc.ProfileSets.Add()
-7015: stepName = "ps2.Profiles.Add"
-7016: profile3 = ps2.Profiles.Add(plane1)
-7017: stepName = "profile3.Lines2d.AddBy2Points"
-7018: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-7019: stepName = "profile3.Dimensions.Constraint"
-7020: profile3.Dimensions.Constraint = False
-7021: stepName = "profile3.Dimensions.AddLength"
-7022: dimension5 = profile3.Dimensions.AddLength(line4)
+7017: stepName = "helpers.BasePlane"
+7018: plane1 = BasePlane(doc, "XY")
+7019: stepName = "doc.ProfileSets.Add"
+7020: ps2 = doc.ProfileSets.Add()
+7021: stepName = "ps2.Profiles.Add"
+7022: profile3 = ps2.Profiles.Add(plane1)
 7023: stepName = "profile3.Lines2d.AddBy2Points"
-7024: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1))
+7024: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
 7025: stepName = "profile3.Dimensions.Constraint"
 7026: profile3.Dimensions.Constraint = False
 7027: stepName = "profile3.Dimensions.AddLength"
-7028: dimension7 = profile3.Dimensions.AddLength(line6)
-7029: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-7030: arc8 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.005, 0.01, 0.0, 0), Coordinate(profile3, 0.005, 0.01, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1), Coordinate(profile3, 0.005, 0.015, 0.0, 0), Coordinate(profile3, 0.005, 0.015, 0.0, 1))
+7028: dimension5 = profile3.Dimensions.AddLength(line4)
+7029: stepName = "profile3.Lines2d.AddBy2Points"
+7030: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1))
 7031: stepName = "profile3.Dimensions.Constraint"
 7032: profile3.Dimensions.Constraint = False
-7033: stepName = "profile3.Dimensions.AddCircularDiameter"
-7034: dimension9 = profile3.Dimensions.AddCircularDiameter(arc8)
-7035: stepName = "profile3.Lines2d.AddBy2Points"
-7036: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.015, 0.0, 0), Coordinate(profile3, 0.005, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7033: stepName = "profile3.Dimensions.AddLength"
+7034: dimension7 = profile3.Dimensions.AddLength(line6)
+7035: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+7036: arc8 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.005, 0.01, 0.0, 0), Coordinate(profile3, 0.005, 0.01, 0.0, 1), Coordinate(profile3, 0.01, 0.01, 0.0, 0), Coordinate(profile3, 0.01, 0.01, 0.0, 1), Coordinate(profile3, 0.005, 0.015, 0.0, 0), Coordinate(profile3, 0.005, 0.015, 0.0, 1))
 7037: stepName = "profile3.Dimensions.Constraint"
 7038: profile3.Dimensions.Constraint = False
-7039: stepName = "profile3.Dimensions.AddLength"
-7040: dimension11 = profile3.Dimensions.AddLength(line10)
+7039: stepName = "profile3.Dimensions.AddCircularDiameter"
+7040: dimension9 = profile3.Dimensions.AddCircularDiameter(arc8)
 7041: stepName = "profile3.Lines2d.AddBy2Points"
-7042: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+7042: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.015, 0.0, 0), Coordinate(profile3, 0.005, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
 7043: stepName = "profile3.Dimensions.Constraint"
 7044: profile3.Dimensions.Constraint = False
 7045: stepName = "profile3.Dimensions.AddLength"
-7046: dimension13 = profile3.Dimensions.AddLength(line12)
-7047: stepName = "profile3.Relations2d.AddKeypoint"
-7048: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
-7049: stepName = "profile3.Relations2d.AddKeypoint"
-7050: profile3.Relations2d.AddKeypoint(line6, 1, arc8, 1)
-7051: stepName = "profile3.Relations2d.AddKeypoint"
-7052: profile3.Relations2d.AddKeypoint(arc8, 2, line10, 0)
+7046: dimension11 = profile3.Dimensions.AddLength(line10)
+7047: stepName = "profile3.Lines2d.AddBy2Points"
+7048: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
+7049: stepName = "profile3.Dimensions.Constraint"
+7050: profile3.Dimensions.Constraint = False
+7051: stepName = "profile3.Dimensions.AddLength"
+7052: dimension13 = profile3.Dimensions.AddLength(line12)
 7053: stepName = "profile3.Relations2d.AddKeypoint"
-7054: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
-7055: stepName = "profile3.Relations2d.AddFix"
-7056: profile3.Relations2d.AddFix(line4)
-7057: stepName = "profile3.End"
-7058: validation14 = profile3.[End](12)
-7059: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-7060: stepName = "profile3.Visible"
-7061: profile3.Visible = False
-7062: stepName = "helpers.BodyVolume"
-7063: volume15 = BodyVolume(doc)
-7064: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7065: array139 = TypedArray("Profile", New Object() {profile3})
-7066: model = doc.Models.AddFiniteExtrudedProtrusion(1, array139, PlaneSide(plane1, 2, 2), 0.01)
-7067: stepName = "helpers.CheckFeature"
-7068: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7069: stepName = "model.ExtrudedProtrusions.Item"
-7070: feature16 = model.ExtrudedProtrusions.Item(1)
+7054: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
+7055: stepName = "profile3.Relations2d.AddKeypoint"
+7056: profile3.Relations2d.AddKeypoint(line6, 1, arc8, 1)
+7057: stepName = "profile3.Relations2d.AddKeypoint"
+7058: profile3.Relations2d.AddKeypoint(arc8, 2, line10, 0)
+7059: stepName = "profile3.Relations2d.AddKeypoint"
+7060: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
+7061: stepName = "profile3.Relations2d.AddFix"
+7062: profile3.Relations2d.AddFix(line4)
+7063: stepName = "profile3.End"
+7064: validation14 = profile3.[End](12)
+7065: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+7066: stepName = "profile3.Visible"
+7067: profile3.Visible = False
+7068: stepName = "helpers.BodyVolume"
+7069: volume15 = BodyVolume(doc)
+7070: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7071: array139 = TypedArray("Profile", New Object() {profile3})
+7072: model = doc.Models.AddFiniteExtrudedProtrusion(1, array139, PlaneSide(plane1, 2, 2), 0.01)
+7073: stepName = "helpers.CheckFeature"
+7074: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7075: stepName = "model.ExtrudedProtrusions.Item"
+7076: feature16 = model.ExtrudedProtrusions.Item(1)
             Case "X11a"
-7072: stepName = "helpers.BasePlane"
-7073: plane1 = BasePlane(doc, "XY")
-7074: stepName = "doc.ProfileSets.Add"
-7075: ps2 = doc.ProfileSets.Add()
-7076: stepName = "ps2.Profiles.Add"
-7077: profile3 = ps2.Profiles.Add(plane1)
-7078: stepName = "profile3.Lines2d.AddBy2Points"
-7079: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
-7080: stepName = "profile3.Dimensions.Constraint"
-7081: profile3.Dimensions.Constraint = False
-7082: stepName = "profile3.Dimensions.AddLength"
-7083: dimension5 = profile3.Dimensions.AddLength(line4)
-7084: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-7085: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+7078: stepName = "helpers.BasePlane"
+7079: plane1 = BasePlane(doc, "XY")
+7080: stepName = "doc.ProfileSets.Add"
+7081: ps2 = doc.ProfileSets.Add()
+7082: stepName = "ps2.Profiles.Add"
+7083: profile3 = ps2.Profiles.Add(plane1)
+7084: stepName = "profile3.Lines2d.AddBy2Points"
+7085: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
 7086: stepName = "profile3.Dimensions.Constraint"
 7087: profile3.Dimensions.Constraint = False
-7088: stepName = "profile3.Dimensions.AddCircularDiameter"
-7089: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
-7090: stepName = "profile3.Relations2d.AddKeypoint"
-7091: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
-7092: stepName = "profile3.Relations2d.AddFix"
-7093: profile3.Relations2d.AddFix(line4)
-7094: stepName = "profile3.End"
-7095: validation8 = profile3.[End](12)
-7096: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
-7097: stepName = "profile3.Visible"
-7098: profile3.Visible = False
-7099: stepName = "helpers.BodyVolume"
-7100: volume9 = BodyVolume(doc)
-7101: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7102: array140 = TypedArray("Profile", New Object() {profile3})
-7103: model = doc.Models.AddFiniteExtrudedProtrusion(1, array140, PlaneSide(plane1, 2, 2), 0.03)
-7104: stepName = "helpers.CheckFeature"
-7105: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7106: stepName = "model.ExtrudedProtrusions.Item"
-7107: feature10 = model.ExtrudedProtrusions.Item(1)
-7108: stepName = "helpers.BasePlane"
-7109: plane11 = BasePlane(doc, "XZ")
-7110: stepName = "doc.RefPlanes.AddParallelByDistance"
-7111: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.03, PlaneSide(plane11, 1, 2))
-7112: stepName = "doc.ProfileSets.Add"
-7113: ps13 = doc.ProfileSets.Add()
-7114: stepName = "ps13.Profiles.Add"
-7115: profile14 = ps13.Profiles.Add(plane12)
-7116: stepName = "profile14.Lines2d.AddBy2Points"
-7117: line15 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1))
-7118: stepName = "profile14.Lines2d.AddBy2Points"
-7119: line16 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1))
-7120: stepName = "profile14.Lines2d.AddBy2Points"
-7121: line17 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1))
+7088: stepName = "profile3.Dimensions.AddLength"
+7089: dimension5 = profile3.Dimensions.AddLength(line4)
+7090: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+7091: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+7092: stepName = "profile3.Dimensions.Constraint"
+7093: profile3.Dimensions.Constraint = False
+7094: stepName = "profile3.Dimensions.AddCircularDiameter"
+7095: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
+7096: stepName = "profile3.Relations2d.AddKeypoint"
+7097: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
+7098: stepName = "profile3.Relations2d.AddFix"
+7099: profile3.Relations2d.AddFix(line4)
+7100: stepName = "profile3.End"
+7101: validation8 = profile3.[End](12)
+7102: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
+7103: stepName = "profile3.Visible"
+7104: profile3.Visible = False
+7105: stepName = "helpers.BodyVolume"
+7106: volume9 = BodyVolume(doc)
+7107: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7108: array140 = TypedArray("Profile", New Object() {profile3})
+7109: model = doc.Models.AddFiniteExtrudedProtrusion(1, array140, PlaneSide(plane1, 2, 2), 0.03)
+7110: stepName = "helpers.CheckFeature"
+7111: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7112: stepName = "model.ExtrudedProtrusions.Item"
+7113: feature10 = model.ExtrudedProtrusions.Item(1)
+7114: stepName = "helpers.BasePlane"
+7115: plane11 = BasePlane(doc, "XZ")
+7116: stepName = "doc.RefPlanes.AddParallelByDistance"
+7117: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.03, PlaneSide(plane11, 1, 2))
+7118: stepName = "doc.ProfileSets.Add"
+7119: ps13 = doc.ProfileSets.Add()
+7120: stepName = "ps13.Profiles.Add"
+7121: profile14 = ps13.Profiles.Add(plane12)
 7122: stepName = "profile14.Lines2d.AddBy2Points"
-7123: line18 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1))
-7124: stepName = "profile14.Relations2d.AddKeypoint"
-7125: profile14.Relations2d.AddKeypoint(line15, 1, line16, 0)
-7126: stepName = "profile14.Relations2d.AddKeypoint"
-7127: profile14.Relations2d.AddKeypoint(line16, 1, line17, 0)
-7128: stepName = "profile14.Relations2d.AddKeypoint"
-7129: profile14.Relations2d.AddKeypoint(line17, 1, line18, 0)
+7123: line15 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1))
+7124: stepName = "profile14.Lines2d.AddBy2Points"
+7125: line16 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1))
+7126: stepName = "profile14.Lines2d.AddBy2Points"
+7127: line17 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1))
+7128: stepName = "profile14.Lines2d.AddBy2Points"
+7129: line18 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1))
 7130: stepName = "profile14.Relations2d.AddKeypoint"
-7131: profile14.Relations2d.AddKeypoint(line18, 1, line15, 0)
-7132: stepName = "profile14.Relations2d.AddFix"
-7133: profile14.Relations2d.AddFix(line15)
-7134: stepName = "profile14.Relations2d.AddFix"
-7135: profile14.Relations2d.AddFix(line17)
-7136: stepName = "profile14.Dimensions.Constraint"
-7137: profile14.Dimensions.Constraint = False
-7138: stepName = "profile14.Dimensions.AddLength"
-7139: dimension19 = profile14.Dimensions.AddLength(line15)
-7140: stepName = "profile14.Dimensions.AddLength"
-7141: dimension20 = profile14.Dimensions.AddLength(line16)
-7142: stepName = "profile14.End"
-7143: validation21 = profile14.[End](12)
-7144: If CInt(validation21) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation21))
-7145: stepName = "profile14.Visible"
-7146: profile14.Visible = False
-7147: stepName = "helpers.FaceAt"
-7148: face23 = FaceAt(model, 0.0, 0.01, 0.015, 0, 1, 0)
-7149: stepName = "helpers.BodyVolume"
-7150: volume24 = BodyVolume(doc)
-7151: stepName = "model.ExtrudedProtrusions.AddFromTo"
-7152: feature22 = model.ExtrudedProtrusions.AddFromTo(profile14, 1, plane12, face23)
-7153: stepName = "helpers.CheckFeature"
-7154: CheckFeature(doc, feature22, volume24, "add", "model.ExtrudedProtrusions.AddFromTo", False)
+7131: profile14.Relations2d.AddKeypoint(line15, 1, line16, 0)
+7132: stepName = "profile14.Relations2d.AddKeypoint"
+7133: profile14.Relations2d.AddKeypoint(line16, 1, line17, 0)
+7134: stepName = "profile14.Relations2d.AddKeypoint"
+7135: profile14.Relations2d.AddKeypoint(line17, 1, line18, 0)
+7136: stepName = "profile14.Relations2d.AddKeypoint"
+7137: profile14.Relations2d.AddKeypoint(line18, 1, line15, 0)
+7138: stepName = "profile14.Relations2d.AddFix"
+7139: profile14.Relations2d.AddFix(line15)
+7140: stepName = "profile14.Relations2d.AddFix"
+7141: profile14.Relations2d.AddFix(line17)
+7142: stepName = "profile14.Dimensions.Constraint"
+7143: profile14.Dimensions.Constraint = False
+7144: stepName = "profile14.Dimensions.AddLength"
+7145: dimension19 = profile14.Dimensions.AddLength(line15)
+7146: stepName = "profile14.Dimensions.AddLength"
+7147: dimension20 = profile14.Dimensions.AddLength(line16)
+7148: stepName = "profile14.End"
+7149: validation21 = profile14.[End](12)
+7150: If CInt(validation21) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation21))
+7151: stepName = "profile14.Visible"
+7152: profile14.Visible = False
+7153: stepName = "helpers.FaceAt"
+7154: face23 = FaceAt(model, 0.0, 0.01, 0.015, 0, 1, 0)
+7155: stepName = "helpers.BodyVolume"
+7156: volume24 = BodyVolume(doc)
+7157: stepName = "model.ExtrudedProtrusions.AddFromTo"
+7158: feature22 = model.ExtrudedProtrusions.AddFromTo(profile14, 1, plane12, face23)
+7159: stepName = "helpers.CheckFeature"
+7160: CheckFeature(doc, feature22, volume24, "add", "model.ExtrudedProtrusions.AddFromTo", False)
             Case "X11b"
-7156: stepName = "helpers.BasePlane"
-7157: plane1 = BasePlane(doc, "XY")
-7158: stepName = "doc.ProfileSets.Add"
-7159: ps2 = doc.ProfileSets.Add()
-7160: stepName = "ps2.Profiles.Add"
-7161: profile3 = ps2.Profiles.Add(plane1)
-7162: stepName = "profile3.Lines2d.AddBy2Points"
-7163: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
-7164: stepName = "profile3.Dimensions.Constraint"
-7165: profile3.Dimensions.Constraint = False
-7166: stepName = "profile3.Dimensions.AddLength"
-7167: dimension5 = profile3.Dimensions.AddLength(line4)
-7168: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
-7169: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+7162: stepName = "helpers.BasePlane"
+7163: plane1 = BasePlane(doc, "XY")
+7164: stepName = "doc.ProfileSets.Add"
+7165: ps2 = doc.ProfileSets.Add()
+7166: stepName = "ps2.Profiles.Add"
+7167: profile3 = ps2.Profiles.Add(plane1)
+7168: stepName = "profile3.Lines2d.AddBy2Points"
+7169: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1))
 7170: stepName = "profile3.Dimensions.Constraint"
 7171: profile3.Dimensions.Constraint = False
-7172: stepName = "profile3.Dimensions.AddCircularDiameter"
-7173: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
-7174: stepName = "profile3.Relations2d.AddKeypoint"
-7175: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
-7176: stepName = "profile3.Relations2d.AddFix"
-7177: profile3.Relations2d.AddFix(line4)
-7178: stepName = "profile3.End"
-7179: validation8 = profile3.[End](12)
-7180: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
-7181: stepName = "profile3.Visible"
-7182: profile3.Visible = False
-7183: stepName = "helpers.BodyVolume"
-7184: volume9 = BodyVolume(doc)
-7185: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7186: array141 = TypedArray("Profile", New Object() {profile3})
-7187: model = doc.Models.AddFiniteExtrudedProtrusion(1, array141, PlaneSide(plane1, 2, 2), 0.03)
-7188: stepName = "helpers.CheckFeature"
-7189: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7190: stepName = "model.ExtrudedProtrusions.Item"
-7191: feature10 = model.ExtrudedProtrusions.Item(1)
-7192: stepName = "helpers.BasePlane"
-7193: plane11 = BasePlane(doc, "XZ")
-7194: stepName = "doc.RefPlanes.AddParallelByDistance"
-7195: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.03, PlaneSide(plane11, 1, 2))
-7196: stepName = "doc.ProfileSets.Add"
-7197: ps13 = doc.ProfileSets.Add()
-7198: stepName = "ps13.Profiles.Add"
-7199: profile14 = ps13.Profiles.Add(plane12)
-7200: stepName = "profile14.Lines2d.AddBy2Points"
-7201: line15 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1))
-7202: stepName = "profile14.Lines2d.AddBy2Points"
-7203: line16 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1))
-7204: stepName = "profile14.Lines2d.AddBy2Points"
-7205: line17 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1))
+7172: stepName = "profile3.Dimensions.AddLength"
+7173: dimension5 = profile3.Dimensions.AddLength(line4)
+7174: stepName = "profile3.Arcs2d.AddByCenterStartEnd"
+7175: arc6 = profile3.Arcs2d.AddByCenterStartEnd(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.01, 0.0, 0.0, 0), Coordinate(profile3, 0.01, 0.0, 0.0, 1), Coordinate(profile3, -0.01, 0.0, 0.0, 0), Coordinate(profile3, -0.01, 0.0, 0.0, 1))
+7176: stepName = "profile3.Dimensions.Constraint"
+7177: profile3.Dimensions.Constraint = False
+7178: stepName = "profile3.Dimensions.AddCircularDiameter"
+7179: dimension7 = profile3.Dimensions.AddCircularDiameter(arc6)
+7180: stepName = "profile3.Relations2d.AddKeypoint"
+7181: profile3.Relations2d.AddKeypoint(line4, 1, arc6, 1)
+7182: stepName = "profile3.Relations2d.AddFix"
+7183: profile3.Relations2d.AddFix(line4)
+7184: stepName = "profile3.End"
+7185: validation8 = profile3.[End](12)
+7186: If CInt(validation8) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation8))
+7187: stepName = "profile3.Visible"
+7188: profile3.Visible = False
+7189: stepName = "helpers.BodyVolume"
+7190: volume9 = BodyVolume(doc)
+7191: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7192: array141 = TypedArray("Profile", New Object() {profile3})
+7193: model = doc.Models.AddFiniteExtrudedProtrusion(1, array141, PlaneSide(plane1, 2, 2), 0.03)
+7194: stepName = "helpers.CheckFeature"
+7195: CheckFeature(doc, model, volume9, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7196: stepName = "model.ExtrudedProtrusions.Item"
+7197: feature10 = model.ExtrudedProtrusions.Item(1)
+7198: stepName = "helpers.BasePlane"
+7199: plane11 = BasePlane(doc, "XZ")
+7200: stepName = "doc.RefPlanes.AddParallelByDistance"
+7201: plane12 = doc.RefPlanes.AddParallelByDistance(plane11, 0.03, PlaneSide(plane11, 1, 2))
+7202: stepName = "doc.ProfileSets.Add"
+7203: ps13 = doc.ProfileSets.Add()
+7204: stepName = "ps13.Profiles.Add"
+7205: profile14 = ps13.Profiles.Add(plane12)
 7206: stepName = "profile14.Lines2d.AddBy2Points"
-7207: line18 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1))
-7208: stepName = "profile14.Relations2d.AddKeypoint"
-7209: profile14.Relations2d.AddKeypoint(line15, 1, line16, 0)
-7210: stepName = "profile14.Relations2d.AddKeypoint"
-7211: profile14.Relations2d.AddKeypoint(line16, 1, line17, 0)
-7212: stepName = "profile14.Relations2d.AddKeypoint"
-7213: profile14.Relations2d.AddKeypoint(line17, 1, line18, 0)
+7207: line15 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1))
+7208: stepName = "profile14.Lines2d.AddBy2Points"
+7209: line16 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.012, 0), Coordinate(profile14, 0.003, 0.03, 0.012, 1), Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1))
+7210: stepName = "profile14.Lines2d.AddBy2Points"
+7211: line17 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, 0.003, 0.03, 0.018, 0), Coordinate(profile14, 0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1))
+7212: stepName = "profile14.Lines2d.AddBy2Points"
+7213: line18 = profile14.Lines2d.AddBy2Points(Coordinate(profile14, -0.003, 0.03, 0.018, 0), Coordinate(profile14, -0.003, 0.03, 0.018, 1), Coordinate(profile14, -0.003, 0.03, 0.012, 0), Coordinate(profile14, -0.003, 0.03, 0.012, 1))
 7214: stepName = "profile14.Relations2d.AddKeypoint"
-7215: profile14.Relations2d.AddKeypoint(line18, 1, line15, 0)
-7216: stepName = "profile14.Relations2d.AddFix"
-7217: profile14.Relations2d.AddFix(line15)
-7218: stepName = "profile14.Relations2d.AddFix"
-7219: profile14.Relations2d.AddFix(line17)
-7220: stepName = "profile14.Dimensions.Constraint"
-7221: profile14.Dimensions.Constraint = False
-7222: stepName = "profile14.Dimensions.AddLength"
-7223: dimension19 = profile14.Dimensions.AddLength(line15)
-7224: stepName = "profile14.Dimensions.AddLength"
-7225: dimension20 = profile14.Dimensions.AddLength(line16)
-7226: stepName = "profile14.End"
-7227: validation21 = profile14.[End](12)
-7228: If CInt(validation21) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation21))
-7229: stepName = "profile14.Visible"
-7230: profile14.Visible = False
-7231: stepName = "helpers.FaceAt"
-7232: face23 = FaceAt(model, 0.0, 0.0, 0.015, 0, -1, 0)
-7233: stepName = "helpers.BodyVolume"
-7234: volume24 = BodyVolume(doc)
-7235: stepName = "model.ExtrudedProtrusions.AddFromTo"
-7236: feature22 = model.ExtrudedProtrusions.AddFromTo(profile14, 1, plane12, face23)
-7237: stepName = "helpers.CheckFeature"
-7238: CheckFeature(doc, feature22, volume24, "add", "model.ExtrudedProtrusions.AddFromTo", False)
+7215: profile14.Relations2d.AddKeypoint(line15, 1, line16, 0)
+7216: stepName = "profile14.Relations2d.AddKeypoint"
+7217: profile14.Relations2d.AddKeypoint(line16, 1, line17, 0)
+7218: stepName = "profile14.Relations2d.AddKeypoint"
+7219: profile14.Relations2d.AddKeypoint(line17, 1, line18, 0)
+7220: stepName = "profile14.Relations2d.AddKeypoint"
+7221: profile14.Relations2d.AddKeypoint(line18, 1, line15, 0)
+7222: stepName = "profile14.Relations2d.AddFix"
+7223: profile14.Relations2d.AddFix(line15)
+7224: stepName = "profile14.Relations2d.AddFix"
+7225: profile14.Relations2d.AddFix(line17)
+7226: stepName = "profile14.Dimensions.Constraint"
+7227: profile14.Dimensions.Constraint = False
+7228: stepName = "profile14.Dimensions.AddLength"
+7229: dimension19 = profile14.Dimensions.AddLength(line15)
+7230: stepName = "profile14.Dimensions.AddLength"
+7231: dimension20 = profile14.Dimensions.AddLength(line16)
+7232: stepName = "profile14.End"
+7233: validation21 = profile14.[End](12)
+7234: If CInt(validation21) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation21))
+7235: stepName = "profile14.Visible"
+7236: profile14.Visible = False
+7237: stepName = "helpers.FaceAt"
+7238: face23 = FaceAt(model, 0.0, 0.0, 0.015, 0, -1, 0)
+7239: stepName = "helpers.BodyVolume"
+7240: volume24 = BodyVolume(doc)
+7241: stepName = "model.ExtrudedProtrusions.AddFromTo"
+7242: feature22 = model.ExtrudedProtrusions.AddFromTo(profile14, 1, plane12, face23)
+7243: stepName = "helpers.CheckFeature"
+7244: CheckFeature(doc, feature22, volume24, "add", "model.ExtrudedProtrusions.AddFromTo", False)
             Case "X12a"
-7240: stepName = "helpers.BasePlane"
-7241: plane1 = BasePlane(doc, "XY")
-7242: stepName = "doc.ProfileSets.Add"
-7243: ps2 = doc.ProfileSets.Add()
-7244: stepName = "ps2.Profiles.Add"
-7245: profile3 = ps2.Profiles.Add(plane1)
-7246: stepName = "profile3.Lines2d.AddBy2Points"
-7247: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.03, -0.02, 0.0, 0), Coordinate(profile3, -0.03, -0.02, 0.0, 1), Coordinate(profile3, 0.03, -0.02, 0.0, 0), Coordinate(profile3, 0.03, -0.02, 0.0, 1))
-7248: stepName = "profile3.Lines2d.AddBy2Points"
-7249: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, -0.02, 0.0, 0), Coordinate(profile3, 0.03, -0.02, 0.0, 1), Coordinate(profile3, 0.03, 0.02, 0.0, 0), Coordinate(profile3, 0.03, 0.02, 0.0, 1))
-7250: stepName = "profile3.Lines2d.AddBy2Points"
-7251: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.02, 0.0, 0), Coordinate(profile3, 0.03, 0.02, 0.0, 1), Coordinate(profile3, -0.03, 0.02, 0.0, 0), Coordinate(profile3, -0.03, 0.02, 0.0, 1))
+7246: stepName = "helpers.BasePlane"
+7247: plane1 = BasePlane(doc, "XY")
+7248: stepName = "doc.ProfileSets.Add"
+7249: ps2 = doc.ProfileSets.Add()
+7250: stepName = "ps2.Profiles.Add"
+7251: profile3 = ps2.Profiles.Add(plane1)
 7252: stepName = "profile3.Lines2d.AddBy2Points"
-7253: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.03, 0.02, 0.0, 0), Coordinate(profile3, -0.03, 0.02, 0.0, 1), Coordinate(profile3, -0.03, -0.02, 0.0, 0), Coordinate(profile3, -0.03, -0.02, 0.0, 1))
-7254: stepName = "profile3.Relations2d.AddKeypoint"
-7255: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7256: stepName = "profile3.Relations2d.AddKeypoint"
-7257: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7258: stepName = "profile3.Relations2d.AddKeypoint"
-7259: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7253: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.03, -0.02, 0.0, 0), Coordinate(profile3, -0.03, -0.02, 0.0, 1), Coordinate(profile3, 0.03, -0.02, 0.0, 0), Coordinate(profile3, 0.03, -0.02, 0.0, 1))
+7254: stepName = "profile3.Lines2d.AddBy2Points"
+7255: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, -0.02, 0.0, 0), Coordinate(profile3, 0.03, -0.02, 0.0, 1), Coordinate(profile3, 0.03, 0.02, 0.0, 0), Coordinate(profile3, 0.03, 0.02, 0.0, 1))
+7256: stepName = "profile3.Lines2d.AddBy2Points"
+7257: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.02, 0.0, 0), Coordinate(profile3, 0.03, 0.02, 0.0, 1), Coordinate(profile3, -0.03, 0.02, 0.0, 0), Coordinate(profile3, -0.03, 0.02, 0.0, 1))
+7258: stepName = "profile3.Lines2d.AddBy2Points"
+7259: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.03, 0.02, 0.0, 0), Coordinate(profile3, -0.03, 0.02, 0.0, 1), Coordinate(profile3, -0.03, -0.02, 0.0, 0), Coordinate(profile3, -0.03, -0.02, 0.0, 1))
 7260: stepName = "profile3.Relations2d.AddKeypoint"
-7261: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7262: stepName = "profile3.Relations2d.AddFix"
-7263: profile3.Relations2d.AddFix(line4)
-7264: stepName = "profile3.Relations2d.AddFix"
-7265: profile3.Relations2d.AddFix(line6)
-7266: stepName = "profile3.Dimensions.Constraint"
-7267: profile3.Dimensions.Constraint = False
-7268: stepName = "profile3.Dimensions.AddLength"
-7269: dimension8 = profile3.Dimensions.AddLength(line4)
-7270: stepName = "profile3.Dimensions.AddLength"
-7271: dimension9 = profile3.Dimensions.AddLength(line5)
-7272: stepName = "profile3.End"
-7273: validation10 = profile3.[End](12)
-7274: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7275: stepName = "profile3.Visible"
-7276: profile3.Visible = False
-7277: stepName = "helpers.BodyVolume"
-7278: volume11 = BodyVolume(doc)
-7279: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7280: array142 = TypedArray("Profile", New Object() {profile3})
-7281: model = doc.Models.AddFiniteExtrudedProtrusion(1, array142, PlaneSide(plane1, 2, 2), 0.005)
-7282: stepName = "helpers.CheckFeature"
-7283: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7284: stepName = "model.ExtrudedProtrusions.Item"
-7285: feature12 = model.ExtrudedProtrusions.Item(1)
-7286: stepName = "helpers.FaceAt"
-7287: face13 = FaceAt(model, 0.0, 0.0, 0.005, 0, 0, 1)
-7288: stepName = "doc.RefPlanes.AddParallelByDistance"
-7289: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-7290: stepName = "doc.ProfileSets.Add"
-7291: ps15 = doc.ProfileSets.Add()
-7292: stepName = "ps15.Profiles.Add"
-7293: profile16 = ps15.Profiles.Add(plane14)
-7294: stepName = "profile16.Holes2d.Add"
-7295: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.0, 0.0, 0.005, 0), Coordinate(profile16, 0.0, 0.0, 0.005, 1))
-7296: stepName = "profile16.End"
-7297: validation18 = profile16.[End](1)
-7298: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-7299: stepName = "profile16.Visible"
-7300: profile16.Visible = False
-7301: stepName = "doc.HoleDataCollection.Add"
-7302: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.004, 0.0, 0.0, 0.0, 0.0, 0)
-7303: stepName = "helpers.BodyVolume"
-7304: volume21 = BodyVolume(doc)
-7305: stepName = "model.Holes.AddThroughAll"
-7306: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
-7307: stepName = "helpers.CheckFeature"
-7308: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
-7309: stepName = "helpers.BasePlane"
-7310: plane22 = BasePlane(doc, "XY")
-7311: stepName = "helpers.BodyVolume"
-7312: volume24 = BodyVolume(doc)
-7313: stepName = "model.Patterns.AddByRectangular"
-7314: array143 = TypedArray("Hole", New Object() {hole20})
-7315: pattern23 = model.Patterns.AddByRectangular(1, array143, plane22, 3, 2, 0.01, 0.01, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
-7316: stepName = "helpers.CheckFeature"
-7317: CheckFeature(doc, pattern23, volume24, "change", "model.Patterns.AddByRectangular", False)
+7261: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7262: stepName = "profile3.Relations2d.AddKeypoint"
+7263: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7264: stepName = "profile3.Relations2d.AddKeypoint"
+7265: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7266: stepName = "profile3.Relations2d.AddKeypoint"
+7267: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7268: stepName = "profile3.Relations2d.AddFix"
+7269: profile3.Relations2d.AddFix(line4)
+7270: stepName = "profile3.Relations2d.AddFix"
+7271: profile3.Relations2d.AddFix(line6)
+7272: stepName = "profile3.Dimensions.Constraint"
+7273: profile3.Dimensions.Constraint = False
+7274: stepName = "profile3.Dimensions.AddLength"
+7275: dimension8 = profile3.Dimensions.AddLength(line4)
+7276: stepName = "profile3.Dimensions.AddLength"
+7277: dimension9 = profile3.Dimensions.AddLength(line5)
+7278: stepName = "profile3.End"
+7279: validation10 = profile3.[End](12)
+7280: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7281: stepName = "profile3.Visible"
+7282: profile3.Visible = False
+7283: stepName = "helpers.BodyVolume"
+7284: volume11 = BodyVolume(doc)
+7285: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7286: array142 = TypedArray("Profile", New Object() {profile3})
+7287: model = doc.Models.AddFiniteExtrudedProtrusion(1, array142, PlaneSide(plane1, 2, 2), 0.005)
+7288: stepName = "helpers.CheckFeature"
+7289: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7290: stepName = "model.ExtrudedProtrusions.Item"
+7291: feature12 = model.ExtrudedProtrusions.Item(1)
+7292: stepName = "helpers.FaceAt"
+7293: face13 = FaceAt(model, 0.0, 0.0, 0.005, 0, 0, 1)
+7294: stepName = "doc.RefPlanes.AddParallelByDistance"
+7295: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+7296: stepName = "doc.ProfileSets.Add"
+7297: ps15 = doc.ProfileSets.Add()
+7298: stepName = "ps15.Profiles.Add"
+7299: profile16 = ps15.Profiles.Add(plane14)
+7300: stepName = "profile16.Holes2d.Add"
+7301: point17 = profile16.Holes2d.Add(Coordinate(profile16, 0.0, 0.0, 0.005, 0), Coordinate(profile16, 0.0, 0.0, 0.005, 1))
+7302: stepName = "profile16.End"
+7303: validation18 = profile16.[End](1)
+7304: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+7305: stepName = "profile16.Visible"
+7306: profile16.Visible = False
+7307: stepName = "doc.HoleDataCollection.Add"
+7308: holedata19 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.004, 0.0, 0.0, 0.0, 0.0, 0)
+7309: stepName = "helpers.BodyVolume"
+7310: volume21 = BodyVolume(doc)
+7311: stepName = "model.Holes.AddThroughAll"
+7312: hole20 = model.Holes.AddThroughAll(profile16, 1, holedata19)
+7313: stepName = "helpers.CheckFeature"
+7314: CheckFeature(doc, hole20, volume21, "change", "model.Holes.AddThroughAll", False)
+7315: stepName = "helpers.BasePlane"
+7316: plane22 = BasePlane(doc, "XY")
+7317: stepName = "helpers.BodyVolume"
+7318: volume24 = BodyVolume(doc)
+7319: stepName = "model.Patterns.AddByRectangular"
+7320: array143 = TypedArray("Hole", New Object() {hole20})
+7321: pattern23 = model.Patterns.AddByRectangular(1, array143, plane22, 3, 2, 0.01, 0.01, 0, ApiConstant("PatternOffsetTypeConstants", "sePatternFixedOffset"), 0)
+7322: stepName = "helpers.CheckFeature"
+7323: CheckFeature(doc, pattern23, volume24, "change", "model.Patterns.AddByRectangular", False)
             Case "X13a"
-7319: stepName = "helpers.BasePlane"
-7320: plane1 = BasePlane(doc, "XZ")
-7321: stepName = "doc.ProfileSets.Add"
-7322: ps2 = doc.ProfileSets.Add()
-7323: stepName = "ps2.Profiles.Add"
-7324: profile3 = ps2.Profiles.Add(plane1)
-7325: stepName = "profile3.Lines2d.AddBy2Points"
-7326: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
-7327: stepName = "profile3.Lines2d.AddBy2Points"
-7328: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
-7329: stepName = "profile3.Lines2d.AddBy2Points"
-7330: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
+7325: stepName = "helpers.BasePlane"
+7326: plane1 = BasePlane(doc, "XZ")
+7327: stepName = "doc.ProfileSets.Add"
+7328: ps2 = doc.ProfileSets.Add()
+7329: stepName = "ps2.Profiles.Add"
+7330: profile3 = ps2.Profiles.Add(plane1)
 7331: stepName = "profile3.Lines2d.AddBy2Points"
-7332: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
-7333: stepName = "profile3.Relations2d.AddKeypoint"
-7334: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7335: stepName = "profile3.Relations2d.AddKeypoint"
-7336: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7337: stepName = "profile3.Relations2d.AddKeypoint"
-7338: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7332: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+7333: stepName = "profile3.Lines2d.AddBy2Points"
+7334: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
+7335: stepName = "profile3.Lines2d.AddBy2Points"
+7336: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
+7337: stepName = "profile3.Lines2d.AddBy2Points"
+7338: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
 7339: stepName = "profile3.Relations2d.AddKeypoint"
-7340: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7341: stepName = "profile3.Relations2d.AddFix"
-7342: profile3.Relations2d.AddFix(line4)
-7343: stepName = "profile3.Relations2d.AddFix"
-7344: profile3.Relations2d.AddFix(line6)
-7345: stepName = "profile3.Dimensions.Constraint"
-7346: profile3.Dimensions.Constraint = False
-7347: stepName = "profile3.Dimensions.AddLength"
-7348: dimension8 = profile3.Dimensions.AddLength(line4)
-7349: stepName = "profile3.Dimensions.AddLength"
-7350: dimension9 = profile3.Dimensions.AddLength(line5)
-7351: stepName = "profile3.End"
-7352: validation10 = profile3.[End](12)
-7353: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7354: stepName = "profile3.Visible"
-7355: profile3.Visible = False
-7356: stepName = "profile3.Lines2d.AddBy2Points"
-7357: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
-7358: stepName = "profile3.SetAxisOfRevolution"
-7359: axis12 = profile3.SetAxisOfRevolution(axisline11)
-7360: stepName = "helpers.BodyVolume"
-7361: volume13 = BodyVolume(doc)
-7362: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
-7363: array144 = TypedArray("Profile", New Object() {profile3})
-7364: model = doc.Models.AddFiniteRevolvedProtrusion(1, array144, axis12, 2, 4.71238898038469)
-7365: stepName = "helpers.CheckFeature"
-7366: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
-7367: stepName = "model.RevolvedProtrusions.Item"
-7368: feature14 = model.RevolvedProtrusions.Item(1)
+7340: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7341: stepName = "profile3.Relations2d.AddKeypoint"
+7342: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7343: stepName = "profile3.Relations2d.AddKeypoint"
+7344: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7345: stepName = "profile3.Relations2d.AddKeypoint"
+7346: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7347: stepName = "profile3.Relations2d.AddFix"
+7348: profile3.Relations2d.AddFix(line4)
+7349: stepName = "profile3.Relations2d.AddFix"
+7350: profile3.Relations2d.AddFix(line6)
+7351: stepName = "profile3.Dimensions.Constraint"
+7352: profile3.Dimensions.Constraint = False
+7353: stepName = "profile3.Dimensions.AddLength"
+7354: dimension8 = profile3.Dimensions.AddLength(line4)
+7355: stepName = "profile3.Dimensions.AddLength"
+7356: dimension9 = profile3.Dimensions.AddLength(line5)
+7357: stepName = "profile3.End"
+7358: validation10 = profile3.[End](12)
+7359: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7360: stepName = "profile3.Visible"
+7361: profile3.Visible = False
+7362: stepName = "profile3.Lines2d.AddBy2Points"
+7363: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
+7364: stepName = "profile3.SetAxisOfRevolution"
+7365: axis12 = profile3.SetAxisOfRevolution(axisline11)
+7366: stepName = "helpers.BodyVolume"
+7367: volume13 = BodyVolume(doc)
+7368: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
+7369: array144 = TypedArray("Profile", New Object() {profile3})
+7370: model = doc.Models.AddFiniteRevolvedProtrusion(1, array144, axis12, 2, 4.71238898038469)
+7371: stepName = "helpers.CheckFeature"
+7372: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
+7373: stepName = "model.RevolvedProtrusions.Item"
+7374: feature14 = model.RevolvedProtrusions.Item(1)
             Case "X13b"
-7370: stepName = "helpers.BasePlane"
-7371: plane1 = BasePlane(doc, "XZ")
-7372: stepName = "doc.ProfileSets.Add"
-7373: ps2 = doc.ProfileSets.Add()
-7374: stepName = "ps2.Profiles.Add"
-7375: profile3 = ps2.Profiles.Add(plane1)
-7376: stepName = "profile3.Lines2d.AddBy2Points"
-7377: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
-7378: stepName = "profile3.Lines2d.AddBy2Points"
-7379: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
-7380: stepName = "profile3.Lines2d.AddBy2Points"
-7381: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
+7376: stepName = "helpers.BasePlane"
+7377: plane1 = BasePlane(doc, "XZ")
+7378: stepName = "doc.ProfileSets.Add"
+7379: ps2 = doc.ProfileSets.Add()
+7380: stepName = "ps2.Profiles.Add"
+7381: profile3 = ps2.Profiles.Add(plane1)
 7382: stepName = "profile3.Lines2d.AddBy2Points"
-7383: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
-7384: stepName = "profile3.Relations2d.AddKeypoint"
-7385: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7386: stepName = "profile3.Relations2d.AddKeypoint"
-7387: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7388: stepName = "profile3.Relations2d.AddKeypoint"
-7389: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7383: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1))
+7384: stepName = "profile3.Lines2d.AddBy2Points"
+7385: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.0, 0), Coordinate(profile3, 0.03, 0.0, 0.0, 1), Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1))
+7386: stepName = "profile3.Lines2d.AddBy2Points"
+7387: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.03, 0.0, 0.04, 0), Coordinate(profile3, 0.03, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1))
+7388: stepName = "profile3.Lines2d.AddBy2Points"
+7389: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.02, 0.0, 0.04, 0), Coordinate(profile3, 0.02, 0.0, 0.04, 1), Coordinate(profile3, 0.02, 0.0, 0.0, 0), Coordinate(profile3, 0.02, 0.0, 0.0, 1))
 7390: stepName = "profile3.Relations2d.AddKeypoint"
-7391: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7392: stepName = "profile3.Relations2d.AddFix"
-7393: profile3.Relations2d.AddFix(line4)
-7394: stepName = "profile3.Relations2d.AddFix"
-7395: profile3.Relations2d.AddFix(line6)
-7396: stepName = "profile3.Dimensions.Constraint"
-7397: profile3.Dimensions.Constraint = False
-7398: stepName = "profile3.Dimensions.AddLength"
-7399: dimension8 = profile3.Dimensions.AddLength(line4)
-7400: stepName = "profile3.Dimensions.AddLength"
-7401: dimension9 = profile3.Dimensions.AddLength(line5)
-7402: stepName = "profile3.End"
-7403: validation10 = profile3.[End](12)
-7404: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7405: stepName = "profile3.Visible"
-7406: profile3.Visible = False
-7407: stepName = "profile3.Lines2d.AddBy2Points"
-7408: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
-7409: stepName = "profile3.SetAxisOfRevolution"
-7410: axis12 = profile3.SetAxisOfRevolution(axisline11)
-7411: stepName = "helpers.BodyVolume"
-7412: volume13 = BodyVolume(doc)
-7413: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
-7414: array145 = TypedArray("Profile", New Object() {profile3})
-7415: model = doc.Models.AddFiniteRevolvedProtrusion(1, array145, axis12, 1, 4.71238898038469)
-7416: stepName = "helpers.CheckFeature"
-7417: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
-7418: stepName = "model.RevolvedProtrusions.Item"
-7419: feature14 = model.RevolvedProtrusions.Item(1)
+7391: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7392: stepName = "profile3.Relations2d.AddKeypoint"
+7393: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7394: stepName = "profile3.Relations2d.AddKeypoint"
+7395: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7396: stepName = "profile3.Relations2d.AddKeypoint"
+7397: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7398: stepName = "profile3.Relations2d.AddFix"
+7399: profile3.Relations2d.AddFix(line4)
+7400: stepName = "profile3.Relations2d.AddFix"
+7401: profile3.Relations2d.AddFix(line6)
+7402: stepName = "profile3.Dimensions.Constraint"
+7403: profile3.Dimensions.Constraint = False
+7404: stepName = "profile3.Dimensions.AddLength"
+7405: dimension8 = profile3.Dimensions.AddLength(line4)
+7406: stepName = "profile3.Dimensions.AddLength"
+7407: dimension9 = profile3.Dimensions.AddLength(line5)
+7408: stepName = "profile3.End"
+7409: validation10 = profile3.[End](12)
+7410: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7411: stepName = "profile3.Visible"
+7412: profile3.Visible = False
+7413: stepName = "profile3.Lines2d.AddBy2Points"
+7414: axisline11 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.1, 0), Coordinate(profile3, 0.0, 0.0, 0.1, 1))
+7415: stepName = "profile3.SetAxisOfRevolution"
+7416: axis12 = profile3.SetAxisOfRevolution(axisline11)
+7417: stepName = "helpers.BodyVolume"
+7418: volume13 = BodyVolume(doc)
+7419: stepName = "doc.Models.AddFiniteRevolvedProtrusion"
+7420: array145 = TypedArray("Profile", New Object() {profile3})
+7421: model = doc.Models.AddFiniteRevolvedProtrusion(1, array145, axis12, 1, 4.71238898038469)
+7422: stepName = "helpers.CheckFeature"
+7423: CheckFeature(doc, model, volume13, "add", "doc.Models.AddFiniteRevolvedProtrusion", True)
+7424: stepName = "model.RevolvedProtrusions.Item"
+7425: feature14 = model.RevolvedProtrusions.Item(1)
             Case "X14a"
-7421: stepName = "helpers.BasePlane"
-7422: plane1 = BasePlane(doc, "XY")
-7423: stepName = "doc.ProfileSets.Add"
-7424: ps2 = doc.ProfileSets.Add()
-7425: stepName = "ps2.Profiles.Add"
-7426: profile3 = ps2.Profiles.Add(plane1)
-7427: stepName = "profile3.Lines2d.AddBy2Points"
-7428: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-7429: stepName = "profile3.Lines2d.AddBy2Points"
-7430: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-7431: stepName = "profile3.Lines2d.AddBy2Points"
-7432: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7427: stepName = "helpers.BasePlane"
+7428: plane1 = BasePlane(doc, "XY")
+7429: stepName = "doc.ProfileSets.Add"
+7430: ps2 = doc.ProfileSets.Add()
+7431: stepName = "ps2.Profiles.Add"
+7432: profile3 = ps2.Profiles.Add(plane1)
 7433: stepName = "profile3.Lines2d.AddBy2Points"
-7434: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-7435: stepName = "profile3.Relations2d.AddKeypoint"
-7436: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7437: stepName = "profile3.Relations2d.AddKeypoint"
-7438: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7439: stepName = "profile3.Relations2d.AddKeypoint"
-7440: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7434: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+7435: stepName = "profile3.Lines2d.AddBy2Points"
+7436: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+7437: stepName = "profile3.Lines2d.AddBy2Points"
+7438: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7439: stepName = "profile3.Lines2d.AddBy2Points"
+7440: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 7441: stepName = "profile3.Relations2d.AddKeypoint"
-7442: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7443: stepName = "profile3.Relations2d.AddFix"
-7444: profile3.Relations2d.AddFix(line4)
-7445: stepName = "profile3.Relations2d.AddFix"
-7446: profile3.Relations2d.AddFix(line6)
-7447: stepName = "profile3.Dimensions.Constraint"
-7448: profile3.Dimensions.Constraint = False
-7449: stepName = "profile3.Dimensions.AddLength"
-7450: dimension8 = profile3.Dimensions.AddLength(line4)
-7451: stepName = "profile3.Dimensions.AddLength"
-7452: dimension9 = profile3.Dimensions.AddLength(line5)
-7453: stepName = "profile3.End"
-7454: validation10 = profile3.[End](12)
-7455: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7456: stepName = "profile3.Visible"
-7457: profile3.Visible = False
-7458: stepName = "helpers.BodyVolume"
-7459: volume11 = BodyVolume(doc)
-7460: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7461: array146 = TypedArray("Profile", New Object() {profile3})
-7462: model = doc.Models.AddFiniteExtrudedProtrusion(1, array146, PlaneSide(plane1, 2, 2), 0.01)
-7463: stepName = "helpers.CheckFeature"
-7464: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7465: stepName = "model.ExtrudedProtrusions.Item"
-7466: feature12 = model.ExtrudedProtrusions.Item(1)
-7467: stepName = "helpers.FaceAt"
-7468: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
-7469: stepName = "doc.RefPlanes.AddParallelByDistance"
-7470: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-7471: stepName = "doc.ProfileSets.Add"
-7472: ps15 = doc.ProfileSets.Add()
-7473: stepName = "ps15.Profiles.Add"
-7474: profile16 = ps15.Profiles.Add(plane14)
-7475: stepName = "profile16.Lines2d.AddBy2Points"
-7476: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1))
-7477: stepName = "profile16.Lines2d.AddBy2Points"
-7478: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1))
-7479: stepName = "profile16.Lines2d.AddBy2Points"
-7480: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1))
+7442: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7443: stepName = "profile3.Relations2d.AddKeypoint"
+7444: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7445: stepName = "profile3.Relations2d.AddKeypoint"
+7446: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7447: stepName = "profile3.Relations2d.AddKeypoint"
+7448: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7449: stepName = "profile3.Relations2d.AddFix"
+7450: profile3.Relations2d.AddFix(line4)
+7451: stepName = "profile3.Relations2d.AddFix"
+7452: profile3.Relations2d.AddFix(line6)
+7453: stepName = "profile3.Dimensions.Constraint"
+7454: profile3.Dimensions.Constraint = False
+7455: stepName = "profile3.Dimensions.AddLength"
+7456: dimension8 = profile3.Dimensions.AddLength(line4)
+7457: stepName = "profile3.Dimensions.AddLength"
+7458: dimension9 = profile3.Dimensions.AddLength(line5)
+7459: stepName = "profile3.End"
+7460: validation10 = profile3.[End](12)
+7461: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7462: stepName = "profile3.Visible"
+7463: profile3.Visible = False
+7464: stepName = "helpers.BodyVolume"
+7465: volume11 = BodyVolume(doc)
+7466: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7467: array146 = TypedArray("Profile", New Object() {profile3})
+7468: model = doc.Models.AddFiniteExtrudedProtrusion(1, array146, PlaneSide(plane1, 2, 2), 0.01)
+7469: stepName = "helpers.CheckFeature"
+7470: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7471: stepName = "model.ExtrudedProtrusions.Item"
+7472: feature12 = model.ExtrudedProtrusions.Item(1)
+7473: stepName = "helpers.FaceAt"
+7474: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
+7475: stepName = "doc.RefPlanes.AddParallelByDistance"
+7476: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+7477: stepName = "doc.ProfileSets.Add"
+7478: ps15 = doc.ProfileSets.Add()
+7479: stepName = "ps15.Profiles.Add"
+7480: profile16 = ps15.Profiles.Add(plane14)
 7481: stepName = "profile16.Lines2d.AddBy2Points"
-7482: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1))
-7483: stepName = "profile16.Relations2d.AddKeypoint"
-7484: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
-7485: stepName = "profile16.Relations2d.AddKeypoint"
-7486: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
-7487: stepName = "profile16.Relations2d.AddKeypoint"
-7488: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
+7482: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1))
+7483: stepName = "profile16.Lines2d.AddBy2Points"
+7484: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1))
+7485: stepName = "profile16.Lines2d.AddBy2Points"
+7486: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1))
+7487: stepName = "profile16.Lines2d.AddBy2Points"
+7488: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1))
 7489: stepName = "profile16.Relations2d.AddKeypoint"
-7490: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
-7491: stepName = "profile16.Relations2d.AddFix"
-7492: profile16.Relations2d.AddFix(line17)
-7493: stepName = "profile16.Relations2d.AddFix"
-7494: profile16.Relations2d.AddFix(line19)
-7495: stepName = "profile16.Dimensions.Constraint"
-7496: profile16.Dimensions.Constraint = False
-7497: stepName = "profile16.Dimensions.AddLength"
-7498: dimension21 = profile16.Dimensions.AddLength(line17)
-7499: stepName = "profile16.Dimensions.AddLength"
-7500: dimension22 = profile16.Dimensions.AddLength(line18)
-7501: stepName = "profile16.End"
-7502: validation23 = profile16.[End](1)
-7503: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
-7504: stepName = "profile16.Visible"
-7505: profile16.Visible = False
-7506: stepName = "helpers.BodyVolume"
-7507: volume25 = BodyVolume(doc)
-7508: stepName = "model.ExtrudedProtrusions.AddFinite"
-7509: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
-7510: stepName = "helpers.CheckFeature"
-7511: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
-7512: stepName = "helpers.EdgeAt"
-7513: edge26 = EdgeAt(model, -0.0025, 0.0175, 0.0025, 1)
-7514: stepName = "helpers.EdgeAt"
-7515: edge27 = EdgeAt(model, -0.0025, 0.0175, 0.0075, 1)
-7516: stepName = "helpers.EdgeAt"
-7517: edge28 = EdgeAt(model, 0.0025, 0.0175, 0.0025, 1)
+7490: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
+7491: stepName = "profile16.Relations2d.AddKeypoint"
+7492: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
+7493: stepName = "profile16.Relations2d.AddKeypoint"
+7494: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
+7495: stepName = "profile16.Relations2d.AddKeypoint"
+7496: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
+7497: stepName = "profile16.Relations2d.AddFix"
+7498: profile16.Relations2d.AddFix(line17)
+7499: stepName = "profile16.Relations2d.AddFix"
+7500: profile16.Relations2d.AddFix(line19)
+7501: stepName = "profile16.Dimensions.Constraint"
+7502: profile16.Dimensions.Constraint = False
+7503: stepName = "profile16.Dimensions.AddLength"
+7504: dimension21 = profile16.Dimensions.AddLength(line17)
+7505: stepName = "profile16.Dimensions.AddLength"
+7506: dimension22 = profile16.Dimensions.AddLength(line18)
+7507: stepName = "profile16.End"
+7508: validation23 = profile16.[End](1)
+7509: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
+7510: stepName = "profile16.Visible"
+7511: profile16.Visible = False
+7512: stepName = "helpers.BodyVolume"
+7513: volume25 = BodyVolume(doc)
+7514: stepName = "model.ExtrudedProtrusions.AddFinite"
+7515: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
+7516: stepName = "helpers.CheckFeature"
+7517: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
 7518: stepName = "helpers.EdgeAt"
-7519: edge29 = EdgeAt(model, 0.0025, 0.0175, 0.0075, 1)
-7520: stepName = "helpers.BodyVolume"
-7521: volume31 = BodyVolume(doc)
-7522: stepName = "model.Rounds.Add"
-7523: array147 = TypedArray("Edge", New Object() {edge26, edge27, edge28, edge29})
-7524: array148 = TypedArray("Double", New Object() {0.001, 0.001, 0.001, 0.001})
-7525: round30 = model.Rounds.Add(4, array147, array148)
-7526: stepName = "helpers.CheckFeature"
-7527: CheckFeature(doc, round30, volume31, "change", "model.Rounds.Add", False)
-7528: stepName = "helpers.BasePlane"
-7529: plane32 = BasePlane(doc, "XZ")
-7530: stepName = "helpers.BodyVolume"
-7531: volume34 = BodyVolume(doc)
-7532: stepName = "model.MirrorCopies.Add"
-7533: array149 = TypedArray("Object", New Object() {feature24, round30})
-7534: mirror33 = model.MirrorCopies.Add(plane32, 2, array149)
-7535: stepName = "helpers.CheckFeature"
-7536: CheckFeature(doc, mirror33, volume34, "change", "model.MirrorCopies.Add", False)
+7519: edge26 = EdgeAt(model, -0.0025, 0.0175, 0.0025, 1)
+7520: stepName = "helpers.EdgeAt"
+7521: edge27 = EdgeAt(model, -0.0025, 0.0175, 0.0075, 1)
+7522: stepName = "helpers.EdgeAt"
+7523: edge28 = EdgeAt(model, 0.0025, 0.0175, 0.0025, 1)
+7524: stepName = "helpers.EdgeAt"
+7525: edge29 = EdgeAt(model, 0.0025, 0.0175, 0.0075, 1)
+7526: stepName = "helpers.BodyVolume"
+7527: volume31 = BodyVolume(doc)
+7528: stepName = "model.Rounds.Add"
+7529: array147 = TypedArray("Edge", New Object() {edge26, edge27, edge28, edge29})
+7530: array148 = TypedArray("Double", New Object() {0.001, 0.001, 0.001, 0.001})
+7531: round30 = model.Rounds.Add(4, array147, array148)
+7532: stepName = "helpers.CheckFeature"
+7533: CheckFeature(doc, round30, volume31, "change", "model.Rounds.Add", False)
+7534: stepName = "helpers.BasePlane"
+7535: plane32 = BasePlane(doc, "XZ")
+7536: stepName = "helpers.BodyVolume"
+7537: volume34 = BodyVolume(doc)
+7538: stepName = "model.MirrorCopies.Add"
+7539: array149 = TypedArray("Object", New Object() {feature24, round30})
+7540: mirror33 = model.MirrorCopies.Add(plane32, 2, array149)
+7541: stepName = "helpers.CheckFeature"
+7542: CheckFeature(doc, mirror33, volume34, "change", "model.MirrorCopies.Add", False)
             Case "X14b"
-7538: stepName = "helpers.BasePlane"
-7539: plane1 = BasePlane(doc, "XY")
-7540: stepName = "doc.ProfileSets.Add"
-7541: ps2 = doc.ProfileSets.Add()
-7542: stepName = "ps2.Profiles.Add"
-7543: profile3 = ps2.Profiles.Add(plane1)
-7544: stepName = "profile3.Lines2d.AddBy2Points"
-7545: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-7546: stepName = "profile3.Lines2d.AddBy2Points"
-7547: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-7548: stepName = "profile3.Lines2d.AddBy2Points"
-7549: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7544: stepName = "helpers.BasePlane"
+7545: plane1 = BasePlane(doc, "XY")
+7546: stepName = "doc.ProfileSets.Add"
+7547: ps2 = doc.ProfileSets.Add()
+7548: stepName = "ps2.Profiles.Add"
+7549: profile3 = ps2.Profiles.Add(plane1)
 7550: stepName = "profile3.Lines2d.AddBy2Points"
-7551: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-7552: stepName = "profile3.Relations2d.AddKeypoint"
-7553: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7554: stepName = "profile3.Relations2d.AddKeypoint"
-7555: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7556: stepName = "profile3.Relations2d.AddKeypoint"
-7557: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7551: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+7552: stepName = "profile3.Lines2d.AddBy2Points"
+7553: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+7554: stepName = "profile3.Lines2d.AddBy2Points"
+7555: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7556: stepName = "profile3.Lines2d.AddBy2Points"
+7557: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 7558: stepName = "profile3.Relations2d.AddKeypoint"
-7559: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7560: stepName = "profile3.Relations2d.AddFix"
-7561: profile3.Relations2d.AddFix(line4)
-7562: stepName = "profile3.Relations2d.AddFix"
-7563: profile3.Relations2d.AddFix(line6)
-7564: stepName = "profile3.Dimensions.Constraint"
-7565: profile3.Dimensions.Constraint = False
-7566: stepName = "profile3.Dimensions.AddLength"
-7567: dimension8 = profile3.Dimensions.AddLength(line4)
-7568: stepName = "profile3.Dimensions.AddLength"
-7569: dimension9 = profile3.Dimensions.AddLength(line5)
-7570: stepName = "profile3.End"
-7571: validation10 = profile3.[End](12)
-7572: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7573: stepName = "profile3.Visible"
-7574: profile3.Visible = False
-7575: stepName = "helpers.BodyVolume"
-7576: volume11 = BodyVolume(doc)
-7577: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7578: array150 = TypedArray("Profile", New Object() {profile3})
-7579: model = doc.Models.AddFiniteExtrudedProtrusion(1, array150, PlaneSide(plane1, 2, 2), 0.01)
-7580: stepName = "helpers.CheckFeature"
-7581: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7582: stepName = "model.ExtrudedProtrusions.Item"
-7583: feature12 = model.ExtrudedProtrusions.Item(1)
-7584: stepName = "helpers.FaceAt"
-7585: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
-7586: stepName = "doc.RefPlanes.AddParallelByDistance"
-7587: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-7588: stepName = "doc.ProfileSets.Add"
-7589: ps15 = doc.ProfileSets.Add()
-7590: stepName = "ps15.Profiles.Add"
-7591: profile16 = ps15.Profiles.Add(plane14)
-7592: stepName = "profile16.Lines2d.AddBy2Points"
-7593: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1))
-7594: stepName = "profile16.Lines2d.AddBy2Points"
-7595: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1))
-7596: stepName = "profile16.Lines2d.AddBy2Points"
-7597: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1))
+7559: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7560: stepName = "profile3.Relations2d.AddKeypoint"
+7561: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7562: stepName = "profile3.Relations2d.AddKeypoint"
+7563: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7564: stepName = "profile3.Relations2d.AddKeypoint"
+7565: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7566: stepName = "profile3.Relations2d.AddFix"
+7567: profile3.Relations2d.AddFix(line4)
+7568: stepName = "profile3.Relations2d.AddFix"
+7569: profile3.Relations2d.AddFix(line6)
+7570: stepName = "profile3.Dimensions.Constraint"
+7571: profile3.Dimensions.Constraint = False
+7572: stepName = "profile3.Dimensions.AddLength"
+7573: dimension8 = profile3.Dimensions.AddLength(line4)
+7574: stepName = "profile3.Dimensions.AddLength"
+7575: dimension9 = profile3.Dimensions.AddLength(line5)
+7576: stepName = "profile3.End"
+7577: validation10 = profile3.[End](12)
+7578: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7579: stepName = "profile3.Visible"
+7580: profile3.Visible = False
+7581: stepName = "helpers.BodyVolume"
+7582: volume11 = BodyVolume(doc)
+7583: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7584: array150 = TypedArray("Profile", New Object() {profile3})
+7585: model = doc.Models.AddFiniteExtrudedProtrusion(1, array150, PlaneSide(plane1, 2, 2), 0.01)
+7586: stepName = "helpers.CheckFeature"
+7587: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7588: stepName = "model.ExtrudedProtrusions.Item"
+7589: feature12 = model.ExtrudedProtrusions.Item(1)
+7590: stepName = "helpers.FaceAt"
+7591: face13 = FaceAt(model, 0.0, 0.015, 0.005, 0, 1, 0)
+7592: stepName = "doc.RefPlanes.AddParallelByDistance"
+7593: plane14 = doc.RefPlanes.AddParallelByDistance(face13, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+7594: stepName = "doc.ProfileSets.Add"
+7595: ps15 = doc.ProfileSets.Add()
+7596: stepName = "ps15.Profiles.Add"
+7597: profile16 = ps15.Profiles.Add(plane14)
 7598: stepName = "profile16.Lines2d.AddBy2Points"
-7599: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1))
-7600: stepName = "profile16.Relations2d.AddKeypoint"
-7601: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
-7602: stepName = "profile16.Relations2d.AddKeypoint"
-7603: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
-7604: stepName = "profile16.Relations2d.AddKeypoint"
-7605: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
+7599: line17 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1))
+7600: stepName = "profile16.Lines2d.AddBy2Points"
+7601: line18 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0025, 0), Coordinate(profile16, 0.0025, 0.015, 0.0025, 1), Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1))
+7602: stepName = "profile16.Lines2d.AddBy2Points"
+7603: line19 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, 0.0025, 0.015, 0.0075, 0), Coordinate(profile16, 0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1))
+7604: stepName = "profile16.Lines2d.AddBy2Points"
+7605: line20 = profile16.Lines2d.AddBy2Points(Coordinate(profile16, -0.0025, 0.015, 0.0075, 0), Coordinate(profile16, -0.0025, 0.015, 0.0075, 1), Coordinate(profile16, -0.0025, 0.015, 0.0025, 0), Coordinate(profile16, -0.0025, 0.015, 0.0025, 1))
 7606: stepName = "profile16.Relations2d.AddKeypoint"
-7607: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
-7608: stepName = "profile16.Relations2d.AddFix"
-7609: profile16.Relations2d.AddFix(line17)
-7610: stepName = "profile16.Relations2d.AddFix"
-7611: profile16.Relations2d.AddFix(line19)
-7612: stepName = "profile16.Dimensions.Constraint"
-7613: profile16.Dimensions.Constraint = False
-7614: stepName = "profile16.Dimensions.AddLength"
-7615: dimension21 = profile16.Dimensions.AddLength(line17)
-7616: stepName = "profile16.Dimensions.AddLength"
-7617: dimension22 = profile16.Dimensions.AddLength(line18)
-7618: stepName = "profile16.End"
-7619: validation23 = profile16.[End](1)
-7620: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
-7621: stepName = "profile16.Visible"
-7622: profile16.Visible = False
-7623: stepName = "helpers.BodyVolume"
-7624: volume25 = BodyVolume(doc)
-7625: stepName = "model.ExtrudedProtrusions.AddFinite"
-7626: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
-7627: stepName = "helpers.CheckFeature"
-7628: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
-7629: stepName = "helpers.EdgeAt"
-7630: edge26 = EdgeAt(model, -0.0025, 0.0175, 0.0025, 1)
-7631: stepName = "helpers.EdgeAt"
-7632: edge27 = EdgeAt(model, -0.0025, 0.0175, 0.0075, 1)
-7633: stepName = "helpers.EdgeAt"
-7634: edge28 = EdgeAt(model, 0.0025, 0.0175, 0.0025, 1)
+7607: profile16.Relations2d.AddKeypoint(line17, 1, line18, 0)
+7608: stepName = "profile16.Relations2d.AddKeypoint"
+7609: profile16.Relations2d.AddKeypoint(line18, 1, line19, 0)
+7610: stepName = "profile16.Relations2d.AddKeypoint"
+7611: profile16.Relations2d.AddKeypoint(line19, 1, line20, 0)
+7612: stepName = "profile16.Relations2d.AddKeypoint"
+7613: profile16.Relations2d.AddKeypoint(line20, 1, line17, 0)
+7614: stepName = "profile16.Relations2d.AddFix"
+7615: profile16.Relations2d.AddFix(line17)
+7616: stepName = "profile16.Relations2d.AddFix"
+7617: profile16.Relations2d.AddFix(line19)
+7618: stepName = "profile16.Dimensions.Constraint"
+7619: profile16.Dimensions.Constraint = False
+7620: stepName = "profile16.Dimensions.AddLength"
+7621: dimension21 = profile16.Dimensions.AddLength(line17)
+7622: stepName = "profile16.Dimensions.AddLength"
+7623: dimension22 = profile16.Dimensions.AddLength(line18)
+7624: stepName = "profile16.End"
+7625: validation23 = profile16.[End](1)
+7626: If CInt(validation23) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation23))
+7627: stepName = "profile16.Visible"
+7628: profile16.Visible = False
+7629: stepName = "helpers.BodyVolume"
+7630: volume25 = BodyVolume(doc)
+7631: stepName = "model.ExtrudedProtrusions.AddFinite"
+7632: feature24 = model.ExtrudedProtrusions.AddFinite(profile16, 1, PlaneSide(plane14, 1, 2), 0.005)
+7633: stepName = "helpers.CheckFeature"
+7634: CheckFeature(doc, feature24, volume25, "add", "model.ExtrudedProtrusions.AddFinite", False)
 7635: stepName = "helpers.EdgeAt"
-7636: edge29 = EdgeAt(model, 0.0025, 0.0175, 0.0075, 1)
-7637: stepName = "helpers.BodyVolume"
-7638: volume31 = BodyVolume(doc)
-7639: stepName = "model.Rounds.Add"
-7640: array151 = TypedArray("Edge", New Object() {edge26, edge27, edge28, edge29})
-7641: array152 = TypedArray("Double", New Object() {0.001, 0.001, 0.001, 0.001})
-7642: round30 = model.Rounds.Add(4, array151, array152)
-7643: stepName = "helpers.CheckFeature"
-7644: CheckFeature(doc, round30, volume31, "change", "model.Rounds.Add", False)
-7645: stepName = "helpers.BasePlane"
-7646: plane32 = BasePlane(doc, "XZ")
-7647: stepName = "helpers.BodyVolume"
-7648: volume34 = BodyVolume(doc)
-7649: stepName = "model.MirrorCopies.Add"
-7650: array153 = TypedArray("ExtrudedProtrusion", New Object() {feature24})
-7651: mirror33 = model.MirrorCopies.Add(plane32, 1, array153)
-7652: stepName = "helpers.CheckFeature"
-7653: CheckFeature(doc, mirror33, volume34, "add", "model.MirrorCopies.Add", False)
+7636: edge26 = EdgeAt(model, -0.0025, 0.0175, 0.0025, 1)
+7637: stepName = "helpers.EdgeAt"
+7638: edge27 = EdgeAt(model, -0.0025, 0.0175, 0.0075, 1)
+7639: stepName = "helpers.EdgeAt"
+7640: edge28 = EdgeAt(model, 0.0025, 0.0175, 0.0025, 1)
+7641: stepName = "helpers.EdgeAt"
+7642: edge29 = EdgeAt(model, 0.0025, 0.0175, 0.0075, 1)
+7643: stepName = "helpers.BodyVolume"
+7644: volume31 = BodyVolume(doc)
+7645: stepName = "model.Rounds.Add"
+7646: array151 = TypedArray("Edge", New Object() {edge26, edge27, edge28, edge29})
+7647: array152 = TypedArray("Double", New Object() {0.001, 0.001, 0.001, 0.001})
+7648: round30 = model.Rounds.Add(4, array151, array152)
+7649: stepName = "helpers.CheckFeature"
+7650: CheckFeature(doc, round30, volume31, "change", "model.Rounds.Add", False)
+7651: stepName = "helpers.BasePlane"
+7652: plane32 = BasePlane(doc, "XZ")
+7653: stepName = "helpers.BodyVolume"
+7654: volume34 = BodyVolume(doc)
+7655: stepName = "model.MirrorCopies.Add"
+7656: array153 = TypedArray("ExtrudedProtrusion", New Object() {feature24})
+7657: mirror33 = model.MirrorCopies.Add(plane32, 1, array153)
+7658: stepName = "helpers.CheckFeature"
+7659: CheckFeature(doc, mirror33, volume34, "add", "model.MirrorCopies.Add", False)
             Case "X15a"
-7655: stepName = "helpers.BasePlane"
-7656: plane1 = BasePlane(doc, "XY")
-7657: stepName = "doc.ProfileSets.Add"
-7658: ps2 = doc.ProfileSets.Add()
-7659: stepName = "ps2.Profiles.Add"
-7660: profile3 = ps2.Profiles.Add(plane1)
-7661: stepName = "profile3.Lines2d.AddBy2Points"
-7662: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-7663: stepName = "profile3.Lines2d.AddBy2Points"
-7664: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-7665: stepName = "profile3.Lines2d.AddBy2Points"
-7666: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7661: stepName = "helpers.BasePlane"
+7662: plane1 = BasePlane(doc, "XY")
+7663: stepName = "doc.ProfileSets.Add"
+7664: ps2 = doc.ProfileSets.Add()
+7665: stepName = "ps2.Profiles.Add"
+7666: profile3 = ps2.Profiles.Add(plane1)
 7667: stepName = "profile3.Lines2d.AddBy2Points"
-7668: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-7669: stepName = "profile3.Relations2d.AddKeypoint"
-7670: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7671: stepName = "profile3.Relations2d.AddKeypoint"
-7672: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7673: stepName = "profile3.Relations2d.AddKeypoint"
-7674: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7668: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+7669: stepName = "profile3.Lines2d.AddBy2Points"
+7670: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+7671: stepName = "profile3.Lines2d.AddBy2Points"
+7672: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7673: stepName = "profile3.Lines2d.AddBy2Points"
+7674: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 7675: stepName = "profile3.Relations2d.AddKeypoint"
-7676: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7677: stepName = "profile3.Relations2d.AddFix"
-7678: profile3.Relations2d.AddFix(line4)
-7679: stepName = "profile3.Relations2d.AddFix"
-7680: profile3.Relations2d.AddFix(line6)
-7681: stepName = "profile3.Dimensions.Constraint"
-7682: profile3.Dimensions.Constraint = False
-7683: stepName = "profile3.Dimensions.AddLength"
-7684: dimension8 = profile3.Dimensions.AddLength(line4)
-7685: stepName = "profile3.Dimensions.AddLength"
-7686: dimension9 = profile3.Dimensions.AddLength(line5)
-7687: stepName = "profile3.End"
-7688: validation10 = profile3.[End](12)
-7689: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7690: stepName = "profile3.Visible"
-7691: profile3.Visible = False
-7692: stepName = "helpers.BodyVolume"
-7693: volume11 = BodyVolume(doc)
-7694: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7695: array154 = TypedArray("Profile", New Object() {profile3})
-7696: model = doc.Models.AddFiniteExtrudedProtrusion(1, array154, PlaneSide(plane1, 2, 2), 0.01)
-7697: stepName = "helpers.CheckFeature"
-7698: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7699: stepName = "model.ExtrudedProtrusions.Item"
-7700: feature12 = model.ExtrudedProtrusions.Item(1)
-7701: stepName = "helpers.EdgeAt"
-7702: edge13 = EdgeAt(model, 0.01, 0.0, 0.01, 1)
-7703: stepName = "helpers.BodyVolume"
-7704: volume15 = BodyVolume(doc)
-7705: stepName = "model.Chamfers.AddEqualSetback"
-7706: array155 = TypedArray("Edge", New Object() {edge13})
-7707: chamfer14 = model.Chamfers.AddEqualSetback(1, array155, 0.001)
-7708: stepName = "helpers.CheckFeature"
-7709: CheckFeature(doc, chamfer14, volume15, "change", "model.Chamfers.AddEqualSetback", False)
-7710: stepName = "helpers.EdgeAt"
-7711: edge16 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
-7712: stepName = "helpers.BodyVolume"
-7713: volume18 = BodyVolume(doc)
-7714: stepName = "model.Rounds.Add"
-7715: array156 = TypedArray("Edge", New Object() {edge16})
-7716: array157 = TypedArray("Double", New Object() {0.002})
-7717: round17 = model.Rounds.Add(1, array156, array157)
-7718: stepName = "helpers.CheckFeature"
-7719: CheckFeature(doc, round17, volume18, "change", "model.Rounds.Add", False)
+7676: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7677: stepName = "profile3.Relations2d.AddKeypoint"
+7678: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7679: stepName = "profile3.Relations2d.AddKeypoint"
+7680: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7681: stepName = "profile3.Relations2d.AddKeypoint"
+7682: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7683: stepName = "profile3.Relations2d.AddFix"
+7684: profile3.Relations2d.AddFix(line4)
+7685: stepName = "profile3.Relations2d.AddFix"
+7686: profile3.Relations2d.AddFix(line6)
+7687: stepName = "profile3.Dimensions.Constraint"
+7688: profile3.Dimensions.Constraint = False
+7689: stepName = "profile3.Dimensions.AddLength"
+7690: dimension8 = profile3.Dimensions.AddLength(line4)
+7691: stepName = "profile3.Dimensions.AddLength"
+7692: dimension9 = profile3.Dimensions.AddLength(line5)
+7693: stepName = "profile3.End"
+7694: validation10 = profile3.[End](12)
+7695: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7696: stepName = "profile3.Visible"
+7697: profile3.Visible = False
+7698: stepName = "helpers.BodyVolume"
+7699: volume11 = BodyVolume(doc)
+7700: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7701: array154 = TypedArray("Profile", New Object() {profile3})
+7702: model = doc.Models.AddFiniteExtrudedProtrusion(1, array154, PlaneSide(plane1, 2, 2), 0.01)
+7703: stepName = "helpers.CheckFeature"
+7704: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7705: stepName = "model.ExtrudedProtrusions.Item"
+7706: feature12 = model.ExtrudedProtrusions.Item(1)
+7707: stepName = "helpers.EdgeAt"
+7708: edge13 = EdgeAt(model, 0.01, 0.0, 0.01, 1)
+7709: stepName = "helpers.BodyVolume"
+7710: volume15 = BodyVolume(doc)
+7711: stepName = "model.Chamfers.AddEqualSetback"
+7712: array155 = TypedArray("Edge", New Object() {edge13})
+7713: chamfer14 = model.Chamfers.AddEqualSetback(1, array155, 0.001)
+7714: stepName = "helpers.CheckFeature"
+7715: CheckFeature(doc, chamfer14, volume15, "change", "model.Chamfers.AddEqualSetback", False)
+7716: stepName = "helpers.EdgeAt"
+7717: edge16 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
+7718: stepName = "helpers.BodyVolume"
+7719: volume18 = BodyVolume(doc)
+7720: stepName = "model.Rounds.Add"
+7721: array156 = TypedArray("Edge", New Object() {edge16})
+7722: array157 = TypedArray("Double", New Object() {0.002})
+7723: round17 = model.Rounds.Add(1, array156, array157)
+7724: stepName = "helpers.CheckFeature"
+7725: CheckFeature(doc, round17, volume18, "change", "model.Rounds.Add", False)
             Case "X15b"
-7721: stepName = "helpers.BasePlane"
-7722: plane1 = BasePlane(doc, "XY")
-7723: stepName = "doc.ProfileSets.Add"
-7724: ps2 = doc.ProfileSets.Add()
-7725: stepName = "ps2.Profiles.Add"
-7726: profile3 = ps2.Profiles.Add(plane1)
-7727: stepName = "profile3.Lines2d.AddBy2Points"
-7728: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-7729: stepName = "profile3.Lines2d.AddBy2Points"
-7730: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-7731: stepName = "profile3.Lines2d.AddBy2Points"
-7732: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7727: stepName = "helpers.BasePlane"
+7728: plane1 = BasePlane(doc, "XY")
+7729: stepName = "doc.ProfileSets.Add"
+7730: ps2 = doc.ProfileSets.Add()
+7731: stepName = "ps2.Profiles.Add"
+7732: profile3 = ps2.Profiles.Add(plane1)
 7733: stepName = "profile3.Lines2d.AddBy2Points"
-7734: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-7735: stepName = "profile3.Relations2d.AddKeypoint"
-7736: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7737: stepName = "profile3.Relations2d.AddKeypoint"
-7738: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7739: stepName = "profile3.Relations2d.AddKeypoint"
-7740: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7734: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+7735: stepName = "profile3.Lines2d.AddBy2Points"
+7736: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+7737: stepName = "profile3.Lines2d.AddBy2Points"
+7738: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7739: stepName = "profile3.Lines2d.AddBy2Points"
+7740: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 7741: stepName = "profile3.Relations2d.AddKeypoint"
-7742: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7743: stepName = "profile3.Relations2d.AddFix"
-7744: profile3.Relations2d.AddFix(line4)
-7745: stepName = "profile3.Relations2d.AddFix"
-7746: profile3.Relations2d.AddFix(line6)
-7747: stepName = "profile3.Dimensions.Constraint"
-7748: profile3.Dimensions.Constraint = False
-7749: stepName = "profile3.Dimensions.AddLength"
-7750: dimension8 = profile3.Dimensions.AddLength(line4)
-7751: stepName = "profile3.Dimensions.AddLength"
-7752: dimension9 = profile3.Dimensions.AddLength(line5)
-7753: stepName = "profile3.End"
-7754: validation10 = profile3.[End](12)
-7755: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7756: stepName = "profile3.Visible"
-7757: profile3.Visible = False
-7758: stepName = "helpers.BodyVolume"
-7759: volume11 = BodyVolume(doc)
-7760: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7761: array158 = TypedArray("Profile", New Object() {profile3})
-7762: model = doc.Models.AddFiniteExtrudedProtrusion(1, array158, PlaneSide(plane1, 2, 2), 0.01)
-7763: stepName = "helpers.CheckFeature"
-7764: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7765: stepName = "model.ExtrudedProtrusions.Item"
-7766: feature12 = model.ExtrudedProtrusions.Item(1)
-7767: stepName = "helpers.EdgeAt"
-7768: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
-7769: stepName = "helpers.BodyVolume"
-7770: volume15 = BodyVolume(doc)
-7771: stepName = "model.Rounds.Add"
-7772: array159 = TypedArray("Edge", New Object() {edge13})
-7773: array160 = TypedArray("Double", New Object() {0.002})
-7774: round14 = model.Rounds.Add(1, array159, array160)
-7775: stepName = "helpers.CheckFeature"
-7776: CheckFeature(doc, round14, volume15, "change", "model.Rounds.Add", False)
+7742: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7743: stepName = "profile3.Relations2d.AddKeypoint"
+7744: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7745: stepName = "profile3.Relations2d.AddKeypoint"
+7746: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7747: stepName = "profile3.Relations2d.AddKeypoint"
+7748: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7749: stepName = "profile3.Relations2d.AddFix"
+7750: profile3.Relations2d.AddFix(line4)
+7751: stepName = "profile3.Relations2d.AddFix"
+7752: profile3.Relations2d.AddFix(line6)
+7753: stepName = "profile3.Dimensions.Constraint"
+7754: profile3.Dimensions.Constraint = False
+7755: stepName = "profile3.Dimensions.AddLength"
+7756: dimension8 = profile3.Dimensions.AddLength(line4)
+7757: stepName = "profile3.Dimensions.AddLength"
+7758: dimension9 = profile3.Dimensions.AddLength(line5)
+7759: stepName = "profile3.End"
+7760: validation10 = profile3.[End](12)
+7761: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7762: stepName = "profile3.Visible"
+7763: profile3.Visible = False
+7764: stepName = "helpers.BodyVolume"
+7765: volume11 = BodyVolume(doc)
+7766: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7767: array158 = TypedArray("Profile", New Object() {profile3})
+7768: model = doc.Models.AddFiniteExtrudedProtrusion(1, array158, PlaneSide(plane1, 2, 2), 0.01)
+7769: stepName = "helpers.CheckFeature"
+7770: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7771: stepName = "model.ExtrudedProtrusions.Item"
+7772: feature12 = model.ExtrudedProtrusions.Item(1)
+7773: stepName = "helpers.EdgeAt"
+7774: edge13 = EdgeAt(model, 0.01, 0.015, 0.005, 2)
+7775: stepName = "helpers.BodyVolume"
+7776: volume15 = BodyVolume(doc)
+7777: stepName = "model.Rounds.Add"
+7778: array159 = TypedArray("Edge", New Object() {edge13})
+7779: array160 = TypedArray("Double", New Object() {0.002})
+7780: round14 = model.Rounds.Add(1, array159, array160)
+7781: stepName = "helpers.CheckFeature"
+7782: CheckFeature(doc, round14, volume15, "change", "model.Rounds.Add", False)
             Case "E01a"
-7778: stepName = "helpers.BasePlane"
-7779: plane1 = BasePlane(doc, "XY")
-7780: stepName = "doc.RefPlanes.AddParallelByDistance"
-7781: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.012, PlaneSide(plane1, 2, 2))
-7782: stepName = "helpers.BasePlane"
-7783: plane3 = BasePlane(doc, "XY")
-7784: stepName = "doc.RefPlanes.AddParallelByDistance"
-7785: plane4 = doc.RefPlanes.AddParallelByDistance(plane3, 0.003, PlaneSide(plane3, 2, 1))
-7786: stepName = "helpers.BasePlane"
-7787: plane5 = BasePlane(doc, "XY")
-7788: stepName = "doc.ProfileSets.Add"
-7789: ps6 = doc.ProfileSets.Add()
-7790: stepName = "ps6.Profiles.Add"
-7791: profile7 = ps6.Profiles.Add(plane5)
-7792: stepName = "profile7.Lines2d.AddBy2Points"
-7793: line8 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1))
-7794: stepName = "profile7.Lines2d.AddBy2Points"
-7795: line9 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1))
-7796: stepName = "profile7.Lines2d.AddBy2Points"
-7797: line10 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1))
+7784: stepName = "helpers.BasePlane"
+7785: plane1 = BasePlane(doc, "XY")
+7786: stepName = "doc.RefPlanes.AddParallelByDistance"
+7787: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.012, PlaneSide(plane1, 2, 2))
+7788: stepName = "helpers.BasePlane"
+7789: plane3 = BasePlane(doc, "XY")
+7790: stepName = "doc.RefPlanes.AddParallelByDistance"
+7791: plane4 = doc.RefPlanes.AddParallelByDistance(plane3, 0.003, PlaneSide(plane3, 2, 1))
+7792: stepName = "helpers.BasePlane"
+7793: plane5 = BasePlane(doc, "XY")
+7794: stepName = "doc.ProfileSets.Add"
+7795: ps6 = doc.ProfileSets.Add()
+7796: stepName = "ps6.Profiles.Add"
+7797: profile7 = ps6.Profiles.Add(plane5)
 7798: stepName = "profile7.Lines2d.AddBy2Points"
-7799: line11 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1))
-7800: stepName = "profile7.Relations2d.AddKeypoint"
-7801: profile7.Relations2d.AddKeypoint(line8, 1, line9, 0)
-7802: stepName = "profile7.Relations2d.AddKeypoint"
-7803: profile7.Relations2d.AddKeypoint(line9, 1, line10, 0)
-7804: stepName = "profile7.Relations2d.AddKeypoint"
-7805: profile7.Relations2d.AddKeypoint(line10, 1, line11, 0)
+7799: line8 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1))
+7800: stepName = "profile7.Lines2d.AddBy2Points"
+7801: line9 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1))
+7802: stepName = "profile7.Lines2d.AddBy2Points"
+7803: line10 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1))
+7804: stepName = "profile7.Lines2d.AddBy2Points"
+7805: line11 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1))
 7806: stepName = "profile7.Relations2d.AddKeypoint"
-7807: profile7.Relations2d.AddKeypoint(line11, 1, line8, 0)
-7808: stepName = "profile7.Relations2d.AddFix"
-7809: profile7.Relations2d.AddFix(line8)
-7810: stepName = "profile7.Relations2d.AddFix"
-7811: profile7.Relations2d.AddFix(line10)
-7812: stepName = "profile7.Dimensions.Constraint"
-7813: profile7.Dimensions.Constraint = False
-7814: stepName = "profile7.Dimensions.AddLength"
-7815: dimension12 = profile7.Dimensions.AddLength(line8)
-7816: stepName = "profile7.Dimensions.AddLength"
-7817: dimension13 = profile7.Dimensions.AddLength(line9)
-7818: stepName = "profile7.End"
-7819: validation14 = profile7.[End](12)
-7820: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-7821: stepName = "profile7.Visible"
-7822: profile7.Visible = False
-7823: stepName = "helpers.BodyVolume"
-7824: volume15 = BodyVolume(doc)
-7825: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7826: array161 = TypedArray("Profile", New Object() {profile7})
-7827: model = doc.Models.AddFiniteExtrudedProtrusion(1, array161, PlaneSide(plane5, 2, 2), 0.01)
-7828: stepName = "helpers.CheckFeature"
-7829: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7830: stepName = "model.ExtrudedProtrusions.Item"
-7831: feature16 = model.ExtrudedProtrusions.Item(1)
+7807: profile7.Relations2d.AddKeypoint(line8, 1, line9, 0)
+7808: stepName = "profile7.Relations2d.AddKeypoint"
+7809: profile7.Relations2d.AddKeypoint(line9, 1, line10, 0)
+7810: stepName = "profile7.Relations2d.AddKeypoint"
+7811: profile7.Relations2d.AddKeypoint(line10, 1, line11, 0)
+7812: stepName = "profile7.Relations2d.AddKeypoint"
+7813: profile7.Relations2d.AddKeypoint(line11, 1, line8, 0)
+7814: stepName = "profile7.Relations2d.AddFix"
+7815: profile7.Relations2d.AddFix(line8)
+7816: stepName = "profile7.Relations2d.AddFix"
+7817: profile7.Relations2d.AddFix(line10)
+7818: stepName = "profile7.Dimensions.Constraint"
+7819: profile7.Dimensions.Constraint = False
+7820: stepName = "profile7.Dimensions.AddLength"
+7821: dimension12 = profile7.Dimensions.AddLength(line8)
+7822: stepName = "profile7.Dimensions.AddLength"
+7823: dimension13 = profile7.Dimensions.AddLength(line9)
+7824: stepName = "profile7.End"
+7825: validation14 = profile7.[End](12)
+7826: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+7827: stepName = "profile7.Visible"
+7828: profile7.Visible = False
+7829: stepName = "helpers.BodyVolume"
+7830: volume15 = BodyVolume(doc)
+7831: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7832: array161 = TypedArray("Profile", New Object() {profile7})
+7833: model = doc.Models.AddFiniteExtrudedProtrusion(1, array161, PlaneSide(plane5, 2, 2), 0.01)
+7834: stepName = "helpers.CheckFeature"
+7835: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7836: stepName = "model.ExtrudedProtrusions.Item"
+7837: feature16 = model.ExtrudedProtrusions.Item(1)
             Case "E01b"
-7833: stepName = "helpers.BasePlane"
-7834: plane1 = BasePlane(doc, "XY")
-7835: stepName = "doc.RefPlanes.AddParallelByDistance"
-7836: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.012, PlaneSide(plane1, 2, 2))
-7837: stepName = "helpers.BasePlane"
-7838: plane3 = BasePlane(doc, "XY")
-7839: stepName = "doc.RefPlanes.AddParallelByDistance"
-7840: plane4 = doc.RefPlanes.AddParallelByDistance(plane3, 0.003, PlaneSide(plane3, 2, 1))
-7841: stepName = "helpers.BasePlane"
-7842: plane5 = BasePlane(doc, "XY")
-7843: stepName = "doc.ProfileSets.Add"
-7844: ps6 = doc.ProfileSets.Add()
-7845: stepName = "ps6.Profiles.Add"
-7846: profile7 = ps6.Profiles.Add(plane5)
-7847: stepName = "profile7.Lines2d.AddBy2Points"
-7848: line8 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1))
-7849: stepName = "profile7.Lines2d.AddBy2Points"
-7850: line9 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1))
-7851: stepName = "profile7.Lines2d.AddBy2Points"
-7852: line10 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1))
+7839: stepName = "helpers.BasePlane"
+7840: plane1 = BasePlane(doc, "XY")
+7841: stepName = "doc.RefPlanes.AddParallelByDistance"
+7842: plane2 = doc.RefPlanes.AddParallelByDistance(plane1, 0.012, PlaneSide(plane1, 2, 2))
+7843: stepName = "helpers.BasePlane"
+7844: plane3 = BasePlane(doc, "XY")
+7845: stepName = "doc.RefPlanes.AddParallelByDistance"
+7846: plane4 = doc.RefPlanes.AddParallelByDistance(plane3, 0.003, PlaneSide(plane3, 2, 1))
+7847: stepName = "helpers.BasePlane"
+7848: plane5 = BasePlane(doc, "XY")
+7849: stepName = "doc.ProfileSets.Add"
+7850: ps6 = doc.ProfileSets.Add()
+7851: stepName = "ps6.Profiles.Add"
+7852: profile7 = ps6.Profiles.Add(plane5)
 7853: stepName = "profile7.Lines2d.AddBy2Points"
-7854: line11 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1))
-7855: stepName = "profile7.Relations2d.AddKeypoint"
-7856: profile7.Relations2d.AddKeypoint(line8, 1, line9, 0)
-7857: stepName = "profile7.Relations2d.AddKeypoint"
-7858: profile7.Relations2d.AddKeypoint(line9, 1, line10, 0)
-7859: stepName = "profile7.Relations2d.AddKeypoint"
-7860: profile7.Relations2d.AddKeypoint(line10, 1, line11, 0)
+7854: line8 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1))
+7855: stepName = "profile7.Lines2d.AddBy2Points"
+7856: line9 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, -0.015, 0.0, 0), Coordinate(profile7, 0.01, -0.015, 0.0, 1), Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1))
+7857: stepName = "profile7.Lines2d.AddBy2Points"
+7858: line10 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, 0.01, 0.015, 0.0, 0), Coordinate(profile7, 0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1))
+7859: stepName = "profile7.Lines2d.AddBy2Points"
+7860: line11 = profile7.Lines2d.AddBy2Points(Coordinate(profile7, -0.01, 0.015, 0.0, 0), Coordinate(profile7, -0.01, 0.015, 0.0, 1), Coordinate(profile7, -0.01, -0.015, 0.0, 0), Coordinate(profile7, -0.01, -0.015, 0.0, 1))
 7861: stepName = "profile7.Relations2d.AddKeypoint"
-7862: profile7.Relations2d.AddKeypoint(line11, 1, line8, 0)
-7863: stepName = "profile7.Relations2d.AddFix"
-7864: profile7.Relations2d.AddFix(line8)
-7865: stepName = "profile7.Relations2d.AddFix"
-7866: profile7.Relations2d.AddFix(line10)
-7867: stepName = "profile7.Dimensions.Constraint"
-7868: profile7.Dimensions.Constraint = False
-7869: stepName = "profile7.Dimensions.AddLength"
-7870: dimension12 = profile7.Dimensions.AddLength(line8)
-7871: stepName = "profile7.Dimensions.AddLength"
-7872: dimension13 = profile7.Dimensions.AddLength(line9)
-7873: stepName = "profile7.End"
-7874: validation14 = profile7.[End](12)
-7875: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-7876: stepName = "profile7.Visible"
-7877: profile7.Visible = False
-7878: stepName = "helpers.BodyVolume"
-7879: volume15 = BodyVolume(doc)
-7880: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7881: array162 = TypedArray("Profile", New Object() {profile7})
-7882: model = doc.Models.AddFiniteExtrudedProtrusion(1, array162, PlaneSide(plane5, 2, 3), 0.01)
-7883: stepName = "helpers.CheckFeature"
-7884: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7885: stepName = "model.ExtrudedProtrusions.Item"
-7886: feature16 = model.ExtrudedProtrusions.Item(1)
+7862: profile7.Relations2d.AddKeypoint(line8, 1, line9, 0)
+7863: stepName = "profile7.Relations2d.AddKeypoint"
+7864: profile7.Relations2d.AddKeypoint(line9, 1, line10, 0)
+7865: stepName = "profile7.Relations2d.AddKeypoint"
+7866: profile7.Relations2d.AddKeypoint(line10, 1, line11, 0)
+7867: stepName = "profile7.Relations2d.AddKeypoint"
+7868: profile7.Relations2d.AddKeypoint(line11, 1, line8, 0)
+7869: stepName = "profile7.Relations2d.AddFix"
+7870: profile7.Relations2d.AddFix(line8)
+7871: stepName = "profile7.Relations2d.AddFix"
+7872: profile7.Relations2d.AddFix(line10)
+7873: stepName = "profile7.Dimensions.Constraint"
+7874: profile7.Dimensions.Constraint = False
+7875: stepName = "profile7.Dimensions.AddLength"
+7876: dimension12 = profile7.Dimensions.AddLength(line8)
+7877: stepName = "profile7.Dimensions.AddLength"
+7878: dimension13 = profile7.Dimensions.AddLength(line9)
+7879: stepName = "profile7.End"
+7880: validation14 = profile7.[End](12)
+7881: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+7882: stepName = "profile7.Visible"
+7883: profile7.Visible = False
+7884: stepName = "helpers.BodyVolume"
+7885: volume15 = BodyVolume(doc)
+7886: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7887: array162 = TypedArray("Profile", New Object() {profile7})
+7888: model = doc.Models.AddFiniteExtrudedProtrusion(1, array162, PlaneSide(plane5, 2, 3), 0.01)
+7889: stepName = "helpers.CheckFeature"
+7890: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7891: stepName = "model.ExtrudedProtrusions.Item"
+7892: feature16 = model.ExtrudedProtrusions.Item(1)
             Case "E02b"
-7888: stepName = "helpers.BasePlane"
-7889: plane1 = BasePlane(doc, "XY")
-7890: stepName = "doc.ProfileSets.Add"
-7891: ps2 = doc.ProfileSets.Add()
-7892: stepName = "ps2.Profiles.Add"
-7893: profile3 = ps2.Profiles.Add(plane1)
-7894: stepName = "profile3.Lines2d.AddBy2Points"
-7895: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-7896: stepName = "profile3.Lines2d.AddBy2Points"
-7897: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-7898: stepName = "profile3.Lines2d.AddBy2Points"
-7899: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7894: stepName = "helpers.BasePlane"
+7895: plane1 = BasePlane(doc, "XY")
+7896: stepName = "doc.ProfileSets.Add"
+7897: ps2 = doc.ProfileSets.Add()
+7898: stepName = "ps2.Profiles.Add"
+7899: profile3 = ps2.Profiles.Add(plane1)
 7900: stepName = "profile3.Lines2d.AddBy2Points"
-7901: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-7902: stepName = "profile3.Relations2d.AddKeypoint"
-7903: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7904: stepName = "profile3.Relations2d.AddKeypoint"
-7905: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7906: stepName = "profile3.Relations2d.AddKeypoint"
-7907: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7901: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+7902: stepName = "profile3.Lines2d.AddBy2Points"
+7903: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+7904: stepName = "profile3.Lines2d.AddBy2Points"
+7905: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7906: stepName = "profile3.Lines2d.AddBy2Points"
+7907: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 7908: stepName = "profile3.Relations2d.AddKeypoint"
-7909: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7910: stepName = "profile3.Relations2d.AddFix"
-7911: profile3.Relations2d.AddFix(line4)
-7912: stepName = "profile3.Relations2d.AddFix"
-7913: profile3.Relations2d.AddFix(line6)
-7914: stepName = "profile3.Dimensions.Constraint"
-7915: profile3.Dimensions.Constraint = False
-7916: stepName = "profile3.Dimensions.AddLength"
-7917: dimension8 = profile3.Dimensions.AddLength(line4)
-7918: stepName = "profile3.Dimensions.AddLength"
-7919: dimension9 = profile3.Dimensions.AddLength(line5)
-7920: stepName = "profile3.End"
-7921: validation10 = profile3.[End](12)
-7922: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7923: stepName = "profile3.Visible"
-7924: profile3.Visible = False
-7925: stepName = "helpers.BodyVolume"
-7926: volume11 = BodyVolume(doc)
-7927: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-7928: array163 = TypedArray("Profile", New Object() {profile3})
-7929: model = doc.Models.AddFiniteExtrudedProtrusion(1, array163, PlaneSide(plane1, 2, 2), 0.01)
-7930: stepName = "helpers.CheckFeature"
-7931: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-7932: stepName = "model.ExtrudedProtrusions.Item"
-7933: feature12 = model.ExtrudedProtrusions.Item(1)
-7934: stepName = "helpers.BasePlane"
-7935: plane13 = BasePlane(doc, "XY")
-7936: stepName = "doc.ProfileSets.Add"
-7937: ps14 = doc.ProfileSets.Add()
-7938: stepName = "ps14.Profiles.Add"
-7939: profile15 = ps14.Profiles.Add(plane13)
-7940: stepName = "profile15.Circles2d.AddByCenterRadius"
-7941: circle16 = profile15.Circles2d.AddByCenterRadius(Coordinate(profile15, 0.0, 0.0, 0.0, 0), Coordinate(profile15, 0.0, 0.0, 0.0, 1), 0.008)
-7942: stepName = "profile15.Relations2d.AddFix"
-7943: profile15.Relations2d.AddFix(circle16)
-7944: stepName = "profile15.Dimensions.Constraint"
-7945: profile15.Dimensions.Constraint = False
-7946: stepName = "profile15.Dimensions.AddCircularDiameter"
-7947: dimension17 = profile15.Dimensions.AddCircularDiameter(circle16)
-7948: stepName = "profile15.End"
-7949: validation18 = profile15.[End](12)
-7950: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-7951: stepName = "profile15.Visible"
-7952: profile15.Visible = False
-7953: stepName = "helpers.BodyVolume"
-7954: volume20 = BodyVolume(doc)
-7955: stepName = "model.ExtrudedProtrusions.AddFinite"
-7956: feature19 = model.ExtrudedProtrusions.AddFinite(profile15, 1, PlaneSide(plane13, 2, 2), 0.015)
-7957: stepName = "helpers.CheckFeature"
-7958: CheckFeature(doc, feature19, volume20, "add", "model.ExtrudedProtrusions.AddFinite", False)
+7909: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7910: stepName = "profile3.Relations2d.AddKeypoint"
+7911: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7912: stepName = "profile3.Relations2d.AddKeypoint"
+7913: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7914: stepName = "profile3.Relations2d.AddKeypoint"
+7915: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7916: stepName = "profile3.Relations2d.AddFix"
+7917: profile3.Relations2d.AddFix(line4)
+7918: stepName = "profile3.Relations2d.AddFix"
+7919: profile3.Relations2d.AddFix(line6)
+7920: stepName = "profile3.Dimensions.Constraint"
+7921: profile3.Dimensions.Constraint = False
+7922: stepName = "profile3.Dimensions.AddLength"
+7923: dimension8 = profile3.Dimensions.AddLength(line4)
+7924: stepName = "profile3.Dimensions.AddLength"
+7925: dimension9 = profile3.Dimensions.AddLength(line5)
+7926: stepName = "profile3.End"
+7927: validation10 = profile3.[End](12)
+7928: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+7929: stepName = "profile3.Visible"
+7930: profile3.Visible = False
+7931: stepName = "helpers.BodyVolume"
+7932: volume11 = BodyVolume(doc)
+7933: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+7934: array163 = TypedArray("Profile", New Object() {profile3})
+7935: model = doc.Models.AddFiniteExtrudedProtrusion(1, array163, PlaneSide(plane1, 2, 2), 0.01)
+7936: stepName = "helpers.CheckFeature"
+7937: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+7938: stepName = "model.ExtrudedProtrusions.Item"
+7939: feature12 = model.ExtrudedProtrusions.Item(1)
+7940: stepName = "helpers.BasePlane"
+7941: plane13 = BasePlane(doc, "XY")
+7942: stepName = "doc.ProfileSets.Add"
+7943: ps14 = doc.ProfileSets.Add()
+7944: stepName = "ps14.Profiles.Add"
+7945: profile15 = ps14.Profiles.Add(plane13)
+7946: stepName = "profile15.Circles2d.AddByCenterRadius"
+7947: circle16 = profile15.Circles2d.AddByCenterRadius(Coordinate(profile15, 0.0, 0.0, 0.0, 0), Coordinate(profile15, 0.0, 0.0, 0.0, 1), 0.008)
+7948: stepName = "profile15.Relations2d.AddFix"
+7949: profile15.Relations2d.AddFix(circle16)
+7950: stepName = "profile15.Dimensions.Constraint"
+7951: profile15.Dimensions.Constraint = False
+7952: stepName = "profile15.Dimensions.AddCircularDiameter"
+7953: dimension17 = profile15.Dimensions.AddCircularDiameter(circle16)
+7954: stepName = "profile15.End"
+7955: validation18 = profile15.[End](12)
+7956: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+7957: stepName = "profile15.Visible"
+7958: profile15.Visible = False
+7959: stepName = "helpers.BodyVolume"
+7960: volume20 = BodyVolume(doc)
+7961: stepName = "model.ExtrudedProtrusions.AddFinite"
+7962: feature19 = model.ExtrudedProtrusions.AddFinite(profile15, 1, PlaneSide(plane13, 2, 2), 0.015)
+7963: stepName = "helpers.CheckFeature"
+7964: CheckFeature(doc, feature19, volume20, "add", "model.ExtrudedProtrusions.AddFinite", False)
             Case "E02c"
-7960: stepName = "helpers.BasePlane"
-7961: plane1 = BasePlane(doc, "XY")
-7962: stepName = "doc.ProfileSets.Add"
-7963: ps2 = doc.ProfileSets.Add()
-7964: stepName = "ps2.Profiles.Add"
-7965: profile3 = ps2.Profiles.Add(plane1)
-7966: stepName = "profile3.Lines2d.AddBy2Points"
-7967: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-7968: stepName = "profile3.Lines2d.AddBy2Points"
-7969: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-7970: stepName = "profile3.Lines2d.AddBy2Points"
-7971: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7966: stepName = "helpers.BasePlane"
+7967: plane1 = BasePlane(doc, "XY")
+7968: stepName = "doc.ProfileSets.Add"
+7969: ps2 = doc.ProfileSets.Add()
+7970: stepName = "ps2.Profiles.Add"
+7971: profile3 = ps2.Profiles.Add(plane1)
 7972: stepName = "profile3.Lines2d.AddBy2Points"
-7973: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-7974: stepName = "profile3.Relations2d.AddKeypoint"
-7975: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-7976: stepName = "profile3.Relations2d.AddKeypoint"
-7977: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-7978: stepName = "profile3.Relations2d.AddKeypoint"
-7979: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7973: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+7974: stepName = "profile3.Lines2d.AddBy2Points"
+7975: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+7976: stepName = "profile3.Lines2d.AddBy2Points"
+7977: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+7978: stepName = "profile3.Lines2d.AddBy2Points"
+7979: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 7980: stepName = "profile3.Relations2d.AddKeypoint"
-7981: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-7982: stepName = "profile3.Relations2d.AddFix"
-7983: profile3.Relations2d.AddFix(line4)
-7984: stepName = "profile3.Relations2d.AddFix"
-7985: profile3.Relations2d.AddFix(line6)
-7986: stepName = "profile3.Dimensions.Constraint"
-7987: profile3.Dimensions.Constraint = False
-7988: stepName = "profile3.Dimensions.AddLength"
-7989: dimension8 = profile3.Dimensions.AddLength(line4)
-7990: stepName = "profile3.Dimensions.AddLength"
-7991: dimension9 = profile3.Dimensions.AddLength(line5)
-7992: stepName = "profile3.End"
-7993: validation10 = profile3.[End](12)
-7994: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-7995: stepName = "profile3.Visible"
-7996: profile3.Visible = False
-7997: stepName = "helpers.BodyVolume"
-7998: volume11 = BodyVolume(doc)
-7999: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-8000: array164 = TypedArray("Profile", New Object() {profile3})
-8001: model = doc.Models.AddFiniteExtrudedProtrusion(1, array164, PlaneSide(plane1, 2, 2), 0.01)
-8002: stepName = "helpers.CheckFeature"
-8003: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-8004: stepName = "model.ExtrudedProtrusions.Item"
-8005: feature12 = model.ExtrudedProtrusions.Item(1)
-8006: stepName = "helpers.BasePlane"
-8007: plane13 = BasePlane(doc, "XY")
-8008: stepName = "doc.ProfileSets.Add"
-8009: ps14 = doc.ProfileSets.Add()
-8010: stepName = "ps14.Profiles.Add"
-8011: profile15 = ps14.Profiles.Add(plane13)
-8012: stepName = "profile15.Circles2d.AddByCenterRadius"
-8013: circle16 = profile15.Circles2d.AddByCenterRadius(Coordinate(profile15, 0.0, 0.0, 0.0, 0), Coordinate(profile15, 0.0, 0.0, 0.0, 1), 0.008)
-8014: stepName = "profile15.Relations2d.AddFix"
-8015: profile15.Relations2d.AddFix(circle16)
-8016: stepName = "profile15.Dimensions.Constraint"
-8017: profile15.Dimensions.Constraint = False
-8018: stepName = "profile15.Dimensions.AddCircularDiameter"
-8019: dimension17 = profile15.Dimensions.AddCircularDiameter(circle16)
-8020: stepName = "profile15.End"
-8021: validation18 = profile15.[End](12)
-8022: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-8023: stepName = "profile15.Visible"
-8024: profile15.Visible = False
-8025: stepName = "helpers.BodyVolume"
-8026: volume20 = BodyVolume(doc)
-8027: stepName = "model.ExtrudedCutouts.AddFinite"
-8028: feature19 = model.ExtrudedCutouts.AddFinite(profile15, 1, PlaneSide(plane13, 2, 2), 0.015)
-8029: stepName = "helpers.CheckFeature"
-8030: CheckFeature(doc, feature19, volume20, "change", "model.ExtrudedCutouts.AddFinite", False)
+7981: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+7982: stepName = "profile3.Relations2d.AddKeypoint"
+7983: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+7984: stepName = "profile3.Relations2d.AddKeypoint"
+7985: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+7986: stepName = "profile3.Relations2d.AddKeypoint"
+7987: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+7988: stepName = "profile3.Relations2d.AddFix"
+7989: profile3.Relations2d.AddFix(line4)
+7990: stepName = "profile3.Relations2d.AddFix"
+7991: profile3.Relations2d.AddFix(line6)
+7992: stepName = "profile3.Dimensions.Constraint"
+7993: profile3.Dimensions.Constraint = False
+7994: stepName = "profile3.Dimensions.AddLength"
+7995: dimension8 = profile3.Dimensions.AddLength(line4)
+7996: stepName = "profile3.Dimensions.AddLength"
+7997: dimension9 = profile3.Dimensions.AddLength(line5)
+7998: stepName = "profile3.End"
+7999: validation10 = profile3.[End](12)
+8000: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+8001: stepName = "profile3.Visible"
+8002: profile3.Visible = False
+8003: stepName = "helpers.BodyVolume"
+8004: volume11 = BodyVolume(doc)
+8005: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+8006: array164 = TypedArray("Profile", New Object() {profile3})
+8007: model = doc.Models.AddFiniteExtrudedProtrusion(1, array164, PlaneSide(plane1, 2, 2), 0.01)
+8008: stepName = "helpers.CheckFeature"
+8009: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+8010: stepName = "model.ExtrudedProtrusions.Item"
+8011: feature12 = model.ExtrudedProtrusions.Item(1)
+8012: stepName = "helpers.BasePlane"
+8013: plane13 = BasePlane(doc, "XY")
+8014: stepName = "doc.ProfileSets.Add"
+8015: ps14 = doc.ProfileSets.Add()
+8016: stepName = "ps14.Profiles.Add"
+8017: profile15 = ps14.Profiles.Add(plane13)
+8018: stepName = "profile15.Circles2d.AddByCenterRadius"
+8019: circle16 = profile15.Circles2d.AddByCenterRadius(Coordinate(profile15, 0.0, 0.0, 0.0, 0), Coordinate(profile15, 0.0, 0.0, 0.0, 1), 0.008)
+8020: stepName = "profile15.Relations2d.AddFix"
+8021: profile15.Relations2d.AddFix(circle16)
+8022: stepName = "profile15.Dimensions.Constraint"
+8023: profile15.Dimensions.Constraint = False
+8024: stepName = "profile15.Dimensions.AddCircularDiameter"
+8025: dimension17 = profile15.Dimensions.AddCircularDiameter(circle16)
+8026: stepName = "profile15.End"
+8027: validation18 = profile15.[End](12)
+8028: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+8029: stepName = "profile15.Visible"
+8030: profile15.Visible = False
+8031: stepName = "helpers.BodyVolume"
+8032: volume20 = BodyVolume(doc)
+8033: stepName = "model.ExtrudedCutouts.AddFinite"
+8034: feature19 = model.ExtrudedCutouts.AddFinite(profile15, 1, PlaneSide(plane13, 2, 2), 0.015)
+8035: stepName = "helpers.CheckFeature"
+8036: CheckFeature(doc, feature19, volume20, "change", "model.ExtrudedCutouts.AddFinite", False)
             Case "E02e"
-8032: stepName = "helpers.BasePlane"
-8033: plane1 = BasePlane(doc, "XY")
-8034: stepName = "doc.ProfileSets.Add"
-8035: ps2 = doc.ProfileSets.Add()
-8036: stepName = "ps2.Profiles.Add"
-8037: profile3 = ps2.Profiles.Add(plane1)
-8038: stepName = "profile3.Lines2d.AddBy2Points"
-8039: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
-8040: stepName = "profile3.Lines2d.AddBy2Points"
-8041: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
-8042: stepName = "profile3.Lines2d.AddBy2Points"
-8043: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+8038: stepName = "helpers.BasePlane"
+8039: plane1 = BasePlane(doc, "XY")
+8040: stepName = "doc.ProfileSets.Add"
+8041: ps2 = doc.ProfileSets.Add()
+8042: stepName = "ps2.Profiles.Add"
+8043: profile3 = ps2.Profiles.Add(plane1)
 8044: stepName = "profile3.Lines2d.AddBy2Points"
-8045: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
-8046: stepName = "profile3.Relations2d.AddKeypoint"
-8047: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
-8048: stepName = "profile3.Relations2d.AddKeypoint"
-8049: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
-8050: stepName = "profile3.Relations2d.AddKeypoint"
-8051: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+8045: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1))
+8046: stepName = "profile3.Lines2d.AddBy2Points"
+8047: line5 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, -0.015, 0.0, 0), Coordinate(profile3, 0.01, -0.015, 0.0, 1), Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1))
+8048: stepName = "profile3.Lines2d.AddBy2Points"
+8049: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.01, 0.015, 0.0, 0), Coordinate(profile3, 0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1))
+8050: stepName = "profile3.Lines2d.AddBy2Points"
+8051: line7 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, -0.01, 0.015, 0.0, 0), Coordinate(profile3, -0.01, 0.015, 0.0, 1), Coordinate(profile3, -0.01, -0.015, 0.0, 0), Coordinate(profile3, -0.01, -0.015, 0.0, 1))
 8052: stepName = "profile3.Relations2d.AddKeypoint"
-8053: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
-8054: stepName = "profile3.Relations2d.AddFix"
-8055: profile3.Relations2d.AddFix(line4)
-8056: stepName = "profile3.Relations2d.AddFix"
-8057: profile3.Relations2d.AddFix(line6)
-8058: stepName = "profile3.Dimensions.Constraint"
-8059: profile3.Dimensions.Constraint = False
-8060: stepName = "profile3.Dimensions.AddLength"
-8061: dimension8 = profile3.Dimensions.AddLength(line4)
-8062: stepName = "profile3.Dimensions.AddLength"
-8063: dimension9 = profile3.Dimensions.AddLength(line5)
-8064: stepName = "profile3.End"
-8065: validation10 = profile3.[End](12)
-8066: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
-8067: stepName = "profile3.Visible"
-8068: profile3.Visible = False
-8069: stepName = "helpers.BodyVolume"
-8070: volume11 = BodyVolume(doc)
-8071: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-8072: array165 = TypedArray("Profile", New Object() {profile3})
-8073: model = doc.Models.AddFiniteExtrudedProtrusion(1, array165, PlaneSide(plane1, 2, 2), 0.01)
-8074: stepName = "helpers.CheckFeature"
-8075: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-8076: stepName = "model.ExtrudedProtrusions.Item"
-8077: feature12 = model.ExtrudedProtrusions.Item(1)
-8078: stepName = "helpers.BasePlane"
-8079: plane13 = BasePlane(doc, "XY")
-8080: stepName = "doc.ProfileSets.Add"
-8081: ps14 = doc.ProfileSets.Add()
-8082: stepName = "ps14.Profiles.Add"
-8083: profile15 = ps14.Profiles.Add(plane13)
-8084: stepName = "profile15.Circles2d.AddByCenterRadius"
-8085: circle16 = profile15.Circles2d.AddByCenterRadius(Coordinate(profile15, 0.0, 0.0, 0.0, 0), Coordinate(profile15, 0.0, 0.0, 0.0, 1), 0.008)
-8086: stepName = "profile15.Relations2d.AddFix"
-8087: profile15.Relations2d.AddFix(circle16)
-8088: stepName = "profile15.Dimensions.Constraint"
-8089: profile15.Dimensions.Constraint = False
-8090: stepName = "profile15.Dimensions.AddCircularDiameter"
-8091: dimension17 = profile15.Dimensions.AddCircularDiameter(circle16)
-8092: stepName = "profile15.End"
-8093: validation18 = profile15.[End](12)
-8094: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
-8095: stepName = "profile15.Visible"
-8096: profile15.Visible = False
-8097: stepName = "helpers.BodyVolume"
-8098: volume20 = BodyVolume(doc)
-8099: stepName = "model.ExtrudedCutouts.AddThroughAll"
-8100: feature19 = model.ExtrudedCutouts.AddThroughAll(profile15, 1, PlaneSide(plane13, 2, 2))
-8101: stepName = "helpers.CheckFeature"
-8102: CheckFeature(doc, feature19, volume20, "change", "model.ExtrudedCutouts.AddThroughAll", False)
+8053: profile3.Relations2d.AddKeypoint(line4, 1, line5, 0)
+8054: stepName = "profile3.Relations2d.AddKeypoint"
+8055: profile3.Relations2d.AddKeypoint(line5, 1, line6, 0)
+8056: stepName = "profile3.Relations2d.AddKeypoint"
+8057: profile3.Relations2d.AddKeypoint(line6, 1, line7, 0)
+8058: stepName = "profile3.Relations2d.AddKeypoint"
+8059: profile3.Relations2d.AddKeypoint(line7, 1, line4, 0)
+8060: stepName = "profile3.Relations2d.AddFix"
+8061: profile3.Relations2d.AddFix(line4)
+8062: stepName = "profile3.Relations2d.AddFix"
+8063: profile3.Relations2d.AddFix(line6)
+8064: stepName = "profile3.Dimensions.Constraint"
+8065: profile3.Dimensions.Constraint = False
+8066: stepName = "profile3.Dimensions.AddLength"
+8067: dimension8 = profile3.Dimensions.AddLength(line4)
+8068: stepName = "profile3.Dimensions.AddLength"
+8069: dimension9 = profile3.Dimensions.AddLength(line5)
+8070: stepName = "profile3.End"
+8071: validation10 = profile3.[End](12)
+8072: If CInt(validation10) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation10))
+8073: stepName = "profile3.Visible"
+8074: profile3.Visible = False
+8075: stepName = "helpers.BodyVolume"
+8076: volume11 = BodyVolume(doc)
+8077: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+8078: array165 = TypedArray("Profile", New Object() {profile3})
+8079: model = doc.Models.AddFiniteExtrudedProtrusion(1, array165, PlaneSide(plane1, 2, 2), 0.01)
+8080: stepName = "helpers.CheckFeature"
+8081: CheckFeature(doc, model, volume11, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+8082: stepName = "model.ExtrudedProtrusions.Item"
+8083: feature12 = model.ExtrudedProtrusions.Item(1)
+8084: stepName = "helpers.BasePlane"
+8085: plane13 = BasePlane(doc, "XY")
+8086: stepName = "doc.ProfileSets.Add"
+8087: ps14 = doc.ProfileSets.Add()
+8088: stepName = "ps14.Profiles.Add"
+8089: profile15 = ps14.Profiles.Add(plane13)
+8090: stepName = "profile15.Circles2d.AddByCenterRadius"
+8091: circle16 = profile15.Circles2d.AddByCenterRadius(Coordinate(profile15, 0.0, 0.0, 0.0, 0), Coordinate(profile15, 0.0, 0.0, 0.0, 1), 0.008)
+8092: stepName = "profile15.Relations2d.AddFix"
+8093: profile15.Relations2d.AddFix(circle16)
+8094: stepName = "profile15.Dimensions.Constraint"
+8095: profile15.Dimensions.Constraint = False
+8096: stepName = "profile15.Dimensions.AddCircularDiameter"
+8097: dimension17 = profile15.Dimensions.AddCircularDiameter(circle16)
+8098: stepName = "profile15.End"
+8099: validation18 = profile15.[End](12)
+8100: If CInt(validation18) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation18))
+8101: stepName = "profile15.Visible"
+8102: profile15.Visible = False
+8103: stepName = "helpers.BodyVolume"
+8104: volume20 = BodyVolume(doc)
+8105: stepName = "model.ExtrudedCutouts.AddThroughAll"
+8106: feature19 = model.ExtrudedCutouts.AddThroughAll(profile15, 1, PlaneSide(plane13, 2, 2))
+8107: stepName = "helpers.CheckFeature"
+8108: CheckFeature(doc, feature19, volume20, "change", "model.ExtrudedCutouts.AddThroughAll", False)
             Case "D04a"
-8104: stepName = "helpers.BasePlane"
-8105: plane1 = BasePlane(doc, "XZ")
-8106: stepName = "doc.ProfileSets.Add"
-8107: ps2 = doc.ProfileSets.Add()
-8108: stepName = "ps2.Profiles.Add"
-8109: profile3 = ps2.Profiles.Add(plane1)
-8110: stepName = "profile3.Lines2d.AddBy2Points"
-8111: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1))
-8112: stepName = "profile3.Dimensions.Constraint"
-8113: profile3.Dimensions.Constraint = False
-8114: stepName = "profile3.Dimensions.AddLength"
-8115: dimension5 = profile3.Dimensions.AddLength(line4)
+8110: stepName = "helpers.BasePlane"
+8111: plane1 = BasePlane(doc, "XZ")
+8112: stepName = "doc.ProfileSets.Add"
+8113: ps2 = doc.ProfileSets.Add()
+8114: stepName = "ps2.Profiles.Add"
+8115: profile3 = ps2.Profiles.Add(plane1)
 8116: stepName = "profile3.Lines2d.AddBy2Points"
-8117: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1))
+8117: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1))
 8118: stepName = "profile3.Dimensions.Constraint"
 8119: profile3.Dimensions.Constraint = False
 8120: stepName = "profile3.Dimensions.AddLength"
-8121: dimension7 = profile3.Dimensions.AddLength(line6)
+8121: dimension5 = profile3.Dimensions.AddLength(line4)
 8122: stepName = "profile3.Lines2d.AddBy2Points"
-8123: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1))
+8123: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.0, 0), Coordinate(profile3, 0.04, 0.0, 0.0, 1), Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1))
 8124: stepName = "profile3.Dimensions.Constraint"
 8125: profile3.Dimensions.Constraint = False
 8126: stepName = "profile3.Dimensions.AddLength"
-8127: dimension9 = profile3.Dimensions.AddLength(line8)
+8127: dimension7 = profile3.Dimensions.AddLength(line6)
 8128: stepName = "profile3.Lines2d.AddBy2Points"
-8129: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1))
+8129: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.0, 0.005, 0), Coordinate(profile3, 0.04, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1))
 8130: stepName = "profile3.Dimensions.Constraint"
 8131: profile3.Dimensions.Constraint = False
 8132: stepName = "profile3.Dimensions.AddLength"
-8133: dimension11 = profile3.Dimensions.AddLength(line10)
+8133: dimension9 = profile3.Dimensions.AddLength(line8)
 8134: stepName = "profile3.Lines2d.AddBy2Points"
-8135: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1))
+8135: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.005, 0), Coordinate(profile3, 0.005, 0.0, 0.005, 1), Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1))
 8136: stepName = "profile3.Dimensions.Constraint"
 8137: profile3.Dimensions.Constraint = False
 8138: stepName = "profile3.Dimensions.AddLength"
-8139: dimension13 = profile3.Dimensions.AddLength(line12)
+8139: dimension11 = profile3.Dimensions.AddLength(line10)
 8140: stepName = "profile3.Lines2d.AddBy2Points"
-8141: line14 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+8141: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.005, 0.0, 0.03, 0), Coordinate(profile3, 0.005, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1))
 8142: stepName = "profile3.Dimensions.Constraint"
 8143: profile3.Dimensions.Constraint = False
 8144: stepName = "profile3.Dimensions.AddLength"
-8145: dimension15 = profile3.Dimensions.AddLength(line14)
-8146: stepName = "profile3.Relations2d.AddKeypoint"
-8147: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
-8148: stepName = "profile3.Relations2d.AddKeypoint"
-8149: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
-8150: stepName = "profile3.Relations2d.AddKeypoint"
-8151: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
+8145: dimension13 = profile3.Dimensions.AddLength(line12)
+8146: stepName = "profile3.Lines2d.AddBy2Points"
+8147: line14 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.03, 0), Coordinate(profile3, 0.0, 0.0, 0.03, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+8148: stepName = "profile3.Dimensions.Constraint"
+8149: profile3.Dimensions.Constraint = False
+8150: stepName = "profile3.Dimensions.AddLength"
+8151: dimension15 = profile3.Dimensions.AddLength(line14)
 8152: stepName = "profile3.Relations2d.AddKeypoint"
-8153: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
+8153: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
 8154: stepName = "profile3.Relations2d.AddKeypoint"
-8155: profile3.Relations2d.AddKeypoint(line12, 1, line14, 0)
-8156: stepName = "profile3.Relations2d.AddFix"
-8157: profile3.Relations2d.AddFix(line4)
-8158: stepName = "profile3.End"
-8159: validation16 = profile3.[End](12)
-8160: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
-8161: stepName = "profile3.Visible"
-8162: profile3.Visible = False
-8163: stepName = "helpers.BodyVolume"
-8164: volume17 = BodyVolume(doc)
-8165: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-8166: array166 = TypedArray("Profile", New Object() {profile3})
-8167: model = doc.Models.AddFiniteExtrudedProtrusion(1, array166, PlaneSide(plane1, 1, 2), 0.03)
-8168: stepName = "helpers.CheckFeature"
-8169: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-8170: stepName = "model.ExtrudedProtrusions.Item"
-8171: feature18 = model.ExtrudedProtrusions.Item(1)
-8172: stepName = "helpers.FaceAt"
-8173: face19 = FaceAt(model, 0.025, 0.015, 0.005, 0, 0, 1)
-8174: stepName = "doc.RefPlanes.AddParallelByDistance"
-8175: plane20 = doc.RefPlanes.AddParallelByDistance(face19, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-8176: stepName = "doc.ProfileSets.Add"
-8177: ps21 = doc.ProfileSets.Add()
-8178: stepName = "ps21.Profiles.Add"
-8179: profile22 = ps21.Profiles.Add(plane20)
-8180: stepName = "profile22.Holes2d.Add"
-8181: point23 = profile22.Holes2d.Add(Coordinate(profile22, 0.025, 0.015, 0.005, 0), Coordinate(profile22, 0.025, 0.015, 0.005, 1))
-8182: stepName = "profile22.End"
-8183: validation24 = profile22.[End](1)
-8184: If CInt(validation24) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation24))
-8185: stepName = "profile22.Visible"
-8186: profile22.Visible = False
-8187: stepName = "doc.HoleDataCollection.Add"
-8188: holedata25 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
-8189: stepName = "helpers.BodyVolume"
-8190: volume27 = BodyVolume(doc)
-8191: stepName = "model.Holes.AddThroughAll"
-8192: hole26 = model.Holes.AddThroughAll(profile22, 1, holedata25)
-8193: stepName = "helpers.CheckFeature"
-8194: CheckFeature(doc, hole26, volume27, "change", "model.Holes.AddThroughAll", False)
+8155: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
+8156: stepName = "profile3.Relations2d.AddKeypoint"
+8157: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
+8158: stepName = "profile3.Relations2d.AddKeypoint"
+8159: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
+8160: stepName = "profile3.Relations2d.AddKeypoint"
+8161: profile3.Relations2d.AddKeypoint(line12, 1, line14, 0)
+8162: stepName = "profile3.Relations2d.AddFix"
+8163: profile3.Relations2d.AddFix(line4)
+8164: stepName = "profile3.End"
+8165: validation16 = profile3.[End](12)
+8166: If CInt(validation16) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation16))
+8167: stepName = "profile3.Visible"
+8168: profile3.Visible = False
+8169: stepName = "helpers.BodyVolume"
+8170: volume17 = BodyVolume(doc)
+8171: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+8172: array166 = TypedArray("Profile", New Object() {profile3})
+8173: model = doc.Models.AddFiniteExtrudedProtrusion(1, array166, PlaneSide(plane1, 1, 2), 0.03)
+8174: stepName = "helpers.CheckFeature"
+8175: CheckFeature(doc, model, volume17, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+8176: stepName = "model.ExtrudedProtrusions.Item"
+8177: feature18 = model.ExtrudedProtrusions.Item(1)
+8178: stepName = "helpers.FaceAt"
+8179: face19 = FaceAt(model, 0.025, 0.015, 0.005, 0, 0, 1)
+8180: stepName = "doc.RefPlanes.AddParallelByDistance"
+8181: plane20 = doc.RefPlanes.AddParallelByDistance(face19, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+8182: stepName = "doc.ProfileSets.Add"
+8183: ps21 = doc.ProfileSets.Add()
+8184: stepName = "ps21.Profiles.Add"
+8185: profile22 = ps21.Profiles.Add(plane20)
+8186: stepName = "profile22.Holes2d.Add"
+8187: point23 = profile22.Holes2d.Add(Coordinate(profile22, 0.025, 0.015, 0.005, 0), Coordinate(profile22, 0.025, 0.015, 0.005, 1))
+8188: stepName = "profile22.End"
+8189: validation24 = profile22.[End](1)
+8190: If CInt(validation24) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation24))
+8191: stepName = "profile22.Visible"
+8192: profile22.Visible = False
+8193: stepName = "doc.HoleDataCollection.Add"
+8194: holedata25 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.006, 0.0, 0.0, 0.0, 0.0, 0)
+8195: stepName = "helpers.BodyVolume"
+8196: volume27 = BodyVolume(doc)
+8197: stepName = "model.Holes.AddThroughAll"
+8198: hole26 = model.Holes.AddThroughAll(profile22, 1, holedata25)
+8199: stepName = "helpers.CheckFeature"
+8200: CheckFeature(doc, hole26, volume27, "change", "model.Holes.AddThroughAll", False)
             Case "D06a"
-8196: stepName = "helpers.BasePlane"
-8197: plane1 = BasePlane(doc, "XY")
-8198: stepName = "doc.ProfileSets.Add"
-8199: ps2 = doc.ProfileSets.Add()
-8200: stepName = "ps2.Profiles.Add"
-8201: profile3 = ps2.Profiles.Add(plane1)
-8202: stepName = "profile3.Lines2d.AddBy2Points"
-8203: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
-8204: stepName = "profile3.Dimensions.Constraint"
-8205: profile3.Dimensions.Constraint = False
-8206: stepName = "profile3.Dimensions.AddLength"
-8207: dimension5 = profile3.Dimensions.AddLength(line4)
+8202: stepName = "helpers.BasePlane"
+8203: plane1 = BasePlane(doc, "XY")
+8204: stepName = "doc.ProfileSets.Add"
+8205: ps2 = doc.ProfileSets.Add()
+8206: stepName = "ps2.Profiles.Add"
+8207: profile3 = ps2.Profiles.Add(plane1)
 8208: stepName = "profile3.Lines2d.AddBy2Points"
-8209: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1))
+8209: line4 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1))
 8210: stepName = "profile3.Dimensions.Constraint"
 8211: profile3.Dimensions.Constraint = False
 8212: stepName = "profile3.Dimensions.AddLength"
-8213: dimension7 = profile3.Dimensions.AddLength(line6)
+8213: dimension5 = profile3.Dimensions.AddLength(line4)
 8214: stepName = "profile3.Lines2d.AddBy2Points"
-8215: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1), Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1))
+8215: line6 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.0, 0.0, 0), Coordinate(profile3, 0.06, 0.0, 0.0, 1), Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1))
 8216: stepName = "profile3.Dimensions.Constraint"
 8217: profile3.Dimensions.Constraint = False
 8218: stepName = "profile3.Dimensions.AddLength"
-8219: dimension9 = profile3.Dimensions.AddLength(line8)
+8219: dimension7 = profile3.Dimensions.AddLength(line6)
 8220: stepName = "profile3.Lines2d.AddBy2Points"
-8221: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
+8221: line8 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.06, 0.02, 0.0, 0), Coordinate(profile3, 0.06, 0.02, 0.0, 1), Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1))
 8222: stepName = "profile3.Dimensions.Constraint"
 8223: profile3.Dimensions.Constraint = False
 8224: stepName = "profile3.Dimensions.AddLength"
-8225: dimension11 = profile3.Dimensions.AddLength(line10)
+8225: dimension9 = profile3.Dimensions.AddLength(line8)
 8226: stepName = "profile3.Lines2d.AddBy2Points"
-8227: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+8227: line10 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.04, 0.04, 0.0, 0), Coordinate(profile3, 0.04, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1))
 8228: stepName = "profile3.Dimensions.Constraint"
 8229: profile3.Dimensions.Constraint = False
 8230: stepName = "profile3.Dimensions.AddLength"
-8231: dimension13 = profile3.Dimensions.AddLength(line12)
-8232: stepName = "profile3.Relations2d.AddKeypoint"
-8233: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
-8234: stepName = "profile3.Relations2d.AddKeypoint"
-8235: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
-8236: stepName = "profile3.Relations2d.AddKeypoint"
-8237: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
+8231: dimension11 = profile3.Dimensions.AddLength(line10)
+8232: stepName = "profile3.Lines2d.AddBy2Points"
+8233: line12 = profile3.Lines2d.AddBy2Points(Coordinate(profile3, 0.0, 0.04, 0.0, 0), Coordinate(profile3, 0.0, 0.04, 0.0, 1), Coordinate(profile3, 0.0, 0.0, 0.0, 0), Coordinate(profile3, 0.0, 0.0, 0.0, 1))
+8234: stepName = "profile3.Dimensions.Constraint"
+8235: profile3.Dimensions.Constraint = False
+8236: stepName = "profile3.Dimensions.AddLength"
+8237: dimension13 = profile3.Dimensions.AddLength(line12)
 8238: stepName = "profile3.Relations2d.AddKeypoint"
-8239: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
-8240: stepName = "profile3.Relations2d.AddFix"
-8241: profile3.Relations2d.AddFix(line4)
-8242: stepName = "profile3.End"
-8243: validation14 = profile3.[End](12)
-8244: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
-8245: stepName = "profile3.Visible"
-8246: profile3.Visible = False
-8247: stepName = "helpers.BodyVolume"
-8248: volume15 = BodyVolume(doc)
-8249: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
-8250: array167 = TypedArray("Profile", New Object() {profile3})
-8251: model = doc.Models.AddFiniteExtrudedProtrusion(1, array167, PlaneSide(plane1, 2, 2), 0.01)
-8252: stepName = "helpers.CheckFeature"
-8253: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
-8254: stepName = "model.ExtrudedProtrusions.Item"
-8255: feature16 = model.ExtrudedProtrusions.Item(1)
-8256: stepName = "helpers.FaceAt"
-8257: face17 = FaceAt(model, 0.02, 0.02, 0.01, 0, 0, 1)
-8258: stepName = "doc.RefPlanes.AddParallelByDistance"
-8259: plane18 = doc.RefPlanes.AddParallelByDistance(face17, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
-8260: stepName = "doc.ProfileSets.Add"
-8261: ps19 = doc.ProfileSets.Add()
-8262: stepName = "ps19.Profiles.Add"
-8263: profile20 = ps19.Profiles.Add(plane18)
-8264: stepName = "profile20.Holes2d.Add"
-8265: point21 = profile20.Holes2d.Add(Coordinate(profile20, 0.02, 0.02, 0.01, 0), Coordinate(profile20, 0.02, 0.02, 0.01, 1))
-8266: stepName = "profile20.End"
-8267: validation22 = profile20.[End](1)
-8268: If CInt(validation22) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation22))
-8269: stepName = "profile20.Visible"
-8270: profile20.Visible = False
-8271: stepName = "doc.HoleDataCollection.Add"
-8272: holedata23 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.01, 0.0, 0.0, 0.0, 0.0, 0)
-8273: stepName = "helpers.BodyVolume"
-8274: volume25 = BodyVolume(doc)
-8275: stepName = "model.Holes.AddThroughAll"
-8276: hole24 = model.Holes.AddThroughAll(profile20, 1, holedata23)
-8277: stepName = "helpers.CheckFeature"
-8278: CheckFeature(doc, hole24, volume25, "change", "model.Holes.AddThroughAll", False)
+8239: profile3.Relations2d.AddKeypoint(line4, 1, line6, 0)
+8240: stepName = "profile3.Relations2d.AddKeypoint"
+8241: profile3.Relations2d.AddKeypoint(line6, 1, line8, 0)
+8242: stepName = "profile3.Relations2d.AddKeypoint"
+8243: profile3.Relations2d.AddKeypoint(line8, 1, line10, 0)
+8244: stepName = "profile3.Relations2d.AddKeypoint"
+8245: profile3.Relations2d.AddKeypoint(line10, 1, line12, 0)
+8246: stepName = "profile3.Relations2d.AddFix"
+8247: profile3.Relations2d.AddFix(line4)
+8248: stepName = "profile3.End"
+8249: validation14 = profile3.[End](12)
+8250: If CInt(validation14) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation14))
+8251: stepName = "profile3.Visible"
+8252: profile3.Visible = False
+8253: stepName = "helpers.BodyVolume"
+8254: volume15 = BodyVolume(doc)
+8255: stepName = "doc.Models.AddFiniteExtrudedProtrusion"
+8256: array167 = TypedArray("Profile", New Object() {profile3})
+8257: model = doc.Models.AddFiniteExtrudedProtrusion(1, array167, PlaneSide(plane1, 2, 2), 0.01)
+8258: stepName = "helpers.CheckFeature"
+8259: CheckFeature(doc, model, volume15, "add", "doc.Models.AddFiniteExtrudedProtrusion", True)
+8260: stepName = "model.ExtrudedProtrusions.Item"
+8261: feature16 = model.ExtrudedProtrusions.Item(1)
+8262: stepName = "helpers.FaceAt"
+8263: face17 = FaceAt(model, 0.02, 0.02, 0.01, 0, 0, 1)
+8264: stepName = "doc.RefPlanes.AddParallelByDistance"
+8265: plane18 = doc.RefPlanes.AddParallelByDistance(face17, 0, ApiConstant("ReferenceElementConstants", "igNormalSide"))
+8266: stepName = "doc.ProfileSets.Add"
+8267: ps19 = doc.ProfileSets.Add()
+8268: stepName = "ps19.Profiles.Add"
+8269: profile20 = ps19.Profiles.Add(plane18)
+8270: stepName = "profile20.Holes2d.Add"
+8271: point21 = profile20.Holes2d.Add(Coordinate(profile20, 0.02, 0.02, 0.01, 0), Coordinate(profile20, 0.02, 0.02, 0.01, 1))
+8272: stepName = "profile20.End"
+8273: validation22 = profile20.[End](1)
+8274: If CInt(validation22) <> 0 Then Throw New Exception("Profile.End returned " & CStr(validation22))
+8275: stepName = "profile20.Visible"
+8276: profile20.Visible = False
+8277: stepName = "doc.HoleDataCollection.Add"
+8278: holedata23 = doc.HoleDataCollection.Add(ApiConstant("FeaturePropertyConstants", "igRegularHole"), 0.01, 0.0, 0.0, 0.0, 0.0, 0)
+8279: stepName = "helpers.BodyVolume"
+8280: volume25 = BodyVolume(doc)
+8281: stepName = "model.Holes.AddThroughAll"
+8282: hole24 = model.Holes.AddThroughAll(profile20, 1, holedata23)
+8283: stepName = "helpers.CheckFeature"
+8284: CheckFeature(doc, hole24, volume25, "change", "model.Holes.AddThroughAll", False)
             Case Else
-8280: Throw New Exception("No emitted design: " & id)
+8286: Throw New Exception("No emitted design: " & id)
         End Select
         Catch ex As Exception
-8283: If flangeDiagnosticText <> "" Then LogMessage(id & ": " & flangeDiagnosticText)
-8284: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+8289: If flangeDiagnosticText <> "" Then LogMessage(id & ": " & flangeDiagnosticText)
+8290: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
     End Sub
@@ -8298,15 +8304,15 @@ Public Class InteropSink
     Public Sub ReportEvent(ByVal kind As System.Runtime.InteropServices.ImporterEventKind, ByVal code As Integer, ByVal message As String) Implements System.Runtime.InteropServices.ITypeLibImporterNotifySink.ReportEvent
     End Sub
     Public Function ResolveRef(ByVal library As Object) As System.Reflection.Assembly Implements System.Runtime.InteropServices.ITypeLibImporterNotifySink.ResolveRef
-8295: Return ConvertLibrary(DirectCast(library, System.Runtime.InteropServices.ComTypes.ITypeLib))
+8301: Return ConvertLibrary(DirectCast(library, System.Runtime.InteropServices.ComTypes.ITypeLib))
     End Function
     Public Shared Function ConvertLibrary(ByVal library As System.Runtime.InteropServices.ComTypes.ITypeLib) As System.Reflection.Assembly
-8298: Dim name As String = System.Runtime.InteropServices.Marshal.GetTypeLibName(library)
-8299: If Cache.ContainsKey(name) Then Return Cache(name)
-8300: Dim converter As New System.Runtime.InteropServices.TypeLibConverter()
-8301: Dim result As System.Reflection.Assembly = converter.ConvertTypeLibToAssembly(library, "Interop." & name & ".dll", System.Runtime.InteropServices.TypeLibImporterFlags.None, New InteropSink(), Nothing, Nothing, "Interop." & name, Nothing)
+8304: Dim name As String = System.Runtime.InteropServices.Marshal.GetTypeLibName(library)
+8305: If Cache.ContainsKey(name) Then Return Cache(name)
+8306: Dim converter As New System.Runtime.InteropServices.TypeLibConverter()
+8307: Dim result As System.Reflection.Assembly = converter.ConvertTypeLibToAssembly(library, "Interop." & name & ".dll", System.Runtime.InteropServices.TypeLibImporterFlags.None, New InteropSink(), Nothing, Nothing, "Interop." & name, Nothing)
         Cache.Add(name, result)
-8303: Return result
+8309: Return result
     End Function
 End Class
 
