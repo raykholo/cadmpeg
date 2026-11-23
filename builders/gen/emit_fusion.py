@@ -39,8 +39,14 @@ COMMON_SOURCE = 'inventor'
 COMMON_FAMILIES = 'PSAXED'
 COMMON_ACTIONS = frozenset({'parameter', 'mirror', 'sketch3d', 'appearance', 'work_plane', 'split', 'coil',
                             'interpolation_spline_sketch'})
-SHEET_METAL = ("Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat "
-               "pattern (it is still in preview, and this builder uses released calls only)")
+# Measured on Fusion 2706.1.17 (mini 512): the sheet-metal calls exist (rules, base/edge/contour flange, hem, fold,
+# unfold/refold, corner closure, flat pattern, DXF flat-pattern export). S01 to S07 and S13 are mapped; the rest of the
+# S family is not mapped yet, and says so.
+# The bend transition is a setting of corner closures only: an edge flange has none.
+BEND_TRANSITION = ("Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property "
+               "(BendTransitionTypes belongs only to CornerClosureFeatureInput)")
+SHEET_NOT_YET = ("Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), "
+                 "but this builder maps only the base flange, edge flange, hem, corner round and flat pattern")
 DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved "
             "to the cloud, which this builder never does")
 COMMON = {
@@ -71,7 +77,14 @@ COMMON = {
     # D: the shared parts and drawings.
     'D04': None, 'D05': DRAWINGS, 'D06': None, 'D07': DRAWINGS,
 }
-COMMON.update({'S%02d' % n: SHEET_METAL for n in range(1, 16)})
+COMMON.update({'S%02d' % n: None for n in (1, 2, 3, 4, 5, 6, 7, 13)})
+COMMON.update({'S%02d' % n: SHEET_NOT_YET for n in (8, 9, 10, 11, 12, 14)})
+# S15a is a corner round on two corners (mapped); S15b cuts the corner away after it.
+COMMON.update({'S15': SHEET_NOT_YET, 'S15a': None})
+COMMON['S02i'] = BEND_TRANSITION
+COMMON['S03f'] = ("Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part "
+                  "identical to the same flanges with the default relief (S03f and S03a both 17300.05 mm3); Fusion cuts a "
+                  "bend relief only at the free end of a bend, and the corner has its own relief")
 # Fusion's own Appearance Library names for the plain colours the recipes ask for. Looked up by exact name at run time.
 APPEARANCES = {'red': 'Paint - Enamel Glossy (Red)', 'blue': 'Paint - Enamel Glossy (Blue)',
                'green': 'Paint - Enamel Glossy (Green)'}
@@ -489,6 +502,8 @@ def build(design, recipe, adsk, component=None):
             point = point.createForAssemblyContext(owner)
         return fusion.JointGeometry.createByPoint(point)
     planes, named, occurrences = {}, {}, {}
+    component_features = {}   # inserted component -> the features its recipe named
+    sheet_rule = [None]   # the design's sheet-metal rule once a sheet-metal feature has made it
     last_joint = None
     records, sketches = [], []
     # Points the recipe placed, per sketch. A sketch on a face also holds the face's projected
@@ -511,8 +526,18 @@ def build(design, recipe, adsk, component=None):
                 occurrence.isGrounded = settings.get('grounded', False)
             occurrence.isLightBulbOn = settings.get('visible', True)
             occurrences[settings['name']] = occurrence
-            build(design, spec['recipe'], adsk, obj)
+            component_features[settings['name']] = build(design, spec['recipe'], adsk, obj).get('named', {})
             observations['component'] = settings['name']
+        elif kind == 'ComponentState' and spec.get('body'):
+            # A body of an inserted component is hidden through its proxy in the occurrence's context.
+            occurrence = occurrences[spec['component']]
+            made = component_features[spec['component']][spec['body']]
+            proxy = made.bodies.item(0).createForAssemblyContext(occurrence)
+            proxy.isLightBulbOn = spec['visible']
+            if proxy.isLightBulbOn != spec['visible']:
+                raise RuntimeError('The body did not take its visibility')
+            obj = occurrence
+            observations['body_visible'] = bool(proxy.isLightBulbOn)
         elif kind == 'ComponentState':
             obj = occurrences[spec['component']]
             if 'grounded' in spec:
@@ -1046,6 +1071,164 @@ def build(design, recipe, adsk, component=None):
             if not ok:
                 raise RuntimeError('Hole extent failed')
             obj = holes.add(inp)
+        elif kind in ('SheetBase', 'SheetContour'):
+            # Measured on Fusion 2706.1.17: a new design has no sheet-metal rule. A copy of the library rule is
+            # made in the design (the first copy raises InternalValidationError smDataRoot but is made), its
+            # numbers are set, and it becomes the component's active rule before the first flange.
+            rules = design.designSheetMetalRules
+            try:
+                rules.addByCopy(design.librarySheetMetalRules.itemByName('Steel (mm)'), 'Fixture rule')
+            except RuntimeError as error:
+                if 'smDataRoot' not in str(error):
+                    raise
+            rule = rules.itemByName('Fixture rule')
+            if rule is None:
+                raise RuntimeError('The sheet-metal rule was not made')
+            settings = spec['rule']
+            rule.thickness.expression = str(settings['thickness']) + ' mm'
+            rule.bendRadius.expression = str(settings['bend_radius']) + ' mm'
+            if settings['k_factor'] is not None:
+                rule.kFactor = settings['k_factor']
+            if settings['gap'] is not None:
+                rule.gap.expression = str(settings['gap']) + ' mm'
+            if settings['corner_relief']:
+                rule.twoBendReliefShape = getattr(fusion.CornerTwoBendReliefShapeTypes,
+                                                  settings['corner_relief'].capitalize() + 'CornerTwoBendReliefShapeType')
+                rule.twoBendReliefPlacement = fusion.CornerTwoBendReliefPlacementTypes.VertexCornerTwoBendReliefPlacementType
+                if settings['corner_relief_size']:
+                    rule.twoBendReliefSize.expression = str(settings['corner_relief_size']) + ' mm'
+            root.activeSheetMetalRule = rule
+            sheet_rule[0] = rule
+            flanges = root.features.flangeFeatures
+            if kind == 'SheetBase':
+                profiles = selected_profiles('last')
+                obj = flanges.add(flanges.createBaseFlangeInput([profiles.item(i) for i in range(profiles.count)]))
+            else:
+                lines = sketches[-1].sketchCurves.sketchLines
+                profile = root.createOpenProfile(collection([lines.item(i) for i in range(lines.count)]), True)
+                obj = flanges.add(flanges.createContourFlangeInput([profile], V(spec['width'])))
+        elif kind == 'SheetFlange':
+            rule = sheet_rule[0]
+            edit = spec['rule_edit']
+            if 'gap' in edit:
+                rule.gap.expression = str(edit['gap']) + ' mm'
+            if 'relief_shape' in edit:
+                rule.reliefShape = getattr(fusion.BendReliefShapes, edit['relief_shape'] + 'BendReliefShape')
+            if 'two_bend_shape' in edit:
+                rule.twoBendReliefShape = getattr(fusion.CornerTwoBendReliefShapeTypes,
+                                                  edit['two_bend_shape'] + 'CornerTwoBendReliefShapeType')
+            flanges = root.features.flangeFeatures
+            inp = flanges.createEdgeFlangeInput([edge_at(selector) for selector in spec['edges']], V(spec['height']))
+            inp.angle = core.ValueInput.createByString(str(spec['angle']) + ' deg')
+            # The recipes' default is the outer face and the bend inside the edge (S02a: volume 15428.32, bbox up to
+            # 20 high, no wider than the plate); Fusion's own default bend position puts the bend outside the edge.
+            inp.heightDatumType = (fusion.FlangeHeightDatumTypes.OuterFacesFlangeHeightDatumType if spec['datum'] == 'default'
+                                   else fusion.FlangeHeightDatumTypes.InnerFacesFlangeHeightDatumType)
+            inp.bendPositionType = (fusion.BendPositionTypes.InsideBendPositionType if spec['position'] == 'default'
+                                    else fusion.BendPositionTypes.OutsideBendPositionType)
+            if spec['bend_radius'] is not None:
+                if not inp.bendRadiusOverride.setOverride(V(spec['bend_radius'])):
+                    raise RuntimeError('Flange bend radius override failed')
+            width = spec['width']
+            if width:
+                # A part-width flange: offsets narrow each end of the edge (a negative offset narrows). Offset one is
+                # at the edge's start vertex (measured on 2706.1.17, S02f/S02g).
+                definitions = inp.edgeDefinitions
+                whole = definitions.item(0).edge
+                ends = [whole.startVertex.geometry.x * 10, whole.endVertex.geometry.x * 10]
+                low, high = min(ends), max(ends)
+                if width['type'] == 'width':
+                    near_low = width['from_corner'][0] < (low + high) / 2
+                    corner_cut, far_cut = width['offset'], (high - low) - width['offset'] - width['width']
+                    cut_low, cut_high = (corner_cut, far_cut) if near_low else (far_cut, corner_cut)
+                else:
+                    cut_low, cut_high = width['offset1'], width['offset2']
+                cut_one, cut_two = (cut_low, cut_high) if ends[0] < ends[1] else (cut_high, cut_low)
+                definitions.item(0).deleteMe()
+                if definitions.addTwoOffsetsEdge(whole, V(-cut_one), V(-cut_two)) is None:
+                    raise RuntimeError('Part-width flange offsets failed')
+            relief = spec['relief']
+            if relief:
+                shape = (rule.reliefShape if relief['shape'] is None
+                         else getattr(fusion.BendReliefShapes, relief['shape'] + 'BendReliefShape'))
+                size = lambda value, own: own.value * 10 if value == 'default' else value
+                relief_width = size(relief['width'], rule.reliefWidth)
+                relief_depth = size(relief['depth'], rule.reliefDepth)
+                if shape == fusion.BendReliefShapes.RoundBendReliefShape and relief['depth'] == 'default':
+                    # Measured (S06a): a round relief is refused when its depth is less than half its width.
+                    relief_depth = max(relief_depth, relief_width / 2)
+                if not inp.bendReliefOverride.setOverride(shape, V(relief_width), V(relief_depth),
+                                                          V(rule.reliefRemnant.value * 10)):
+                    raise RuntimeError('Flange bend relief override failed')
+            corner = spec['corner']
+            if corner:
+                # Vertex placement: the round relief of size 4 is refused at the default placements (measured).
+                if not inp.twoBendCornerOverride.setOverride(
+                        getattr(fusion.CornerTwoBendReliefShapeTypes, corner['shape'] + 'CornerTwoBendReliefShapeType'),
+                        V(corner['size'] if corner['size'] else rule.twoBendReliefSize.value * 10),
+                        fusion.CornerTwoBendReliefPlacementTypes.VertexCornerTwoBendReliefPlacementType):
+                    raise RuntimeError('Flange corner relief override failed')
+            obj = flanges.add(inp)
+            observations['flange_width_range'] = [round(v * 10, 3) for v in (min(f.boundingBox.minPoint.x for f in obj.faces),
+                                                                             max(f.boundingBox.maxPoint.x for f in obj.faces))]
+        elif kind == 'SheetHem':
+            body = [b for b in root.bRepBodies if b.isSolid][0]
+            top = max(max(item.startVertex.geometry.z, item.endVertex.geometry.z) for item in body.edges
+                      if item.startVertex and item.endVertex)
+            free = []
+            for candidate in body.edges:
+                a, b = candidate.startVertex.geometry, candidate.endVertex.geometry
+                if (abs(a.z - top) < 1e-6 and abs(b.z - top) < 1e-6 and abs(a.y - b.y) < 1e-6 and abs(a.x - b.x) > 1e-6
+                        and candidate.geometry.curveType == core.Curve3DTypes.Line3DCurveType):
+                    free.append((a.y, candidate))
+            if len(free) != 2:
+                raise RuntimeError('The flange free edge was not found (%d top edges along X)' % len(free))
+            # The inner top edge (lower y) folds toward -Y; the hem is flipped for +Y (measured on 2706.1.17).
+            free_edge = min(free, key=lambda item: item[0])[1]
+            flipped = spec['direction'] == '+Y'
+            # TangentToSide is the one position the hem calls accept (Inside, Outside and StartEdge are refused or move the edge).
+            position = fusion.BendPositionTypes.TangentToSideBendPositionType
+            thickness = spec['thickness']
+            hems = root.features.hemFeatures
+            inp = hems.createHemFeatureInput()
+            pick = lambda value, default: V(default if value == 'default' else value)
+            # "As they come" has no Fusion default to read through the API, so a recipe that leaves a value out gets
+            # these: single gap 1 length 8 (the S04a values); double gap = thickness, length 8, setback 0; teardrop
+            # radius = thickness, length 8, gap 1; rolled radius = thickness, 180 degrees.
+            if spec['hem'] == 'single':
+                done = inp.setOpenHem(free_edge, pick(spec['length'], 8), pick(spec['gap'], 1), flipped, position)
+            elif spec['hem'] == 'double':
+                done = inp.setDoubleHem(free_edge, pick(spec['gap'], thickness), pick(spec['length'], 8), V(0), flipped, position)
+            elif spec['hem'] == 'teardrop':
+                done = inp.setTeardropHem(free_edge, V(thickness), pick(spec['length'], 8), pick(spec['gap'], 1), flipped, position)
+            else:
+                done = inp.setRolledHem(free_edge, V(thickness), core.ValueInput.createByString('180 deg'), flipped, position)
+            if not done:
+                raise RuntimeError('Hem input failed')
+            obj = hems.add(inp)
+        elif kind == 'SheetCornerRound':
+            # SheetMetalFilletFeatures is refused on this account ("restricted"); a plain fillet on the thickness
+            # edge gives the same corner and the body stays sheet metal (measured: S07a 11996.14).
+            fillets = root.features.filletFeatures
+            inp = fillets.createInput()
+            inp.addConstantRadiusEdgeSet(collection([edge_at(selector) for selector in spec['edges']]), V(spec['radius']), True)
+            obj = fillets.add(inp)
+        elif kind == 'SheetFlatPattern':
+            body = [b for b in root.bRepBodies if b.isSolid][0]
+            floor = body.preciseBoundingBox.minPoint.z
+            bottoms = []
+            for candidate in body.faces:
+                if candidate.geometry.surfaceType != core.SurfaceTypes.PlaneSurfaceType:
+                    continue
+                ok, normal = candidate.evaluator.getNormalAtPoint(candidate.pointOnFace)
+                if ok and normal.z < -.99999 and abs(candidate.boundingBox.maxPoint.z - floor) < 1e-6:
+                    bottoms.append(candidate)
+            if not bottoms:
+                raise RuntimeError('The bottom face for the flat pattern was not found')
+            obj = root.createFlatPattern(max(bottoms, key=lambda item: item.area))
+            box = obj.flatBody.preciseBoundingBox
+            observations['flat_size'] = [round((box.maxPoint.x - box.minPoint.x) * 10, 3),
+                                         round((box.maxPoint.y - box.minPoint.y) * 10, 3)]
         elif kind == 'Fillet':
             inp = root.features.filletFeatures.createInput()
             if spec['fillet_type'] == 'constant':
@@ -1216,12 +1399,12 @@ def build(design, recipe, adsk, component=None):
     solids = [candidate for candidate in root.bRepBodies if candidate.isSolid]
     if not solids:
         if root.occurrences.count:
-            return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}}
+            return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}, 'named':named}
         raise RuntimeError('Expected at least one body')
     body = solids[0]
     props = body.getPhysicalProperties(fusion.CalculationAccuracy.VeryHighCalculationAccuracy)
     box = body.preciseBoundingBox
-    return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}, 'volume':props.volume*1000,
+    return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}, 'named':named, 'volume':props.volume*1000,
             'bbox':[[p.x*10,p.y*10,p.z*10] for p in (box.minPoint,box.maxPoint)],
             'units':{'volume':'mm^3','bbox':'mm'}}
 
@@ -1627,6 +1810,7 @@ def translate(ops):
         'thread': {'face', 'spec'},
         'assembly': {'component', 'activate', 'grounded', 'visible', 'suppressed', 'body', 'pattern', 'constraint'},
         'app_specific': {'app', 'op', 'params'},
+        'sheetmetal': {'action', 'app'},
     }
     def reject(message):
         raise NotScripted(message)
@@ -1670,11 +1854,157 @@ def translate(ops):
     names = set()
     support_of = {}     # sketch name -> its support, so an extrude can check its axis
     last_support = None
+    component_bodies = {}   # inserted component -> the names its recipe gave to features (a body is shown or hidden by name)
+    sheet = {}          # the sheet-metal rule the recipe made, so later features can read its thickness and radius
+    def number(value, what):
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+            reject('Sheet-metal ' + what + ' must be a positive number')
+        return value
+    def sheet_op(action, a):
+        corner_shapes = {'round': 'Round', 'square': 'Square', 'tear': 'Tear'}
+        if action == 'base_flange':
+            if set(a) - {'thickness', 'bend_radius', 'k_factor', 'gap', 'corner_relief', 'corner_relief_size',
+                         'corner_gap', 'bend_relief', 'direction', 'profile'}:
+                reject('Sheet-metal base flange settings are not implemented: ' + ', '.join(sorted(set(a) - {'thickness'})))
+            if a.get('direction') != '+Z' or a.get('profile') != 'last' or last_support != 'XY':
+                reject('A base flange is made from the last sketch on the XY plane, the thickness going up (+Z)')
+            if a.get('bend_relief', 'default') != 'default' or a.get('corner_relief', 'round') not in corner_shapes:
+                reject('Sheet-metal base flange relief settings are not implemented')
+            k = a.get('k_factor', 'default')
+            if k != 'default' and not (isinstance(k, (int, float)) and 0 < k < 1):
+                reject('Sheet-metal K-factor must be default or a number between 0 and 1')
+            rule = dict(thickness=number(a['thickness'], 'thickness'), bend_radius=number(a['bend_radius'], 'bend radius'),
+                        k_factor=None if k == 'default' else k, gap=a.get('gap', a.get('corner_gap')),
+                        corner_relief=a.get('corner_relief'), corner_relief_size=a.get('corner_relief_size'))
+            sheet['rule'] = rule
+            return dict(type='SheetBase', rule=rule)
+        if action == 'contour_flange':
+            if set(a) - {'thickness', 'bend_radius', 'gap', 'k_factor', 'profile', 'width', 'direction'}:
+                reject('Sheet-metal contour flange settings are not implemented')
+            if a.get('profile') != 'last' or a.get('direction') != '+Y' or last_support != 'XZ':
+                reject('A contour flange is made from the last sketch on the XZ plane, going +Y')
+            k = a.get('k_factor', 'default')
+            if k != 'default' and not (isinstance(k, (int, float)) and 0 < k < 1):
+                reject('Sheet-metal K-factor must be default or a number between 0 and 1')
+            rule = dict(thickness=number(a['thickness'], 'thickness'), bend_radius=number(a['bend_radius'], 'bend radius'),
+                        k_factor=None if k == 'default' else k, gap=a.get('gap'), corner_relief=None,
+                        corner_relief_size=None)
+            sheet['rule'] = rule
+            return dict(type='SheetContour', rule=rule, width=number(a['width'], 'contour flange width'))
+        if 'rule' not in sheet:
+            reject('Sheet-metal ' + str(action) + ' needs a sheet-metal base feature before it')
+        rule = sheet['rule']
+        if action == 'flange':
+            allowed_keys = {'edges', 'edge', 'height', 'angle', 'direction', 'height_datum', 'bend_position',
+                            'bend_relief', 'bend_relief_width', 'bend_relief_depth', 'width_type', 'from_corner',
+                            'offset', 'width', 'offset1', 'offset2', 'bend_radius', 'corner_relief',
+                            'corner_relief_size', 'corner_gap', 'bend_relief_shape', 'corner_relief_shape',
+                            'bend_transition'}
+            if set(a) - allowed_keys:
+                reject('Sheet-metal flange settings are not implemented: ' + ', '.join(sorted(set(a) - allowed_keys)))
+            if 'bend_transition' in a:
+                reject("Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property")
+            picks = a['edges'] if 'edges' in a else [a['edge']]
+            if not picks or len(picks) > 2:
+                reject('A flange takes one or two edges')
+            for pick in picks:
+                edge(pick)
+            if a.get('direction') not in ('+Z', 'up'):
+                reject('A flange rises +Z (up)')
+            if a.get('height_datum', 'default') not in ('default', 'alternative_default_record_option'):
+                reject('Unknown flange height datum')
+            if a.get('bend_position', 'default') not in ('default', 'alternative_default_record_option'):
+                reject('Unknown flange bend position')
+            angle = a.get('angle', 90)
+            if not (isinstance(angle, (int, float)) and 0 < angle < 180):
+                reject('Flange angle must be between 0 and 180 degrees')
+            width = None
+            if 'width_type' in a:
+                if len(picks) != 1 or picks[0]['edge']['dir'] != 'X':
+                    reject('A part-width flange is mapped on one edge along X')
+                if a['width_type'] == 'width':
+                    if set(a) & {'offset1', 'offset2'} or not {'offset', 'width', 'from_corner'} <= set(a):
+                        reject('A part-width flange by width needs offset, width and from_corner')
+                    width = dict(type='width', offset=a['offset'], width=a['width'], from_corner=a['from_corner'])
+                elif a['width_type'] == 'offset':
+                    if not {'offset1', 'offset2'} <= set(a):
+                        reject('A part-width flange by offsets needs offset1 and offset2')
+                    width = dict(type='offset', offset1=a['offset1'], offset2=a['offset2'])
+                else:
+                    reject('Unknown flange width type')
+            relief = None
+            relief_shapes = {'round': 'Round', 'straight': 'Straight', 'default': None}
+            if any(k in a for k in ('bend_relief', 'bend_relief_width', 'bend_relief_depth')):
+                shape = a.get('bend_relief', 'default')
+                if shape not in relief_shapes:
+                    reject('Unknown flange bend relief shape')
+                for k in ('bend_relief_width', 'bend_relief_depth'):
+                    if a.get(k, 'default') != 'default':
+                        number(a[k], k.replace('_', ' '))
+                relief = dict(shape=relief_shapes[shape], width=a.get('bend_relief_width', 'default'),
+                              depth=a.get('bend_relief_depth', 'default'))
+            if (len(picks) == 2 and a.get('bend_relief') == 'round' and a.get('bend_relief_width', 'default') == 'default'
+                    and a.get('corner_relief') == 'round'):
+                reject('Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part '
+                       'identical to the same flanges with the default relief (S03f and S03a both 17300.05 mm3)')
+            corner = None
+            if a.get('corner_relief') is not None:
+                if len(picks) != 2 or a['corner_relief'] not in corner_shapes:
+                    reject('A corner relief needs two flanges and a round, square or tear shape')
+                corner = dict(shape=corner_shapes[a['corner_relief']], size=a.get('corner_relief_size'))
+            rule_edit = {}
+            # F08e to h edit "this design's rule": the shape names are the nearest Fusion has.
+            near = {'square_or_nearest': 'Straight', 'tear_or_nearest': 'Tear'}
+            if 'bend_relief_shape' in a:
+                if a['bend_relief_shape'] not in near:
+                    reject('Unknown bend relief shape')
+                rule_edit['relief_shape'] = near[a['bend_relief_shape']]
+            if 'corner_relief_shape' in a:
+                if a['corner_relief_shape'] not in near:
+                    reject('Unknown corner relief shape')
+                rule_edit['two_bend_shape'] = {'square_or_nearest': 'Square', 'tear_or_nearest': 'Tear'}[a['corner_relief_shape']]
+            if a.get('corner_gap') is not None:
+                rule_edit['gap'] = number(a['corner_gap'], 'corner gap')
+            return dict(type='SheetFlange', edges=picks, height=number(a['height'], 'flange height'), angle=angle,
+                        datum=a.get('height_datum', 'default'), position=a.get('bend_position', 'default'),
+                        width=width, relief=relief, corner=corner, rule_edit=rule_edit,
+                        bend_radius=a.get('bend_radius') if a.get('bend_radius', rule['bend_radius']) != rule['bend_radius'] else None)
+        if action == 'hem':
+            if set(a) - {'edge', 'hem_type', 'direction', 'gap', 'length', 'values'}:
+                reject('Sheet-metal hem settings are not implemented')
+            free = a['edge']
+            if isinstance(free, dict):
+                if free.get('feature') != 'flange_free_edge':
+                    reject('A hem is made on the free edge of the flange before it')
+            elif free != 'flange_free_top_edge':
+                reject('A hem is made on the free edge of the flange before it')
+            if a.get('direction') not in ('-Y', '+Y'):
+                reject('A hem folds toward -Y or +Y')
+            kind_of = a.get('hem_type', 'single')
+            if kind_of not in ('single', 'double', 'teardrop', 'rolled'):
+                reject('Unknown hem type')
+            for k in ('gap', 'length'):
+                if a.get(k, 'default') != 'default':
+                    number(a[k], 'hem ' + k)
+            return dict(type='SheetHem', hem=kind_of, direction=a['direction'], gap=a.get('gap', 'default'),
+                        length=a.get('length', 'default'), thickness=rule['thickness'])
+        if action == 'corner_round':
+            if set(a) != {'corners', 'r'} or not a['corners'] or any(len(c) != 3 for c in a['corners']):
+                reject('A corner round needs its corner points and a radius')
+            return dict(type='SheetCornerRound', radius=number(a['r'], 'corner radius'),
+                        edges=[dict(edge=dict(through=[c[0], c[1], rule['thickness'] / 2], dir='Z')) for c in a['corners']])
+        if action == 'flat_pattern':
+            if a != {'save_state': 'folded'}:
+                reject('Only a flat pattern saved folded is mapped')
+            return dict(type='SheetFlatPattern')
+        if action == 'export_flat_pattern':
+            if a != {'format': 'DXF', 'options': 'default'}:
+                reject('Only a flat pattern exported as DXF with the default options is mapped')
+            return dict(type='SheetDxf')
+        reject('Sheet-metal ' + str(action) + ' is not implemented')
     for op in ops:
         kind = op.get('type', op.get('op'))
         if kind not in allowed:
-            if kind == 'sheetmetal':
-                reject('Native sheet-metal ' + str(op.get('action')) + ' requires native creation/rule APIs still in October 2026 preview; distributed runner uses released APIs only')
             if kind == 'drawing':
                 reject('Fusion can make drawings only from a cloud-saved design (adsk.drawing); the builder does not save to the cloud yet')
             if kind == 'app_specific':
@@ -1967,6 +2297,7 @@ def translate(ops):
                 result = dict(type='Component', component=component,
                               recipe=translate(component['ops']))
                 names.add(component['name'])
+                component_bodies[component['name']] = {o['name'] for o in component['ops'] if isinstance(o, dict) and o.get('name')}
             elif 'pattern' in op:
                 pattern = op['pattern']
                 if (set(pattern) - {'component', 'dir1', 'dir2'} or pattern.get('component') not in names
@@ -1980,10 +2311,10 @@ def translate(ops):
             elif op.get('activate') == 'root':
                 result = dict(type='ActivateRoot')
             elif isinstance(component, str):
-                if op.get('body'):
-                    reject('Component body visibility requires a persistent body reference; not implemented')
                 if component not in names:
                     reject('A component state names an earlier inserted component')
+                if op.get('body') and (op['body'] not in component_bodies.get(component, ()) or set(op) - {'type', 'component', 'body', 'visible'}):
+                    reject('A body visibility names a feature of that component and only sets its visibility')
                 result = dict(op, type='ComponentState')
             elif 'constraint' in op:
                 constraint = op['constraint']
@@ -2006,6 +2337,10 @@ def translate(ops):
                 result = dict(type='Constraint', constraint=constraint)
             else:
                 reject('Occurrence patterns and non-root activation are not implemented')
+        elif kind == 'sheetmetal':
+            if not isinstance(op.get('app'), dict) or not isinstance(op.get('action'), str):
+                reject('A sheet-metal operation needs an action and its settings')
+            result = sheet_op(op['action'], op['app'])
         elif kind == 'app_specific':
             action, params = op['op'], op['params']
             # The shared recipes were written against Inventor; these actions mean the same in Fusion.
@@ -2143,8 +2478,9 @@ def translate(ops):
         features.append(result)
     if not features:
         reject('Recipe has no implemented operations')
-    return {'features': [f for f in features if not f['type'].startswith('Cam')],
-            'cam': [f for f in features if f['type'].startswith('Cam')]}
+    return {'features': [f for f in features if not f['type'].startswith('Cam') and f['type'] != 'SheetDxf'],
+            'cam': [f for f in features if f['type'].startswith('Cam')],
+            'dxf': any(f['type'] == 'SheetDxf' for f in features)}
 
 
 def clean_step(path):
@@ -2277,6 +2613,14 @@ def main(app, adsk):
             if not manager.execute(manager.createSTEPExportOptions(str(out / step))):
                 raise RuntimeError('STEP export failed')
             clean_step(out / step)
+            if translated['dxf']:
+                flat = design.rootComponent.flatPattern
+                if flat is None:
+                    raise RuntimeError('The flat pattern to export was not made')
+                dxf = recipe['id'] + '.dxf'
+                if not manager.execute(manager.createDXFFlatPatternExportOptions(str(out / dxf), flat)):
+                    raise RuntimeError('DXF export failed')
+                extra.append(dxf)
             row.update(status='ok', files=[native, step] + extra)
         except NotScripted as exc:
             row.update(status='not_scripted', error=str(exc))
@@ -2290,7 +2634,7 @@ def main(app, adsk):
                 except Exception as exc:
                     row.update(status='failed', error=str(exc), files=[])
             if row['status'] != 'ok':
-                for suffix in ('.f3d', '.step', '.tools'):
+                for suffix in ('.f3d', '.step', '.tools', '.dxf'):
                     (out / (recipe['id'] + suffix)).unlink(missing_ok=True)
             # Error strings can contain account names or absolute paths. Preserve the
             # exact SDK message only if it contains no local path/account identifiers.

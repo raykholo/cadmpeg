@@ -107,8 +107,8 @@ class FusionRoundTwoTests(unittest.TestCase):
         _,queue,queue_calls,_,_ = self.execute(spec,queue=True)
         self.assertEqual([(r['id'],r['status'],r['error'],r['files']) for r in standalone],
                          [(r['id'],r['status'],r['error'],r['files']) for r in queue])
-        self.assertEqual(sum(r['status']=='ok' for r in queue),119)
-        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),61)
+        self.assertEqual(sum(r['status']=='ok' for r in queue),138)
+        self.assertEqual(sum(r['status']=='not_scripted' for r in queue),42)
         self.assertTrue(all(r['error'] and not r['files'] for r in queue if r['status']=='not_scripted'))
         self.assertEqual([c[:2] for c in calls],[c[:2] for c in queue_calls])
         for call in ('joint_rigid','joint_revolute','joint_slider','joint_cylindrical','joint_pin_slot',
