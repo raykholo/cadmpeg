@@ -38,6 +38,7 @@ swAddMateError_NoError = 1
 swFmFillet = 1
 swFmBaseFlange = 34
 swFmCornerRelief = 120
+swFmSweep = 17
 swFeatureFilletType_VariableRadius = 1
 swCornerReliefBendType_TwoBend = 0
 swCornerCircularRelief = 0
@@ -95,8 +96,15 @@ PROBE_MAX_CANDIDATES = 6
 PROBE_SECONDS = 120
 HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-false', 'edge-other-face-reverse-true']
 CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-less-thickness', 'unchanged-length']
-PLANE_CANDIDATES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex', 'edge-end-vertex', 'origin-on-curve']
+PLANE_CANDIDATES = ['edge-start-vertex+no-pierce', 'edge-end-vertex+no-pierce', 'edge-start-vertex+no-pierce+featuredata', 'edge-start-vertex+no-pierce+circular-profile', 'edge-start-vertex+no-pierce+path-segments', 'edge-start-vertex+no-pierce+path-by-name', 'edge-start-vertex', 'curve-start-vertex', 'edge-end-vertex']
+PLANE_PROBE_MAX = 20
 PLANE_BASES = ('edge-start-vertex', 'edge-end-vertex', 'curve-start-vertex', 'origin-on-curve', '3d-sketch-point')
+PLANE_MODIFIERS = ('no-pierce', 'featuredata', 'circular-profile', 'path-segments', 'path-by-name')
+
+def plane_probe(name):
+    """(is a plane candidate, base, modifiers) of a probe candidate name: the base before the first plus sign, the modifiers after it."""
+    base, _, rest = str(name).partition('+')
+    return (name in PLANE_CANDIDATES, base, frozenset(rest.split('+')) if rest else frozenset())
 VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']
 VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'featuredata-no-access']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
@@ -114,7 +122,7 @@ def probe_candidates(design):
         if op['kind'] == 'app_specific' and op.get('op') == 'helix_spiral' and (op['params'].get('defined_by') == 'variable_pitch'):
             return VARIABLE_HELIX_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'app_specific' and op.get('op') == 'plane_normal_to_curve':
-            return PLANE_CANDIDATES[:PROBE_MAX_CANDIDATES]
+            return PLANE_CANDIDATES[:PLANE_PROBE_MAX]
         if op['kind'] == 'fillet_variable':
             return VARIABLE_FILLET_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
@@ -271,6 +279,18 @@ def matrix_usable(m):
 def matrix_point(m, p):
     """Row-vector convention: local = (p x R) * scale + translation."""
     return tuple(((p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j]) * m[12] + m[9 + j] for j in range(3)))
+
+def matrix_inverse_point(m, local):
+    """Round 13: the model point of a sketch point, the inverse of matrix_point (the rotation is orthonormal)."""
+    shifted = [(local[j] - m[9 + j]) / m[12] for j in range(3)]
+    return tuple((sum((shifted[j] * m[3 * i + j] for j in range(3))) for i in range(3)))
+
+def mm_list(values):
+    """Compact millimetres for a probe note: 5 significant digits, no negative zero."""
+    return ','.join(('%.5g' % (0.0 if abs(v) < 1e-09 else v) for v in values))
+
+def unit_list(values):
+    return ','.join(('%.4g' % (0.0 if abs(v) < 1e-09 else v) for v in values))
 
 def arc_middle(ent):
     if 'through' in ent:
@@ -1387,6 +1407,8 @@ class Builder:
         self.drawing_interface = None
         self.curves = set()
         self.helix_start = self.helix_tangent = self.helix_end = self.helix_end_tangent = None
+        self.diag = {}
+        self.circle_radius = 0.0
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1750,6 +1772,76 @@ class Builder:
             raise RuntimeError('the %s vertex of the helix could not be selected' % ('end' if end else 'start') + selection_summary(doc))
         return '%s vertex of the curve edge selected by object' % ('end' if end else 'start')
 
+    def curve_length(self, feature):
+        """Round 13 diagnostic (never fatal): the number of edges of the helix and their ICurve lengths (GetLength3 over the end parameters), mm."""
+        try:
+            edges = self.curve_segments(feature)
+            total = 0.0
+            for edge in edges:
+                set_step('GetCurve')
+                curve = check(edge.GetCurve(), 'the helix edge has no curve')
+                set_step('GetEndParams')
+                ends = curve.GetEndParams(None, None, None, None)
+                low, high = (float(ends[1]), float(ends[2])) if isinstance(ends, (tuple, list)) and len(ends) >= 3 else (0.0, 1.0)
+                set_step('GetLength3')
+                total += float(curve.GetLength3(low, high))
+            self.diag['edges'], self.diag['length'] = (len(edges), total / MM)
+        except Exception as exc:
+            self.log('helix length', 'unavailable (%s)' % safe_error(exc))
+
+    def circle_centre(self, segment):
+        """Round 13 diagnostic (never fatal): where the circle centre is after the Pierce relation (or without it): the sketch coordinates
+        (ISketchPoint.X/Y/Z, m) and the model point behind them (mm), read through the sketch's own transform."""
+        try:
+            set_step('GetCenterPoint2')
+            point = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
+            local = (float(point.X), float(point.Y), float(point.Z))
+            set_step('ArrayData')
+            matrix = tuple((float(v) for v in self.doc.SketchManager.ActiveSketch.ModelToSketchTransform.ArrayData))
+            model = tuple((v * 1000 for v in matrix_inverse_point(matrix, local))) if matrix_usable(matrix) else None
+            self.diag['centre'] = model
+            self.log('circle centre', 'sketch (m) = %s; model (mm) = %s' % (unit_list(local), mm_list(model) if model else 'unknown'))
+        except Exception as exc:
+            self.log('circle centre', 'unavailable (%s)' % safe_error(exc))
+
+    def end_faces(self):
+        """Round 13 diagnostic (never fatal): the centre of the bounding box of every planar face of the swept body (mm): the two end caps of a
+        tube. IFace2.GetBox is the box of the face, so a flat disc has its centre there."""
+        try:
+            centres = []
+            for body in solid_bodies(self.doc):
+                set_step('GetFaces')
+                for face in body.GetFaces() or ():
+                    set_step('IsPlane')
+                    if face.GetSurface().IsPlane():
+                        set_step('GetBox')
+                        box = tuple((float(v) for v in face.GetBox()))
+                        centres.append(tuple(((box[i] + box[i + 3]) / 2 * 1000 for i in range(3))))
+            self.diag['faces'] = centres
+            self.log('end faces', '%d planar face(s) at (mm) %s' % (len(centres), '; '.join((mm_list(c) for c in centres))))
+        except Exception as exc:
+            self.log('end faces', 'unavailable (%s)' % safe_error(exc))
+
+    def diagnostics_note(self):
+        """The probe note, at most 300 characters: helix length and edges, curve start/end with tangents, the profile plane (origin, normal, angle
+        to the start tangent), the circle centre and the planar face centres of the sweep (all mm, tangents and normals unit)."""
+        d, parts = (self.diag, [])
+        if 'length' in d:
+            parts.append('L=%.5g n=%d' % (d['length'], d['edges']))
+        if self.helix_start is not None and 'start' in d:
+            parts.append('S=%s t=%s' % (mm_list([v / MM for v in d['start']]), unit_list(d['start_tangent'])))
+        if 'end' in d:
+            parts.append('E=%s t=%s' % (mm_list([v / MM for v in d['end']]), unit_list(d['end_tangent'])))
+        if 'plane' in d:
+            origin, normal, degrees = d['plane']
+            parts.append('P=%s n=%s a=%.3g' % (mm_list([v / MM for v in origin]), unit_list(normal), degrees))
+        if d.get('centre'):
+            parts.append('C=' + mm_list(d['centre']))
+        if 'faces' in d:
+            parts.append('F=' + ';'.join((mm_list(c) for c in d['faces'][:3])))
+        parts.append('pierce=' + d.get('pierce', 'n/a'))
+        return ' '.join(parts)[:300]
+
     def plane_normal_to_curve(self, p):
         """A reference plane perpendicular to the curve at its START, read from the curve (the recipe's start_point is only the
         expectation: when SolidWorks starts the helix elsewhere, the plane and the profile circle follow SolidWorks)."""
@@ -1758,14 +1850,20 @@ class Builder:
         expected = xyz(p['start_point'])
         start, tangent = self.curve_start(curve)
         self.helix_start, self.helix_tangent = (start, tangent)
+        self.diag = dict(start=start, start_tangent=tangent)
         try:
             self.helix_end, self.helix_end_tangent = self.curve_end(curve)
+            self.diag.update(end=self.helix_end, end_tangent=self.helix_end_tangent)
         except Exception as exc:
             self.helix_end = self.helix_end_tangent = None
             self.log('helix end', 'the curve end is unavailable (%s)' % safe_error(exc))
+        self.curve_length(curve)
+        if 'length' in self.diag:
+            self.log('helix length', '%d edge(s), ICurve length %.6g mm' % (self.diag['edges'], self.diag['length']))
         fmt = lambda values: ', '.join(('%.9g' % (v / MM) for v in values))
         self.log('helix start', 'curve start (mm) = %s; tangent = %s; the recipe expected %s%s' % (fmt(start), ', '.join(('%.6g' % v for v in tangent)), fmt(expected), '' if math.dist(start, expected) <= 1e-06 else '; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start'))
-        candidate = (probe_candidate if probe_candidate in PLANE_CANDIDATES else 'curve-start-vertex').partition('+')[0]
+        is_probe, base, modifiers = plane_probe(probe_candidate)
+        candidate = base if is_probe else 'curve-start-vertex'
         set_step('ClearSelection2')
         doc.ClearSelection2(True)
         self.select_feature(curve, False, 0, 'helix (curve for the plane)', 'REFERENCECURVES')
@@ -1781,8 +1879,8 @@ class Builder:
         else:
             how = 'start point selected as %s' % self.select_start_point(start)
         self.log('plane', '%s: %s' % (candidate, how))
-        if probe_candidate in PLANE_CANDIDATES:
-            self.probe_note = '%s: %s' % (candidate, how)
+        if is_probe:
+            self.probe_note = self.diagnostics_note()
         summary = selection_summary(doc)
         before_name = self.feature_name()
         set_step('InsertRefPlane')
@@ -1795,7 +1893,8 @@ class Builder:
         """The helix as the sweep path (mark 4): the feature (as before), by name (SelectByID2 REFERENCECURVES), or every edge segment.
         Round 11: the sweep of W01b followed half a turn of four, W01f half a turn short; the mode is the part of the probe candidate after '+'."""
         doc = self.doc
-        mode = probe_candidate.partition('+')[2] if probe_candidate in PLANE_CANDIDATES else ''
+        modifiers = plane_probe(probe_candidate)[2] if plane_probe(probe_candidate)[0] else frozenset()
+        mode = 'path-by-name' if 'path-by-name' in modifiers else 'path-segments' if 'path-segments' in modifiers else ''
         set_step('GetSelectedObjectCount2')
         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
         if mode == 'path-by-name':
@@ -1856,6 +1955,9 @@ class Builder:
         normal = (matrix[2], matrix[5], matrix[8])
         angle = math.acos(min(1.0, abs(sum((a * b for a, b in zip(normal, self.helix_tangent))))))
         self.log('profile plane', 'helix start in the sketch (m) = %.9g, %.9g, %.9g; the plane normal is %.3g rad off the helix tangent' % (local + (angle,)))
+        self.diag['plane'] = (matrix_inverse_point(matrix, (0.0, 0.0, 0.0)), normal, math.degrees(angle))
+        if plane_probe(probe_candidate)[0]:
+            self.probe_note = self.diagnostics_note()
         if abs(local[2]) > 1e-06 and self.helix_end is not None:
             far = matrix_point(matrix, self.helix_end)
             far_angle = math.acos(min(1.0, abs(sum((a * b for a, b in zip(normal, self.helix_end_tangent))))))
@@ -1984,7 +2086,16 @@ class Builder:
                 if op.get('dims', True):
                     self.dimension(segment, 2 * r, (c[0] + r, c[1] + r, c[2]))
                 if op.get('pierce'):
-                    self.pierce(segment, check(self.refs.get(op['pierce']), 'pierce curve ' + op['pierce'] + ' was not built'))
+                    if 'no-pierce' in plane_probe(probe_candidate)[2]:
+                        self.diag['pierce'] = 'off'
+                        self.log('pierce', 'Pierce relation left out (candidate %s): the centre stays on the plane origin, the helix start' % probe_candidate)
+                    else:
+                        self.diag['pierce'] = 'on'
+                        self.pierce(segment, check(self.refs.get(op['pierce']), 'pierce curve ' + op['pierce'] + ' was not built'))
+                    self.circle_centre(segment)
+                    self.circle_radius = r
+                    if plane_probe(probe_candidate)[0]:
+                        self.probe_note = self.diagnostics_note()
             elif kind == 'line':
                 p, q = (self.point(ent['a']), self.point(ent['b']))
                 segment = check(create_entity(sm, 'CreateLine', *p, *q), 'line creation failed')
@@ -3411,15 +3522,42 @@ class Builder:
                 set_step('InsertProtrusionBlend2')
                 feature = fm.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
             elif kind == 'sweep':
-                set_step('Select2')
-                check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
-                if op['path'] in self.curves:
+                curve_path = op['path'] in self.curves
+                is_probe, _base, modifiers = plane_probe(probe_candidate)
+                modifiers = modifiers if is_probe and curve_path else frozenset()
+                if 'circular-profile' not in modifiers:
+                    set_step('Select2')
+                    check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
+                if curve_path:
                     self.select_sweep_path(self.reference(op['path']))
                 else:
                     set_step('Select2')
                     check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
-                set_step('InsertProtrusionSwept3')
-                feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
+                if 'circular-profile' in modifiers:
+                    diameter = check(2 * self.circle_radius or None, 'the profile circle radius is unknown')
+                    set_step('InsertProtrusionSwept4')
+                    feature = fm.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True, True, diameter, 0)
+                elif 'featuredata' in modifiers:
+                    set_step('CreateDefinition')
+                    data = check(fm.CreateDefinition(swFmSweep), 'CreateDefinition(swFmSweep) returned nothing')
+                    set_step('TwistControlType')
+                    data.TwistControlType = 0
+                    set_step('Merge')
+                    data.Merge = True
+                    set_step('FeatureScope')
+                    data.FeatureScope = True
+                    set_step('AutoSelect')
+                    data.AutoSelect = True
+                    set_step('MergeSmoothFaces')
+                    data.MergeSmoothFaces = True
+                    set_step('CreateFeature')
+                    feature = fm.CreateFeature(data)
+                else:
+                    set_step('InsertProtrusionSwept3')
+                    feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
+                if curve_path and feature is not None and is_probe:
+                    self.end_faces()
+                    self.probe_note = self.diagnostics_note()
             else:
                 raise NotScripted(kind)
             if feature is None and kind == 'fillet_variable':
@@ -3770,6 +3908,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         log_line(folder, 'probe', 'probe %s candidate %d %s: %s' % (design['id'], number, candidate, reason))
                         continue
                     probe_candidate = candidate
+                    builder = None
                     if probing and number > 1:
                         mitigations.clear()
                     try:
@@ -3825,7 +3964,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         if not probing:
                             raise
                         log_error(folder, exc)
-                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc)))
+                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc), builder.probe_note if builder is not None and plane_probe(candidate)[0] else ''))
                         full_errors.append('%s: %s' % (candidate, diagnostic_error(exc)))
                         log_line(folder, 'probe', 'probe %s candidate %d %s: failed %s' % (design['id'], number, candidate, diagnostic_error(exc)))
                         for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):

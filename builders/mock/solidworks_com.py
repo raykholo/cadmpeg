@@ -105,7 +105,7 @@ ENUMS = {
     'swThinWallType_e': {'swThinWallOneDirection': 0},
     # Round 4 (sheet metal). Values read from SolidWorks.Interop.swconst 25.5.0 and
     # 32.1.0 assembly metadata (identical); names from the 2024 swconst enum pages.
-    'swFeatureNameID_e': {'swFmFillet': 1, 'swFmSheetMetal': 30, 'swFmBaseFlange': 34, 'swFmEdgeFlange': 37,
+    'swFeatureNameID_e': {'swFmFillet': 1, 'swFmSweep': 17, 'swFmSheetMetal': 30, 'swFmBaseFlange': 34, 'swFmEdgeFlange': 37,
                           'swFmFlatPattern': 38, 'swFmBreakCorner': 70, 'swFmCornerRelief': 120},
     # Round 5: read from the swconst 32.1.0 interop (ICornerReliefFeatureData is 2022+).
     'swCornerReliefType_e': {'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerBendWaistRelief': 2,
@@ -196,6 +196,8 @@ ENUM_ARGUMENTS = {
     'InsertFeatureChamfer': {0: 'swFeatureChamferOption_e', 1: 'swChamferType_e'},
     'InsertProtrusionBlend2': {4: 'swTangencyType_e', 5: 'swTangencyType_e', 13: 'swThinWallType_e', 17: 'swGuideCurveInfluence_e'},
     'InsertProtrusionSwept3': {2: 'swTwistControlType_e', 5: 'swTangencyType_e',
+        6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
+    'InsertProtrusionSwept4': {2: 'swTwistControlType_e', 5: 'swTangencyType_e',
         6: 'swTangencyType_e', 10: 'swThinWallType_e', 11: 'SweepPathAlign'},
     'SummaryInfo': {0: 'swSummInfoField_e'},
     'Add3': {2: 'swCustomInfoType_e', 4: 'swCustomPropertyAddOption_e'},
@@ -354,7 +356,9 @@ class Feature:
     def GetCenterPoint2(self):
         # ISketchArc.GetCenterPoint2: the circle's centre point, which Select4 can select (Pierce relation).
         self.app.record('GetCenterPoint2')
-        return Feature(self.app, 'Point')
+        if '_centre_point' not in self.__dict__:
+            object.__setattr__(self, '_centre_point', CentrePoint(self.app, getattr(self, 'center', (0.0, 0.0, 0.0))))
+        return self._centre_point
 
     def Select4(self, append, data):
         self.app.record('Select4', self.kind, append, getattr(data, 'Mark', 0))
@@ -660,6 +664,14 @@ for _name in ('GapDistance', 'BendAngle', 'OffsetType', 'OffsetDistance', 'Offse
     setattr(EdgeFlangeFeatureData, _name, _property())
 
 
+class SweepFeatureData:
+    """ISweepFeatureData as far as the sweep of a helix uses it (Round 13)."""
+    def __init__(self, app):
+        self.app = app
+        for name, value in (('TwistControlType', 0), ('Merge', False), ('FeatureScope', False), ('AutoSelect', False), ('MergeSmoothFaces', False)):
+            object.__setattr__(self, name, value)
+
+
 class ReferenceCurve:
     """IReferenceCurve of a helix: its first segment is an edge whose curve starts where the helix starts."""
     def __init__(self, app, helix):
@@ -860,7 +872,9 @@ class SketchManager:
     def CreateCircleByRadius(self, x, y, z, radius):
         self.app.record('CreateCircleByRadius', x, y, z, radius)
         self.pending_circles.append(radius)
-        return Feature(self.app, 'Circle')
+        circle = Feature(self.app, 'Circle')
+        circle.center = (x, y, z)
+        return circle
 
     def CreateLine(self, x1, y1, z1, x2, y2, z2):
         self.app.record('CreateLine', x1, y1, z1, x2, y2, z2)
@@ -1144,7 +1158,33 @@ class FeatureManager:
         return self.feature('InsertProtrusionBlend2', args, 18)
 
     def InsertProtrusionSwept3(self, *args):
-        return self.feature('InsertProtrusionSwept3', args, 17)
+        return self._sweep('InsertProtrusionSwept3', args, 17)
+
+    def InsertProtrusionSwept4(self, *args):
+        # Round 13: the 20-argument form with CircularProfile (arg 18), CircularProfileDiameter (19) and Direction (20); the path alone is selected.
+        if len(args) == 20 and args[17]:
+            if not args[18] > 0 or any(entity.kind == 'Sketch' for entity, _mark in getattr(self.app, 'selections', [])):
+                raise AssertionError('InsertProtrusionSwept4 with a circular profile needs a diameter and no profile sketch selected')
+            if self.app.sweep_circular_nothing:
+                self.app.record('InsertProtrusionSwept4', *args)
+                return None
+        return self._sweep('InsertProtrusionSwept4', args, 20)
+
+    def _sweep(self, name, args, count):
+        feature = self.feature(name, args, count)
+        self._sweep_end_caps()
+        return feature
+
+    def _sweep_end_caps(self):
+        """The two planar end faces of a tube swept along the selected helix (or its edge): at the helix start and end (metres)."""
+        selected = getattr(self.app, 'selections', [])
+        helix = next((e for e, m in selected if e.kind == 'Helix'), None)
+        if helix is not None:
+            ends = [helix.start, tuple(a + b for a, b in zip(helix.start, helix.end_offset))]
+        else:
+            edge = next((e for e, m in selected if e.kind == 'Edge'), None)
+            ends = [v.point for v in edge.vertices] if edge is not None and hasattr(edge, 'vertices') else []
+        self.app.currentdoc.sweep_faces = [Face(self.app, tuple(point)) for point in ends]
 
     def CreateCustomBendAllowance(self):
         self.app.record('CreateCustomBendAllowance')
@@ -1190,10 +1230,19 @@ class FeatureManager:
     def CreateDefinition(self, kind):
         self.app.record('CreateDefinition', kind)
         return {37: EdgeFlangeFeatureData, 34: BaseFlangeFeatureData, 1: SimpleFilletFeatureData2,
-                120: CornerReliefFeatureData}.get(kind, lambda app: None)(self.app)
+                120: CornerReliefFeatureData, 17: SweepFeatureData}.get(kind, lambda app: None)(self.app)
 
     def CreateFeature(self, data):
         self.app.record('CreateFeature', type(data).__name__, tuple(sorted(getattr(data, 'settings', {}).items(), key=lambda kv: kv[0])))
+        if isinstance(data, SweepFeatureData):
+            # Round 13: the feature-data sweep takes the selected profile (mark 1) and path (mark 4).
+            marks = sorted(m for _e, m in getattr(self.app, 'selections', []))
+            if self.app.sweep_featuredata_nothing or marks != [1, 4]:
+                return None
+            feature = Feature(self.app, 'Sweep')
+            self._sweep_end_caps()
+            self.app.currentdoc.latest = feature
+            return feature
         if isinstance(data, BaseFlangeFeatureData):
             if getattr(self.app, 'basefeature_nothing', False) or 'Thickness' not in data.settings:
                 return None
@@ -1743,6 +1792,9 @@ class Document:
         if constraint != 'sgATPIERCE' or kinds != ['Helix', 'Point']:
             raise AssertionError('a Pierce relation needs the circle centre and the helix selected, got %r' % kinds)
         self.app.pierced = True
+        for entity, _mark in getattr(self.app, 'selections', []):
+            if isinstance(entity, CentrePoint):
+                entity.pierced = True
 
     def InsertAxis2(self, automatic):
         self.app.record('InsertAxis2', automatic)
@@ -1781,6 +1833,31 @@ class Document:
 
     def GetTitle(self):
         return getattr(self, 'title', 'mock-document')
+
+
+class CentrePoint(Feature):
+    """ISketchPoint of a circle centre (sketch coordinates, metres). Round 13: a Pierce relation can move it (app.pierce_moves_circle, the
+    SolidWorks 2026 field behaviour: the solver takes another crossing of the plane with the helix)."""
+    def __init__(self, app, centre):
+        super().__init__(app, 'Point')
+        self.base = tuple(centre)
+        self.pierced = False
+
+    def _moved(self, index):
+        shift = self.app.pierce_moves_circle if self.pierced and self.app.pierce_moves_circle else (0.0, 0.0, 0.0)
+        return self.base[index] + shift[index]
+
+    @property
+    def X(self):
+        return self._moved(0)
+
+    @property
+    def Y(self):
+        return self._moved(1)
+
+    @property
+    def Z(self):
+        return self._moved(2)
 
 
 class Vertex(Feature):
@@ -1850,6 +1927,11 @@ class Curve:
         self.app.record('GetEndParams')
         return (True, 0.0, 1.0, False, False)
 
+    def GetLength3(self, start, end):
+        # Round 13: ICurve.GetLength3 over the parameter range; the helix edge's length is app.helix_length (metres) when set.
+        self.app.record('GetLength3', start, end)
+        return self.app.helix_length if self.app.helix_length is not None else 0.2521
+
     def Evaluate2(self, parameter, derivatives):
         # Round 11: a helix edge evaluates to its end point at the end parameter (the tangent is the same after whole turns).
         point = getattr(self, 'end_point', None) if parameter >= 0.5 else None
@@ -1880,6 +1962,11 @@ class Face(Feature):
         self.app.record('GetSurface')
         return Surface(self.app, self.cylinder)
 
+    def GetBox(self):
+        # Round 13: IFace2.GetBox, the face's bounding box (xmin, ymin, zmin, xmax, ymax, zmax; metres); a point face has a point box.
+        self.app.record('GetBox')
+        return getattr(self, 'box', None) or tuple(self.point) + tuple(self.point)
+
     def GetClosestPointOn(self, x, y, z):
         model = getattr(self.app, 'chamfer_model', None)
         if model and tuple(self.Normal) == (0, 0, 1) and all(abs(a - b) < 1e-9 for a, b in zip((x, y, z), model[3])):
@@ -1903,7 +1990,8 @@ class Body:
         return self.edges
 
     def GetFaces(self):
-        return self.faces
+        # Round 13: once a sweep along a helix was made, the planar faces are its two end caps.
+        return getattr(getattr(self.app, 'currentdoc', None), 'sweep_faces', None) or self.faces
 
     def geometry(self):
         source = getattr(self.app, 'geometry', None)
@@ -2291,6 +2379,10 @@ class Application:
         self.variable_helix_needs_defined = None
         self.variable_height_shown = None
         self.pierced = False
+        # Round 13: where a Pierce relation moves the circle centre (sketch coordinates, metres), and the helix edge length (metres).
+        self.pierce_moves_circle = None
+        self.helix_length = None
+        self.sweep_circular_nothing = self.sweep_featuredata_nothing = False
         self.drawing_models = {}
         # Round 9 (probe mode): see record(). candidate_volume_extra maps a candidate to mm3 added to every mass-property read while it
         # runs; hem_grows_both_ways: a hem raises the hem-axis + extreme by thickness plus gap whichever Reverse value is used (field S04a/b/g).
@@ -2628,5 +2720,6 @@ for _class, _owners in (
     (EquationMgr, ('IEquationMgr',)),
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)),
+    (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
 ):
     _install_properties(_class, _owners)

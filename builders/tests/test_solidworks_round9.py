@@ -445,7 +445,7 @@ class SignatureAndVbaTests(Round9Base):
         self.assertIn('StartSketchOnFeature Ref("profile_plane")', body)
         self.assertIn('ProfileCentre p', body)
         self.assertIn('PierceCircle segment, Ref("curve")', body)
-        self.assertIn('SelectSweepPath feature', body)
+        self.assertIn('SweepAlongHelix(Ref("profile"), Ref("curve"))', body)  # round 13: it selects the path (SelectSweepPath) and picks the route
         self.assertIn('Remember "curve", feature', body)
         self.assertIn('Remember "profile_plane", feature', body)
 

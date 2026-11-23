@@ -1153,6 +1153,23 @@ False; the feature and its read-back decide), `pierce-relation-skipped` (the Pie
 
 Tests: `builders/tests/test_solidworks_round9.py`.
 
+## Round 13 (W01 sweep along a helix, from the builder 2026.11.23.2 run on SolidWorks 2026)
+
+Signatures read from the 32.1.0 interop dump (`ICurve`, `IFace2`, `ISweepFeatureData`, `IFeatureManager`).
+
+| API | Signature | Used for |
+|---|---|---|
+| `ICurve.GetLength3` | `(StartParam, EndParam) As Double` | diagnostic: the helix edge length (mm in the probe note), never fatal |
+| `IFace2.GetBox` | `() As Variant` (six doubles, m) | diagnostic: the centre of each planar face of the swept body (the two end caps) |
+| `ISketchPoint.X / Y / Z` | `As Double` (sketch coordinates, m) | diagnostic: where the circle centre is after (or without) the Pierce relation |
+| `IFeatureManager.CreateDefinition(swFmSweep = 17)`, `CreateFeature` | `(Type As Long) As Object`, `(Data) As IFeature` | candidate `featuredata`: the sweep made from `ISweepFeatureData` with the profile (mark 1) and path (mark 4) selected |
+| `ISweepFeatureData.TwistControlType / Merge / FeatureScope / AutoSelect / MergeSmoothFaces` | `Short` / `Boolean` | the same values the legacy call passes (follow path 0, merge, feature scope, auto select, merge smooth faces) |
+| `IFeatureManager.InsertProtrusionSwept4` | `InsertProtrusionSwept3`'s 17 arguments, then `CircularProfile As Boolean, CircularProfileDiameter As Double, Direction As Long` | candidate `circular-profile`: the tube on the path alone, no profile sketch or plane |
+
+Why (field run r1232): the plane was right in every run, the sweep short. The numbers fit a circle at another crossing of the profile plane with
+the helix (nine crossings for four turns; W01b is half a turn, W01c a 1.6 mm stub before the curve end, W01a/d/e/g end near y = 17.5), so the first
+candidates leave the Pierce relation out. Unverified on hardware: that this is the cause; that `featuredata` and `circular-profile` build on 2026.
+
 ## Round 11 (W01 helix, from the builder .8 run on SolidWorks 2026)
 
 Signatures read from the 32.1.0 interop dump (`IReferenceCurve`, `IHelixFeatureData`, `IEntity`) and swconst `swVariablePitchHelixRegionParameter_e`

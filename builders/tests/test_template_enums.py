@@ -54,7 +54,7 @@ class TemplateTests(unittest.TestCase):
                   'swSuppressionChangeOk': ('swSuppressionError_e', 'swSuppressionChangeOk'), 'swThisConfiguration': ('swInConfigurationOpts_e', 'swThisConfiguration'), 'swAddMateError_NoError': ('swAddMateError_e', 'swAddMateError_NoError'),
                   # Round 5
                   'swFmFillet': ('swFeatureNameID_e', 'swFmFillet'), 'swFmBaseFlange': ('swFeatureNameID_e', 'swFmBaseFlange'),
-                  'swFmCornerRelief': ('swFeatureNameID_e', 'swFmCornerRelief'),
+                  'swFmCornerRelief': ('swFeatureNameID_e', 'swFmCornerRelief'), 'swFmSweep': ('swFeatureNameID_e', 'swFmSweep'),  # round 13
                   'swFeatureFilletType_VariableRadius': ('swFeatureFilletType_e', 'swFeatureFilletType_VariableRadius'),
                   'swCornerReliefBendType_TwoBend': ('swCornerReliefBendType_e', 'swCornerReliefBendType_TwoBend'),
                   'swCornerCircularRelief': ('swCornerReliefType_e', 'swCornerCircularRelief'),

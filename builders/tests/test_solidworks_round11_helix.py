@@ -12,8 +12,7 @@ from builders.tests.test_solidworks_round10_helix import Round10Base
 from builders.tests.test_solidworks_vba_lint import bare_references
 from builders.tests.test_solidworks_api import validate_vba_dispatch
 
-PLANE_NAMES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
-               'edge-end-vertex', 'origin-on-curve']
+from builders.tests.test_solidworks_round10_helix import PLANE_NAMES  # round 13 changed the list
 VARIABLE_NAMES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']  # round 12 removed the two ModifyDefinition candidates
 FAR_END = dict(helix_starts_at_6_oclock=True, vertex_by_coordinates_picks_far_end=True)
 
@@ -56,8 +55,8 @@ class PlaneThroughTheCurveEnd(Round10Base):
         self.assertEqual(self.log(entries, 'plane')[0], 'edge-start-vertex: start vertex of the curve edge selected by object')
         self.assertIn(('GetStartVertex',), [c for c in app.calls if c[0] == 'GetStartVertex'])
         self.assertIn(('Select4', 'Vertex', True, 1), app.calls)
-        self.assertEqual(self.log(entries, 'plane')[3], 'curve-start-vertex: start point selected as VERTEX')
-        self.assertEqual(self.log(entries, 'plane')[4], 'edge-end-vertex: end vertex of the curve edge selected by object')
+        self.assertEqual(self.log(entries, 'plane')[7], 'curve-start-vertex: start point selected as VERTEX')  # round 13 order
+        self.assertEqual(self.log(entries, 'plane')[8], 'edge-end-vertex: end vertex of the curve edge selected by object')
 
     def test_the_reverse_helix_builds_through_the_start_without_the_fallback(self):
         row, app, entries = self.build_one('W01b', helix_starts_at_6_oclock=True)
@@ -74,16 +73,17 @@ class SweepPath(Round10Base):
         paths = [c for c in app.calls if c[0] == 'SelectByID2' and c[2] == 'REFERENCECURVES' and c[7] == 4]
         self.assertEqual(len(paths), 1)
         self.assertIn(('Select4', 'Edge', True, 4), app.calls)
-        self.assertEqual(len([c for c in app.calls if c[0] == 'InsertProtrusionSwept3']), 6)
+        # round 13: the featuredata and circular-profile candidates make the sweep by another call
+        self.assertEqual(len([c for c in app.calls if c[0] == 'InsertProtrusionSwept3']), len(PLANE_NAMES) - 2)
 
     def test_a_truncated_sweep_is_caught_by_the_volume_and_the_next_path_mode_is_kept(self):
         # Field (W01b): the sweep followed half a turn of four, 98 mm3 of 792; the mock adds a volume offset to the first candidate only.
-        row, app, entries = self.build_one('W01b', helix_starts_at_6_oclock=True, candidate_volume_extra={'edge-start-vertex': -694.0})
+        row, app, entries = self.build_one('W01b', helix_starts_at_6_oclock=True, candidate_volume_extra={PLANE_NAMES[0]: -694.0})
         probes = {p['name']: p for p in row['probes']}
-        self.assertFalse(probes['edge-start-vertex']['ok'])
-        self.assertIn('volume', probes['edge-start-vertex']['error'])
-        self.assertTrue(probes['edge-start-vertex+path-segments']['ok'])
-        self.assertEqual(row['probe_kept'], 'edge-start-vertex+path-segments')
+        self.assertFalse(probes[PLANE_NAMES[0]]['ok'])
+        self.assertIn('volume', probes[PLANE_NAMES[0]]['error'])
+        self.assertTrue(probes[PLANE_NAMES[1]]['ok'])
+        self.assertEqual(row['probe_kept'], PLANE_NAMES[1])
 
 
 class VariablePitchWithoutModifyDefinition(Round10Base):
@@ -101,7 +101,7 @@ class VbaFront(Round10Base):
             self.assertIn('"' + name, macro)
         for name in ('modify-definition-revolution', 'modify-definition-height', 'ModifiedHelix'):
             self.assertNotIn(name, macro)
-        for call in ('SelectEdgeVertex(curveFeature', 'SelectSweepPath feature', 'profile-plane-through-curve-end'):
+        for call in ('SelectEdgeVertex(curveFeature', 'SelectSweepPath curveFeature', 'profile-plane-through-curve-end'):
             self.assertIn(call, macro)
         validate_vba_dispatch(macro)
         self.assertEqual(bare_references(macro), [])

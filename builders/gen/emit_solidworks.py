@@ -51,6 +51,8 @@ SW_CONSTANTS = {
     # swFeatureFilletType_e VariableRadius 1; swCornerReliefBendType_e TwoBend 0;
     # swCornerReliefType_e Circular 0, Square 1, Tear 3; swEndConditions_e Blind 0.
     'swFmFillet': 1, 'swFmBaseFlange': 34, 'swFmCornerRelief': 120,
+    # Round 13: swFeatureNameID_e swFmSweep 17 (swconst 32.1.0), for IFeatureManager.CreateDefinition of a sweep.
+    'swFmSweep': 17,
     'swFeatureFilletType_VariableRadius': 1, 'swCornerReliefBendType_TwoBend': 0,
     'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerTearRelief': 3,
     'swEndCondBlind': 0, 'swChamferAngleDistance': 1,
@@ -226,9 +228,30 @@ CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-
 # with the path selected as the feature (as before), by name, or as every edge segment; the vertex picked by coordinates (old route); the
 # END vertex of the last edge; and the helix alone with OriginOnCurve. A plane through the curve END is accepted (a whole number of turns
 # has the same tangent there): the profile circle goes where the plane really is. The 3D sketch point candidate made no plane in any run.
-PLANE_CANDIDATES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
-                    'edge-end-vertex', 'origin-on-curve']
+# Round 13 (field r1232, builder 2026.11.23.2, SolidWorks 2026): the plane was right in every run (0 rad off the tangent, the start at the sketch
+# origin), yet the sweep was short: W01a/d/e 681-683 mm3 of 792 (bbox max Y 18.48-18.61 of 21.0), W01b 98 mm3 (half a turn of four), W01c a 4.9 mm3
+# stub at the helix END. Those numbers are what a Ø2 circle at a crossing of the profile plane with the helix gives: a plane through the start
+# cuts the helix at every half turn (nine times for four turns, y = 0, 2.5 ... 20 at x ~ 0.08 y), and the Pierce relation between the circle centre and
+# the helix lets the sketch solver move the centre to one of the other crossings (a circle at y = 17.5 sweeps back to the start: 3.5 turns, bbox
+# max Y 17.5 + 0.997 = 18.5; the W01c stub is x -1.66..0.18 at y 19-21, the last 1.6 mm before the end). So the first candidates leave the Pierce
+# relation out (the plane transform already put the centre on the start), then the sweep is made by other routes. origin-on-curve made no plane
+# in rounds 10, 11 and 12 (every recipe) and is no longer probed. A candidate is a base plus modifiers joined by '+': no-pierce, featuredata
+# (IFeatureManager.CreateDefinition(swFmSweep) + CreateFeature), circular-profile (InsertProtrusionSwept4 with a circular profile on the path alone),
+# path-segments, path-by-name.
+PLANE_CANDIDATES = ['edge-start-vertex+no-pierce', 'edge-end-vertex+no-pierce', 'edge-start-vertex+no-pierce+featuredata',
+                    'edge-start-vertex+no-pierce+circular-profile', 'edge-start-vertex+no-pierce+path-segments',
+                    'edge-start-vertex+no-pierce+path-by-name', 'edge-start-vertex', 'curve-start-vertex', 'edge-end-vertex']
+PLANE_PROBE_MAX = 20
 PLANE_BASES = ('edge-start-vertex', 'edge-end-vertex', 'curve-start-vertex', 'origin-on-curve', '3d-sketch-point')
+PLANE_MODIFIERS = ('no-pierce', 'featuredata', 'circular-profile', 'path-segments', 'path-by-name')
+
+
+def plane_probe(name):
+    """(is a plane candidate, base, modifiers) of a probe candidate name: the base before the first plus sign, the modifiers after it."""
+    base, _, rest = str(name).partition('+')
+    return name in PLANE_CANDIDATES, base, frozenset(rest.split('+')) if rest else frozenset()
+
+
 # Round 11/12: the two InsertVariablePitchHelix sequences (the first made no feature on SolidWorks 2026; the second is kept as a control).
 VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']
 # modify-definition-revolution / -height (a constant helix edited with IFeature.ModifyDefinition) were removed: ModifyDefinition crashed
@@ -257,7 +280,7 @@ def probe_candidates(design):
         if op['kind'] == 'app_specific' and op.get('op') == 'helix_spiral' and op['params'].get('defined_by') == 'variable_pitch':
             return VARIABLE_HELIX_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'app_specific' and op.get('op') == 'plane_normal_to_curve':
-            return PLANE_CANDIDATES[:PROBE_MAX_CANDIDATES]
+            return PLANE_CANDIDATES[:PLANE_PROBE_MAX]
         if op['kind'] == 'fillet_variable':
             return VARIABLE_FILLET_CANDIDATES[:PROBE_MAX_CANDIDATES]
         if op['kind'] == 'sheetmetal' and op.get('action') == 'hem':
@@ -446,6 +469,21 @@ def matrix_usable(m):
 def matrix_point(m, p):
     """Row-vector convention: local = (p x R) * scale + translation."""
     return tuple((p[0]*m[j] + p[1]*m[3+j] + p[2]*m[6+j]) * m[12] + m[9+j] for j in range(3))
+
+
+def matrix_inverse_point(m, local):
+    """Round 13: the model point of a sketch point, the inverse of matrix_point (the rotation is orthonormal)."""
+    shifted = [(local[j] - m[9+j]) / m[12] for j in range(3)]
+    return tuple(sum(shifted[j] * m[3*i+j] for j in range(3)) for i in range(3))
+
+
+def mm_list(values):
+    """Compact millimetres for a probe note: 5 significant digits, no negative zero."""
+    return ','.join('%.5g' % (0.0 if abs(v) < 1e-9 else v) for v in values)
+
+
+def unit_list(values):
+    return ','.join('%.4g' % (0.0 if abs(v) < 1e-9 else v) for v in values)
 
 
 def arc_middle(ent):
@@ -1627,6 +1665,8 @@ class Builder:
         self.drawing_interface = None
         self.curves = set()
         self.helix_start = self.helix_tangent = self.helix_end = self.helix_end_tangent = None
+        self.diag = {}
+        self.circle_radius = 0.0
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -1946,6 +1986,68 @@ class Builder:
             raise RuntimeError('the %s vertex of the helix could not be selected' % ('end' if end else 'start') + selection_summary(doc))
         return '%s vertex of the curve edge selected by object' % ('end' if end else 'start')
 
+    def curve_length(self, feature):
+        """Round 13 diagnostic (never fatal): the number of edges of the helix and their ICurve lengths (GetLength3 over the end parameters), mm."""
+        try:
+            edges = self.curve_segments(feature)
+            total = 0.0
+            for edge in edges:
+                curve = check(edge.GetCurve(), 'the helix edge has no curve')
+                ends = curve.GetEndParams(None, None, None, None)
+                low, high = (float(ends[1]), float(ends[2])) if isinstance(ends, (tuple, list)) and len(ends) >= 3 else (0.0, 1.0)
+                total += float(curve.GetLength3(low, high))
+            self.diag['edges'], self.diag['length'] = len(edges), total / MM
+        except Exception as exc:
+            self.log('helix length', 'unavailable (%s)' % safe_error(exc))
+
+    def circle_centre(self, segment):
+        """Round 13 diagnostic (never fatal): where the circle centre is after the Pierce relation (or without it): the sketch coordinates
+        (ISketchPoint.X/Y/Z, m) and the model point behind them (mm), read through the sketch's own transform."""
+        try:
+            point = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
+            local = (float(point.X), float(point.Y), float(point.Z))
+            matrix = tuple(float(v) for v in self.doc.SketchManager.ActiveSketch.ModelToSketchTransform.ArrayData)
+            model = tuple(v * 1000 for v in matrix_inverse_point(matrix, local)) if matrix_usable(matrix) else None
+            self.diag['centre'] = model
+            self.log('circle centre', 'sketch (m) = %s; model (mm) = %s' % (unit_list(local), mm_list(model) if model else 'unknown'))
+        except Exception as exc:
+            self.log('circle centre', 'unavailable (%s)' % safe_error(exc))
+
+    def end_faces(self):
+        """Round 13 diagnostic (never fatal): the centre of the bounding box of every planar face of the swept body (mm): the two end caps of a
+        tube. IFace2.GetBox is the box of the face, so a flat disc has its centre there."""
+        try:
+            centres = []
+            for body in solid_bodies(self.doc):
+                for face in body.GetFaces() or ():
+                    if face.GetSurface().IsPlane():
+                        box = tuple(float(v) for v in face.GetBox())
+                        centres.append(tuple((box[i] + box[i+3]) / 2 * 1000 for i in range(3)))
+            self.diag['faces'] = centres
+            self.log('end faces', '%d planar face(s) at (mm) %s' % (len(centres), '; '.join(mm_list(c) for c in centres)))
+        except Exception as exc:
+            self.log('end faces', 'unavailable (%s)' % safe_error(exc))
+
+    def diagnostics_note(self):
+        """The probe note, at most 300 characters: helix length and edges, curve start/end with tangents, the profile plane (origin, normal, angle
+        to the start tangent), the circle centre and the planar face centres of the sweep (all mm, tangents and normals unit)."""
+        d, parts = self.diag, []
+        if 'length' in d:
+            parts.append('L=%.5g n=%d' % (d['length'], d['edges']))
+        if self.helix_start is not None and 'start' in d:
+            parts.append('S=%s t=%s' % (mm_list([v/MM for v in d['start']]), unit_list(d['start_tangent'])))
+        if 'end' in d:
+            parts.append('E=%s t=%s' % (mm_list([v/MM for v in d['end']]), unit_list(d['end_tangent'])))
+        if 'plane' in d:
+            origin, normal, degrees = d['plane']
+            parts.append('P=%s n=%s a=%.3g' % (mm_list([v/MM for v in origin]), unit_list(normal), degrees))
+        if d.get('centre'):
+            parts.append('C=' + mm_list(d['centre']))
+        if 'faces' in d:
+            parts.append('F=' + ';'.join(mm_list(c) for c in d['faces'][:3]))
+        parts.append('pierce=' + d.get('pierce', 'n/a'))
+        return ' '.join(parts)[:300]
+
     def plane_normal_to_curve(self, p):
         """A reference plane perpendicular to the curve at its START, read from the curve (the recipe's start_point is only the
         expectation: when SolidWorks starts the helix elsewhere, the plane and the profile circle follow SolidWorks)."""
@@ -1954,16 +2056,22 @@ class Builder:
         expected = xyz(p['start_point'])
         start, tangent = self.curve_start(curve)
         self.helix_start, self.helix_tangent = start, tangent
+        self.diag = dict(start=start, start_tangent=tangent)
         try:
             self.helix_end, self.helix_end_tangent = self.curve_end(curve)
+            self.diag.update(end=self.helix_end, end_tangent=self.helix_end_tangent)
         except Exception as exc:
             self.helix_end = self.helix_end_tangent = None
             self.log('helix end', 'the curve end is unavailable (%s)' % safe_error(exc))
+        self.curve_length(curve)
+        if 'length' in self.diag:
+            self.log('helix length', '%d edge(s), ICurve length %.6g mm' % (self.diag['edges'], self.diag['length']))
         fmt = lambda values: ', '.join('%.9g' % (v/MM) for v in values)
         self.log('helix start', 'curve start (mm) = %s; tangent = %s; the recipe expected %s%s' % (
             fmt(start), ', '.join('%.6g' % v for v in tangent), fmt(expected),
             '' if math.dist(start, expected) <= 1e-6 else '; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start'))
-        candidate = (probe_candidate if probe_candidate in PLANE_CANDIDATES else 'curve-start-vertex').partition('+')[0]
+        is_probe, base, modifiers = plane_probe(probe_candidate)
+        candidate = base if is_probe else 'curve-start-vertex'
         doc.ClearSelection2(True)
         self.select_feature(curve, False, 0, 'helix (curve for the plane)', 'REFERENCECURVES')
         first = swRefPlaneReferenceConstraint_Perpendicular
@@ -1979,8 +2087,8 @@ class Builder:
         else:
             how = 'start point selected as %s' % self.select_start_point(start)
         self.log('plane', '%s: %s' % (candidate, how))
-        if probe_candidate in PLANE_CANDIDATES:
-            self.probe_note = '%s: %s' % (candidate, how)
+        if is_probe:
+            self.probe_note = self.diagnostics_note()
         summary = selection_summary(doc)
         before_name = self.feature_name()
         doc.FeatureManager.InsertRefPlane(first, 0.0, second, 0.0, 0, 0.0)
@@ -1992,7 +2100,8 @@ class Builder:
         """The helix as the sweep path (mark 4): the feature (as before), by name (SelectByID2 REFERENCECURVES), or every edge segment.
         Round 11: the sweep of W01b followed half a turn of four, W01f half a turn short; the mode is the part of the probe candidate after '+'."""
         doc = self.doc
-        mode = probe_candidate.partition('+')[2] if probe_candidate in PLANE_CANDIDATES else ''
+        modifiers = plane_probe(probe_candidate)[2] if plane_probe(probe_candidate)[0] else frozenset()
+        mode = 'path-by-name' if 'path-by-name' in modifiers else 'path-segments' if 'path-segments' in modifiers else ''
         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
         if mode == 'path-by-name':
             doc.Extension.SelectByID2(curve.Name, 'REFERENCECURVES', 0.0, 0.0, 0.0, True, 4, None, 0)
@@ -2036,6 +2145,9 @@ class Builder:
         normal = (matrix[2], matrix[5], matrix[8])
         angle = math.acos(min(1.0, abs(sum(a*b for a, b in zip(normal, self.helix_tangent)))))
         self.log('profile plane', 'helix start in the sketch (m) = %.9g, %.9g, %.9g; the plane normal is %.3g rad off the helix tangent' % (local + (angle,)))
+        self.diag['plane'] = (matrix_inverse_point(matrix, (0.0, 0.0, 0.0)), normal, math.degrees(angle))
+        if plane_probe(probe_candidate)[0]:
+            self.probe_note = self.diagnostics_note()
         if abs(local[2]) > 1e-6 and self.helix_end is not None:
             # Round 11 (field, W01a/c/d/e/g): the plane went through the curve END (SolidWorks picked the far vertex). A whole number of turns
             # has the same tangent there, so the plane is still a valid profile plane: put the circle where the plane is, and sweep from there.
@@ -2147,7 +2259,17 @@ class Builder:
                     # AddDimension2 creates the circle's diameter dimension.
                     self.dimension(segment, 2*r, (c[0]+r, c[1]+r, c[2]))
                 if op.get('pierce'):
-                    self.pierce(segment, check(self.refs.get(op['pierce']), 'pierce curve ' + op['pierce'] + ' was not built'))
+                    if 'no-pierce' in plane_probe(probe_candidate)[2]:
+                        # Round 13: the Pierce relation lets the solver move the centre to another crossing of the plane with the helix.
+                        self.diag['pierce'] = 'off'
+                        self.log('pierce', 'Pierce relation left out (candidate %s): the centre stays on the plane origin, the helix start' % probe_candidate)
+                    else:
+                        self.diag['pierce'] = 'on'
+                        self.pierce(segment, check(self.refs.get(op['pierce']), 'pierce curve ' + op['pierce'] + ' was not built'))
+                    self.circle_centre(segment)
+                    self.circle_radius = r
+                    if plane_probe(probe_candidate)[0]:
+                        self.probe_note = self.diagnostics_note()
             elif kind == 'line':
                 p, q = self.point(ent['a']), self.point(ent['b'])
                 segment = check(create_entity(sm, 'CreateLine', *p, *q), 'line creation failed')
@@ -3414,15 +3536,37 @@ class Builder:
                 feature = fm.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1,
                     True, True, False, 0, 0, 0, True, True, True, 0)
             elif kind == 'sweep':
-                check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
-                if op['path'] in self.curves:
+                curve_path = op['path'] in self.curves
+                is_probe, _base, modifiers = plane_probe(probe_candidate)
+                modifiers = modifiers if (is_probe and curve_path) else frozenset()
+                if 'circular-profile' not in modifiers:
+                    check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
+                if curve_path:
                     # Round 9: a helix path is a reference curve; confirm it by the selection count (REFERENCECURVES by name).
                     self.select_sweep_path(self.reference(op['path']))
                 else:
                     check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
-                # Documented legacy signature, supported by SolidWorks 2018+.
-                feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0,
-                    False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
+                if 'circular-profile' in modifiers:
+                    # Round 13: the tube without a profile sketch or plane: InsertProtrusionSwept4 with CircularProfile True on the path alone.
+                    diameter = check(2 * self.circle_radius or None, 'the profile circle radius is unknown')
+                    feature = fm.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True,
+                                                        True, diameter, 0)
+                elif 'featuredata' in modifiers:
+                    # Round 13: the feature-data route, CreateDefinition(swFmSweep) with the profile (mark 1) and the path (mark 4) selected.
+                    data = check(fm.CreateDefinition(swFmSweep), 'CreateDefinition(swFmSweep) returned nothing')
+                    data.TwistControlType = 0
+                    data.Merge = True
+                    data.FeatureScope = True
+                    data.AutoSelect = True
+                    data.MergeSmoothFaces = True
+                    feature = fm.CreateFeature(data)
+                else:
+                    # Documented legacy signature, supported by SolidWorks 2018+.
+                    feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0,
+                        False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
+                if curve_path and feature is not None and is_probe:
+                    self.end_faces()
+                    self.probe_note = self.diagnostics_note()
             else:
                 raise NotScripted(kind)
             if feature is None and kind == 'fillet_variable':
@@ -3797,6 +3941,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         log_line(folder, 'probe', 'probe %s candidate %d %s: %s' % (design['id'], number, candidate, reason))
                         continue
                     probe_candidate = candidate
+                    builder = None
                     if probing and number > 1:
                         # The mitigation counters of a recipe are the kept candidate's (or the last one's when none passes).
                         mitigations.clear()
@@ -3851,7 +3996,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         if not probing:
                             raise
                         log_error(folder, exc)
-                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc)))
+                        # Round 13: a failed W01 candidate keeps its diagnostics note (the expect.json check fails after the sweep is built).
+                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc),
+                                                    builder.probe_note if builder is not None and plane_probe(candidate)[0] else ''))
                         full_errors.append('%s: %s' % (candidate, diagnostic_error(exc)))
                         log_line(folder, 'probe', 'probe %s candidate %d %s: failed %s' % (design['id'], number, candidate, diagnostic_error(exc)))
                         for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
@@ -4002,6 +4149,18 @@ Private helixTangent(2) As Double
 Private helixEndKnown As Boolean
 Private helixEnd(2) As Double
 Private helixEndTangent(2) As Double
+' Round 13 (W01): the diagnostics of the probe note: helix length and edges, the curve start and end, the profile plane, the circle centre, the
+' planar faces of the sweep, and whether the Pierce relation was added.
+Private diagLengthKnown As Boolean
+Private diagLength As Double
+Private diagEdges As Long
+Private diagStartText As String
+Private diagEndText As String
+Private diagPlaneText As String
+Private diagCentreText As String
+Private diagFacesText As String
+Private diagPierceText As String
+Private profileCircleRadius As Double
 Private probesJson As String
 Private probeKept As String
 Private probeNote As String
@@ -4665,7 +4824,11 @@ Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started
                     Set keptFallback = fallbackSuccesses
                 End If
             Else
-                entry = ProbeEntry(name, False, failure, "")
+                If IsPlaneCandidate(name) Then
+                    entry = ProbeEntry(name, False, failure, probeNote)
+                Else
+                    entry = ProbeEntry(name, False, failure, "")
+                End If
                 AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": failed " & failure
                 If Len(summary) > 0 Then summary = summary & " | "
                 summary = summary & name & ": " & failure
@@ -7287,7 +7450,11 @@ Private Sub SelectSweepPath(ByVal curveFeature As Object)
     ' The helix as the sweep path (mark 4): the feature (as before), by name (SelectByID2 REFERENCECURVES), or every edge segment. Round 11:
     ' the sweep of W01b followed half a turn of four; the mode is the part of the probe candidate after the plus sign.
     Dim mode As String, before As Long, reference As Object, edge As Object, selectData As Object, count As Long, i As Long
-    If IsPlaneCandidate(probeCandidate) And InStr(probeCandidate, "+") > 0 Then mode = Mid$(probeCandidate, InStr(probeCandidate, "+") + 1)
+    If PlaneHas("path-by-name") Then
+        mode = "path-by-name"
+    ElseIf PlaneHas("path-segments") Then
+        mode = "path-segments"
+    End If
     before = doc.SelectionManager.GetSelectedObjectCount2(-1)
     If mode = "path-by-name" Then
         doc.Extension.SelectByID2 curveFeature.Name, "REFERENCECURVES", 0#, 0#, 0#, True, 4, Nothing, 0
@@ -7313,9 +7480,199 @@ Private Sub SelectSweepPath(ByVal curveFeature As Object)
     End If
 End Sub
 
-Private Function IsPlaneCandidate(ByVal name As String) As Boolean
-    IsPlaneCandidate = (name = "edge-start-vertex" Or name = "edge-start-vertex+path-segments" Or name = "edge-start-vertex+path-by-name" Or name = "curve-start-vertex" Or name = "edge-end-vertex" Or name = "origin-on-curve")
+Private Function SweepAlongHelix(ByVal profileFeature As Object, ByVal curveFeature As Object) As Object
+    ' Round 13 (W01): the tube along a helix by the probe candidate's route: InsertProtrusionSwept3 (the profile at mark 1, the path at mark 4), the same
+    ' through IFeatureManager.CreateDefinition(swFmSweep) and CreateFeature (featuredata), or InsertProtrusionSwept4 with a circular profile on the path
+    ' alone (circular-profile). Then the diagnostics of the swept body go into the probe note.
+    Dim made As Object, sweepData As Object
+    If Not PlaneHas("circular-profile") Then
+        If Not profileFeature.Select2(False, 1) Then Err.Raise 5, , "Sweep selection failed"
+    End If
+    SelectSweepPath curveFeature
+    If PlaneHas("circular-profile") Then
+        If profileCircleRadius <= 0# Then Err.Raise 5, , "The profile circle radius is unknown"
+        Set made = doc.FeatureManager.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True, True, profileCircleRadius * 2#, 0)
+    ElseIf PlaneHas("featuredata") Then
+        Set sweepData = doc.FeatureManager.CreateDefinition(swFmSweep)
+        Require sweepData, "CreateDefinition(swFmSweep) returned nothing"
+        sweepData.TwistControlType = 0
+        sweepData.Merge = True
+        sweepData.FeatureScope = True
+        sweepData.AutoSelect = True
+        sweepData.MergeSmoothFaces = True
+        Set made = doc.FeatureManager.CreateFeature(sweepData)
+    Else
+        Set made = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)
+    End If
+    If IsPlaneCandidate(probeCandidate) And Not made Is Nothing Then
+        DiagEndFaces
+        NoteProbe
+    End If
+    Set SweepAlongHelix = made
 End Function
+
+Private Function IsPlaneCandidate(ByVal name As String) As Boolean
+    ' Round 13: a plane candidate is a base (edge-start-vertex, edge-end-vertex, curve-start-vertex) with modifiers after plus signs.
+    Dim baseName As String
+    baseName = name
+    If InStr(name, "+") > 0 Then baseName = Left$(name, InStr(name, "+") - 1)
+    IsPlaneCandidate = (baseName = "edge-start-vertex" Or baseName = "edge-end-vertex" Or baseName = "curve-start-vertex")
+End Function
+
+Private Function PlaneBase() As String
+    ' The base of the plane candidate in progress: the part before the first plus sign ("" outside a plane candidate).
+    PlaneBase = ""
+    If Not IsPlaneCandidate(probeCandidate) Then Exit Function
+    PlaneBase = probeCandidate
+    If InStr(probeCandidate, "+") > 0 Then PlaneBase = Left$(probeCandidate, InStr(probeCandidate, "+") - 1)
+End Function
+
+Private Function PlaneHas(ByVal modifier As String) As Boolean
+    ' True when the plane candidate in progress carries the modifier (no-pierce, featuredata, circular-profile, path-segments, path-by-name).
+    PlaneHas = False
+    If IsPlaneCandidate(probeCandidate) Then PlaneHas = (InStr("+" & probeCandidate & "+", "+" & modifier & "+") > 0)
+End Function
+
+Private Function NoteNumber(ByVal value As Double) As String
+    ' A number for the probe note: four decimals at most, a point as the decimal separator.
+    NoteNumber = Replace(CStr(Round(value, 4)), ",", ".")
+End Function
+
+Private Function NoteList(ByVal values As Variant) As String
+    Dim i As Long, text As String
+    For i = LBound(values) To UBound(values)
+        If i > LBound(values) Then text = text & ","
+        text = text & NoteNumber(CDbl(values(i)))
+    Next i
+    NoteList = text
+End Function
+
+Private Function MatrixInversePoint(ByVal matrix As Variant, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
+    ' The model point of a sketch point (the inverse of MatrixPoint; the rotation is orthonormal).
+    Dim first As Long, scaleFactor As Double, shifted(2) As Double, result(2) As Double, i As Long, j As Long
+    first = LBound(matrix)
+    scaleFactor = CDbl(matrix(first + 12))
+    shifted(0) = (x - CDbl(matrix(first + 9))) / scaleFactor
+    shifted(1) = (y - CDbl(matrix(first + 10))) / scaleFactor
+    shifted(2) = (z - CDbl(matrix(first + 11))) / scaleFactor
+    For i = 0 To 2
+        For j = 0 To 2
+            result(i) = result(i) + shifted(j) * CDbl(matrix(first + 3 * i + j))
+        Next j
+    Next i
+    MatrixInversePoint = Array(result(0), result(1), result(2))
+End Function
+
+Private Sub DiagReset()
+    diagLengthKnown = False
+    diagLength = 0#
+    diagEdges = 0
+    diagStartText = "": diagEndText = "": diagPlaneText = "": diagCentreText = "": diagFacesText = "": diagPierceText = "n/a"
+    profileCircleRadius = 0#
+End Sub
+
+Private Function DiagnosticsNote() As String
+    ' The probe note of a plane candidate, at most 300 characters (ProbeEntry cuts it): helix length and edge count, the curve start and end
+    ' with unit tangents, the profile plane (origin, normal, angle to the start tangent in degrees), the circle centre, the planar face
+    ' centres of the sweep (mm), and the Pierce state.
+    Dim text As String
+    If diagLengthKnown Then text = "L=" & NoteNumber(diagLength) & " n=" & CStr(diagEdges)
+    If Len(diagStartText) > 0 Then text = text & " S=" & diagStartText
+    If Len(diagEndText) > 0 Then text = text & " E=" & diagEndText
+    If Len(diagPlaneText) > 0 Then text = text & " P=" & diagPlaneText
+    If Len(diagCentreText) > 0 Then text = text & " C=" & diagCentreText
+    If Len(diagFacesText) > 0 Then text = text & " F=" & diagFacesText
+    text = text & " pierce=" & diagPierceText
+    DiagnosticsNote = Left$(Trim$(text), 300)
+End Function
+
+Private Sub DiagCurveLength(ByVal curveFeature As Object)
+    ' Round 13 diagnostic, never fatal: the edge count of the helix and the sum of ICurve.GetLength3 over each edge's end parameters (mm).
+    Dim reference As Object, edge As Object, curve As Object, lowParameter As Double, highParameter As Double
+    Dim closedFlag As Boolean, periodicFlag As Boolean, total As Double, edgeCount As Long, i As Long
+    diagLengthKnown = False
+    On Error Resume Next
+    Set reference = curveFeature.GetSpecificFeature2()
+    If reference Is Nothing Or Err.Number <> 0 Then GoTo Finish
+    edgeCount = reference.GetSegmentCount()
+    Set edge = reference.GetFirstSegment()
+    For i = 1 To edgeCount
+        If edge Is Nothing Or Err.Number <> 0 Then GoTo Finish
+        Set curve = edge.GetCurve()
+        If curve Is Nothing Or Err.Number <> 0 Then GoTo Finish
+        curve.GetEndParams lowParameter, highParameter, closedFlag, periodicFlag
+        total = total + curve.GetLength3(lowParameter, highParameter)
+        If Err.Number <> 0 Then GoTo Finish
+        If i < edgeCount Then Set edge = reference.GetNextSegment()
+    Next i
+    diagLength = total * 1000#
+    diagEdges = edgeCount
+    diagLengthKnown = True
+    AppendLog currentFolder, currentIdentity, "helix length", 0, 0, CStr(diagEdges) & " edge(s), ICurve length " & NoteNumber(diagLength) & " mm"
+Finish:
+    Err.Clear
+End Sub
+
+Private Sub DiagCircleCentre(ByVal circleSegment As Object)
+    ' Round 13 diagnostic, never fatal: where the circle centre is after the Pierce relation (or without it): sketch coordinates (m) and the
+    ' model point behind them (mm), through the sketch's own transform.
+    Dim centrePoint As Object, matrix As Variant, model As Variant, sx As Double, sy As Double, sz As Double
+    diagCentreText = ""
+    On Error Resume Next
+    Set centrePoint = circleSegment.GetCenterPoint2()
+    If centrePoint Is Nothing Or Err.Number <> 0 Then GoTo Finish
+    sx = centrePoint.X
+    sy = centrePoint.Y
+    sz = centrePoint.Z
+    If Err.Number <> 0 Then GoTo Finish
+    matrix = TransformValues(doc.SketchManager.ActiveSketch.ModelToSketchTransform)
+    If Err.Number <> 0 Then GoTo Finish
+    If Not MatrixUsable(matrix) Then GoTo Finish
+    model = MatrixInversePoint(matrix, sx, sy, sz)
+    diagCentreText = NoteList(Array(CDbl(model(0)) * 1000#, CDbl(model(1)) * 1000#, CDbl(model(2)) * 1000#))
+    AppendLog currentFolder, currentIdentity, "circle centre", 0, 0, "sketch (m) = " & NoteList(Array(sx, sy, sz)) & "; model (mm) = " & diagCentreText
+Finish:
+    Err.Clear
+End Sub
+
+Private Sub DiagEndFaces()
+    ' Round 13 diagnostic, never fatal: the centre of the bounding box of every planar face of the swept body (mm), the two end caps of a tube.
+    Dim bodies As Variant, body As Object, faces As Variant, face As Object, box As Variant, text As String, count As Long, i As Long, j As Long, first As Long
+    diagFacesText = ""
+    On Error Resume Next
+    bodies = PartDocument(doc).GetBodies2(swSolidBody, False)
+    If Err.Number <> 0 Or Not IsArray(bodies) Then GoTo Finish
+    For i = LBound(bodies) To UBound(bodies)
+        Set body = bodies(i)
+        faces = body.GetFaces()
+        If Err.Number <> 0 Or Not IsArray(faces) Then GoTo Finish
+        For j = LBound(faces) To UBound(faces)
+            Set face = faces(j)
+            If face.GetSurface().IsPlane() Then
+                box = face.GetBox()
+                If Err.Number = 0 And IsArray(box) Then
+                    first = LBound(box)
+                    count = count + 1
+                    If count <= 3 Then
+                        If Len(text) > 0 Then text = text & ";"
+                        text = text & NoteList(Array((CDbl(box(first)) + CDbl(box(first + 3))) * 500#, (CDbl(box(first + 1)) + CDbl(box(first + 4))) * 500#, (CDbl(box(first + 2)) + CDbl(box(first + 5))) * 500#))
+                    End If
+                End If
+                Err.Clear
+            End If
+            Err.Clear
+        Next j
+    Next i
+    diagFacesText = text
+    AppendLog currentFolder, currentIdentity, "end faces", 0, 0, CStr(count) & " planar face(s) at (mm) " & text
+Finish:
+    Err.Clear
+End Sub
+
+Private Sub NoteProbe()
+    ' Keep the probe note of a plane candidate current: the build may fail later (the expect.json check), and the note then still tells where things were.
+    If IsPlaneCandidate(probeCandidate) Then probeNote = DiagnosticsNote()
+End Sub
 
 Private Function SelectSketchPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double) As String
     ' A 3D sketch point at the helix start, selected as the plane's second reference.
@@ -7340,14 +7697,17 @@ Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Dou
     ' SolidWorks starts the helix elsewhere, the plane and the profile circle follow SolidWorks). Round 10 candidates: the start point
     ' selected at the curve's evaluated start, the helix alone with OriginOnCurve, a 3D sketch point at the start.
     Dim beforeName As String, made As Object, summary As String, chosen As String, first As Long, second As Long, how As String, note As String
+    DiagReset
     CurveStart curveFeature
+    diagStartText = NoteList(Array(helixStart(0) * 1000#, helixStart(1) * 1000#, helixStart(2) * 1000#)) & " t=" & NoteList(Array(helixTangent(0), helixTangent(1), helixTangent(2)))
     note = ""
     If Sqr((helixStart(0) - x) ^ 2 + (helixStart(1) - y) ^ 2 + (helixStart(2) - z) ^ 2) > 0.000001 Then note = "; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start"
     AppendLog currentFolder, currentIdentity, "helix start", 0, 0, "curve start (mm) = " & NumberList(Array(helixStart(0) * 1000#, helixStart(1) * 1000#, helixStart(2) * 1000#)) & _
         "; tangent = " & NumberList(Array(helixTangent(0), helixTangent(1), helixTangent(2))) & "; the recipe expected " & NumberList(Array(x * 1000#, y * 1000#, z * 1000#)) & note
     CurveEnd curveFeature
-    chosen = probeCandidate
-    If InStr(chosen, "+") > 0 Then chosen = Left$(chosen, InStr(chosen, "+") - 1)
+    If helixEndKnown Then diagEndText = NoteList(Array(helixEnd(0) * 1000#, helixEnd(1) * 1000#, helixEnd(2) * 1000#)) & " t=" & NoteList(Array(helixEndTangent(0), helixEndTangent(1), helixEndTangent(2)))
+    DiagCurveLength curveFeature
+    chosen = PlaneBase()
     If chosen <> "origin-on-curve" And chosen <> "3d-sketch-point" And chosen <> "curve-start-vertex" And chosen <> "edge-end-vertex" And chosen <> "edge-start-vertex" Then chosen = "curve-start-vertex"
     doc.ClearSelection2 True
     SelectFeature curveFeature, False, 0, "Helix (curve for the plane)", "REFERENCECURVES"
@@ -7365,7 +7725,7 @@ Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Dou
         how = "start point selected as " & SelectStartPoint(helixStart(0), helixStart(1), helixStart(2))
     End If
     AppendLog currentFolder, currentIdentity, "plane", 0, 0, chosen & ": " & how
-    If IsPlaneCandidate(probeCandidate) Then probeNote = probeCandidate & ": " & how
+    NoteProbe
     summary = SelectionSummary()
     beforeName = NewestName()
     Set made = doc.FeatureManager.InsertRefPlane(first, 0#, second, 0#, 0, 0#)
@@ -7385,7 +7745,7 @@ End Function
 Private Sub VerifyProfilePlane()
     ' The sketch plane must contain the helix start and be perpendicular to the helix there (1e-6 m, 1e-4 rad), by the sketch's own
     ' ModelToSketchTransform: the sketch z of the start is 0 and the sketch normal (column 3 of the rotation) is the helix tangent.
-    Dim matrix As Variant, localValues As Variant, first As Long, dotValue As Double, angle As Double, farValues As Variant, farAngle As Double, i As Long
+    Dim matrix As Variant, localValues As Variant, first As Long, dotValue As Double, angle As Double, farValues As Variant, farAngle As Double, i As Long, originValues As Variant
     If Not helixStartKnown Then Exit Sub
     matrix = TransformValues(doc.SketchManager.ActiveSketch.ModelToSketchTransform)
     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The profile plane transform is unusable, so the plane could not be checked against the helix start"
@@ -7400,6 +7760,9 @@ Private Sub VerifyProfilePlane()
     End If
     AppendLog currentFolder, currentIdentity, "profile plane", 0, 0, "helix start in the sketch (m) = " & NumberList(Array(CDbl(localValues(0)), CDbl(localValues(1)), CDbl(localValues(2)))) & _
         "; the plane normal is " & NumberList(Array(angle)) & " rad off the helix tangent"
+    originValues = MatrixInversePoint(matrix, 0#, 0#, 0#)
+    diagPlaneText = NoteList(Array(CDbl(originValues(0)) * 1000#, CDbl(originValues(1)) * 1000#, CDbl(originValues(2)) * 1000#)) & " n=" & NoteList(Array(CDbl(matrix(first + 2)), CDbl(matrix(first + 5)), CDbl(matrix(first + 8)))) & " a=" & NoteNumber(angle * 57.2957795130823)
+    NoteProbe
     If Abs(CDbl(localValues(2))) > 0.000001 And helixEndKnown Then
         ' Round 11 (field, W01a/c/d/e/g): the plane went through the curve END (SolidWorks picked the far vertex). A whole number of turns has the
         ' same tangent there, so the plane is still a valid profile plane: put the circle where the plane is, and sweep from there.
@@ -7450,6 +7813,13 @@ Private Sub PierceCircle(ByVal circleSegment As Object, ByVal curveFeature As Ob
     ' A Pierce relation between the circle centre and the helix. The centre is already at the helix start (plane
     ' transform), so a relation that cannot be added is logged and skipped, never fatal.
     Dim centrePoint As Object, selectData As Object, held As Long, reason As String
+    If PlaneHas("no-pierce") Then
+        ' Round 13: the Pierce relation lets the solver move the centre to another crossing of the plane with the helix.
+        diagPierceText = "off"
+        AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation left out (candidate " & probeCandidate & "): the centre stays on the plane origin, the helix start"
+        Exit Sub
+    End If
+    diagPierceText = "on"
     On Error GoTo Skipped
     doc.ClearSelection2 True
     Set centrePoint = circleSegment.GetCenterPoint2()
@@ -7624,6 +7994,9 @@ def _vb_ops(ops, helpers):
                         lines.append('    Dimension segment, ' + _vb(ent['r']*.002) + ', p(0) + 0.01, p(1) + 0.01, p(2)')
                     if op.get('pierce'):
                         lines.append('    PierceCircle segment, Ref(' + _vb(op['pierce']) + ')')
+                        lines.append('    profileCircleRadius = ' + _vb(ent['r']*.001))
+                        lines.append('    DiagCircleCentre segment')
+                        lines.append('    NoteProbe')
                 elif typ == 'line':
                     local('a', 'p'); local('b', 'q')
                     lines.append('    Set segment = doc.SketchManager.CreateLine(p(0), p(1), p(2), q(0), q(1), q(2))')
@@ -7858,13 +8231,14 @@ def _vb_ops(ops, helpers):
                 lines += ['    Set feature = Ref(' + _vb(name) + ')', '    If Not feature.Select2(' + _vb(i > 0) + ', 1) Then Err.Raise 5, , "Loft selection failed"']
             lines.append('    Set feature = doc.FeatureManager.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)')
         elif kind == 'sweep':
-            for key, mark in [('profile', 1), ('path', 4)]:
-                if key == 'path' and op[key] in curves:
-                    # Round 9: a helix path is a reference curve; confirm the selection by its count (REFERENCECURVES by name).
-                    lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    SelectSweepPath feature']
-                    continue
-                lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    If Not feature.Select2(' + _vb(mark == 4) + ', ' + str(mark) + ') Then Err.Raise 5, , "Sweep selection failed"']
-            lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)')
+            if op['path'] in curves:
+                # Round 9: a helix path is a reference curve; the selection is confirmed by its count (REFERENCECURVES by name).
+                # Round 13: the route (legacy call, feature data or circular profile) follows the probe candidate.
+                lines.append('    Set feature = SweepAlongHelix(Ref(' + _vb(op['profile']) + '), Ref(' + _vb(op['path']) + '))')
+            else:
+                for key, mark in [('profile', 1), ('path', 4)]:
+                    lines += ['    Set feature = Ref(' + _vb(op[key]) + ')', '    If Not feature.Select2(' + _vb(mark == 4) + ', ' + str(mark) + ') Then Err.Raise 5, , "Sweep selection failed"']
+                lines.append('    Set feature = doc.FeatureManager.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0#, 0#, 0, 0, True, True, True, 0#, True)')
         elif kind == 'revolve':
             a = helpers['axis'](op.get('axis', 'Z'))
             lines += ['    Set feature = Ref(' + _vb(op.get('profile','last')) + ')',

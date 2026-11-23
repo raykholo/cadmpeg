@@ -16,10 +16,11 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round9 import Round9Base
 from builders.tests.test_solidworks_vba_lint import bare_references
 
-# Round 11 reordered and trimmed both lists (see test_solidworks_round11_helix.py): the coordinate pick is the 4th plane candidate, and the two
+# Round 11 reordered and trimmed both lists (see test_solidworks_round11_helix.py); round 13 replaced the plane list (test_solidworks_round13_helix.py); the two
 # InsertVariablePitchHelix sequences that made no feature on SolidWorks 2026 follow the two modify-definition candidates.
-PLANE_NAMES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
-               'edge-end-vertex', 'origin-on-curve']
+PLANE_NAMES = ['edge-start-vertex+no-pierce', 'edge-end-vertex+no-pierce', 'edge-start-vertex+no-pierce+featuredata',
+               'edge-start-vertex+no-pierce+circular-profile', 'edge-start-vertex+no-pierce+path-segments',
+               'edge-start-vertex+no-pierce+path-by-name', 'edge-start-vertex', 'curve-start-vertex', 'edge-end-vertex']  # round 13
 VARIABLE_NAMES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']  # round 12 removed the two ModifyDefinition candidates
 PLANE_IDS = ['W01' + v for v in 'abcdefg']
 OLD_START = (0.01, 0.0, 0.0)
@@ -92,7 +93,7 @@ class PlaneAtTheCurveStart(Round10Base):
         text = ' '.join(self.log(entries, 'helix start'))
         self.assertIn('curve start (mm) = 0, 0, 10', text)
         self.assertIn('tangent = -0.996849, 0.0793267, 0', text)
-        self.assertEqual(self.log(entries, 'plane')[3], 'curve-start-vertex: start point selected as VERTEX')
+        self.assertEqual(self.log(entries, 'plane')[7], 'curve-start-vertex: start point selected as VERTEX')  # round 13: 8th candidate
         self.assertIn('the plane normal is', self.log(entries, 'profile plane')[0])
 
     def test_the_recipe_start_is_kept_when_the_curve_starts_there(self):
@@ -100,11 +101,12 @@ class PlaneAtTheCurveStart(Round10Base):
         self.assertEqual(row['status'], 'ok', row.get('error'))
         self.assertNotIn('starts the curve elsewhere', ' '.join(self.log(entries, 'helix start')))
 
-    def test_the_origin_on_curve_candidate_selects_the_helix_alone_with_constraint_514(self):
+    def test_origin_on_curve_is_no_longer_probed(self):
+        # Round 13: it made no plane in rounds 10, 11 and 12 (every recipe); every remaining candidate selects the helix and a vertex.
         row, app, entries = self.build_one('W01a', helix_starts_at_6_oclock=True)
         planes = [c for c in app.calls if c[0] == 'InsertRefPlane']
-        self.assertEqual([c[1:] for c in planes], [(2, 0.0, 4, 0.0, 0, 0.0)] * 5 + [(514, 0.0, 0, 0.0, 0, 0.0)])
-        self.assertEqual(self.log(entries, 'plane')[5], 'origin-on-curve: the helix only, constraint 514')
+        self.assertEqual([c[1:] for c in planes], [(2, 0.0, 4, 0.0, 0, 0.0)] * len(PLANE_NAMES))
+        self.assertNotIn('origin-on-curve', ' '.join(self.log(entries, 'plane')))
 
     def test_a_plane_that_is_not_perpendicular_to_the_helix_is_refused(self):
         original = sw.FeatureManager._plane_normal_to

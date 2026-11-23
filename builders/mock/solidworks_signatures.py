@@ -113,6 +113,8 @@ METHODS = {
         'InsertMirrorFeature': 'BBBB',
         'InsertProtrusionBlend2': 'BBB DIIDD BBB DDIBBBI'.replace(' ', ''),
         'InsertProtrusionSwept3': 'BBIBBIIBDDIIBBBDB',
+        # Round 13 (interop 32.1.0): InsertProtrusionSwept4 adds CircularProfile, CircularProfileDiameter and Direction after MergeSmoothFaces.
+        'InsertProtrusionSwept4': 'BBIBBIIBDDIIBBBDBBDI',
         # Round 9. InsertVariablePitchHelix(Reversed, Clockwise, Helixdef, Startangle) -> Boolean;
         # AddVariablePitchHelixFirstPitchAndDiameter(FirstPitch, FirstDiameter) -> Boolean;
         # AddVariablePitchHelixSegment(Height, Diameter, Pitch) -> Boolean; EndVariablePitchHelix() -> IFeature.
@@ -170,9 +172,9 @@ METHODS = {
     'IChamferFeatureData2': {},
     'ICustomBendAllowance': {},
     # Round 6: IFace2.GetSurface() -> ISurface.
-    'IFace2': {'GetClosestPointOn': 'DDD', 'GetSurface': ''},
+    'IFace2': {'GetClosestPointOn': 'DDD', 'GetSurface': '', 'GetBox': ''},
     'IEdge': {'GetClosestPointOn': 'DDD', 'GetCurve': '', 'GetStartVertex': '', 'GetEndVertex': '', 'GetTwoAdjacentFaces2': ''},
-    'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': '', 'GetEndParams': 'OOOO'},
+    'IVertex': {'GetPoint': ''}, 'ICurve': {'Evaluate2': 'DI', 'IsLine': '', 'IsCircle': '', 'GetEndParams': 'OOOO', 'GetLength3': 'DD'},
     # Round 10: IFeature.GetSpecificFeature2 of a helix is its IReferenceCurve; GetFirstSegment is its first edge.
     'IReferenceCurve': {'GetFirstSegment': '', 'GetSegmentCount': '', 'GetNextSegment': ''},
 }
@@ -203,7 +205,10 @@ PROPERTIES = {
     # ScaleDecimal and UseSheetScale (0 = the view has its own scale).
     'ICurve': {'CircleParams': ('', None)},
     'IView': {'ModelToViewTransform': ('', None), 'ScaleDecimal': ('', 'D'), 'UseSheetScale': ('', 'I')},
-    'ISketchPoint': {'X': ('', 'D'), 'Y': ('', 'D')},
+    'ISketchPoint': {'X': ('', 'D'), 'Y': ('', 'D'), 'Z': ('', 'D')},
+    # Round 13: ISweepFeatureData (CreateDefinition(swFmSweep)), interop 32.1.0.
+    'ISweepFeatureData': {'TwistControlType': ('', 'I'), 'Merge': ('', 'B'), 'FeatureScope': ('', 'B'), 'AutoSelect': ('', 'B'),
+                          'MergeSmoothFaces': ('', 'B')},
     # Round 9: IHelixFeatureData read-backs (metres, radians, revolutions).
     'IHelixFeatureData': {name: ('', typ) for name, typ in (
         ('DefinedBy', 'I'), ('Height', 'D'), ('Pitch', 'D'), ('Revolution', 'D'), ('StartingAngle', 'D'),
