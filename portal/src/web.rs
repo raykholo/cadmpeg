@@ -2853,7 +2853,11 @@ fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
                     n.received += usize::from(received.is_some());
                     n.checked += usize::from(received == Some(&true));
                 }
-                core_missing |= CORE.contains(&step.file_id().as_str()) && received.is_none();
+                // Fusion's flow holds the common files too, but its core requirement stays what it
+                // was before they were added: a Fusion volunteer's F files never read as "missing".
+                core_missing |= a.kind != Kind::Fusion
+                    && CORE.contains(&step.file_id().as_str())
+                    && received.is_none();
             }
             totals.insert(a, counts.total);
             let why = if list.is_empty() && a.year.is_some() {
@@ -16382,13 +16386,9 @@ esac
             .wanted
             .iter()
             .any(|w| w.label == "Inventor 2027"));
-        // Fusion's flow holds the core P, S and A files now, so a Fusion with only an F file sent
-        // is still missing its core.
-        assert!(data
-            .scoreboard
-            .wanted
-            .iter()
-            .any(|w| w.label == "Fusion" && w.why == "core files missing"));
+        // Fusion's flow holds the common P, S and A files, but its core requirement is unchanged: a
+        // Fusion with only an F file sent is never "core files missing".
+        assert!(!data.scoreboard.wanted.iter().any(|w| w.label == "Fusion"));
         assert_eq!(data.scoreboard.programs[0].versions[0].counts.checked, 9);
         // Explicitly accepted files count; an unchecked receipt alone does not.
         c.execute(
