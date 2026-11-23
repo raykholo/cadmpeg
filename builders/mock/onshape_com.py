@@ -111,7 +111,7 @@ class Application:
             if "var area" in block:
                 # The reference face of an offset-and-angle chamfer: the mock answers as Onshape would for the recipe's own side.
                 self.probes += 1
-                row.update(area=1000.0, length=20.0)
+                row.update(area=1000.0, length=20.0, edges=[self.next_id("J")])
                 if self.probes % 2 == 0:
                     op = next(o for o in self.design["ops"] if o.get("mode") == "distance_angle")
                     along = op["d1"] if not op.get("flip") else op["d1"] * math.tan(math.radians(op["angle"]))

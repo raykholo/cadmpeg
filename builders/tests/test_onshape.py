@@ -247,6 +247,40 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row['error'])
         return [f for f in client.features if f['featureType'] == kind]
 
+    def test_a_picked_region_is_a_deterministic_id_query_of_its_face(self):
+        # Onshape rebuilds a BTMIndividualSketchRegionQuery from qSketchRegion(sketch), so picks on one extruded every region.
+        for design_id, picks in (('X01c', 1), ('X02b', 1), ('X03a', 1), ('X01a', 2)):
+            extrude = self.features(design_id, 'extrude')[0]
+            query, = params(extrude)['entities']['queries']
+            self.assertEqual(query['btType'], 'BTMIndividualQuery-138', design_id)
+            self.assertEqual(len(query['deterministicIds']), picks, design_id)
+        extrude = self.features('P01a', 'extrude')[0]
+        self.assertEqual(params(extrude)['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
+
+    def test_two_extrudes_of_one_sketch_each_pick_their_own_region(self):
+        first, second = self.features('X05a', 'extrude')
+        ids = [params(f)['entities']['queries'][0]['deterministicIds'] for f in (first, second)]
+        self.assertEqual(len(ids[0]) + len(ids[1]), 2)
+        self.assertNotEqual(ids[0], ids[1])
+        self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
+
+    def test_join_cut_and_intersect_send_the_operation_and_merge_scope(self):
+        for design_id, kind in (('E02b', 'ADD'), ('E02c', 'REMOVE'), ('E02d', 'INTERSECT')):
+            p = params(self.features(design_id, 'extrude')[1])
+            self.assertEqual((p['operationType']['enumName'], p['operationType']['value']), ('NewBodyOperationType', kind))
+            self.assertTrue(p['defaultScope']['value'])
+
+    def test_fewer_featurescript_calls_per_design(self):
+        row, client = build('S02a')
+        evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
+        # a sheet metal flange measures once: the direction check and the answer key share one measurement
+        self.assertEqual(len(evaluations), 3)  # blank body, flange edge, one measurement
+        d = design('P10a')
+        shared = Recorder(d)
+        runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
+        runtime.Builder(shared, 'd', 'w', 'f', []).default_plane_ids('YZ')
+        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 1)
+
     def test_a_rectangular_pattern_repeats_the_hole_feature_along_plane_normals(self):
         pattern, = self.features('P07a', 'linearPattern')
         p = params(pattern)
