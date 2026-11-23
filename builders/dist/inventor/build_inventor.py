@@ -13,7 +13,7 @@ import zipfile
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.23.2"
+BUILDER_VERSION = "2026.11.23.3"
 RECIPE_SECONDS = 240
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -351,6 +351,12 @@ class Builder:
         return self.objects([e for e in items(entities)
                              if e.Type not in (83896576, 83937792) and not e.Construction])
 
+    def bodies_volume(self):
+        try:
+            return sum(float(body.Volume(0.0001)) for body in self.cd.SurfaceBodies)
+        except (AttributeError, TypeError):
+            return None
+
     def plane(self, plane):
         if isinstance(plane, str):
             return self.cd.WorkPlanes.Item({"YZ": 1, "XZ": 2, "XY": 3}[plane])
@@ -363,10 +369,14 @@ class Builder:
         key = (basis, offset)
         if key in self.planes:
             return self.planes[key]
-        # The XZ origin plane's native normal points -Y.
-        if basis == "XZ":
-            offset = -offset
-        value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), offset/10)
+        # The XZ origin plane's native normal points -Y on newer Inventor and +Y on 2016: try the newer sign, measure
+        # where the plane landed and redo it on the other side when it is not at the asked position.
+        sign = -1 if basis == "XZ" else 1
+        axis_index = {"YZ": 0, "XZ": 1, "XY": 2}[basis]
+        value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), sign*offset/10)
+        if abs(getattr(value.Plane.RootPoint, "XYZ"[axis_index])*10 - offset) > 0.001:
+            value.Delete()
+            value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), -sign*offset/10)
         self.planes[key] = value
         return value
 
@@ -963,11 +973,18 @@ class Builder:
                 args += [op["cb_dia"]/10, op["cb_depth"]/10]
             if subtype == "CSink":
                 args += [op["cs_dia"]/10, str(op["cs_angle"]) + " deg"]
-            if op.get("through_all"):
-                result = getattr(f.HoleFeatures, "Add" + subtype + "ByThroughAllExtent")(*args)
-            else:
+            if not op.get("through_all"):
                 args += [op.get("tip", "angle") == "flat", str(op.get("tip_angle", 118)) + " deg"]
-                result = getattr(f.HoleFeatures, "Add" + subtype + "ByDistanceExtent")(*args)
+            name = "Add" + subtype + ("ByThroughAllExtent" if op.get("through_all") else "ByDistanceExtent")
+            before = self.bodies_volume()
+            result = getattr(f.HoleFeatures, name)(*args)
+            if int(self.app.SoftwareVersion.Major) < 22 and before is not None and abs(self.bodies_volume() - before) < 1e-6:
+                # Inventor 2016 takes the hole direction against the sketch normal on some faces: redo it the other way round.
+                result.Delete()
+                index = 2 if op.get("through_all") else 3
+                args[0] = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
+                args[index] = 20994 if args[index] == 20993 else 20993
+                result = getattr(f.HoleFeatures, name)(*args)
         elif kind == "fillet":
             result = f.FilletFeatures.AddSimple(self.objects([self.select(e) for e in op["edges"]], "Edge"), op["r"]/10)
         elif kind == "fillet_variable":

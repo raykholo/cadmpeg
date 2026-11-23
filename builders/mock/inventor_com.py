@@ -562,13 +562,23 @@ class OccurrencePatterns:
         self.app.calls.append(("OccurrencePatterns.AddRectangularPattern",*args))
         return Definition(self.app,"OccurrencePattern",args)
 
+class PlaneName(str):
+    """A work plane that compares as its basis name ("XZ") and also answers Plane.RootPoint and Delete."""
+
 class WorkPlanes(Collection):
     def __init__(self, app):
         super().__init__(["YZ", "XZ", "XY"])
         self.app = app
     def AddByPlaneAndOffset(self, basis, offset):
         self.app.calls.append(("WorkPlanes.AddByPlaneAndOffset", basis, offset))
-        return basis
+        # Newer Inventor: the XZ origin plane's normal points -Y, so a positive offset lands at negative Y.
+        axis = {"YZ": 0, "XZ": 1, "XY": 2}.get(basis, 2)
+        point = [0.0, 0.0, 0.0]
+        point[axis] = -offset if basis == "XZ" else offset
+        result = PlaneName(basis)
+        result.Plane = NS(RootPoint=NS(X=point[0], Y=point[1], Z=point[2]))
+        result.Delete = lambda: None
+        return result
 
 class Asset:
     """Appearance asset: Item('generic_diffuse') exists unless no_color; DisplayName and the colour value are recorded."""

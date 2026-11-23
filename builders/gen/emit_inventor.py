@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.2'
+BUILDER_VERSION = '2026.11.23.3'
 LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -467,6 +467,12 @@ class Builder:
         return self.objects([e for e in items(entities)
                              if e.Type not in (83896576, 83937792) and not e.Construction])
 
+    def bodies_volume(self):
+        try:
+            return sum(float(body.Volume(0.0001)) for body in self.cd.SurfaceBodies)
+        except (AttributeError, TypeError):
+            return None
+
     def plane(self, plane):
         if isinstance(plane, str):
             return self.cd.WorkPlanes.Item({"YZ": 1, "XZ": 2, "XY": 3}[plane])
@@ -479,10 +485,14 @@ class Builder:
         key = (basis, offset)
         if key in self.planes:
             return self.planes[key]
-        # The XZ origin plane's native normal points -Y.
-        if basis == "XZ":
-            offset = -offset
-        value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), offset/10)
+        # The XZ origin plane's native normal points -Y on newer Inventor and +Y on 2016: try the newer sign, measure
+        # where the plane landed and redo it on the other side when it is not at the asked position.
+        sign = -1 if basis == "XZ" else 1
+        axis_index = {"YZ": 0, "XZ": 1, "XY": 2}[basis]
+        value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), sign*offset/10)
+        if abs(getattr(value.Plane.RootPoint, "XYZ"[axis_index])*10 - offset) > 0.001:
+            value.Delete()
+            value = self.cd.WorkPlanes.AddByPlaneAndOffset(self.plane(basis), -sign*offset/10)
         self.planes[key] = value
         return value
 
@@ -1079,11 +1089,18 @@ class Builder:
                 args += [op["cb_dia"]/10, op["cb_depth"]/10]
             if subtype == "CSink":
                 args += [op["cs_dia"]/10, str(op["cs_angle"]) + " deg"]
-            if op.get("through_all"):
-                result = getattr(f.HoleFeatures, "Add" + subtype + "ByThroughAllExtent")(*args)
-            else:
+            if not op.get("through_all"):
                 args += [op.get("tip", "angle") == "flat", str(op.get("tip_angle", 118)) + " deg"]
-                result = getattr(f.HoleFeatures, "Add" + subtype + "ByDistanceExtent")(*args)
+            name = "Add" + subtype + ("ByThroughAllExtent" if op.get("through_all") else "ByDistanceExtent")
+            before = self.bodies_volume()
+            result = getattr(f.HoleFeatures, name)(*args)
+            if int(self.app.SoftwareVersion.Major) < 22 and before is not None and abs(self.bodies_volume() - before) < 1e-6:
+                # Inventor 2016 takes the hole direction against the sketch normal on some faces: redo it the other way round.
+                result.Delete()
+                index = 2 if op.get("through_all") else 3
+                args[0] = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
+                args[index] = 20994 if args[index] == 20993 else 20993
+                result = getattr(f.HoleFeatures, name)(*args)
         elif kind == "fillet":
             result = f.FilletFeatures.AddSimple(self.objects([self.select(e) for e in op["edges"]], "Edge"), op["r"]/10)
         elif kind == "fillet_variable":
@@ -2111,10 +2128,16 @@ Function Plane(value As Object) As Object
     If planes.ContainsKey(key) Then
         Return planes(key)
     End If
-    If basis = "XZ" Then
-        offset = -offset
+    ' The XZ origin plane's native normal points -Y on newer Inventor and +Y on 2016: try the newer sign, measure where the
+    ' plane landed and redo it on the other side when it is not at the asked position.
+    Dim signed As Double = If(basis = "XZ", -offset, offset)
+    Dim result As Object = cd.WorkPlanes.AddByPlaneAndOffset(Plane(basis), signed/10)
+    Dim root As Object = result.Plane.RootPoint
+    Dim landed As Double = If(basis = "YZ", CDbl(root.X), If(basis = "XZ", CDbl(root.Y), CDbl(root.Z)))*10
+    If Math.Abs(landed - offset) > 0.001 Then
+        result.Delete()
+        result = cd.WorkPlanes.AddByPlaneAndOffset(Plane(basis), -signed/10)
     End If
-    Dim result As Object = cd.WorkPlanes.AddByPlaneAndOffset(Plane(basis), offset/10)
     planes(key) = result
     Return result
 End Function
@@ -2463,6 +2486,10 @@ Function SelectGeometry(selector As Object) As Object
             matches.Add(entity)
         Next
     Next
+    If kind = "face" AndAlso matches.Count > 1 AndAlso CoplanarFaces(matches) Then
+        ' Faces of one plane (a flat pattern keeps the top of the sheet in several pieces) name the same sketch plane.
+        matches = New List(Of Object)() From {matches(0)}
+    End If
     If matches.Count <> 1 Then
         Throw New Exception("Geometric selector matched " & matches.Count & " entities; expected exactly one (" & kind & " at (" & CStr(location(0)) & ", " & CStr(location(1)) & ", " & CStr(location(2)) & ") mm" & SelectorWhy(kind, query) & "; " & tested & " " & kind & "(s) tested, nearest " & Math.Round(nearest*10, 4) & " mm away)")
     End If
@@ -2542,43 +2569,157 @@ Sub TouchProjected(point As Object)
     Next
 End Sub
 
+Function ContourOnEdge(path As Object, selector As Object) As Object
+    ' A contour flange attached to an existing edge: the edge goes into CreateContourFlangeDefinition as its second argument
+    ' (without it the flange is a base flange and Add is refused), the width extent is the whole edge or its measured length.
+    Dim edge As Object = SelectGeometry(selector)
+    Dim failures As String = ""
+    For form As Integer = 1 To 4
+        Try
+            Dim edges As Object = Collection(New Object() {edge}, "Edge")
+            Dim definition As Object
+            If form <= 2 Then
+                definition = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(path, edges)
+            Else
+                definition = InteropCall("ContourFlangeFeatures", cd.Features.ContourFlangeFeatures, "CreateContourFlangeDefinition", New Object() {path, edges})
+            End If
+            If form Mod 2 = 1 Then
+                InteropCall("ContourFlangeDefinition", definition, "SetEdgeWidthExtent", New Object() {edge})
+            Else
+                Dim direction As Integer = 20993
+                Dim width As Double = EdgeWidth(selector, direction)
+                definition.SetDistanceExtent(width/10, direction)
+            End If
+            Try
+                Return cd.Features.ContourFlangeFeatures.Add(definition)
+            Catch
+                ' failure_policy: retry on the other material side; the application's own error stands if that fails too.
+                definition.ExtentDirection = If(CInt(definition.ExtentDirection) = 20993, 20994, 20993)
+                Return cd.Features.ContourFlangeFeatures.Add(definition)
+            End Try
+        Catch ex As Exception
+            failures &= " [form " & form & ": " & ex.Message & "]"
+        End Try
+    Next
+    Throw New Exception("contour flange on an edge refused in every form:" & failures)
+End Function
+
+Function CoplanarFaces(faces As List(Of Object)) As Boolean
+    Try
+        Dim first As Object = faces(0).Geometry
+        Dim n As Object = first.Normal
+        For i As Integer = 1 To faces.Count - 1
+            Dim other As Object = faces(i).Geometry
+            Dim m As Object = other.Normal
+            If Math.Abs(Math.Abs(n.X*m.X + n.Y*m.Y + n.Z*m.Z) - 1) > 0.000001 Then Return False
+            If Math.Abs((other.RootPoint.X - first.RootPoint.X)*n.X + (other.RootPoint.Y - first.RootPoint.Y)*n.Y + (other.RootPoint.Z - first.RootPoint.Z)*n.Z) > 0.00001 Then Return False
+        Next
+        Return True
+    Catch
+        Return False
+    End Try
+End Function
+
+Function TrimLeftWrongSide(parameters As Object) As Boolean
+    ' True when the solid that is left lies on the side the recipe says to remove (checked on the range box along the tool's normal).
+    Dim tool As Object = parameters("tool")
+    If Not TypeOf tool Is Dictionary(Of String, Object) OrElse Not tool.ContainsKey("offset") Then Return False
+    Dim axis As Integer = "XYZ".IndexOf(CStr(parameters("remove")).Substring(1, 1))
+    Dim normalAxis As Integer = If(CStr(tool("base")) = "YZ", 0, If(CStr(tool("base")) = "XZ", 1, 2))
+    If axis <> normalAxis Then Return False
+    Dim place As Double = CDbl(tool("offset"))
+    For i As Integer = 1 To cd.SurfaceBodies.Count
+        If cd.SurfaceBodies.Item(i).IsSolid Then
+            Dim box As Object = cd.SurfaceBodies.Item(i).RangeBox
+            Dim low As Double = {CDbl(box.MinPoint.X), CDbl(box.MinPoint.Y), CDbl(box.MinPoint.Z)}(axis)*10
+            Dim high As Double = {CDbl(box.MaxPoint.X), CDbl(box.MaxPoint.Y), CDbl(box.MaxPoint.Z)}(axis)*10
+            If CStr(parameters("remove")).StartsWith("+") Then
+                Return high > place + 0.001
+            End If
+            Return low < place - 0.001
+        End If
+    Next
+    Return False
+End Function
+
+Function BodiesVolume() As Double
+    Dim total As Double = 0
+    Try
+        cd.Document.Update2(False)
+    Catch
+    End Try
+    For i As Integer = 1 To cd.SurfaceBodies.Count
+        total += CDbl(cd.SurfaceBodies.Item(i).Volume(0.0001))
+    Next
+    Return total
+End Function
+
+Function InteropCall(typeName As String, target As Object, method As String, args As Object()) As Object
+    ' Calls a member through the Inventor interop assembly's own type (a vtable call with typed arguments). The late-bound
+    ' IDispatch route is refused with E_FAIL by some members on Inventor 2016.
+    Dim interop As System.Reflection.Assembly = Nothing
+    For Each loaded As System.Reflection.Assembly In AppDomain.CurrentDomain.GetAssemblies()
+        If loaded.GetName().Name = "Autodesk.Inventor.Interop" Then interop = loaded
+    Next
+    If interop Is Nothing Then
+        Dim bin As String = System.IO.Path.GetDirectoryName(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName)
+        interop = System.Reflection.Assembly.LoadFrom(System.IO.Path.Combine(bin, "Public Assemblies", "Autodesk.Inventor.Interop.dll"))
+    End If
+    Dim kind As Type = interop.GetType("Inventor." & typeName)
+    Dim raw As Object() = New Object(args.Length - 1) {}
+    For i As Integer = 0 To args.Length - 1
+        raw(i) = ComProxy.Unwrap(args(i))
+    Next
+    Try
+        Return ComProxy.Wrap(kind.InvokeMember(method, System.Reflection.BindingFlags.InvokeMethod, Nothing, ComProxy.Unwrap(target), raw))
+    Catch ex As System.Reflection.TargetInvocationException
+        Throw ex.InnerException
+    End Try
+End Function
+
 Function LegacyRectPattern(features As Object, o As Object) As Object
-    ' Inventor 2016-2021: RectangularPatternFeatures.Add. The counts go as Integer (a Double count is refused with
-    ' E_FAIL), spacing in centimetres; the second form sends both as expression strings, the third builds a definition.
+    ' Inventor 2016-2021 has no pattern CreateDefinition: RectangularPatternFeatures.Add only. Counts go as Integer
+    ' (a Double count is refused), spacing in centimetres. The forms run from the typed interop call to late-bound ones.
     Dim d1 As Object = o("dir1")
     Dim d2 As Object = Nothing
     If o.ContainsKey("dir2") Then
         d2 = o("dir2")
     End If
-    Dim patterns As Object = ComProxy.Wrap(cd.Features.RectangularPatternFeatures)
     Dim failures As String = ""
-    For form As Integer = 1 To 3
+    For form As Integer = 1 To 6
         Try
             Dim count1 As Object = CInt(d1("count"))
             Dim gap1 As Object = CDbl(d1("spacing"))/10
-            If form = 2 Then
+            Dim count2 As Object = Nothing
+            Dim gap2 As Object = Nothing
+            If d2 IsNot Nothing Then
+                count2 = CInt(d2("count"))
+                gap2 = CDbl(d2("spacing"))/10
+            End If
+            If form = 2 OrElse form = 5 Then
                 count1 = CStr(CInt(d1("count")))
                 gap1 = CStr(CDbl(d1("spacing"))) & " mm"
-            End If
-            If form = 3 Then
-                Dim definition As Object = patterns.CreateDefinition(features, Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), count1, gap1)
                 If d2 IsNot Nothing Then
-                    definition.YDirectionEntity = Axis(CStr(d2("axis")))
-                    definition.NaturalYDirection = Not CBool(G(d2, "flip", False))
-                    definition.YCount = CInt(d2("count"))
-                    definition.YSpacing = CDbl(d2("spacing"))/10
-                End If
-                Return patterns.AddByDefinition(definition)
-            End If
-            Dim args As Object() = {features, Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), count1, gap1}
-            If d2 IsNot Nothing Then
-                Dim count2 As Object = CInt(d2("count"))
-                Dim gap2 As Object = CDbl(d2("spacing"))/10
-                If form = 2 Then
                     count2 = CStr(CInt(d2("count")))
                     gap2 = CStr(CDbl(d2("spacing"))) & " mm"
                 End If
-                args = New Object() {features, Axis(CStr(d1("axis"))), Not CBool(G(d1, "flip", False)), count1, gap1, 33537, System.Reflection.Missing.Value, Axis(CStr(d2("axis"))), Not CBool(G(d2, "flip", False)), count2, gap2}
+            End If
+            Dim natural1 As Boolean = Not CBool(G(d1, "flip", False))
+            If form <= 2 Then
+                ' Through the interop type (a vtable call), not IDispatch: the late-bound Add is refused on 2016.
+                If d2 Is Nothing Then
+                    Return InteropCall("RectangularPatternFeatures", cd.Features.RectangularPatternFeatures, "Add", New Object() {features, Axis(CStr(d1("axis"))), natural1, count1, gap1})
+                End If
+                Return InteropCall("RectangularPatternFeatures", cd.Features.RectangularPatternFeatures, "Add", New Object() {features, Axis(CStr(d1("axis"))), natural1, count1, gap1, 33537, Type.Missing, Axis(CStr(d2("axis"))), Not CBool(G(d2, "flip", False)), count2, gap2})
+            End If
+            Dim patterns As Object = ComProxy.Wrap(cd.Features.RectangularPatternFeatures)
+            Dim args As Object() = {features, Axis(CStr(d1("axis"))), natural1, count1, gap1}
+            If d2 IsNot Nothing Then
+                If form >= 4 Then
+                    args = New Object() {features, Axis(CStr(d1("axis"))), natural1, count1, gap1, 33537, System.Reflection.Missing.Value, Axis(CStr(d2("axis"))), Not CBool(G(d2, "flip", False)), count2, gap2, 33537, System.Reflection.Missing.Value, 47361, 33793}
+                Else
+                    args = New Object() {features, Axis(CStr(d1("axis"))), natural1, count1, gap1, 33537, System.Reflection.Missing.Value, Axis(CStr(d2("axis"))), Not CBool(G(d2, "flip", False)), count2, gap2}
+                End If
             End If
             Return CType(patterns, ComProxy).InvokeNamed("Add", args)
         Catch ex As Exception
@@ -2589,20 +2730,23 @@ Function LegacyRectPattern(features As Object, o As Object) As Object
 End Function
 
 Function LegacyCircPattern(features As Object, o As Object) As Object
-    ' Inventor 2016-2021: CircularPatternFeatures.Add through InvokeNamed (the bare late-bound call reads Add as a
-    ' property first). Integer count; then count and angle as expression strings; then a definition.
-    Dim patterns As Object = ComProxy.Wrap(cd.Features.CircularPatternFeatures)
+    ' Inventor 2016-2021: CircularPatternFeatures.Add (no CreateDefinition before 2017): typed interop call first, then
+    ' late-bound through InvokeNamed. Integer count, angle as a string with unit or as radians.
     Dim failures As String = ""
-    For form As Integer = 1 To 3
+    For form As Integer = 1 To 5
         Try
             Dim count As Object = CInt(o("count"))
-            If form = 2 Then
+            Dim angle As Object = CStr(G(o, "angle", 360)) & " deg"
+            If form = 2 OrElse form = 5 Then
                 count = CStr(CInt(o("count")))
             End If
-            Dim angle As String = CStr(G(o, "angle", 360)) & " deg"
             If form = 3 Then
-                Return patterns.AddByDefinition(patterns.CreateDefinition(features, Axis(CStr(o("axis"))), True, count, angle, True))
+                angle = CDbl(G(o, "angle", 360)) * Math.PI / 180
             End If
+            If form <= 3 Then
+                Return InteropCall("CircularPatternFeatures", cd.Features.CircularPatternFeatures, "Add", New Object() {features, Axis(CStr(o("axis"))), True, count, angle, True})
+            End If
+            Dim patterns As Object = ComProxy.Wrap(cd.Features.CircularPatternFeatures)
             Dim args As Object() = {features, Axis(CStr(o("axis"))), True, count, angle, True}
             Return CType(patterns, ComProxy).InvokeNamed("Add", args)
         Catch ex As Exception
@@ -2943,14 +3087,22 @@ Function BuildSheetMetal(o As Object) As Object
     End If
     If action = "base_flange" OrElse action = "face" OrElse action = "contour_flange" Then
         If action <> "face" AndAlso parameters.ContainsKey("thickness") Then
+            Try
             Dim style As Object = cd.ActiveSheetMetalStyle.Copy("FixtureRule")
-            style.Thickness = CStr(parameters("thickness")) & " mm"
+            Try
+                style.Thickness = CStr(parameters("thickness")) & " mm"
+            Catch When Legacy()
+                ' Some 2016 documents refuse this; cd.Thickness below sets the thickness for the part anyway.
+            End Try
             style.BendRadius = CStr(G(parameters, "bend_radius", 1)) & " mm"
             style.CornerReliefShape = Relief(CStr(G(parameters, "corner_relief", "round")))
             style.CornerReliefSize = CStr(G(parameters, "corner_relief_size", 4)) & " mm"
             style.GapSize = CStr(G(parameters, "corner_gap", 0.5)) & " mm"
             style.UnfoldMethod = cd.UnfoldMethods.AddLinearUnfoldMethod("FixtureUnfold", CStr(G(parameters, "k_factor", 0.44)))
             style.Activate()
+            Catch When Legacy() AndAlso action = "contour_flange"
+                ' This 2016 document refuses edits to the copied style; the contour flange definition carries its own bend radius.
+            End Try
         End If
         If parameters.ContainsKey("thickness") Then
             cd.UseSheetMetalStyleThickness = False
@@ -2959,18 +3111,12 @@ Function BuildSheetMetal(o As Object) As Object
         End If
         If action = "contour_flange" Then
             Dim contourPath As Object = cd.Features.CreateSpecifiedPath(SketchCurves(sk))
-            Dim contourDefinition As Object = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(contourPath)
             If CStr(G(parameters, "extent", "distance")) = "edge" Then
-                Dim contourDirection As Integer = 20993
-                Dim contourWidth As Double = EdgeWidth(parameters("edge"), contourDirection)
-                contourDefinition.SetDistanceExtent(contourWidth/10, contourDirection)
-                Try
-                    Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
-                Catch
-                    ' failure_policy: retry on the other material side; the application's own error stands if that fails too.
-                    contourDefinition.ExtentDirection = If(CInt(contourDefinition.ExtentDirection) = 20993, 20994, 20993)
-                    Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
-                End Try
+                Return ContourOnEdge(contourPath, parameters("edge"))
+            End If
+            Dim contourDefinition As Object = cd.Features.ContourFlangeFeatures.CreateContourFlangeDefinition(contourPath)
+            If Legacy() AndAlso parameters.ContainsKey("bend_radius") Then
+                contourDefinition.BendRadius = CDbl(parameters("bend_radius"))/10
             End If
             contourDefinition.SetDistanceExtent(CDbl(parameters("width"))/10, 20993)
             Return cd.Features.ContourFlangeFeatures.Add(contourDefinition)
@@ -3114,7 +3260,8 @@ Sub BuildOp(o As Object)
         direction = 20995
     End If
     If CStr(o("type")) = "hole" AndAlso Not o.ContainsKey("direction") Then
-        direction = 20994
+        ' Inventor 2016-2021 take the hole direction along the sketch normal of the face; newer versions into the material.
+        direction = If(Legacy(), 20993, 20994)
     End If
     Select Case CStr(o("type"))
         Case "app_specific"
@@ -3148,6 +3295,16 @@ Sub BuildOp(o As Object)
                                 positive = Not positive
                             End If
                             result = f.SplitFeatures.TrimSolid(splitTool, solids(0), positive)
+                            If TrimLeftWrongSide(app_specific_parameters) Then
+                                ' The side flag means the other side on this Inventor: redo the trim the other way round.
+                                result.Delete()
+                                For splitIndex As Integer = 1 To cd.SurfaceBodies.Count
+                                    If cd.SurfaceBodies.Item(splitIndex).IsSolid Then
+                                        result = f.SplitFeatures.TrimSolid(splitTool, cd.SurfaceBodies.Item(splitIndex), Not positive)
+                                        Exit For
+                                    End If
+                                Next
+                            End If
                         End If
                     End If
                 Case "appearance"
@@ -3349,6 +3506,8 @@ Sub BuildOp(o As Object)
                     direction = If(direction = 20993, 20994, 20993)
                 End If
             End If
+            For extrude_try As Integer = 1 To 2
+            Try
             Dim extrude_definition As Object = f.ExtrudeFeatures.CreateExtrudeDefinition(Profile(G(o, "profile", "last")), operation)
             If CStr(G(o, "extent", "distance")) = "through_all" Then
                 extrude_definition.SetThroughAllExtent(direction)
@@ -3372,6 +3531,15 @@ Sub BuildOp(o As Object)
                 extrude_definition.TaperAngle = CStr(o("taper")) & " deg"
             End If
             result = f.ExtrudeFeatures.Add(extrude_definition)
+            Exit For
+            Catch When Legacy() AndAlso extrude_try = 1 AndAlso sk IsNot Nothing AndAlso sk.DimensionConstraints.Count > 0
+                ' 2016-2021 refuse to extrude a polyline outline that has a dimension on every line (E_FAIL): take the
+                ' dimensions off and extrude it again.
+                Do While sk.DimensionConstraints.Count > 0
+                    sk.DimensionConstraints.Item(1).Delete()
+                Loop
+            End Try
+            Next
         Case "revolve"
             result = f.RevolveFeatures.AddByAngle(Profile(G(o, "profile", "last")), Axis(CStr(G(o, "axis", "Z"))), CStr(G(o, "angle", 360)) & " deg", direction, operation)
         Case "hole"
@@ -3385,6 +3553,20 @@ Sub BuildOp(o As Object)
             Dim hole_placement As Object = f.HoleFeatures.CreateSketchPlacementDefinition(Collection(hole_points))
             Dim hole_diameter As Double = CDbl(o("dia"))/10
             Dim hole_subtype As String = CStr(G(o, "hole_type", G(o, "kind", "simple")))
+            ' Inventor 2016 takes the hole direction against the sketch normal on some faces: a hole that removed nothing is
+            ' deleted and made again the other way round.
+            For hole_attempt As Integer = 1 To 2
+            Dim hole_before As Double = BodiesVolume()
+            If hole_attempt = 2 Then
+                result.Delete()
+                direction = If(direction = 20993, 20994, 20993)
+                hole_holeSketch = cd.Sketches.Add(hole_face)
+                hole_points.Clear()
+                For Each hole_at As Object In hole_locations
+                    hole_points.Add(hole_holeSketch.SketchPoints.Add(hole_holeSketch.ModelToSketchSpace(P3(hole_at)), True))
+                Next
+                hole_placement = f.HoleFeatures.CreateSketchPlacementDefinition(Collection(hole_points))
+            End If
             If CBool(G(o, "through_all", False)) Then
                 Select Case hole_subtype
                     Case "simple"
@@ -3407,6 +3589,10 @@ Sub BuildOp(o As Object)
                         result = f.HoleFeatures.AddCSinkByDistanceExtent(hole_placement, hole_diameter, hole_depth, direction, CDbl(o("cs_dia"))/10, CStr(o("cs_angle")) & " deg", hole_flat, hole_tipAngle)
                 End Select
             End If
+            If Not Legacy() OrElse Math.Abs(BodiesVolume() - hole_before) > 0.000001 Then
+                Exit For
+            End If
+            Next
         Case "fillet"
             Dim fillet_edges As New List(Of Object)()
             For Each fillet_selector As Object In o("edges")
