@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / 'gen'))
 import core  # noqa: E402
 import emit_freecad  # noqa: E402
 
-FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 23, 'X': 39, 'E': 16, 'D': 20}
+FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 23, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -83,6 +83,37 @@ class EmitterTests(unittest.TestCase):
         self.assertEqual(sorted(rows['D09b']['models']), ['D09-part'])
         self.assertEqual(sorted(rows['D08a']['models']), ['F10a'])
 
+    def test_the_n_family_is_scripted_except_the_lock_recipe(self):
+        n_rows = {rid: row for rid, row in self.cap.items() if rid[0] == 'N'}
+        self.assertEqual(sorted(rid for rid, row in n_rows.items() if not row['scripted']), ['N36c'])
+        self.assertIn('no Lock constraint type', n_rows['N36c']['why_not'])
+
+    def test_every_scripted_n_design_has_an_expected_volume_and_bbox(self):
+        rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
+        for rid, row in rt['BY_ID'].items():
+            if rid[0] == 'N' and row['scripted']:
+                self.assertGreater(row['expect']['volume'], 0, rid)
+                self.assertEqual(len(row['expect']['bbox']), 2, rid)
+                self.assertTrue(all(lo < hi for lo, hi in zip(*row['expect']['bbox'])), rid)
+
+    def test_n_spec_file_is_what_the_generator_writes(self):
+        import freecad_n_spec
+        self.assertEqual(emit_freecad.N_SPEC.read_text(encoding='utf-8'), freecad_n_spec.render())
+
+    def test_n_expected_values_follow_the_recipe_text(self):
+        rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
+        ex = lambda rid: rt['BY_ID'][rid]['expect']
+        self.assertAlmostEqual(ex('N01a')['volume'], 3141.59265, delta=0.01)          # pi * 20 * 10 * 5
+        self.assertAlmostEqual(ex('N03a')['volume'], 666.66667, delta=0.01)           # 2/3 * 20 * 10 * 5
+        self.assertAlmostEqual(ex('N06a')['volume'], 426.66667, delta=0.01)           # 2/3 * 16 * 8 * 5
+        self.assertAlmostEqual(ex('N08a')['volume'], 1570.79633, delta=0.01)
+        self.assertEqual(ex('N10a')['volume'], 16000.0)
+        self.assertEqual(ex('N12a')['bbox'], [[77, 22, 5.0], [97, 32, 10.0]])
+        self.assertEqual(ex('N14a')['volume'], 2000.0)
+        self.assertEqual(ex('N18a')['volume'], 1100.0)
+        self.assertAlmostEqual(ex('N37a')['volume'], 32 / 15 ** 0.5 * 2, delta=0.001)  # triangle 8/sqrt(15) by 8, pad 2
+        self.assertAlmostEqual(ex('N38a')['volume'], 8 * 3.14159265, delta=0.001)     # quarter disc of radius 4, pad 2
+
     def test_parts_are_scripted(self):
         for rid, row in self.cap.items():
             if rid[0] in 'PX' and True:
@@ -112,6 +143,32 @@ class RuntimeHelperTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rt = load_runtime()
+
+    def test_n_volume_tolerance_is_tight_and_the_default_is_unchanged(self):
+        check = self.rt['expected_ok']
+        self.assertEqual(check({'volume': 1000.0}, 1015.0, ([0, 0, 0], [1, 1, 1])), [])
+        self.assertTrue(check({'volume': 1000.0}, 1015.0, ([0, 0, 0], [1, 1, 1]), rel=1e-3))
+        self.assertEqual(check({'volume': 1000.0}, 1000.5, ([0, 0, 0], [1, 1, 1]), rel=1e-3), [])
+
+    def test_mesh_volume_of_a_unit_box(self):
+        class P:
+            def __init__(self, x, y, z):
+                self.x, self.y, self.z = x, y, z
+        pts = [P(x, y, z) for x in (0, 1) for y in (0, 1) for z in (0, 1)]
+        idx = lambda x, y, z: x * 4 + y * 2 + z
+        quads = [((0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)), ((0, 0, 1), (0, 1, 1), (1, 1, 1), (1, 0, 1)),
+                 ((0, 0, 0), (0, 1, 0), (0, 1, 1), (0, 0, 1)), ((1, 0, 0), (1, 0, 1), (1, 1, 1), (1, 1, 0)),
+                 ((0, 0, 0), (0, 0, 1), (1, 0, 1), (1, 0, 0)), ((0, 1, 0), (1, 1, 0), (1, 1, 1), (0, 1, 1))]
+        tris = []
+        for q in quads:
+            a, b, c, d = [idx(*p) for p in q]
+            tris += [(a, b, c), (a, c, d)]
+
+        class Shape:
+            @staticmethod
+            def tessellate(_):
+                return pts, tris
+        self.assertAlmostEqual(self.rt['mesh_volume'](Shape, 0.1), 1.0, places=9)
 
     def test_sheet_metal_helpers(self):
         self.assertEqual(self.rt['axis_of']('-Y'), (1, -1.0))

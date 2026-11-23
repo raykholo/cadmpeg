@@ -1,0 +1,6693 @@
+{
+ "app": "freecad",
+ "family": "N",
+ "recipes": [
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20.0,
+      -10.0,
+      0.0
+     ],
+     [
+      20.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 3141.59264
+   },
+   "id": "N01a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 20,
+        "b": 10,
+        "c": [
+         0,
+         0
+        ],
+        "rot": 0.0,
+        "t": "ellipse"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Ellipse 20 by 10",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -18.02776,
+      -13.22876,
+      0.0
+     ],
+     [
+      18.02776,
+      13.22876,
+      5.0
+     ]
+    ],
+    "volume": 3141.59264
+   },
+   "id": "N01b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 20,
+        "b": 10,
+        "c": [
+         0,
+         0
+        ],
+        "rot": 0.5235987755982988,
+        "t": "ellipse"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Ellipse 20 by 10, major axis turned 30 degrees",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      20.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 285.39816
+   },
+   "id": "N02a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 20,
+        "b": 10,
+        "c": [
+         0,
+         0
+        ],
+        "rot": 0,
+        "t": "ellipse_arc",
+        "t0": 0.0,
+        "t1": 1.5707963267948966
+       },
+       {
+        "a": [
+         1.2246467991473533e-15,
+         10.0
+        ],
+        "b": [
+         20.0,
+         0.0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Elliptical arc 0 to pi/2 closed by its chord",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20.0,
+      -10.0,
+      0.0
+     ],
+     [
+      20.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 2856.19448
+   },
+   "id": "N02b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 20,
+        "b": 10,
+        "c": [
+         0,
+         0
+        ],
+        "rot": 0,
+        "t": "ellipse_arc",
+        "t0": 1.5707963267948966,
+        "t1": 6.283185307179586
+       },
+       {
+        "a": [
+         20.0,
+         -2.4492935982947065e-15
+        ],
+        "b": [
+         1.2246467991473533e-15,
+         10.0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Elliptical arc pi/2 to 2pi closed by its chord",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      20.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 666.66667
+   },
+   "id": "N03a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "degree": 2,
+        "knots": [
+         0,
+         1
+        ],
+        "mults": [
+         3,
+         3
+        ],
+        "periodic": false,
+        "poles": [
+         [
+          0,
+          0
+         ],
+         [
+          10,
+          20
+         ],
+         [
+          20,
+          0
+         ]
+        ],
+        "t": "bspline"
+       },
+       {
+        "a": [
+         20,
+         0
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Quadratic B-spline closed by a line",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      20.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 666.66667
+   },
+   "id": "N03b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "degree": 2,
+        "elevate_to": 3,
+        "knots": [
+         0,
+         1
+        ],
+        "mults": [
+         3,
+         3
+        ],
+        "periodic": false,
+        "poles": [
+         [
+          0,
+          0
+         ],
+         [
+          10,
+          20
+         ],
+         [
+          20,
+          0
+         ]
+        ],
+        "t": "bspline"
+       },
+       {
+        "a": [
+         20,
+         0
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Quadratic B-spline elevated to degree 3 closed by a line",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10.0,
+      -10.0,
+      0.0
+     ],
+     [
+      10.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 1666.66666,
+    "volume_by": "tessellation"
+   },
+   "id": "N04a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "degree": 2,
+        "knots": [
+         0,
+         1,
+         2,
+         3,
+         4
+        ],
+        "mults": [
+         1,
+         1,
+         1,
+         1,
+         1
+        ],
+        "periodic": true,
+        "poles": [
+         [
+          -10,
+          -10
+         ],
+         [
+          10,
+          -10
+         ],
+         [
+          10,
+          10
+         ],
+         [
+          -10,
+          10
+         ]
+        ],
+        "t": "bspline"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Periodic quadratic B-spline",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10.0,
+      -10.0,
+      0.0
+     ],
+     [
+      10.0,
+      10.0,
+      6.0
+     ]
+    ],
+    "volume": 1999.99999,
+    "volume_by": "tessellation"
+   },
+   "id": "N04b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "degree": 2,
+        "knots": [
+         0,
+         1,
+         2,
+         3,
+         4
+        ],
+        "mults": [
+         1,
+         1,
+         1,
+         1,
+         1
+        ],
+        "periodic": true,
+        "poles": [
+         [
+          -10,
+          -10
+         ],
+         [
+          10,
+          -10
+         ],
+         [
+          10,
+          10
+         ],
+         [
+          -10,
+          10
+         ]
+        ],
+        "t": "bspline"
+       }
+      ],
+      "pad": {
+       "length": 6,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Periodic quadratic B-spline, pad 6",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10.0,
+      -10.0,
+      0.0
+     ],
+     [
+      10.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 1583.33333,
+    "volume_by": "tessellation"
+   },
+   "id": "N04c",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "degree": 2,
+        "knots": [
+         0,
+         1,
+         2,
+         3
+        ],
+        "mults": [
+         3,
+         1,
+         1,
+         3
+        ],
+        "periodic": false,
+        "poles": [
+         [
+          -10,
+          -10
+         ],
+         [
+          10,
+          -10
+         ],
+         [
+          10,
+          10
+         ],
+         [
+          -10,
+          10
+         ],
+         [
+          -10,
+          -10
+         ]
+        ],
+        "t": "bspline"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Clamped quadratic B-spline",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      10.0,
+      -3.75,
+      0.0
+     ],
+     [
+      12.5,
+      3.75,
+      5.0
+     ]
+    ],
+    "volume": 61.0882
+   },
+   "id": "N05a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 10,
+        "b": 5,
+        "c": [
+         0,
+         0
+        ],
+        "t": "hyperbola_arc",
+        "t0": -0.6931471805599453,
+        "t1": 0.6931471805599453
+       },
+       {
+        "a": [
+         12.5,
+         3.75
+        ],
+        "b": [
+         12.5,
+         -3.75
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Hyperbola arc, limit ln 2, closed by its chord",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      10.0,
+      -6.66667,
+      0.0
+     ],
+     [
+      16.66667,
+      6.66667,
+      5.0
+     ]
+    ],
+    "volume": 280.90248
+   },
+   "id": "N05b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 10,
+        "b": 5,
+        "c": [
+         0,
+         0
+        ],
+        "t": "hyperbola_arc",
+        "t0": -1.0986122886681098,
+        "t1": 1.0986122886681098
+       },
+       {
+        "a": [
+         16.66666666666667,
+         6.666666666666666
+        ],
+        "b": [
+         16.66666666666667,
+         -6.666666666666666
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Hyperbola arc, limit ln 3, closed by its chord",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      -8.0,
+      0.0
+     ],
+     [
+      8.0,
+      8,
+      5.0
+     ]
+    ],
+    "volume": 426.66667
+   },
+   "id": "N06a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "focal": 2.0,
+        "t": "parabola_arc",
+        "u0": -8,
+        "u1": 8,
+        "vertex": [
+         0,
+         0
+        ]
+       },
+       {
+        "a": [
+         8.0,
+         8
+        ],
+        "b": [
+         8.0,
+         -8
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Parabola, focal length 2, trimmed at y = -8 and 8",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      -8.0,
+      0.0
+     ],
+     [
+      4.0,
+      8,
+      5.0
+     ]
+    ],
+    "volume": 213.33333
+   },
+   "id": "N06b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "focal": 4.0,
+        "t": "parabola_arc",
+        "u0": -8,
+        "u1": 8,
+        "vertex": [
+         0,
+         0
+        ]
+       },
+       {
+        "a": [
+         4.0,
+         8
+        ],
+        "b": [
+         4.0,
+         -8
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Parabola, focal length 4, trimmed at y = -8 and 8",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20.0,
+      -10.0,
+      0.0
+     ],
+     [
+      20.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 3570.79633
+   },
+   "id": "N07a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 20.0,
+        "b": 10,
+        "c": [
+         0,
+         0
+        ],
+        "rot": 0,
+        "t": "ellipse_arc",
+        "t0": -1.5707963267948966,
+        "t1": 1.5707963267948966
+       },
+       {
+        "a": [
+         0,
+         10
+        ],
+        "b": [
+         -20,
+         10
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -20,
+         10
+        ],
+        "b": [
+         -20,
+         -10
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -20,
+         -10
+        ],
+        "b": [
+         0,
+         -10
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Right half of an ellipse, semi-major 20, closed through (-20, +-10)",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20.0,
+      -10.0,
+      0.0
+     ],
+     [
+      25.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 3963.49541
+   },
+   "id": "N07b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 25.0,
+        "b": 10,
+        "c": [
+         0,
+         0
+        ],
+        "rot": 0,
+        "t": "ellipse_arc",
+        "t0": -1.5707963267948966,
+        "t1": 1.5707963267948966
+       },
+       {
+        "a": [
+         0,
+         10
+        ],
+        "b": [
+         -20,
+         10
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -20,
+         10
+        ],
+        "b": [
+         -20,
+         -10
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -20,
+         -10
+        ],
+        "b": [
+         0,
+         -10
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Right half of an ellipse, semi-major 25, closed through (-20, +-10)",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10.0,
+      -10.0,
+      0.0
+     ],
+     [
+      10.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 1570.79632
+   },
+   "id": "N08a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "c": [
+         0,
+         0
+        ],
+        "r": 10.0,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Circle radius 10",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -12.0,
+      -12.0,
+      0.0
+     ],
+     [
+      12.0,
+      12.0,
+      5.0
+     ]
+    ],
+    "volume": 2261.9467
+   },
+   "id": "N08b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "c": [
+         0,
+         0
+        ],
+        "r": 12.0,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Circle radius 12",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      10.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 142.69908
+   },
+   "id": "N09a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a0": 0.0,
+        "a1": 1.5707963267948966,
+        "c": [
+         0,
+         0
+        ],
+        "r": 10,
+        "t": "arc"
+       },
+       {
+        "a": [
+         6.123233995736766e-16,
+         10.0
+        ],
+        "b": [
+         10.0,
+         0.0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Circle arc 0 to pi/2 closed by its chord",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10.0,
+      -10.0,
+      0.0
+     ],
+     [
+      10.0,
+      10.0,
+      5.0
+     ]
+    ],
+    "volume": 1428.09724
+   },
+   "id": "N09b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a0": 1.5707963267948966,
+        "a1": 6.283185307179586,
+        "c": [
+         0,
+         0
+        ],
+        "r": 10,
+        "t": "arc"
+       },
+       {
+        "a": [
+         10.0,
+         -2.4492935982947065e-15
+        ],
+        "b": [
+         6.123233995736766e-16,
+         10.0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 5,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Circle arc pi/2 to 2pi closed by its chord",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      40,
+      20,
+      20.0
+     ]
+    ],
+    "volume": 16000.0
+   },
+   "id": "N10a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "name": "width",
+        "t": "DistanceX",
+        "v": 40
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "name": "height",
+        "t": "DistanceY",
+        "v": 20
+       }
+      ],
+      "expression": "Sketch.Constraints.width / 2",
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         40,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         40,
+         0
+        ],
+        "b": [
+         40,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         40,
+         20
+        ],
+        "b": [
+         0,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         20
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "layout": "expression_pad",
+      "length": 20.0
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Pad length = Sketch.Constraints.width / 2, width 40",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      50,
+      20,
+      25.0
+     ]
+    ],
+    "volume": 25000.0
+   },
+   "id": "N10b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "name": "width",
+        "t": "DistanceX",
+        "v": 50
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "name": "height",
+        "t": "DistanceY",
+        "v": 20
+       }
+      ],
+      "expression": "Sketch.Constraints.width / 2",
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         50,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         50,
+         0
+        ],
+        "b": [
+         50,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         50,
+         20
+        ],
+        "b": [
+         0,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         20
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "layout": "expression_pad",
+      "length": 25.0
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Pad length = Sketch.Constraints.width / 2, width 50",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      30,
+      20,
+      10
+     ]
+    ],
+    "volume": 6000.0
+   },
+   "id": "N11a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "name": "width",
+        "t": "DistanceX",
+        "v": 30
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "name": "height",
+        "t": "DistanceY",
+        "v": 20
+       }
+      ],
+      "expression": "Dimensions.w",
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         30,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         30,
+         0
+        ],
+        "b": [
+         30,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         30,
+         20
+        ],
+        "b": [
+         0,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         20
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "layout": "spreadsheet_width",
+      "length": 10,
+      "sheet": {
+       "alias": "w",
+       "cell": "B1",
+       "name": "Dimensions",
+       "value": 30
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Sketch width from spreadsheet Dimensions.w = 30 mm",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      45,
+      20,
+      10
+     ]
+    ],
+    "volume": 9000.0
+   },
+   "id": "N11b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "name": "width",
+        "t": "DistanceX",
+        "v": 45
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "name": "height",
+        "t": "DistanceY",
+        "v": 20
+       }
+      ],
+      "expression": "Dimensions.w",
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         45,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         45,
+         0
+        ],
+        "b": [
+         45,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         45,
+         20
+        ],
+        "b": [
+         0,
+         20
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         20
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "layout": "spreadsheet_width",
+      "length": 10,
+      "sheet": {
+       "alias": "w",
+       "cell": "B1",
+       "name": "Dimensions",
+       "value": 45
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Sketch width from spreadsheet Dimensions.w = 45 mm",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      77,
+      22,
+      5.0
+     ],
+     [
+      97,
+      32,
+      10.0
+     ]
+    ],
+    "volume": 1000.0
+   },
+   "id": "N12a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "body": [
+       2,
+       3,
+       0
+      ],
+      "layout": "part_body",
+      "part": [
+       100,
+       20,
+       5
+      ],
+      "part_turn": 90,
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Body in a Part container, Part at [100, 20, 5] turned 90 degrees",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      97,
+      22,
+      5.0
+     ],
+     [
+      117,
+      32,
+      10.0
+     ]
+    ],
+    "volume": 1000.0
+   },
+   "id": "N12b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "body": [
+       2,
+       3,
+       0
+      ],
+      "layout": "part_body",
+      "part": [
+       120,
+       20,
+       5
+      ],
+      "part_turn": 90,
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Body in a Part container, Part at [120, 20, 5] turned 90 degrees",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      2,
+      3,
+      0
+     ],
+     [
+      42,
+      23,
+      5
+     ]
+    ],
+    "volume": 2000.0
+   },
+   "id": "N13a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "bodies": [
+       [
+        2,
+        3,
+        0
+       ],
+       [
+        32,
+        3,
+        0
+       ]
+      ],
+      "hide": null,
+      "layout": "group_bodies",
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Document group holding two Bodies",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      2,
+      3,
+      0
+     ],
+     [
+      42,
+      23,
+      5
+     ]
+    ],
+    "volume": 2000.0
+   },
+   "id": "N13b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "bodies": [
+       [
+        2,
+        3,
+        0
+       ],
+       [
+        32,
+        3,
+        0
+       ]
+      ],
+      "hide": 1,
+      "layout": "group_bodies",
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Document group holding two Bodies, the second hidden",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      2,
+      3,
+      0
+     ],
+     [
+      42,
+      23,
+      5
+     ]
+    ],
+    "volume": 2000.0
+   },
+   "id": "N14a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "body": [
+       2,
+       3,
+       0
+      ],
+      "layout": "body_link",
+      "link": [
+       32,
+       3,
+       0
+      ],
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Body and a link to it at [32, 3, 0]",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      2,
+      3,
+      0
+     ],
+     [
+      62,
+      23,
+      5
+     ]
+    ],
+    "volume": 2000.0
+   },
+   "id": "N14b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "body": [
+       2,
+       3,
+       0
+      ],
+      "layout": "body_link",
+      "link": [
+       52,
+       3,
+       0
+      ],
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Body and a link to it at [52, 3, 0]",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      102,
+      3,
+      0
+     ],
+     [
+      242,
+      23,
+      5
+     ]
+    ],
+    "volume": 2000.0
+   },
+   "id": "N15a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "bodies": [
+       [
+        2,
+        3,
+        0
+       ],
+       [
+        32,
+        3,
+        0
+       ]
+      ],
+      "layout": "parts",
+      "parts": [
+       [
+        100,
+        0,
+        0
+       ],
+       [
+        200,
+        0,
+        0
+       ]
+      ],
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Two Part containers, second at x = 200",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      102,
+      3,
+      0
+     ],
+     [
+      292,
+      23,
+      5
+     ]
+    ],
+    "volume": 2000.0
+   },
+   "id": "N15b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "bodies": [
+       [
+        2,
+        3,
+        0
+       ],
+       [
+        32,
+        3,
+        0
+       ]
+      ],
+      "layout": "parts",
+      "parts": [
+       [
+        100,
+        0,
+        0
+       ],
+       [
+        250,
+        0,
+        0
+       ]
+      ],
+      "rect": [
+       0,
+       0,
+       10,
+       20,
+       5
+      ]
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Two Part containers, second at x = 250",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20,
+      -15,
+      0
+     ],
+     [
+      20,
+      15,
+      10
+     ]
+    ],
+    "volume": 5100.0
+   },
+   "id": "N16a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "boss": [
+       5,
+       5,
+       10,
+       10
+      ],
+      "boss_pad": 6,
+      "layout": "boss",
+      "mirror": "YZ",
+      "pattern": null,
+      "plate": [
+       -20,
+       -15,
+       20,
+       15
+      ],
+      "plate_pad": 4
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Plate with a boss mirrored about YZ",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20,
+      -15,
+      0
+     ],
+     [
+      20,
+      15,
+      10
+     ]
+    ],
+    "volume": 5100.0
+   },
+   "id": "N16b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "boss": [
+       5,
+       5,
+       10,
+       10
+      ],
+      "boss_pad": 6,
+      "layout": "boss",
+      "mirror": "XZ",
+      "pattern": null,
+      "plate": [
+       -20,
+       -15,
+       20,
+       15
+      ],
+      "plate_pad": 4
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Plate with a boss mirrored about XZ",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20,
+      -30,
+      0
+     ],
+     [
+      20,
+      30,
+      10
+     ]
+    ],
+    "volume": 10200.0
+   },
+   "id": "N17a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "boss": [
+       5,
+       -20,
+       10,
+       -15
+      ],
+      "boss_pad": 6,
+      "layout": "boss",
+      "mirror": "YZ",
+      "pattern": {
+       "occurrences": 2,
+       "pitch": 10
+      },
+      "plate": [
+       -20,
+       -30,
+       20,
+       30
+      ],
+      "plate_pad": 4
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Plate with a boss in one MultiTransform: mirror YZ, then 2 along +Y pitch 10",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -20,
+      -30,
+      0
+     ],
+     [
+      20,
+      30,
+      10
+     ]
+    ],
+    "volume": 10500.0
+   },
+   "id": "N17b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "boss": [
+       5,
+       -20,
+       10,
+       -15
+      ],
+      "boss_pad": 6,
+      "layout": "boss",
+      "mirror": "YZ",
+      "pattern": {
+       "occurrences": 3,
+       "pitch": 10
+      },
+      "plate": [
+       -20,
+       -30,
+       20,
+       30
+      ],
+      "plate_pad": 4
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Plate with a boss in one MultiTransform: mirror YZ, then 3 along +Y pitch 10",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      20,
+      10,
+      9
+     ]
+    ],
+    "volume": 1100.0
+   },
+   "id": "N18a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "layout": "binder",
+      "result": [
+       0,
+       0,
+       10,
+       6
+      ],
+      "result_pad": 5,
+      "source": [
+       0,
+       0,
+       20,
+       10
+      ],
+      "source_pad": 4
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Body built on a hidden SubShapeBinder of the top face of a source Body (pad 4)",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0,
+      0,
+      0
+     ],
+     [
+      20,
+      10,
+      13
+     ]
+    ],
+    "volume": 1900.0
+   },
+   "id": "N18b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_structure",
+     "params": {
+      "layout": "binder",
+      "result": [
+       0,
+       0,
+       10,
+       6
+      ],
+      "result_pad": 5,
+      "source": [
+       0,
+       0,
+       20,
+       10
+      ],
+      "source_pad": 8
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Body built on a hidden SubShapeBinder of the top face of a source Body (pad 8)",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      4.0,
+      0.0,
+      0.0
+     ],
+     [
+      16.0,
+      8.0,
+      2.0
+     ]
+    ],
+    "volume": 192.0
+   },
+   "id": "N30a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         2,
+         0
+        ],
+        "t": "Parallel"
+       },
+       {
+        "g": [
+         3,
+         0
+        ],
+        "t": "Perpendicular"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         -1
+        ],
+        "t": "PointOnObject"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "t": "Distance",
+        "v": 12
+       },
+       {
+        "g": [
+         2,
+         2,
+         0
+        ],
+        "t": "Distance",
+        "v": 8
+       },
+       {
+        "g": [
+         -1,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 4
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         4,
+         0
+        ],
+        "b": [
+         16,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         16,
+         0
+        ],
+        "b": [
+         16,
+         8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         16,
+         8
+        ],
+        "b": [
+         4,
+         8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         4,
+         8
+        ],
+        "b": [
+         4,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "12 x 8 rectangle starting at (4, 0)",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -4.0,
+      0.0,
+      0.0
+     ],
+     [
+      8.0,
+      8.0,
+      2.0
+     ]
+    ],
+    "volume": 192.0
+   },
+   "id": "N30b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         2,
+         0
+        ],
+        "t": "Parallel"
+       },
+       {
+        "g": [
+         3,
+         0
+        ],
+        "t": "Perpendicular"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         -1
+        ],
+        "t": "PointOnObject"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "t": "Distance",
+        "v": 12
+       },
+       {
+        "g": [
+         2,
+         2,
+         0
+        ],
+        "t": "Distance",
+        "v": 8
+       },
+       {
+        "g": [
+         -1,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceX",
+        "v": -4
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         -4,
+         0
+        ],
+        "b": [
+         8,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8,
+         0
+        ],
+        "b": [
+         8,
+         8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8,
+         8
+        ],
+        "b": [
+         -4,
+         8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -4,
+         8
+        ],
+        "b": [
+         -4,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "12 x 8 rectangle starting at (-4, 0)",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -5.0,
+      -4.0,
+      0.0
+     ],
+     [
+      1.0,
+      -1.0,
+      2.0
+     ]
+    ],
+    "volume": 36.0
+   },
+   "id": "N31a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "t": "DistanceX",
+        "v": 6
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 3
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 3
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 2
+       },
+       {
+        "g": [
+         4,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceX",
+        "v": -8
+       },
+       {
+        "g": [
+         4,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceY",
+        "v": -6
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         -5,
+         -4
+        ],
+        "b": [
+         1,
+         -4
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         1,
+         -4
+        ],
+        "b": [
+         1,
+         -1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         1,
+         -1
+        ],
+        "b": [
+         -5,
+         -1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -5,
+         -1
+        ],
+        "b": [
+         -5,
+         -4
+        ],
+        "t": "line"
+       },
+       {
+        "construction": true,
+        "p": [
+         3,
+         2
+        ],
+        "t": "point"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "6 x 3 rectangle from reference point (3, 2): DistanceX -8, DistanceY -6",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      11.0,
+      -4.0,
+      0.0
+     ],
+     [
+      17.0,
+      -1.0,
+      2.0
+     ]
+    ],
+    "volume": 36.0
+   },
+   "id": "N31b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "t": "DistanceX",
+        "v": 6
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 3
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 3
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 2
+       },
+       {
+        "g": [
+         4,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 8
+       },
+       {
+        "g": [
+         4,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceY",
+        "v": -6
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         11,
+         -4
+        ],
+        "b": [
+         17,
+         -4
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         17,
+         -4
+        ],
+        "b": [
+         17,
+         -1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         17,
+         -1
+        ],
+        "b": [
+         11,
+         -1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         11,
+         -1
+        ],
+        "b": [
+         11,
+         -4
+        ],
+        "t": "line"
+       },
+       {
+        "construction": true,
+        "p": [
+         3,
+         2
+        ],
+        "t": "point"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "6 x 3 rectangle from reference point (3, 2): DistanceX 8, DistanceY -6",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -5.0,
+      8.0,
+      0.0
+     ],
+     [
+      1.0,
+      11.0,
+      2.0
+     ]
+    ],
+    "volume": 36.0
+   },
+   "id": "N31c",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "t": "DistanceX",
+        "v": 6
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 3
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 3
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 2
+       },
+       {
+        "g": [
+         4,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceX",
+        "v": -8
+       },
+       {
+        "g": [
+         4,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 6
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         -5,
+         8
+        ],
+        "b": [
+         1,
+         8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         1,
+         8
+        ],
+        "b": [
+         1,
+         11
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         1,
+         11
+        ],
+        "b": [
+         -5,
+         11
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -5,
+         11
+        ],
+        "b": [
+         -5,
+         8
+        ],
+        "t": "line"
+       },
+       {
+        "construction": true,
+        "p": [
+         3,
+         2
+        ],
+        "t": "point"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "6 x 3 rectangle from reference point (3, 2): DistanceX -8, DistanceY 6",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      8.66025,
+      5.0,
+      2.0
+     ]
+    ],
+    "volume": 43.30127
+   },
+   "id": "N32a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "deg": true,
+        "g": [
+         -1,
+         0
+        ],
+        "t": "Angle",
+        "v": 30
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Distance",
+        "v": 10
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2,
+         1,
+         -1
+        ],
+        "t": "PointOnObject"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         8.660254037844387,
+         4.999999999999999
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8.660254037844387,
+         4.999999999999999
+        ],
+        "b": [
+         8.660254037844387,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8.660254037844387,
+         0
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Right triangle, hypotenuse of 10 at +30 degrees",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      -5.0,
+      0.0
+     ],
+     [
+      8.66025,
+      0.0,
+      2.0
+     ]
+    ],
+    "volume": 43.30127
+   },
+   "id": "N32b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "deg": true,
+        "g": [
+         -1,
+         0
+        ],
+        "t": "Angle",
+        "v": -30
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Distance",
+        "v": 10
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2,
+         1,
+         -1
+        ],
+        "t": "PointOnObject"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         8.660254037844387,
+         -4.999999999999999
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8.660254037844387,
+         -4.999999999999999
+        ],
+        "b": [
+         8.660254037844387,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8.660254037844387,
+         0
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Right triangle, hypotenuse of 10 at -30 degrees",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -5.0,
+      0.0,
+      0.0
+     ],
+     [
+      0.0,
+      8.66025,
+      2.0
+     ]
+    ],
+    "volume": 43.30127
+   },
+   "id": "N32c",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "deg": true,
+        "g": [
+         -1,
+         0
+        ],
+        "t": "Angle",
+        "v": 120
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Distance",
+        "v": 10
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2,
+         1,
+         -1
+        ],
+        "t": "PointOnObject"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         -4.999999999999998,
+         8.660254037844387
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -4.999999999999998,
+         8.660254037844387
+        ],
+        "b": [
+         -4.999999999999998,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -4.999999999999998,
+         0
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Right triangle, hypotenuse of 10 at +120 degrees",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -2.0,
+      -2.0,
+      0.0
+     ],
+     [
+      10.0,
+      2.0,
+      2.0
+     ]
+    ],
+    "volume": 89.13274
+   },
+   "id": "N33a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         2,
+         1,
+         0,
+         1
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         2,
+         2,
+         1,
+         2
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         3,
+         1,
+         0,
+         2
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         3,
+         2,
+         1,
+         1
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         0,
+         1
+        ],
+        "t": "Equal"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         2,
+         4
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         4
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         0,
+         3,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         3,
+         1,
+         3
+        ],
+        "t": "DistanceX",
+        "v": 8
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a0": 1.5707963267948966,
+        "a1": 4.71238898038469,
+        "c": [
+         0,
+         0
+        ],
+        "r": 2,
+        "t": "arc"
+       },
+       {
+        "a0": -1.5707963267948966,
+        "a1": 1.5707963267948966,
+        "c": [
+         8,
+         0
+        ],
+        "r": 2,
+        "t": "arc"
+       },
+       {
+        "a": [
+         0,
+         2
+        ],
+        "b": [
+         8,
+         2
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         -2
+        ],
+        "b": [
+         8,
+         -2
+        ],
+        "t": "line"
+       },
+       {
+        "c": [
+         4.0,
+         3
+        ],
+        "construction": true,
+        "r": 1,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Capsule, right centre DistanceX 8",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -10.0,
+      -2.0,
+      0.0
+     ],
+     [
+      2.0,
+      2.0,
+      2.0
+     ]
+    ],
+    "volume": 89.13274
+   },
+   "id": "N33b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         2,
+         1,
+         0,
+         2
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         2,
+         2,
+         1,
+         1
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         3,
+         1,
+         0,
+         1
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         3,
+         2,
+         1,
+         2
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         0,
+         1
+        ],
+        "t": "Equal"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         2,
+         4
+        ],
+        "t": "Tangent"
+       },
+       {
+        "g": [
+         4
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         0,
+         3,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0,
+         3,
+         1,
+         3
+        ],
+        "t": "DistanceX",
+        "v": -8
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a0": -1.5707963267948966,
+        "a1": 1.5707963267948966,
+        "c": [
+         0,
+         0
+        ],
+        "r": 2,
+        "t": "arc"
+       },
+       {
+        "a0": 1.5707963267948966,
+        "a1": 4.71238898038469,
+        "c": [
+         -8,
+         0
+        ],
+        "r": 2,
+        "t": "arc"
+       },
+       {
+        "a": [
+         0,
+         2
+        ],
+        "b": [
+         -8,
+         2
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         -2
+        ],
+        "b": [
+         -8,
+         -2
+        ],
+        "t": "line"
+       },
+       {
+        "c": [
+         -4.0,
+         3
+        ],
+        "construction": true,
+        "r": 1,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Capsule, right centre DistanceX -8",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -2.0,
+      1.0,
+      0.0
+     ],
+     [
+      6.0,
+      7.0,
+      2.0
+     ]
+    ],
+    "volume": 48.0
+   },
+   "id": "N34a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         -1,
+         1,
+         3,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 2
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2,
+         3
+        ],
+        "t": "Symmetric"
+       },
+       {
+        "g": [
+         1,
+         2,
+         3
+        ],
+        "t": "PointOnObject"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Distance",
+        "v": 8
+       },
+       {
+        "g": [
+         -1,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 1
+       },
+       {
+        "g": [
+         -1,
+         1,
+         1,
+         2
+        ],
+        "t": "DistanceY",
+        "v": 7
+       }
+      ],
+      "free_note": "the construction line's two end heights",
+      "fully_constrained": false,
+      "geometry": [
+       {
+        "a": [
+         -2,
+         1
+        ],
+        "b": [
+         6,
+         1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         6,
+         1
+        ],
+        "b": [
+         2,
+         7
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         2,
+         7
+        ],
+        "b": [
+         -2,
+         1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         2,
+         0
+        ],
+        "b": [
+         2,
+         10
+        ],
+        "construction": true,
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Triangle, base symmetric about the line x = 2",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -6.0,
+      1.0,
+      0.0
+     ],
+     [
+      2.0,
+      7.0,
+      2.0
+     ]
+    ],
+    "volume": 48.0
+   },
+   "id": "N34b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         -1,
+         1,
+         3,
+         1
+        ],
+        "t": "DistanceX",
+        "v": -2
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2,
+         3
+        ],
+        "t": "Symmetric"
+       },
+       {
+        "g": [
+         1,
+         2,
+         3
+        ],
+        "t": "PointOnObject"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Distance",
+        "v": 8
+       },
+       {
+        "g": [
+         -1,
+         1,
+         0,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 1
+       },
+       {
+        "g": [
+         -1,
+         1,
+         1,
+         2
+        ],
+        "t": "DistanceY",
+        "v": 7
+       }
+      ],
+      "free_note": "the construction line's two end heights",
+      "fully_constrained": false,
+      "geometry": [
+       {
+        "a": [
+         -6,
+         1
+        ],
+        "b": [
+         2,
+         1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         2,
+         1
+        ],
+        "b": [
+         -2,
+         7
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -2,
+         7
+        ],
+        "b": [
+         -6,
+         1
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -2,
+         0
+        ],
+        "b": [
+         -2,
+         10
+        ],
+        "construction": true,
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Triangle, base symmetric about the line x = -2",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -12.0,
+      -5.0,
+      0.0
+     ],
+     [
+      -2.0,
+      5.0,
+      2.0
+     ]
+    ],
+    "volume": 131.94689
+   },
+   "id": "N35a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Radius",
+        "v": 5
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Diameter",
+        "v": 4
+       },
+       {
+        "driving": false,
+        "g": [
+         0
+        ],
+        "t": "Diameter",
+        "v": 10
+       },
+       {
+        "driving": false,
+        "g": [
+         1
+        ],
+        "t": "Radius",
+        "v": 2
+       },
+       {
+        "g": [
+         0,
+         3,
+         1,
+         3
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         -1,
+         1,
+         0,
+         3
+        ],
+        "t": "DistanceX",
+        "v": -7
+       },
+       {
+        "g": [
+         0,
+         3,
+         -1
+        ],
+        "t": "PointOnObject"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "c": [
+         -7,
+         0
+        ],
+        "r": 5,
+        "t": "circle"
+       },
+       {
+        "c": [
+         -7,
+         0
+        ],
+        "r": 2,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Annulus, centre DistanceX -7",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      2.0,
+      -5.0,
+      0.0
+     ],
+     [
+      12.0,
+      5.0,
+      2.0
+     ]
+    ],
+    "volume": 131.94689
+   },
+   "id": "N35b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Radius",
+        "v": 5
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Diameter",
+        "v": 4
+       },
+       {
+        "driving": false,
+        "g": [
+         0
+        ],
+        "t": "Diameter",
+        "v": 10
+       },
+       {
+        "driving": false,
+        "g": [
+         1
+        ],
+        "t": "Radius",
+        "v": 2
+       },
+       {
+        "g": [
+         0,
+         3,
+         1,
+         3
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         -1,
+         1,
+         0,
+         3
+        ],
+        "t": "DistanceX",
+        "v": 7
+       },
+       {
+        "g": [
+         0,
+         3,
+         -1
+        ],
+        "t": "PointOnObject"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "c": [
+         7,
+         0
+        ],
+        "r": 5,
+        "t": "circle"
+       },
+       {
+        "c": [
+         7,
+         0
+        ],
+        "r": 2,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Annulus, centre DistanceX 7",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -9.0,
+      -1.0,
+      0.0
+     ],
+     [
+      -3.0,
+      5.0,
+      2.0
+     ]
+    ],
+    "volume": 56.54867
+   },
+   "id": "N36a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "c": [
+         -6,
+         2
+        ],
+        "r": 3,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Blocked circle, pad toward +Z",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -9.0,
+      -1.0,
+      -2
+     ],
+     [
+      -3.0,
+      5.0,
+      0.0
+     ]
+    ],
+    "volume": 56.54867
+   },
+   "id": "N36b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "c": [
+         -6,
+         2
+        ],
+        "r": 3,
+        "t": "circle"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": true
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Blocked circle, pad toward -Z",
+   "why_not": ""
+  },
+  {
+   "expect": {},
+   "id": "N36c",
+   "kind": "part",
+   "ops": [],
+   "scripted": false,
+   "title": "Circle with Lock instead of Block",
+   "why_not": "FreeCAD's Sketcher has no Lock constraint type to replace Block with (its constraint types are Coincident, Horizontal, Vertical, Parallel, Tangent, Distance, DistanceX, DistanceY, Angle, Perpendicular, Radius, Diameter, Equal, PointOnObject, Symmetric, InternalAlignment, SnellsLaw, Block and Weight); the Lock command only adds a DistanceX and a DistanceY on one point, which would leave the circle radius free, so it is not the recipe's constraint swapped in and the recipe's own \"where that constraint type exists\" condition is not met"
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      -8.0,
+      0.0
+     ],
+     [
+      2.06559,
+      0.0,
+      2.0
+     ]
+    ],
+    "volume": 16.52473
+   },
+   "id": "N37a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1,
+         0
+        ],
+        "t": "SnellsLaw",
+        "v": 2
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         4,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         4,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         4
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         -1,
+         1,
+         2,
+         2
+        ],
+        "t": "DistanceY",
+        "v": -8
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         -10,
+         0
+        ],
+        "b": [
+         10,
+         0
+        ],
+        "construction": true,
+        "t": "line"
+       },
+       {
+        "a": [
+         -5,
+         8.660254037844386
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "construction": true,
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         2.065591117977289,
+         -8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         2.065591117977289,
+         -8
+        ],
+        "b": [
+         0,
+         -8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         -8
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Refracted ray, SnellsLaw ratio +2",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -2.06559,
+      -8.0,
+      0.0
+     ],
+     [
+      0.0,
+      0.0,
+      2.0
+     ]
+    ],
+    "volume": 16.52473
+   },
+   "id": "N37b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Block"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1,
+         0
+        ],
+        "t": "SnellsLaw",
+        "v": -2
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         4,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         4,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         4
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         -1,
+         1,
+         2,
+         2
+        ],
+        "t": "DistanceY",
+        "v": -8
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         -10,
+         0
+        ],
+        "b": [
+         10,
+         0
+        ],
+        "construction": true,
+        "t": "line"
+       },
+       {
+        "a": [
+         -5,
+         8.660254037844386
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "construction": true,
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         -2.065591117977289,
+         -8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         -2.065591117977289,
+         -8
+        ],
+        "b": [
+         0,
+         -8
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         -8
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Refracted ray, SnellsLaw ratio -2",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      4.0,
+      4.0,
+      2.0
+     ]
+    ],
+    "volume": 25.13274
+   },
+   "id": "N38a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         "pole:0:1"
+        ],
+        "t": "Weight",
+        "v": 0.7071067811865475
+       },
+       {
+        "g": [
+         "pole:0:1",
+         3,
+         "pole:0:2",
+         3
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         "pole:0:0",
+         3,
+         "pole:0:1",
+         3
+        ],
+        "t": "DistanceY",
+        "v": 4
+       }
+      ],
+      "expose": [
+       0
+      ],
+      "free_note": "the x positions of the first two poles",
+      "fully_constrained": false,
+      "geometry": [
+       {
+        "degree": 2,
+        "knots": [
+         0,
+         1
+        ],
+        "mults": [
+         3,
+         3
+        ],
+        "periodic": false,
+        "poles": [
+         [
+          4,
+          0
+         ],
+         [
+          4,
+          4
+         ],
+         [
+          0,
+          4
+         ]
+        ],
+        "t": "bspline",
+        "weights": [
+         1.0,
+         0.7071067811865475,
+         1.0
+        ]
+       },
+       {
+        "a": [
+         0,
+         4
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         4,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Rational B-spline quarter disc, middle pole DistanceY +4",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      -4.0,
+      0.0
+     ],
+     [
+      4.0,
+      0.0,
+      2.0
+     ]
+    ],
+    "volume": 25.13274
+   },
+   "id": "N38b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         "pole:0:1"
+        ],
+        "t": "Weight",
+        "v": 0.7071067811865475
+       },
+       {
+        "g": [
+         "pole:0:1",
+         3,
+         "pole:0:2",
+         3
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         "pole:0:0",
+         3,
+         "pole:0:1",
+         3
+        ],
+        "t": "DistanceY",
+        "v": -4
+       }
+      ],
+      "expose": [
+       0
+      ],
+      "free_note": "the x positions of the first two poles",
+      "fully_constrained": false,
+      "geometry": [
+       {
+        "degree": 2,
+        "knots": [
+         0,
+         1
+        ],
+        "mults": [
+         3,
+         3
+        ],
+        "periodic": false,
+        "poles": [
+         [
+          4,
+          0
+         ],
+         [
+          4,
+          -4
+         ],
+         [
+          0,
+          -4
+         ]
+        ],
+        "t": "bspline",
+        "weights": [
+         1.0,
+         0.7071067811865475,
+         1.0
+        ]
+       },
+       {
+        "a": [
+         0,
+         -4
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         4,
+         0
+        ],
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Rational B-spline quarter disc, middle pole DistanceY -4",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -0.21217,
+      -0.96863,
+      0.0
+     ],
+     [
+      10.60448,
+      6.96863,
+      2.0
+     ]
+    ],
+    "volume": 113.09734
+   },
+   "id": "N39a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         1,
+         0
+        ],
+        "t": "InternalAlignment:EllipseMajorDiameter"
+       },
+       {
+        "g": [
+         2,
+         0
+        ],
+        "t": "InternalAlignment:EllipseMinorDiameter"
+       },
+       {
+        "g": [
+         1,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Distance",
+        "v": 12
+       },
+       {
+        "deg": true,
+        "g": [
+         -1,
+         1
+        ],
+        "t": "Angle",
+        "v": 30
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Distance",
+        "v": 6
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 6,
+        "b": 3,
+        "c": [
+         5.196152422706632,
+         2.9999999999999996
+        ],
+        "rot": 0.5235987755982988,
+        "t": "ellipse"
+       },
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         10.392304845413264,
+         5.999999999999999
+        ],
+        "construction": true,
+        "t": "line"
+       },
+       {
+        "a": [
+         6.696152422706632,
+         0.40192378864668354
+        ],
+        "b": [
+         3.696152422706632,
+         5.598076211353316
+        ],
+        "construction": true,
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Ellipse, major diameter 12 at +30 degrees, minor 6",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      -0.21217,
+      -6.96863,
+      0.0
+     ],
+     [
+      10.60448,
+      0.96863,
+      2.0
+     ]
+    ],
+    "volume": 113.09734
+   },
+   "id": "N39b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         1,
+         0
+        ],
+        "t": "InternalAlignment:EllipseMajorDiameter"
+       },
+       {
+        "g": [
+         2,
+         0
+        ],
+        "t": "InternalAlignment:EllipseMinorDiameter"
+       },
+       {
+        "g": [
+         1,
+         1,
+         -1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Distance",
+        "v": 12
+       },
+       {
+        "deg": true,
+        "g": [
+         -1,
+         1
+        ],
+        "t": "Angle",
+        "v": -30
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Distance",
+        "v": 6
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": 6,
+        "b": 3,
+        "c": [
+         5.196152422706632,
+         -2.9999999999999996
+        ],
+        "rot": -0.5235987755982988,
+        "t": "ellipse"
+       },
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         10.392304845413264,
+         -5.999999999999999
+        ],
+        "construction": true,
+        "t": "line"
+       },
+       {
+        "a": [
+         3.696152422706632,
+         -5.598076211353316
+        ],
+        "b": [
+         6.696152422706632,
+         -0.40192378864668354
+        ],
+        "construction": true,
+        "t": "line"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "Ellipse, major diameter 12 at -30 degrees, minor 6",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      0.0,
+      0.0
+     ],
+     [
+      8.0,
+      6.0,
+      2.0
+     ]
+    ],
+    "volume": 96.0
+   },
+   "id": "N40a",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         2,
+         1,
+         4,
+         1
+        ],
+        "t": "Symmetric"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "t": "DistanceX",
+        "v": 8
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 6
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 4
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 3
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         8,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8,
+         0
+        ],
+        "b": [
+         8,
+         6
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8,
+         6
+        ],
+        "b": [
+         0,
+         6
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         6
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "construction": true,
+        "p": [
+         4,
+         3
+        ],
+        "t": "point"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "8 x 6 rectangle, symmetry point (4, 3)",
+   "why_not": ""
+  },
+  {
+   "expect": {
+    "bbox": [
+     [
+      0.0,
+      -6.0,
+      0.0
+     ],
+     [
+      8.0,
+      0.0,
+      2.0
+     ]
+    ],
+    "volume": 96.0
+   },
+   "id": "N40b",
+   "kind": "part",
+   "ops": [
+    {
+     "app": "FreeCAD",
+     "op": "n_sketch_pad",
+     "params": {
+      "constraints": [
+       {
+        "g": [
+         0,
+         2,
+         1,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         1,
+         2,
+         2,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         2,
+         2,
+         3,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         3,
+         2,
+         0,
+         1
+        ],
+        "t": "Coincident"
+       },
+       {
+        "g": [
+         0
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         1
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         2
+        ],
+        "t": "Horizontal"
+       },
+       {
+        "g": [
+         3
+        ],
+        "t": "Vertical"
+       },
+       {
+        "g": [
+         0,
+         1,
+         2,
+         1,
+         4,
+         1
+        ],
+        "t": "Symmetric"
+       },
+       {
+        "g": [
+         0,
+         1,
+         0,
+         2
+        ],
+        "t": "DistanceX",
+        "v": 8
+       },
+       {
+        "g": [
+         3,
+         2,
+         3,
+         1
+        ],
+        "t": "DistanceY",
+        "v": 6
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceX",
+        "v": 4
+       },
+       {
+        "g": [
+         -1,
+         1,
+         4,
+         1
+        ],
+        "t": "DistanceY",
+        "v": -3
+       }
+      ],
+      "fully_constrained": true,
+      "geometry": [
+       {
+        "a": [
+         0,
+         -6
+        ],
+        "b": [
+         8,
+         -6
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8,
+         -6
+        ],
+        "b": [
+         8,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         8,
+         0
+        ],
+        "b": [
+         0,
+         0
+        ],
+        "t": "line"
+       },
+       {
+        "a": [
+         0,
+         0
+        ],
+        "b": [
+         0,
+         -6
+        ],
+        "t": "line"
+       },
+       {
+        "construction": true,
+        "p": [
+         4,
+         -3
+        ],
+        "t": "point"
+       }
+      ],
+      "pad": {
+       "length": 2,
+       "reversed": false
+      }
+     },
+     "type": "app_specific"
+    }
+   ],
+   "scripted": true,
+   "title": "8 x 6 rectangle, symmetry point (4, -3)",
+   "why_not": ""
+  }
+ ],
+ "schema_version": 1,
+ "units": "mm"
+}

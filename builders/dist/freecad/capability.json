@@ -235,6 +235,254 @@
   "scripted": true,
   "why_not": ""
  },
+ "N01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N09b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N16b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N18b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N30a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N30b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N31a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N31b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N31c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N32a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N32b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N32c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N33a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N33b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N34a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N34b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N35a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N35b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N36a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N36b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N36c": {
+  "scripted": false,
+  "why_not": "FreeCAD's Sketcher has no Lock constraint type to replace Block with (its constraint types are Coincident, Horizontal, Vertical, Parallel, Tangent, Distance, DistanceX, DistanceY, Angle, Perpendicular, Radius, Diameter, Equal, PointOnObject, Symmetric, InternalAlignment, SnellsLaw, Block and Weight); the Lock command only adds a DistanceX and a DistanceY on one point, which would leave the circle radius free, so it is not the recipe's constraint swapped in and the recipe's own \"where that constraint type exists\" condition is not met"
+ },
+ "N37a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N37b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N38a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N38b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N39a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N39b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N40a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "N40b": {
+  "scripted": true,
+  "why_not": ""
+ },
  "P01a": {
   "scripted": true,
   "why_not": ""

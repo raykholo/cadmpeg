@@ -132,11 +132,11 @@ def close_to(a, b, tol=TOL):
     return vlen(vsub(a, b)) <= tol
 
 
-def expected_ok(expect, volume, bbox):
+def expected_ok(expect, volume, bbox, rel=0.02):
     """Compare a built shape with a recipe's expected volume and bbox; returns a list of problems."""
     problems = []
     ev = expect.get('volume')
-    if isinstance(ev, (int, float)) and abs(volume - ev) > max(0.02 * abs(ev), 0.05):
+    if isinstance(ev, (int, float)) and abs(volume - ev) > max(rel * abs(ev), 0.0005 if rel < 0.01 else 0.05):
         problems.append('volume %.2f, expected %.2f' % (volume, ev))
     eb = expect.get('bbox')
     if eb:
@@ -1934,8 +1934,458 @@ class SheetMetalBuild(Build):
         self.notes.append('mirrored flange built as a second flange on the mirrored edge (the add-on has no mirror feature)')
 
 
+# ---------------------------------------------------------------- the FreeCAD-specific N family
+class NBuild(Build):
+    """N recipes: FreeCAD's own Sketcher constraint types and PartDesign containers, built exactly as the recipe says.
+
+    Every status is earned by read-back: the volume and bounding box (in global coordinates) against the recipe's
+    expectation at a tight tolerance, the sketch solver (no conflict, no redundancy, fully constrained where the recipe
+    pins everything, constraint count), and, after saving and REOPENING the file, the structure the recipe is about
+    (container types, link target, visibility, placement, expressions)."""
+
+    rel_tol = 1e-3
+    N_SAVED = ()
+
+    def __init__(self, *args, **kw):
+        Build.__init__(self, *args, **kw)
+        self.measured = []         # shapes in global coordinates, one per solid that counts
+        self.exports = []          # top-level objects written to STEP
+        self.saved = []            # read-back checks run on the reopened file: tuples
+        self.sketch_name = None
+
+    def run(self, ops):
+        for op in ops:
+            getattr(self, op['op'])(op['params'])
+        return self.outputs
+
+    def final_objects(self):
+        return list(self.exports)
+
+    # -- geometry
+    def vec(self, p):
+        return self.V(float(p[0]), float(p[1]), 0.0)
+
+    def ellipse_of(self, g):
+        c, a, b, r = g['c'], float(g['a']), float(g['b']), float(g.get('rot', 0.0))
+        s1 = self.V(c[0] + a * math.cos(r), c[1] + a * math.sin(r), 0)
+        s2 = self.V(c[0] - b * math.sin(r), c[1] + b * math.cos(r), 0)
+        return self.Part.Ellipse(s1, s2, self.vec(c))
+
+    def geometry_of(self, g):
+        Part, V, t = self.Part, self.V, g['t']
+        if t == 'line':
+            return Part.LineSegment(self.vec(g['a']), self.vec(g['b']))
+        if t == 'point':
+            return Part.Point(self.vec(g['p']))
+        if t == 'circle':
+            return Part.Circle(self.vec(g['c']), V(0, 0, 1), float(g['r']))
+        if t == 'arc':
+            return Part.ArcOfCircle(Part.Circle(self.vec(g['c']), V(0, 0, 1), float(g['r'])), g['a0'], g['a1'])
+        if t == 'ellipse':
+            return self.ellipse_of(g)
+        if t == 'ellipse_arc':
+            return Part.ArcOfEllipse(self.ellipse_of(g), g['t0'], g['t1'])
+        if t == 'hyperbola_arc':
+            c = g['c']
+            h = Part.Hyperbola(V(c[0] + g['a'], c[1], 0), V(c[0], c[1] + g['b'], 0), self.vec(c))
+            return Part.ArcOfHyperbola(h, g['t0'], g['t1'])
+        if t == 'parabola_arc':
+            p = Part.Parabola()
+            p.Focal = float(g['focal'])
+            p.Center = self.vec(g['vertex'])
+            return Part.ArcOfParabola(p, g['u0'], g['u1'])
+        if t == 'bspline':
+            bs = Part.BSplineCurve()
+            poles = [self.vec(p) for p in g['poles']]
+            args = [poles, list(g['mults']), [float(k) for k in g['knots']], bool(g['periodic']), int(g['degree'])]
+            if g.get('weights'):
+                args.append([float(w) for w in g['weights']])
+            bs.buildFromPolesMultsKnots(*args)
+            if g.get('elevate_to'):
+                bs.increaseDegree(int(g['elevate_to']))
+            return bs
+        raise RuntimeError('unknown sketch entity ' + t)
+
+    def apply_constraints(self, sk, cons, poles):
+        Sk = self.Sketcher
+        count = 0
+        for c in cons:
+            args = []
+            for x in c['g']:
+                if isinstance(x, str) and x.startswith('pole:'):
+                    args.append(poles[int(x.split(':')[2])])
+                else:
+                    args.append(x)
+            if c.get('v') is not None:
+                args.append(math.radians(float(c['v'])) if c.get('deg') else float(c['v']))
+            idx = sk.addConstraint(Sk.Constraint(c['t'], *args))
+            count += 1
+            if c.get('name'):
+                sk.renameConstraint(idx, c['name'])
+            if c.get('driving') is False:
+                sk.setDriving(idx, False)
+        return count
+
+    def sketch_with(self, name, frame, geometry, cons, expose=()):
+        sk = self.make_sketch_object(frame, name)
+        ids = [sk.addGeometry(self.geometry_of(g), bool(g.get('construction'))) for g in geometry]
+        poles = {}
+        for gi in expose:
+            before = sk.GeometryCount
+            sk.exposeInternalGeometry(ids[gi])
+            self.doc.recompute()
+            circles = [i for i in range(before, sk.GeometryCount) if sk.Geometry[i].__class__.__name__ == 'Circle']
+            for k, pole in enumerate(geometry[gi]['poles']):
+                near = [i for i in circles if abs(sk.Geometry[i].Center.x - pole[0]) < TOL and abs(sk.Geometry[i].Center.y - pole[1]) < TOL]
+                if len(near) != 1:
+                    raise RuntimeError('pole %d of the B-spline has %d circles after exposing its geometry' % (k, len(near)))
+                poles[k] = near[0]
+            self.notes.append('exposed internal geometry of the B-spline: %d pole circles, %d knot points' % (
+                len(circles), sum(1 for i in range(before, sk.GeometryCount) if sk.Geometry[i].__class__.__name__ == 'Point')))
+        return sk, poles
+
+    def constraints_into(self, sk, cons, poles):
+        self.apply_constraints(sk, cons, poles)
+        self.doc.recompute()
+        self.recompute(sk, 'sketch ' + sk.Name)
+        return len(sk.Constraints)
+
+    def pad(self, sk, length, reverse=False, expression=None, name=None):
+        if self.body is None:
+            self.new_body()
+        feat = self.body.newObject('PartDesign::Pad', name or self.label('Pad'))
+        feat.Profile = sk
+        feat.Refine = True
+        feat.Type = 'Length'
+        feat.Length = float(length)
+        feat.Reversed = bool(reverse)
+        if expression:
+            feat.setExpression('Length', expression)
+        self.recompute(feat, feat.Name)
+        return feat
+
+    def check_sketch(self, sk, params, expected_count):
+        problems = []
+        if len(sk.Constraints) != expected_count:
+            problems.append('%d constraints stored, expected %d' % (len(sk.Constraints), expected_count))
+        if sk.solve() != 0:
+            problems.append('the solver reports %s' % sk.solve())
+        if params.get('fully_constrained') and not getattr(sk, 'FullyConstrained', False):
+            problems.append('the sketch is not fully constrained')
+        if problems:
+            raise RuntimeError('sketch %s: %s' % (sk.Name, '; '.join(problems)))
+
+    # -- N01-N09 and N30-N40
+    def n_sketch_pad(self, p):
+        self.new_body()
+        sk, poles = self.sketch_with('Sketch', Frame('+Z'), p['geometry'], p['constraints'], p.get('expose', ()))
+        n = self.constraints_into(sk, p['constraints'], poles)
+        self.check_sketch(sk, p, n)
+        reverse = p['pad']['reversed']
+        self.pad(sk, p['pad']['length'], reverse, name='Pad')
+        self.measured = [self.body.Shape]
+        self.exports = [self.body]
+        self.saved.append(('constraints', sk.Name, n))
+        self.saved.append(('solids', self.body.Name, 1))
+        kinds = sorted(set(c['t'] for c in p['constraints']))
+        self.notes.append('sketch read back from the solver: %d constraints (%s), %s' % (
+            n, ', '.join(kinds), 'fully constrained' if sk.FullyConstrained else 'not fully constrained (the recipe leaves %s free)' % p.get('free_note', 'some freedom')))
+        self.sketch_p = p
+        self.sketch_obj = sk
+
+    # -- N10-N18
+    def rect_sketch(self, name, container, rect, offset=0.0):
+        sk = container.newObject('Sketcher::SketchObject', name)
+        sk.MapMode = 'Deactivated'
+        sk.Placement = self.App.Placement(self.V(0, 0, offset), self.App.Rotation())
+        x0, y0, x1, y1 = [float(x) for x in rect[:4]]
+        pts = [((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))]
+        for a, b in pts:
+            sk.addGeometry(self.Part.LineSegment(self.V(a[0], a[1], 0), self.V(b[0], b[1], 0)), False)
+        Sk = self.Sketcher
+        for i in range(4):
+            sk.addConstraint(Sk.Constraint('Coincident', i, 2, (i + 1) % 4, 1))
+        for i in (0, 2):
+            sk.addConstraint(Sk.Constraint('Horizontal', i))
+        for i in (1, 3):
+            sk.addConstraint(Sk.Constraint('Vertical', i))
+        return sk
+
+    def body_with_pad(self, name, rect, pad, placement=None, container=None):
+        body = self.doc.addObject('PartDesign::Body', name)
+        if container is not None:
+            container.addObject(body)
+        self.body = body
+        self.bodies.append(body)
+        sk = self.rect_sketch('Sketch' + name[4:], body, rect)
+        feat = body.newObject('PartDesign::Pad', 'Pad' + name[4:])
+        feat.Profile = sk
+        feat.Refine = True
+        feat.Length = float(pad)
+        if placement is not None:
+            body.Placement = self.App.Placement(self.V(*[float(c) for c in placement]), self.App.Rotation())
+        self.doc.recompute()
+        self.recompute(feat, feat.Name)
+        return body, sk, feat
+
+    def global_shape(self, obj):
+        s = obj.Shape.copy()
+        s.Placement = obj.getGlobalPlacement()
+        return s
+
+    def n_structure(self, p):
+        getattr(self, 'layout_' + p['layout'])(p)
+
+    def layout_expression_pad(self, p):
+        self.new_body()
+        sk, poles = self.sketch_with('Sketch', Frame('+Z'), p['geometry'], p['constraints'])
+        n = self.constraints_into(sk, p['constraints'], poles)
+        self.check_sketch(sk, {'fully_constrained': True}, n)
+        feat = self.pad(sk, p['length'], False, expression=p['expression'], name='Pad')
+        if abs(feat.Length.Value - p['length']) > TOL:
+            raise RuntimeError('the pad length expression gives %.4f, expected %.4f' % (feat.Length.Value, p['length']))
+        self.measured = [self.body.Shape]
+        self.exports = [self.body]
+        self.saved += [('expression', 'Pad', 'Length', p['expression']), ('length', 'Pad', p['length']), ('constraints', 'Sketch', n),
+                       ('solids', self.body.Name, 1)]
+        self.notes.append('Pad.Length is driven by the expression %s = %g' % (p['expression'], feat.Length.Value))
+
+    def layout_spreadsheet_width(self, p):
+        sh = p['sheet']
+        sheet = self.doc.addObject('Spreadsheet::Sheet', sh['name'])
+        sheet.set(sh['cell'], '%g mm' % sh['value'])
+        sheet.setAlias(sh['cell'], sh['alias'])
+        self.doc.recompute()
+        self.new_body()
+        sk, poles = self.sketch_with('Sketch', Frame('+Z'), p['geometry'], p['constraints'])
+        n = self.constraints_into(sk, p['constraints'], poles)
+        sk.setExpression('Constraints.width', p['expression'])
+        self.doc.recompute()
+        self.check_sketch(sk, {'fully_constrained': True}, n)
+        feat = self.pad(sk, p['length'], False, name='Pad')
+        width = [c.Value for c in sk.Constraints if c.Name == 'width']
+        if not width or abs(width[0] - sh['value']) > TOL:
+            raise RuntimeError('the sketch width is %s after the expression, expected %g' % (width, sh['value']))
+        self.measured = [self.body.Shape]
+        self.exports = [self.body]
+        self.saved += [('expression', 'Sketch', 'Constraints.width', p['expression']), ('cell', sh['name'], sh['cell'], sh['value']),
+                       ('constraints', 'Sketch', n), ('solids', self.body.Name, 1)]
+        self.notes.append('sketch width read from the spreadsheet cell %s.%s (alias %s) = %g mm' % (sh['name'], sh['cell'], sh['alias'], sh['value']))
+
+    def layout_part_body(self, p):
+        part = self.doc.addObject('App::Part', 'Part')
+        body, sk, feat = self.body_with_pad('Body', p['rect'][:4], p['rect'][4], p['body'], part)
+        part.Placement = self.App.Placement(self.V(*[float(c) for c in p['part']]), self.App.Rotation(self.V(0, 0, 1), float(p['part_turn'])))
+        self.doc.recompute()
+        self.measured = [self.global_shape(body)]
+        self.exports = [part]
+        self.saved += [('type', 'Part', 'App::Part'), ('type', 'Body', 'PartDesign::Body'), ('parent', 'Body', 'Part'),
+                       ('placement', 'Part', p['part']), ('placement', 'Body', p['body']), ('solids', 'Body', 1)]
+        self.notes.append('measured in global coordinates: the Body inside the Part container (Part placement %s, turned %d degrees about Z)' % (p['part'], p['part_turn']))
+
+    def layout_group_bodies(self, p):
+        group = self.doc.addObject('App::DocumentObjectGroup', 'Group')
+        bodies = []
+        for i, pos in enumerate(p['bodies']):
+            name = 'Body' if i == 0 else 'Body%d' % i
+            body, _, _ = self.body_with_pad(name, p['rect'][:4], p['rect'][4], pos, group)
+            bodies.append(body)
+        hide = p.get('hide')
+        if hide is not None:
+            bodies[hide].Visibility = False
+        self.doc.recompute()
+        self.measured = [self.global_shape(b) for b in bodies]    # hidden Bodies still count
+        self.exports = list(bodies)
+        self.saved += [('type', 'Group', 'App::DocumentObjectGroup'), ('group', 'Group', [b.Name for b in bodies])]
+        self.saved += [('visible', b.Name, hide != i) for i, b in enumerate(bodies)]
+        self.notes.append('both Bodies counted' + (' (the second is hidden, Visibility false, and still counted)' if hide is not None else ''))
+        self.visible_bodies = bodies
+
+    def layout_body_link(self, p):
+        body, _, _ = self.body_with_pad('Body', p['rect'][:4], p['rect'][4], p['body'])
+        lnk = self.doc.addObject('App::Link', 'Link')
+        lnk.setLink(body)
+        lnk.Placement = self.App.Placement(self.V(*[float(c) for c in p['link']]), self.App.Rotation())
+        self.doc.recompute()
+        inst = self.Part.getShape(lnk)
+        self.measured = [self.global_shape(body), inst]
+        self.exports = [body, lnk]
+        self.saved += [('type', 'Link', 'App::Link'), ('link', 'Link', 'Body'), ('placement', 'Link', p['link']), ('solids', 'Body', 1)]
+        self.notes.append('one source solid and one link instance, each counted once (volume of the instance read from the link, not the source twice)')
+
+    def layout_parts(self, p):
+        parts = []
+        self.measured = []
+        for i, (pos, ppos) in enumerate(zip(p['bodies'], p['parts'])):
+            part = self.doc.addObject('App::Part', 'Part' if i == 0 else 'Part%d' % i)
+            body, _, _ = self.body_with_pad('Body' if i == 0 else 'Body%d' % i, p['rect'][:4], p['rect'][4], pos, part)
+            part.Placement = self.App.Placement(self.V(*[float(c) for c in ppos]), self.App.Rotation())
+            parts.append((part, body))
+        self.doc.recompute()
+        self.measured = [self.global_shape(b) for _, b in parts]
+        self.exports = [pt for pt, _ in parts]
+        for (part, body), ppos, pos in zip(parts, p['parts'], p['bodies']):
+            self.saved += [('type', part.Name, 'App::Part'), ('parent', body.Name, part.Name), ('placement', part.Name, ppos), ('placement', body.Name, pos)]
+        self.notes.append('both solids counted in global coordinates (each Body inside its own Part container)')
+
+    def layout_boss(self, p):
+        self.new_body()
+        px0, py0, px1, py1 = p['plate']
+        plate = self.body.newObject('Sketcher::SketchObject', 'PlateSketch')
+        sk0 = self.rect_sketch_into(plate, p['plate'], 0.0)
+        pad0 = self.pad(sk0, p['plate_pad'], False, name='Plate')
+        boss_sk = self.body.newObject('Sketcher::SketchObject', 'BossSketch')
+        self.rect_sketch_into(boss_sk, p['boss'], float(p['plate_pad']))
+        boss = self.pad(boss_sk, p['boss_pad'], False, name='Boss')
+        role = {'YZ': 'YZ_Plane', 'XZ': 'XZ_Plane'}[p['mirror']]
+        if p.get('pattern'):
+            pat = p['pattern']
+            mt = self.body.newObject('PartDesign::MultiTransform', 'MultiTransform')
+            mt.Originals = [boss]
+            mir = self.body.newObject('PartDesign::Mirrored', 'Mirrored')
+            mir.MirrorPlane = (self.origin_feature(role), [''])
+            lp = self.body.newObject('PartDesign::LinearPattern', 'LinearPattern')
+            lp.Direction = (self.origin_feature('Y_Axis'), [''])
+            lp.Occurrences = int(pat['occurrences'])
+            lp.Length = float(pat['pitch']) * (int(pat['occurrences']) - 1)
+            lp.setExpression('Length', '(Occurrences - 1) * %g' % pat['pitch'])
+            mt.Transformations = [mir, lp]
+            self.body.Tip = mt
+            self.recompute(mt, 'MultiTransform')
+            if abs(lp.Length.Value - pat['pitch'] * (pat['occurrences'] - 1)) > TOL:
+                raise RuntimeError('pattern length is %.3f' % lp.Length.Value)
+            self.saved += [('expression', 'LinearPattern', 'Length', '(Occurrences - 1) * %g' % pat['pitch']),
+                           ('multi', 'MultiTransform', ['Mirrored', 'LinearPattern'])]
+            self.notes.append('one MultiTransform: Mirrored about %s, then LinearPattern along +Y, %d occurrences, Length = (Occurrences - 1) x %g' % (
+                p['mirror'], pat['occurrences'], pat['pitch']))
+        else:
+            mir = self.body.newObject('PartDesign::Mirrored', 'Mirrored')
+            mir.Originals = [boss]
+            mir.MirrorPlane = (self.origin_feature(role), [''])
+            self.body.Tip = mir
+            self.recompute(mir, 'Mirrored')
+            self.saved += [('type', 'Mirrored', 'PartDesign::Mirrored'), ('originals', 'Mirrored', ['Boss'])]
+            self.notes.append('Mirrored about %s with the boss pad as its only original (the plate is not mirrored)' % p['mirror'])
+        self.measured = [self.body.Shape]
+        self.exports = [self.body]
+        self.saved.append(('solids', 'Body', 1))
+
+    def rect_sketch_into(self, sk, rect, offset):
+        sk.MapMode = 'Deactivated'
+        sk.Placement = self.App.Placement(self.V(0, 0, offset), self.App.Rotation())
+        x0, y0, x1, y1 = [float(x) for x in rect[:4]]
+        for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
+            sk.addGeometry(self.Part.LineSegment(self.V(a[0], a[1], 0), self.V(b[0], b[1], 0)), False)
+        Sk = self.Sketcher
+        for i in range(4):
+            sk.addConstraint(Sk.Constraint('Coincident', i, 2, (i + 1) % 4, 1))
+        for i in (0, 2):
+            sk.addConstraint(Sk.Constraint('Horizontal', i))
+        for i in (1, 3):
+            sk.addConstraint(Sk.Constraint('Vertical', i))
+        self.doc.recompute()
+        return sk
+
+    def layout_binder(self, p):
+        src, _, spad = self.body_with_pad('Body', p['source'], p['source_pad'])
+        h = float(p['source_pad'])
+        tops = [i for i, f in enumerate(src.Shape.Faces) if abs(f.BoundBox.ZMin - h) < TOL and abs(f.BoundBox.ZMax - h) < TOL]
+        if len(tops) != 1:
+            raise RuntimeError('the source Body has %d top faces' % len(tops))
+        face_name = 'Face%d' % (tops[0] + 1)
+        res = self.doc.addObject('PartDesign::Body', 'Body1')
+        self.bodies.append(res)
+        self.body = res
+        binder = res.newObject('PartDesign::SubShapeBinder', 'Binder')
+        binder.Support = [(src, (face_name,))]
+        self.doc.recompute()
+        sk = res.newObject('Sketcher::SketchObject', 'Sketch1')
+        sk.AttachmentSupport = [(binder, ('Face1',))]
+        sk.MapMode = 'FlatFace'
+        self.doc.recompute()
+        inv = sk.Placement.inverse()
+        x0, y0, x1, y1 = [float(x) for x in p['result']]
+        z = float(p['source_pad'])
+        corners = [inv.multVec(self.V(x, y, z)) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+        for i in range(4):
+            a, b = corners[i], corners[(i + 1) % 4]
+            sk.addGeometry(self.Part.LineSegment(self.V(a.x, a.y, 0), self.V(b.x, b.y, 0)), False)
+        for i in range(4):
+            sk.addConstraint(self.Sketcher.Constraint('Coincident', i, 2, (i + 1) % 4, 1))
+        self.doc.recompute()
+        feat = res.newObject('PartDesign::Pad', 'Pad1')
+        feat.Profile = sk
+        feat.Refine = True
+        feat.Length = float(p['result_pad'])
+        self.doc.recompute()
+        self.recompute(feat, 'Pad1')
+        binder.Visibility = False
+        self.doc.recompute()
+        self.measured = [self.global_shape(src), self.global_shape(res)]     # the binder is left out of the measurement
+        self.exports = [src, res]
+        self.saved += [('type', 'Binder', 'PartDesign::SubShapeBinder'), ('parent', 'Binder', 'Body1'), ('visible', 'Binder', False),
+                       ('visible', 'Body', True), ('visible', 'Body1', True), ('binder_target', 'Binder', 'Body', face_name), ('solids', 'Body', 1),
+                       ('solids', 'Body1', 1)]
+        self.notes.append('Body1 is built on a SubShapeBinder of %s of Body; only the binder is hidden and left out of the measurement' % face_name)
+
+    # -- read back from the saved file
+    def verify_saved(self, app, path):
+        doc2 = app.openDocument(str(path))
+        try:
+            problems = []
+            for item in self.saved:
+                kind, name = item[0], item[1]
+                obj = doc2.getObject(name)
+                if obj is None:
+                    problems.append('%s missing after reopening' % name)
+                    continue
+                if kind == 'type' and obj.TypeId != item[2]:
+                    problems.append('%s is %s, expected %s' % (name, obj.TypeId, item[2]))
+                elif kind == 'parent':
+                    parent = doc2.getObject(item[2])
+                    if obj.getParentGeoFeatureGroup() != parent and parent not in obj.InList:
+                        problems.append('%s is not inside %s' % (name, item[2]))
+                elif kind == 'visible' and bool(obj.Visibility) != bool(item[2]):
+                    problems.append('%s Visibility is %s, expected %s' % (name, obj.Visibility, item[2]))
+                elif kind == 'placement':
+                    b = obj.Placement.Base
+                    if max(abs(b.x - item[2][0]), abs(b.y - item[2][1]), abs(b.z - item[2][2])) > TOL:
+                        problems.append('%s Placement is (%g, %g, %g), expected %s' % (name, b.x, b.y, b.z, item[2]))
+                elif kind == 'link' and (obj.LinkedObject is None or obj.LinkedObject.Name != item[2]):
+                    problems.append('%s does not link to %s' % (name, item[2]))
+                elif kind == 'group' and [o.Name for o in obj.Group] != item[2]:
+                    problems.append('%s holds %s, expected %s' % (name, [o.Name for o in obj.Group], item[2]))
+                elif kind == 'constraints' and len(obj.Constraints) != item[2]:
+                    problems.append('%s stores %d constraints, expected %d' % (name, len(obj.Constraints), item[2]))
+                elif kind == 'expression':
+                    texts = [re.sub(r'\s+|<<|>>', '', e) for pth, e in obj.ExpressionEngine if pth.lstrip('.') == item[2]]
+                    if re.sub(r'\s+', '', item[3]) not in texts:
+                        problems.append('%s.%s has expression %s, expected %s' % (name, item[2], texts, item[3]))
+                elif kind == 'length' and abs(obj.Length.Value - item[2]) > TOL:
+                    problems.append('%s Length is %g, expected %g' % (name, obj.Length.Value, item[2]))
+                elif kind == 'cell':
+                    got = obj.get(item[2])
+                    if abs(float(getattr(got, 'Value', got)) - item[3]) > TOL:
+                        problems.append('%s.%s is %s, expected %g' % (name, item[2], got, item[3]))
+                elif kind == 'multi' and [o.Name for o in obj.Transformations] != item[2]:
+                    problems.append('%s holds %s' % (name, [o.Name for o in obj.Transformations]))
+                elif kind == 'originals' and [o.Name for o in obj.Originals] != item[2]:
+                    problems.append('%s originals are %s' % (name, [o.Name for o in obj.Originals]))
+                elif kind == 'solids' and len(obj.Shape.Solids) != item[2]:
+                    problems.append('%s has %d solids, expected %d' % (name, len(obj.Shape.Solids), item[2]))
+                elif kind == 'binder_target':
+                    sup = obj.Support
+                    if not sup or sup[0][0].Name != item[2]:
+                        problems.append('%s does not bind %s' % (name, item[2]))
+            if problems:
+                raise RuntimeError('read-back of the saved file: ' + '; '.join(problems))
+        finally:
+            app.closeDocument(doc2.Name)
+
+
+
 def build_recipe(doc, recipe, fc, part, sketcher):
-    b = (SheetMetalBuild if recipe['id'][0] == 'S' else Build)(doc, recipe['id'], fc, part, sketcher)
+    b = {'S': SheetMetalBuild, 'N': NBuild}.get(recipe['id'][0], Build)(doc, recipe['id'], fc, part, sketcher)
     b.run(recipe['ops'])
     return b
 
@@ -1946,10 +2396,24 @@ def shapes_of(objs):
 
 def measure(objs, fc):
     """Total volume and bounding box over the finished objects."""
+    return measure_shapes(shapes_of(objs))
+
+
+def mesh_volume(shape, deflection):
+    """Volume of a closed shape from its triangulation (signed tetrahedra against the origin)."""
+    points, triangles = shape.tessellate(deflection)
+    total = 0.0
+    for i, j, k in triangles:
+        a, b, c = points[i], points[j], points[k]
+        total += (a.x * (b.y * c.z - b.z * c.y) - a.y * (b.x * c.z - b.z * c.x) + a.z * (b.x * c.y - b.y * c.x)) / 6.0
+    return abs(total)
+
+
+def measure_shapes(shapes):
     vol = 0.0
     lo = [1e18] * 3
     hi = [-1e18] * 3
-    for s in shapes_of(objs):
+    for s in shapes:
         vol += s.Volume
         try:
             bb = s.optimalBoundingBox(True, False)
@@ -3281,12 +3745,18 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
         if not objs:
             raise RuntimeError('recipe produced no solid')
         if recipe.get('kind') == 'part':
-            vol, bbox = measure(objs, fc)
-            problems = expected_ok(recipe.get('expect', {}), vol, bbox)
+            measured = getattr(b, 'measured', None)
+            vol, bbox = measure_shapes(measured) if measured is not None else measure(objs, fc)
+            if recipe.get('expect', {}).get('volume_by') == 'tessellation':
+                exact = vol
+                vol = sum(mesh_volume(s, 0.0005) for s in (measured if measured is not None else shapes_of(objs)))
+                b.notes.append('volume from a fine tessellation (deflection 0.0005 mm): the exact integral FreeCAD reports for this multi-span '
+                               'B-spline face is %.2f' % exact)
+            problems = expected_ok(recipe.get('expect', {}), vol, bbox, getattr(b, 'rel_tol', 0.02))
             problems += flat_problems(recipe.get('expect', {}), getattr(b, 'flat', None))
             if problems:
                 raise RuntimeError('geometry differs from the recipe expectation: ' + '; '.join(problems))
-            for s in shapes_of(objs):
+            for s in (measured if measured is not None else shapes_of(objs)):
                 if not s.isValid():
                     raise RuntimeError('result shape is not valid')
         native, step = recipe['id'] + '.FCStd', recipe['id'] + '.step'
@@ -3305,6 +3775,9 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
                            'FCStd GuiDocument.xml (one material per face, as the GUI saves it) and read back; the part colour '
                            'is also set on the body')
         importer.export(objs, str(out / step))
+        if hasattr(b, 'verify_saved'):
+            app.closeDocument(doc.Name)
+            b.verify_saved(app, out / native)
         clean_fcstd(out / native)
         clean_step(out / step)
         return native, step, b.notes
