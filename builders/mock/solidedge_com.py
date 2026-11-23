@@ -23,7 +23,7 @@ SIGNATURES = {
  'Circles2d': {'AddByCenterRadius': (3, 'Circle', ())},
  'Relations2d': {'AddKeypoint': (4, 'Relation', ()), 'AddFix': (1, 'Relation', ()), 'AddHorizontal': (1, 'Relation', ()), 'AddVertical': (1, 'Relation', ())},
  'Dimensions': {'AddLength': (1, 'Dimension', ()), 'AddCircularDiameter': (1, 'Dimension', ())},
- 'Profile': {'End': (1, None, ())},
+ 'Profile': {'End': (1, None, ()), 'ToggleConstruction': (1, None, ()), 'ProjectEdge': (1, 'Geometry', ())},
  'Models': {'AddFiniteExtrudedProtrusion': (4, 'Model', (1,))},
  'Document': {'SaveAs': (1, None, ()), 'Close': (3, None, ())},
  'PropertySets': {'Item': (1, 'PropertySet', ())},
@@ -36,14 +36,14 @@ CHILDREN = {
  'Profile': {'Lines2d': 'Lines2d', 'Circles2d': 'Circles2d', 'Relations2d': 'Relations2d', 'Dimensions': 'Dimensions'},
 }
 SETTERS = {'Application': {'DisplayAlerts'}, 'Document': {'ModelingMode'},
-           'Profile': {'Visible'}, 'Line': {'Construction'}, 'Dimensions': {'Constraint'},
+           'Profile': {'Visible'}, 'Dimensions': {'Constraint'},
            'Dimension': {'Value'}, 'SummaryInfo': {'Author', 'Company', 'Manager'}, 'Property': {'Value'}}
 
 
 # Expected ordered API signatures; official Siemens links are in solidedge-api.md.
 # counts are required arguments actually emitted; optional tails are omitted.
 SIGNATURES.update({
- 'Models': {'AddFiniteExtrudedProtrusion': (4,'Model',(1,)), 'AddFiniteRevolvedProtrusion': (5,'Model',(1,)), 'AddSweptProtrusion': (15,'Model',(1,2,4,5,6)), 'AddLoftedProtrusion': (16,'Model',(1,2,3))},
+ 'Models': {'AddFiniteExtrudedProtrusion': (4,'Model',(1,)), 'AddFiniteRevolvedProtrusion': (5,'Model',(1,)), 'AddSweptProtrusion': (15,'Model',(1,2,4,5,6)), 'AddLoftedProtrusion': (16,'Model',(1,2,3)), 'AddFiniteBaseHelix': (9,'Model',(3,)), 'AddBody': (2,None,())},
  'ExtrudedProtrusions': {'Item': (1,'ExtrudedProtrusion',()), 'AddFinite': (4,'ExtrudedProtrusion',()), 'AddThroughAll': (3,'ExtrudedProtrusion',()), 'AddFromTo': (4,'ExtrudedProtrusion',())},
  'ExtrudedCutouts': {'AddFinite': (4,'ExtrudedCutout',()), 'AddThroughAll': (3,'ExtrudedCutout',()), 'AddFromTo': (4,'ExtrudedCutout',())},
  'RevolvedProtrusions': {'Item': (1,'RevolvedProtrusion',()), 'AddFinite': (5,'RevolvedProtrusion',())},
@@ -75,14 +75,15 @@ SIGNATURES['ContourFlanges']={'Add':(22,'ContourFlange',())}
 SIGNATURES['Unbends']={'Add':(2,'Unbend',())}
 SIGNATURES['Rebends']={'Add':(1,'Rebend',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
-SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})
 SIGNATURES['RefPlanes']['AddAngularByAngle']=(5,'Plane',())
 SIGNATURES['Profile']['SetAxisOfRevolution']=(1,'Axis',())
 CHILDREN['Document']['HoleDataCollection']='HoleDataCollection'
-CHILDREN['Profile'].update({x:x for x in ('Arcs2d','Points2d','Holes2d')})
+CHILDREN['Profile'].update({x:x for x in ('Arcs2d','Points2d','Holes2d','BSplineCurves2d')})
+SIGNATURES['BSplineCurves2d']={'AddByPointsWithCloseOption':(4,'BSpline',(2,))}
 CHILDREN['Model']={x:x for x in ('ContourFlanges','Unbends','Rebends','ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges','MultiEdgeFlanges')}
 
 class TypedArray(tuple):
@@ -130,7 +131,7 @@ def try_section_shapes(member,args,invoke,log):
 # Non-measured enum values remain symbolic; the runtime resolves the installed enum.
 ENUM_NAMES={
  'FlangeFeatureConstants': {'seFlangeBendReliefRound','seFlangeBendReliefSquare'},
- 'FeaturePropertyConstants': {'igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeEndFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igInsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection'},
+ 'FeaturePropertyConstants': {'igFlangeCenterOfEdge','igFlangeStartFromEndEdge','igFlangeEndFromEndEdge','igFlangeFromBothEndsOfEdge','igOutsideDimension','igInsideDimension','igFlangeFullEdge','igInside','igOutside','igFinite','igNormal','igReverseNormal','igLeft','igRight','igSymmetric','igRegularHole','igCounterboreHole','igCountersinkHole','igNone','igProfileBasedCrossSection','igStart','igEnd'},
  'SheetMetalGlobalConstants': {'seSheetMetalGlobalMaterialThickness','seSheetMetalGlobalBendRadius','seSheetMetalGlobalNeutralFactor'},
  'ReferenceElementConstants': {'igReverseNormalSide','igNormalSide','igPivotStart'},
  'PatternOffsetTypeConstants': {'sePatternFixedOffset'},
@@ -149,13 +150,14 @@ ARRAY_TYPES={
  ('Relations3d','AddTangent'):{2:'Double',3:'Double'},
  ('helpers','AssemblyState'):{1:'Occurrence'},
  ('helpers','ValidateLoftSections'):{0:'Profile',1:'Object'}, ('helpers','Path3D'):{1:'Double'},
- ('Models','AddFiniteExtrudedProtrusion'):{1:'Profile'}, ('Models','AddFiniteRevolvedProtrusion'):{1:'Profile'},
+ ('Models','AddFiniteExtrudedProtrusion'):{1:'Profile'}, ('Models','AddFiniteBaseHelix'):{3:'Profile'}, ('Models','AddFiniteRevolvedProtrusion'):{1:'Profile'},
  ('Models','AddSweptProtrusion'):{1:'Profile',2:'Int32',4:'Profile',5:'Int32',6:'Object'},
  ('Models','AddLoftedProtrusion'):{1:'Profile',2:'Int32',3:'Object'},
  ('Rounds','Add'):{1:'Edge',2:'Double'}, ('Rounds','AddVariable'):{1:'Edge',3:'Vertex',4:'Double'},
  ('Chamfers','AddEqualSetback'):{1:'Edge'}, ('Chamfers','AddUnequalSetback'):{2:'Edge'}, ('Chamfers','AddSetbackAngle'):{2:'Edge'},
  ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
 }
+ARRAY_TYPES[('BSplineCurves2d','AddByPointsWithCloseOption')]={2:'Double'}
 FEATURE_TYPES={'MultiEdgeFlange','ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
     key=(kind,name)
@@ -215,7 +217,7 @@ def validate_call(kind,name,args):
     }
     for i,kinds in references.get(key,{}).items():
         if not isinstance(args[i],Node) or args[i].kind not in kinds:raise TypeError(name+': wrong interface at '+str(i))
-    if kind=='Profile' and name=='End'  and args not in ((1,),(8,),(12,)):raise TypeError('Profile.End requires closed=1 or open no-self-intersection=8/single-chain=12')
+    if kind=='Profile' and name=='End'  and args not in ((1,),(8,),(12,),(8193,)):raise TypeError('Profile.End requires closed=1 or open no-self-intersection=8/single-chain=12')
     if kind=='Relations2d' and name=='AddKeypoint':
         if args[0].kind=='Line' and args[1] not in (0,1) or args[2].kind=='Line' and args[3] not in (0,1):raise TypeError('line keypoints are 0/1')
     if kind in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes') and name.startswith('Add'):
@@ -231,6 +233,22 @@ def validate_call(kind,name,args):
         count,index=(1,2) if kind=='MirrorCopies' else (0,1)
         if args[count]!=len(args[index]):raise TypeError('feature count mismatch')
 
+
+
+def profile_area(profile):
+    """Area (m^2) of a profile drawn as one circle or as closed straight loops; None for anything else."""
+    lines=profile.values.get('lines',[])
+    if profile.values.get('circle') and not lines:return math.pi*profile.values['radius']**2
+    if not lines or profile.values.get('circle') or any(getattr(segment,'kind',None)=='Arc' for segment in profile.values.get('segments',[])):return None
+    left=[((a,b),(c,d)) for a,b,c,d in lines];total=0.0
+    while left:
+        start,end=left.pop(0);loop=[start,end]
+        while end!=start:
+            nxt=next((k for k,(a,b) in enumerate(left) if a==end),None)
+            if nxt is None:return None
+            end=left.pop(nxt)[1];loop.append(end)
+        total+=abs(sum(loop[i][0]*loop[i+1][1]-loop[i+1][0]*loop[i][1] for i in range(len(loop)-1)))/2
+    return total
 
 
 def point_on_segment(point,a,b):
@@ -330,6 +348,13 @@ class Node:
         if name not in SIGNATURES.get(self.kind, {}):
             raise TypeError('invalid member: '+self.kind+'.'+name)
         count, result, arrays = SIGNATURES[self.kind][name]
+        planes=None
+        if self.kind=='Models' and name=='AddFiniteExtrudedProtrusion' and len(args)==8:
+            # Measured on z87: the from and to planes come after the distance; the extent is the span between them.
+            for plane in args[6:8]:
+                if not isinstance(plane,Node) or plane.kind!='Plane':raise TypeError('from/to must be planes')
+            planes=(args[6].values.get('offset',0),args[7].values.get('offset',0))
+            args=(args[0],args[1],2,planes[1]-planes[0])+()
         if len(args) != count:
             raise TypeError(name+': argument count')
         for i in arrays:
@@ -361,6 +386,60 @@ class Node:
             else:delta=1e-6
             collection=Node(self.app,'Hems');collection.parent=model
             return collection.created_feature('Add',model,'Hem',delta)
+        if self.kind=='helpers' and name=='CheckHolePattern':
+            self.app.record('CheckHolePattern',*args[1:]);return None
+        if self.kind=='helpers' and name=='SplitFaceBy':
+            self.app.record('SplitFaceBy');return None
+        if self.kind=='helpers' and name=='TrimBody':
+            model,plane,side=args;axis={'XY':2,'XZ':1,'YZ':0}[plane.values.get('plane','XY')];cut=plane.values.get('offset',0)
+            low,high=model.values['low'],model.values['high'];share=(cut-low[axis])/(high[axis]-low[axis])
+            if side==5:high[axis]=cut;model.values['volume']*=share
+            else:low[axis]=cut;model.values['volume']*=1-share
+            self.app.record('TrimBody',side);return None
+        if self.kind=='helpers' and name=='SurfaceBody':
+            doc,profile,side,depth=args;pts=profile.values.get('world_points',[])
+            node=Node(self.app,'Surface');xs={round(q[0],9) for q in pts};ys={round(q[1],9) for q in pts}
+            node.values.update(plane='YZ' if len(xs)==1 else 'XZ',offset=(list(xs)[0] if len(xs)==1 else list(ys)[0]))
+            return node
+        if self.kind=='helpers' and name=='NewBody':
+            self.app.record('NewBody',args[1]);return None
+        if self.kind=='helpers' and name=='IntersectBodies':
+            doc,keep,tool=args;a,b=doc.values['models'][keep-1],doc.values['models'][tool-1]
+            low=[max(x,y) for x,y in zip(a.values['low'],b.values['low'])];high=[min(x,y) for x,y in zip(a.values['high'],b.values['high'])]
+            if any(l>=h for l,h in zip(low,high)):raise RuntimeError('intersect bodies do not overlap')
+            # A cylinder lying inside the other body's plan: the overlap is the cylinder cut to the common height.
+            cyl=b.values['volume']/(b.values['high'][2]-b.values['low'][2])*(high[2]-low[2])
+            a.values.update(low=low,high=high,volume=cyl);a.values['features'][-1].values['volume_effect']=cyl-a.values['volume']
+            doc.values['models'].remove(b);self.app.record('IntersectBodies',keep,tool);return None
+        if self.kind=='helpers' and name=='SplitBody':
+            doc,model,plane=args;axis={'XY':2,'XZ':1,'YZ':0}[plane.values.get('plane','XY')];cut=plane.values.get('offset',0)
+            low,high=model.values['low'],model.values['high']
+            if not low[axis]<cut<high[axis]:raise RuntimeError('split plane does not cross the body')
+            share=(cut-low[axis])/(high[axis]-low[axis]);other=Node(self.app,'Model');other.values.update(low=list(low),high=list(high),volume=model.values['volume']*(1-share))
+            model.values['volume']*=share;high2=list(high);high2[axis]=cut;low2=list(low);low2[axis]=cut
+            other.values.update(low=low2);model.values.update(high=high2)
+            doc.values['models'].append(other);self.app.record('SplitBody',cut);return None
+        if self.kind=='helpers' and name=='FromToFace':
+            model,collection,profile,plane,face,side=args
+            return model.child(collection).call('AddFromTo',profile,1,plane,face)
+        if self.kind=='helpers' and name=='ExtrudeTwoSided':
+            doc,profile,up,down=args
+            if not isinstance(profile,Node) or profile.kind!='Profile':raise TypeError('profile required')
+            node=doc.child('Models').call('AddFiniteExtrudedProtrusion',1,TypedArray('Profile',[profile]),2,up)
+            node.values['low'][2]-=down;area=sum(profile_area(profile) or 0 for _ in (0,))
+            feature=node.values['features'][-1];feature.values['volume_effect']+=area*down;node.values['volume']+=area*down
+            self.app.record('ExtrudeTwoSided',up,down)
+            return node
+        if self.kind=='helpers' and name=='TaperExtrusion':
+            doc,feature,angle,inside=args
+            model=doc.values['models'][-1];low,high=model.values['low'],model.values['high']
+            w,h,d=high[0]-low[0],high[1]-low[1],high[2]-low[2];tan=math.tan(angle)*(1 if inside else -1)
+            new=w*h*d-tan*d*d*(w+h)+4/3*tan*tan*d**3
+            old=model.values['volume'];model.values['volume']=new
+            if not inside:
+                for k in (0,1):low[k]-=d*math.tan(angle);high[k]+=d*math.tan(angle)
+            self.app.record('TaperExtrusion',angle,inside)
+            return None
         if self.kind=='helpers' and name=='MakeFlatPattern':
             model=args[1];sizes=[(model.values['high'][k]-model.values['low'][k])*1000 for k in (0,1)]
             if model.values['high'][2]>.003:
@@ -495,10 +574,27 @@ class Node:
             profile=args[0] if name=='AddBaseTab' else args[1][0]
             side=args[1] if name=='AddBaseTab' else args[2]
             depth=self.parent.values['seSheetMetalGlobalMaterialThickness'] if name=='AddBaseTab' else args[3]
-            points=profile.values.get('world_points',[])
+            profiles=[profile] if name=='AddBaseTab' else list(args[1])
+            points=[q for each in profiles for q in each.values.get('world_points',[])]
             node=Node(self.app,'Model')
-            arcs=any(getattr(segment,'kind',None)=='Arc' for segment in profile.values.get('segments',[]))
+            arcs=any(getattr(segment,'kind',None)=='Arc' for each in profiles for segment in each.values.get('segments',[]))
             if len({tuple(q) for q in points})>4 and not arcs:node.values['nonbox']=True
+            areas=[profile_area(each) for each in profiles]
+            if name=='AddFiniteExtrudedProtrusion' and all(a is not None for a in areas) and (len(profiles)>1 or profile.values.get('circle') or node.values.get('nonbox')):
+                # Planar profiles drawn as straight loops or one circle: the exact prism, so the answer keys can be checked.
+                axis={'XY':2,'XZ':1,'YZ':0}[profile.values.get('plane','XY')]
+                low=[min(q[k] for q in points) for k in range(3)];high=[max(q[k] for q in points) for k in range(3)]
+                circle=[each for each in profiles if each.values.get('circle')]
+                if circle:
+                    c=points[0];r=circle[0].values['radius']
+                    for k in range(3):
+                        if k!=axis:low[k]=c[k]-r;high[k]=c[k]+r
+                if side==1:low[axis]-=depth
+                elif side==3:low[axis]-=depth/2;high[axis]+=depth/2
+                else:high[axis]+=depth
+                node.values.update(low=low,high=high,nonbox=True)
+                self.created_feature(name,node,'ExtrudedProtrusion',sum(areas)*depth)
+                return node
             if points and not profile.values.get('circle') and not arcs:
                 low=[min(p[k] for p in points) for k in range(3)];high=[max(p[k] for p in points) for k in range(3)]
                 axis={'XY':2,'XZ':1,'YZ':0}[profile.values.get('plane','XY')]
@@ -509,6 +605,8 @@ class Node:
                 node.values.update(low=low,high=high)
                 volume=math.prod(hi-lo for lo,hi in zip(low,high))
             else:volume=1e-5
+            if planes is not None and 'low' in node.values:
+                node.values['low']=[v+(planes[0] if k==2 else 0) for k,v in enumerate(node.values['low'])];node.values['high']=[v+(planes[0] if k==2 else 0) for k,v in enumerate(node.values['high'])]
             self.created_feature(name,node,'Tab' if name=='AddBaseTab' else 'ExtrudedProtrusion',volume)
             return node
         if self.kind=='Models' and name=='AddBaseContourFlange':
@@ -558,7 +656,7 @@ class Node:
             self.values[str(args[0]).split('.')[-1]]=args[1]
         if self.kind=='Models' and name.startswith('Add'):
             node=Node(self.app,'Model')
-            kind={'AddFiniteRevolvedProtrusion':'RevolvedProtrusion','AddSweptProtrusion':'SweptProtrusion','AddLoftedProtrusion':'LoftedProtrusion'}[name]
+            kind={'AddFiniteBaseHelix':'RevolvedProtrusion','AddFiniteRevolvedProtrusion':'RevolvedProtrusion','AddSweptProtrusion':'SweptProtrusion','AddLoftedProtrusion':'LoftedProtrusion'}[name]
             volume=1e-5
             if name=='AddSweptProtrusion':
                 path,section=args[1][0],args[4][0]
@@ -620,6 +718,21 @@ class Node:
                 else:model.values['low'][2]=min(model.values['low'][2],-top)
             return feature
         if self.parent is not None and self.parent.kind=='Model':
+            if self.kind=='ExtrudedProtrusions' and name=='AddFinite' and profile_area(args[0]) is not None and args[0].values.get('world_points') and 'low' in self.parent.values:
+                # A further protrusion drawn as straight loops or one circle: the exact prism, merged into the model's bounds.
+                profile,_,side,depth=args;model=self.parent;points=profile.values['world_points']
+                axis={'XY':2,'XZ':1,'YZ':0}[profile.values.get('plane','XY')]
+                low=[min(q[k] for q in points) for k in range(3)];high=[max(q[k] for q in points) for k in range(3)]
+                if profile.values.get('circle'):
+                    r=profile.values['radius']
+                    for k in range(3):
+                        if k!=axis:low[k]=points[0][k]-r;high[k]=points[0][k]+r
+                if side==1:low[axis]-=depth
+                elif side==3:low[axis]-=depth/2;high[axis]+=depth/2
+                else:high[axis]+=depth
+                model.values['low']=[min(a,b) for a,b in zip(model.values['low'],low)];model.values['high']=[max(a,b) for a,b in zip(model.values['high'],high)]
+                model.values['nonbox']=True
+                return self.created_feature(name,model,'ExtrudedProtrusion',profile_area(profile)*depth)
             if self.kind in ('ExtrudedProtrusions',) and name.startswith('Add'):self.parent.values['nonbox']=True
             if name=='Item':return next(f for f in self.parent.values.get('features',[]) if f.kind==result)
             if name.startswith('Add') and result in FEATURE_TYPES:
