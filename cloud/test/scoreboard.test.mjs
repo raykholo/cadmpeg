@@ -222,3 +222,9 @@ test('demo links follow the gallery rule: a card means /demo/d/<id>/, otherwise 
   assert.equal(plain.browser, 'https://dutchmancad.xyz/demo/view.html?d=robot-arm');
   assert.equal(demoLink('a', null), 'https://dutchmancad.xyz/demo/view.html?d=a');
 });
+
+test('demoEntries keeps the three simple FreeCAD cards off the showcase', () => {
+  const base = { title: 'T', thumb: 'demo/thumbs/x.png', design: 'x.sc', source_app: 'FreeCAD', stats: 'a' };
+  const ids = demoEntries(['history-block', 'counterbore-block', 'raised-pad', 'robot-arm'].map((id) => ({ ...base, id }))).map((d) => d.id);
+  assert.deepEqual(ids, ['robot-arm']);
+});
