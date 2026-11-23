@@ -8,7 +8,9 @@
      - the scoreboard table is clipped at 1440 px (wider than its box with no scroll box), or the page is not full width.
 Exit status 1 lists every failure. BASE (env PROGRESS_BASE) defaults to https://progress.dutchmancad.xyz.
 """
-import json, os, re, sys
+import json, os, re, sys, urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urljoin
 from playwright.sync_api import sync_playwright
 
 BASE = os.environ.get('PROGRESS_BASE', 'https://progress.dutchmancad.xyz')
@@ -84,6 +86,37 @@ def picture_boxes(pg, path):
             out.append(f'{path}: says "{bad}"')
     return out
 
+def demo_links(pg, path):
+    """Every outbound demo link (the public demo site) on a page."""
+    pg.goto(BASE + path, wait_until='load')
+    return pg.evaluate("""() => [...new Set([...document.querySelectorAll('a[href]')].map(a => a.href)
+        .filter(h => /^https:\\/\\/(dutchman-cad\\.github\\.io|dutchmancad\\.xyz)\\/demo\\//.test(h)))]""")
+
+def status(url):
+    """HTTP status: HEAD, falling back to GET; 15 s timeout."""
+    for method in ('HEAD', 'GET'):
+        try:
+            req = urllib.request.Request(url, method=method, headers={'User-Agent': 'check-live'})
+            with urllib.request.urlopen(req, timeout=15) as r:
+                return r.status
+        except urllib.error.HTTPError as e:
+            if method == 'GET':
+                return e.code
+        except Exception as e:
+            if method == 'GET':
+                return f'error {e}'
+    return 'error'
+
+def check_demo_links(pg):
+    links = {}
+    for path in ('/', '/gallery'):
+        for u in demo_links(pg, path):
+            links.setdefault(u, path)
+    with ThreadPoolExecutor(8) as ex:
+        codes = list(ex.map(status, links))
+    print(f'checked {len(links)} demo links')
+    return [f'{p}: demo link {u} returned {c}' for (u, p), c in zip(links.items(), codes) if c != 200]
+
 def compare(b, before):
     fails = []
     after = snapshot(b)['home']
@@ -97,6 +130,7 @@ def compare(b, before):
     pg = b.new_page(viewport={'width': 1440, 'height': 900})
     for path in ('/', '/gallery'):
         fails += picture_boxes(pg, path)
+    fails += check_demo_links(pg)
     pg.goto(BASE + '/scoreboard/', wait_until='networkidle')
     clip = pg.evaluate('''() => { const t=document.querySelector('table'); if(!t) return 'no table';
         const box=t.parentElement; const style=getComputedStyle(box);

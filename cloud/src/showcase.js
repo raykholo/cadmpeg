@@ -56,6 +56,8 @@ export function modelStatus(model) {
 const DEMO = "https://dutchman-cad.github.io/demo/";
 const str = (x, max) => typeof x === "string" && x.length > 0 && x.length <= max ? x : null;
 const https = (x) => typeof x === "string" && /^https:\/\/[A-Za-z0-9.-]+\/[^\s"'<>]*$/.test(x) && x.length <= 300 ? x : null;
+// The gallery's own rule: only an entry with a `card` has a share page at /demo/d/<id>/; every other entry opens in the viewer.
+export const demoLink = (id, card) => (card && typeof card === "object" ? `${DEMO}d/${id}/` : `https://dutchmancad.xyz/demo/view.html?d=${id}`);
 export function demoEntries(list) {
   if (!Array.isArray(list)) return [];
   return list.slice(0, 50).flatMap((e) => {
@@ -68,7 +70,7 @@ export function demoEntries(list) {
       id, title, thumb, program: str(e.source_app, 40) ?? "Program not recorded", what: str(e.what, 400),
       stats: (str(e.stats, 300) ?? "").split(" · ").map((s) => s.trim()).filter(Boolean),
       credit: { author: str(c.author, 200), licence: str(c.licence, 60), licenceLink: https(c.licence_link), link: https(c.link) },
-      notice: str(e.notice, 400), browser: str(e.design, 200) ? `${DEMO}d/${id}/` : null, download: https(e.download?.url),
+      notice: str(e.notice, 400), browser: str(e.design, 200) ? demoLink(id, e.card) : null, download: https(e.download?.url),
     }];
   });
 }
