@@ -169,7 +169,7 @@ impl App {
         }
     }
 
-    fn groups(self) -> &'static [char] {
+    pub fn groups(self) -> &'static [char] {
         self.kind.groups()
     }
 

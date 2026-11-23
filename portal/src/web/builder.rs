@@ -647,6 +647,40 @@ fn previous_batch(st: &AppState, volunteer: i64, flow: &str, batch: i64) -> serd
     .unwrap_or(serde_json::Value::Null)
 }
 
+/// Why a recipe the builder made ("ok") has no upload row of its own, in plain words. A recipe
+/// the flow lists but did not store was missing a file that goes with it, or was too large; a
+/// recipe the flow does not list (Fusion's flow holds only its F, D and M recipes for now) stays
+/// with the batch's files.
+fn not_stored_why(st: &AppState, app: App, id: &str) -> String {
+    let listed = steps::steps_for(&st.content().booklet, &[app])
+        .iter()
+        .any(|s| s.file_id().eq_ignore_ascii_case(id));
+    if listed {
+        return format!(
+            "{id}: built, but not stored as an upload: a file that goes with it (its STEP, say) was missing, or it was too large."
+        );
+    }
+    let groups: Vec<String> = app.groups().iter().map(|g| g.to_string()).collect();
+    let groups = match groups.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
+        _ => groups.join(""),
+    };
+    format!(
+        "{id}: kept with this batch's files, but no upload row of its own: the {} list on the portal holds only the {groups} recipes for now, so it doesn't list {id}.",
+        app.label()
+    )
+}
+
+/// One plain sentence over `not_stored_why` rows, or None when every built recipe has its row.
+fn not_stored_summary(built: usize, not_stored: usize) -> Option<String> {
+    (not_stored > 0).then(|| {
+        format!(
+            "{built} recipes built: {} stored as uploads, {not_stored} kept with the batch's files without an upload row (see not_stored).",
+            built - not_stored
+        )
+    })
+}
+
 fn receipt_json(
     st: &AppState,
     v: &Volunteer,
@@ -676,8 +710,23 @@ fn receipt_json(
             })),
         }
     }
+    let stored = |id: &str| {
+        let key = format!("{}:{id}", run.app.key());
+        r.imported.iter().any(|i| match i {
+            Imported::Recorded { key: k, .. } | Imported::Already { key: k, .. } => *k == key,
+            _ => false,
+        })
+    };
+    let not_stored: Vec<serde_json::Value> = run
+        .rows
+        .iter()
+        .filter(|row| row.status == "ok" && !stored(&row.id))
+        .map(|row| serde_json::json!({"recipe": row.id, "why": not_stored_why(st, run.app, &row.id)}))
+        .collect();
     let previous = previous_batch(st, v.id, run.app.key().as_str(), r.batch);
     serde_json::json!({
+        "not_stored": not_stored,
+        "not_stored_note": not_stored_summary(run.count("ok"), not_stored.len()),
         "batch": r.batch,
         "previous": previous,
         "handle": v.handle,
@@ -1372,8 +1421,29 @@ fn portal_receipt(
         .map_err(internal)?
         .collect::<Result<_, _>>()
         .map_err(internal)?;
-    let program = App::from_key(&flow).map(|a| a.label());
+    let app = App::from_key(&flow);
+    let mut q = c
+        .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL ORDER BY recipe")
+        .map_err(internal)?;
+    let unstored: Vec<String> = q
+        .query_map([batch], |r| r.get(0))
+        .map_err(internal)?
+        .collect::<Result<_, _>>()
+        .map_err(internal)?;
+    let not_stored: Vec<serde_json::Value> = unstored
+        .iter()
+        .map(|id| {
+            let why = app.map_or_else(
+                || format!("{id}: no upload row of its own."),
+                |a| not_stored_why(st, a, id),
+            );
+            serde_json::json!({"recipe": id, "why": why})
+        })
+        .collect();
+    let program = app.map(|a| a.label());
     Ok(serde_json::json!({
+        "not_stored": not_stored,
+        "not_stored_note": not_stored_summary(built as usize, not_stored.len()),
         "batch_id": batch,
         "already_recorded": already,
         "flow": flow,

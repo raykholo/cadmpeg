@@ -61,6 +61,8 @@ archive folder is named <App>-<version>-<build>/ e.g. Inventor-2027-Build-123/.
   <RecipeID><variant>.<native ext> + <same>.step (AP214, AP242 if the app offers it) per design;
   results.json: [{"id":"P04d","status":"ok"|"failed"|"not_scripted","error":"<exact app error text>",
                   "files":["P04d.ipt","P04d.step"],"app":"Inventor","version":"2027","build":"...","seconds":1.2}]
+  FixtureBuilder.log goes in the zip too (Fusion): lines "<time> builder=<builder version> recipe=<id> step=...", no path or
+  name, and results.json rows carry "builder": the portal reads the builder version from either, else it records "unknown".
   then one zip <App>-<version>-<build>.zip of those files, written inside the same new folder.
 Privacy before every save: Inventor iProperties Author, Company, Manager, Last Saved By (if writable), Designer,
   Engineer, Checked By, Creator -> ""; SolidWorks Summary Author/Keywords/Comments + custom props Author/Company/

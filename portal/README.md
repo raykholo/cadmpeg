@@ -381,7 +381,11 @@ when not given). Every results row (failed and not_scripted too, with its error 
 kept in `builder_results`, and results.json, the log and the files stay in `FH_DATA/builder/<batch>`.
 A Discord account the portal doesn't know gets a volunteer of its own. No pair, no submission card.
 The reply (201, or 200 when the run was already recorded) names the batch, handle, flow, counts,
-and what each recipe became.
+and what each recipe became. A recipe marked `ok` that has no upload row (Fusion's flow lists only its F, D
+and M recipes for now, so a built P, X or E design stays with the batch's files) is named in `not_stored`
+with a plain-words `why`, and `not_stored_note` says it in one sentence; nothing is dropped silently. The
+builder version is read from the rows' `builder` key, else from a `builder=` line in `FixtureBuilder.log`
+(the Fusion builder zips both), else it shows as `unknown`.
 
 A volunteer's own launcher uploads a run with `POST /v/<token>/builder` (multipart; the zip in the
 field `bundle`, optionally `consent=cc0` with an optional `consent_note`; always JSON back). The zip
@@ -392,7 +396,7 @@ results.json refuses the whole zip with `{status, error, message, fix_url}` and 
 it is recorded exactly like a bot run (same steps, same upload notifications) as a batch with
 `via='portal'`, private unless `consent=cc0`. 201 with `{batch_id, already_recorded, flow, program,
 builder, app_version, consent, counts:{built, failed, not_scripted, skipped_built}, uploads:[{recipe,
-upload, verdict}], left_out}`; the same results.json for the same volunteer and flow answers 200 with that
+upload, verdict}], not_stored:[{recipe, why}], not_stored_note, left_out}`; the same results.json for the same volunteer and flow answers 200 with that
 batch (`already_recorded: true`). A results row may be `skipped_built` (already built on this version;
 optional `built_in`, a plain folder name) and may carry up to 20 `probes` (`{name, ok, error}`) and a
 `probe_kept` name; they are kept in `builder_results`, counted apart from failed and not_scripted, and
