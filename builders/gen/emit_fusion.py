@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.7'
+BUILDER_VERSION = '2026.11.23.1'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -236,6 +236,7 @@ import json
 import math
 import os
 import re
+import sys
 import time
 import zipfile
 from pathlib import Path
@@ -2186,6 +2187,32 @@ def recipes_txt_ids(script_file):
     return [known[part.lower()] for part in ids] or None
 
 
+def finish_message(results, zip_path):
+    """The outcome and the next step, in plain words (shown to the person, logged by app.log)."""
+    count = lambda status: sum(1 for r in results if r['status'] == status)
+    total = len(results)
+    return ('%d recipe%s: %d built, %d failed, %d not scripted (details in FixtureBuilder.log).\n'
+            'Next: send this zip to Dutchy in a Discord direct message:\n%s'
+            % (total, '' if total == 1 else 's', count('ok'), count('failed'), count('not_scripted'), zip_path))
+
+
+def unattended():
+    """No person is watching: FIXTURE_UNATTENDED=1, or a queue job (only the add-in's Run sets SHOW_RESULT_DIALOG)."""
+    return os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1' or not globals().get('SHOW_RESULT_DIALOG')
+
+
+def reveal_file(path):
+    """Select the file in Finder (macOS) or Explorer (Windows). Never raises, never waits."""
+    try:
+        import subprocess
+        if sys.platform == 'darwin':
+            subprocess.Popen(['open', '-R', str(path)])
+        elif sys.platform.startswith('win'):
+            subprocess.Popen(['explorer', '/select,' + str(path)])
+    except Exception:
+        pass
+
+
 def main(app, adsk):
     wanted = globals().get('RECIPE_FILTER')
     if not wanted:
@@ -2283,14 +2310,16 @@ def main(app, adsk):
     with zipfile.ZipFile(zip_path, 'x', zipfile.ZIP_DEFLATED) as archive:
         for path in members:
             archive.write(path, folder_name + '/' + path.name)
-    message = 'Fixture Builder output folder: ' + str(out) + '\nZip to send: ' + str(zip_path)
     with log_path.open('a', encoding='utf-8') as log:
-        log.write(message + '\n')
+        log.write('Fixture Builder output folder: ' + str(out) + '\nZip to send: ' + str(zip_path) + '\n')
+    message = finish_message(results, zip_path)
     try:
         app.log(message)
     except Exception:
         pass
-    if globals().get('SHOW_RESULT_DIALOG'):
+    if not unattended():
+        # A person is watching: show the zip in Finder/Explorer, then the message. A queue job never gets here.
+        reveal_file(zip_path)
         try:
             app.userInterface.messageBox(message)
         except Exception:

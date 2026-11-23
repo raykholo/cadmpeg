@@ -29,6 +29,7 @@ On a computer with little memory, run the recipes in small batches, each in a fr
 
 - `FIXTURE_RECIPES`: the recipe ids to run, separated by spaces, commas or lines (`#` starts a comment), or the path of a text file such as `recipes.txt` that holds them. Only those recipes run, in the builder's own order. An id the builder does not know stops the run before anything is built.
 - `FIXTURE_SHARED_FOLDER=1`: write into the output folder you give instead of making a new `build_inventor-Inventor-<version>` folder, so every batch lands in one place. `results.json` and the zip accumulate across batches; a recipe already built there (status `ok`, its files still present) is not built again and gets a row with status `skipped_built` and `built_in` naming the folder, while its earlier `ok` row stays in `results.json`. A recipe that failed or was not scripted is tried again. Nothing in the folder is deleted.
+- `FIXTURE_UNATTENDED=1`: nobody is watching (also assumed for a shared-folder batch or output that is not a console). The builder shows no message box and opens no Explorer window; the outcome and the next step go to `run.log` and the console. A Python run that has to start Inventor itself starts it hidden; an Inventor that is already running is never shown, hidden or otherwise touched. Default for a person: the box, and the zip selected in Explorer.
 
 ## Privacy and sending the zip
 

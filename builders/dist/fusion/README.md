@@ -8,13 +8,19 @@ Coverage: the Fusion-only recipes (F, M and the Fusion drawings in D) and the co
 
 ## Download and run
 
-Save and close your own work first. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave Fusion alone while it runs.
+Save and close your own work first. Each recipe takes a few seconds; the full set takes about 10–30 minutes (10 recipes took about 20 seconds on one test machine; older machines and large sets may take longer). This is an estimate, not a promise. Leave Fusion alone while it runs.
 
 1. Download [FixtureBuilder.zip](https://fixtures.dutchmancad.xyz/builders/fusion/FixtureBuilder.zip) and unzip it. Keep the extracted `FixtureBuilder` folder together: it holds `FixtureBuilder.py` and `FixtureBuilder.manifest`.
 2. Optional: to build only some recipes, make a plain text file named `recipes.txt` inside that `FixtureBuilder` folder, next to `FixtureBuilder.py`, and type the recipe ids in it, for example `P01a M01a` (one line, or one per line). No `recipes.txt` means every recipe. A misspelt id stops the run before anything is built and says which one.
-3. In Fusion, open the **Design** workspace, then **Utilities > Scripts and Add-Ins**. On the **Scripts** tab, click **+** to add an existing script and select your `FixtureBuilder` folder.
-4. Select **FixtureBuilder** in the list and click **Run**. Use it once for the whole batch, not once per recipe. A message box shows the output folder and the zip when it finishes.
-5. Open `FixtureBuilder/out` in your home folder (Windows `C:\Users\<you>\FixtureBuilder\out`, macOS `/Users/<you>/FixtureBuilder/out`). The newest folder there is `FixtureBuilder-Fusion-<builder version>`, for example `FixtureBuilder-Fusion-2026.11.22.7`. The zip to send is inside it, named for your Fusion build: for Fusion 2706.1.17 that is `Fusion-2706.1.17-17.zip`.
+3. In Fusion, open the **Design** workspace, then **Utilities > Scripts and Add-Ins** (shortcut: **Shift+S**). There is one **Scripts and Add-Ins** list, not separate tabs. Click **+**, choose **Script or add-in from device** in the menu, and pick the `FixtureBuilder` folder you unzipped (the file chooser opens in Documents, so go to where you unzipped it, for example Downloads).
+4. Click the **play triangle** in the **Run** column of the **FixtureBuilder** row (selecting the row only shows its details). Use it once for the whole batch, not once per recipe. When it finishes, Finder or Explorer opens with the zip selected, and a box says how it went, for example:
+
+   > 10 recipes: 9 built, 1 failed, 0 not scripted (details in FixtureBuilder.log).
+   > Next: send this zip to Dutchy in a Discord direct message:
+   > /Users/you/FixtureBuilder/out/FixtureBuilder-Fusion-2026.11.23.1/Fusion-2706.1.17-17.zip
+
+   Click **OK** to close the box.
+5. Open `FixtureBuilder/out` in your home folder (Windows `C:\Users\<you>\FixtureBuilder\out`, macOS `/Users/<you>/FixtureBuilder/out`). The newest folder there is `FixtureBuilder-Fusion-<builder version>`, for example `FixtureBuilder-Fusion-2026.11.23.1`; if a folder for the same version already exists, the builder adds `-2`, `-3` and so on (for example `FixtureBuilder-Fusion-2026.11.23.1-2`). The finish box gives the exact path. The zip to send is inside it, named for your Fusion build: for Fusion 2706.1.17 that is `Fusion-2706.1.17-17.zip`.
 6. Send that zip to **Dutchy**: in Discord, send Dutchy a direct message with the zip attached (or post it in your volunteer thread). Say you used the Fusion Fixture Builder and give your Fusion build. Dutchy reads the builder version, your Fusion build and every recipe's result from the zip, and replies with a receipt.
 
 This route needs nothing but Fusion and the unzipped folder. Downloads come from **fixtures.dutchmancad.xyz/builders/**.
@@ -40,3 +46,5 @@ The builder exports new, unsaved designs locally instead of saving them to a Fus
 Send the zip to Dutchy as step 6 above says; files stay private unless you tell us you want them public (CC0). Read the receipt and any rejected-file reasons. The portal's own **bulk upload** address is only for CAM design files and does not take a builder zip. The receipt lists your recipes. Every built recipe the portal's Fusion list asks for (F, the common P, X, E, S and A, D and M) becomes an upload row. A built recipe the list has no step for (one the booklet marks for another app only) is kept with your batch's files; the receipt says so in plain words and nothing is lost.
 
 If Discord is not an option, upload the zip to **Google Drive or Dropbox** and send the sharing link to Dutchy in a DM, with the same build and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.
+
+**Unattended runs.** For the queue job (`fixture_job.py`), or when `FIXTURE_UNATTENDED=1` is set, no message box opens and Finder or Explorer is not touched; the same message goes to Fusion's text log and `run.log`.

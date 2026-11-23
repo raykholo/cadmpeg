@@ -22,7 +22,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.11.23.1"
+Private Const BuilderVersion As String = "2026.11.23.2"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -341,8 +341,31 @@ Sub RunRecipes(major As Integer, output As String)
         End Using
     End Using
     File.AppendAllText(logPath, "Fixture Builder output folder: " & root & vbCrLf)
-    MsgBox("Fixture Builder output folder:" & vbCrLf & root & vbCrLf & "Send the zip inside it.", MsgBoxStyle.Information, "Inventor fixtures")
+    Dim okCount As Integer = 0, failCount As Integer = 0, skipCount As Integer = 0
+    For Each finalRow As Object In finalRows
+        Select Case CStr(finalRow("status"))
+            Case "ok" : okCount += 1
+            Case "failed" : failCount += 1
+            Case "not_scripted" : skipCount += 1
+        End Select
+    Next
+    Dim finishText As String = FinishMessage(finalRows.Count, okCount, failCount, skipCount, zipPath)
+    File.AppendAllText(logPath, finishText.Replace(vbLf, vbCrLf) & vbCrLf)
+    ' Unattended (FIXTURE_UNATTENDED=1 or a shared-folder batch): no Explorer window and no message box, only the log line above.
+    Dim unattended As Boolean = sharedFolder OrElse (CStr(Environment.GetEnvironmentVariable("FIXTURE_UNATTENDED")).Trim() = "1")
+    If Not unattended Then
+        ' A person is at the screen: show the zip in Explorer, then the message.
+        Try
+            System.Diagnostics.Process.Start("explorer.exe", "/select,""" & zipPath & """")
+        Catch revealEx As Exception
+        End Try
+        MsgBox(finishText, MsgBoxStyle.Information, "Inventor fixtures")
+    End If
 End Sub
+
+Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
+    Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+End Function
 
 Function RecipeFilter() As List(Of String)
     ' FIXTURE_RECIPES: recipe ids separated by spaces, commas or lines ('#' starts a comment), or the path of a text file
