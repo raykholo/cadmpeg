@@ -16778,8 +16778,9 @@ esac
         let c = st.conn().unwrap();
         let p = progress(&c, &content, &v).unwrap();
         let app = App::from_key("onshape").unwrap();
-        // The P files its builder makes come first (booklet order), then its nine O recipes.
-        assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:P01a");
+        // The flow lists the P files its builder makes and its nine O recipes; the first step offered
+        // is still O01a, because the starting set (`baseline_for`) is Onshape's own recipes.
+        assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:O01a");
         assert_eq!(p.app_wanted(app).len(), 14 + 9);
         let step = Step::parse("onshape:O09a").unwrap();
         let (goal, items) = step_items(&p, &step, "fixtures");
@@ -19534,9 +19535,11 @@ esac
                 }
             }
             if kind == Kind::Onshape {
-                // Its nine independent document recipes have no twins or bases.
-                assert_eq!((twins, derived), (0, 0), "{}", app.key());
-                assert_eq!(p.app_steps(app).len(), 9);
+                // Its nine O recipes are independent documents with no twins or bases; the P twins its
+                // builder makes (P01b, P02b, P03b, P04b and c, P05b to d) get the same copy guidance as
+                // everywhere, and three P recipes derive from an earlier file.
+                assert_eq!((twins, derived), (8, 3), "{}", app.key());
+                assert_eq!(p.app_steps(app).len(), 14 + 9);
             } else {
                 assert!(twins > 0, "{}", app.key());
                 assert!(derived > 0, "{}", app.key());

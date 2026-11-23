@@ -1146,10 +1146,11 @@ mod tests {
         assert!(App::from_key("onshape-2026").is_none());
         let ids: Vec<String> = steps_for(&b, &[app]).iter().map(Step::file_id).collect();
         // The P files its builder makes (not every twin of P04 and P05), then its own O recipes.
-        let mut want: Vec<String> = "P01a P01b P02a P02b P03a P03b P04a P04b P04c P05a P05b P05c P05d P16a"
-            .split(' ')
-            .map(String::from)
-            .collect();
+        let mut want: Vec<String> =
+            "P01a P01b P02a P02b P03a P03b P04a P04b P04c P05a P05b P05c P05d P16a"
+                .split(' ')
+                .map(String::from)
+                .collect();
         want.extend((1..=9).map(|n| format!("O0{n}a")));
         assert_eq!(ids, want);
         let step = Step::parse("onshape:O09a").unwrap();
@@ -1167,7 +1168,12 @@ mod tests {
         ] {
             assert!(!is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
-        for key in ["onshape:P01a", "onshape:P04c", "onshape:P05d", "onshape:P16a"] {
+        for key in [
+            "onshape:P01a",
+            "onshape:P04c",
+            "onshape:P05d",
+            "onshape:P16a",
+        ] {
             assert!(is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
         for kind in Kind::ALL.into_iter().filter(|k| *k != Kind::Onshape) {
