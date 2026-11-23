@@ -25,6 +25,9 @@ jobs:
             fetch -q --depth 50 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
           git checkout -q --detach "${{ github.sha }}"
           git log --oneline -1
+      # Branch protection on main requires 'ci / test' and 'ci / builders': fail if a rename would make merges hang.
+      - name: required checks
+        run: python3 .forgejo/scripts/required-checks.py
       # Cheap scope check: a PR touching none of this job's paths reports success without building.
       - name: scope
         id: scope
