@@ -47,6 +47,12 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(original['why_not'],d['why_not'])
             if not d['scripted']:self.assertTrue(d['why_not']);self.assertFalse(d['plan'])
 
+    def test_portal_recipe_list_matches_the_builder(self):
+        import os,subprocess,sys
+        script=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','gen','solidedge_recipes.py')
+        done=subprocess.run([sys.executable,script,'--check'],capture_output=True,text=True)
+        self.assertEqual(done.returncode,0,done.stdout+done.stderr)
+
     def test_complete_batch_native_types_units_and_archive(self):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])

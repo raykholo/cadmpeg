@@ -9,7 +9,7 @@ use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 mod builder;
-pub use builder::{refile_pairs, RefileArgs};
+pub use builder::{refile_pairs, rerecord_batch, RefileArgs};
 mod bulk;
 mod remeasure;
 pub use remeasure::remeasure;
@@ -17169,6 +17169,235 @@ esac
         }
     }
 
+    /// A Fusion zip of the given recipe ids, every one marked ok in results.json; `files` are the
+    /// zip's other entries (inside one folder), so a recipe can be built but its file left out.
+    fn fusion_zip_of(ids: &[&str], files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+        let rows: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|id| {
+                serde_json::json!({
+                    "id": id, "status": "ok", "error": "", "app": "Fusion",
+                    "version": "2706.1.17", "build": "17", "seconds": 1.5,
+                    "builder": "2026.11.22.7",
+                })
+            })
+            .collect();
+        let mut entries: Vec<(String, Vec<u8>)> = vec![(
+            "Fusion-2706.1.17-17/results.json".into(),
+            serde_json::Value::Array(rows).to_string().into_bytes(),
+        )];
+        for (n, b) in files {
+            entries.push((format!("Fusion-2706.1.17-17/{n}"), b.clone()));
+        }
+        let refs: Vec<(&str, &[u8])> = entries
+            .iter()
+            .map(|(n, b)| (n.as_str(), b.as_slice()))
+            .collect();
+        zip_of(&refs)
+    }
+
+    #[tokio::test]
+    async fn builder_receipt_says_why_a_built_recipe_has_no_upload_row() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "why-not-stored", None, "fusion");
+        let big = vec![0u8; MAX_CAD_BYTES + 1];
+        let zip = fusion_zip_of(
+            &["P01a", "P03a", "M02a", "X01a", "S10a"],
+            &[
+                // P01a: built, but its file was left out of the zip (P01a.step alone is no design).
+                ("P01a.step", b"ISO-10303-21; a".to_vec()),
+                // P03a: too large.
+                ("P03a.f3d", big),
+                // M02a: the design is there, the tool library that must go with it is not.
+                ("M02a.f3d", b"fusion m02a".to_vec()),
+                // X01a: stored normally.
+                ("X01a.f3d", b"fusion x01a".to_vec()),
+                // S10a: no step in the Fusion list.
+                ("S10a.f3d", b"fusion s10a".to_vec()),
+            ],
+        );
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        let why = |id: &str| -> String {
+            j["not_stored"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|n| n["recipe"] == id)
+                .unwrap_or_else(|| panic!("{id} not in {}", j["not_stored"]))["why"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+        let left_out = why("P01a");
+        assert!(
+            left_out.contains("its file wasn't in the zip (left out before upload)"),
+            "{left_out}"
+        );
+        assert!(left_out.contains("the build still counts"), "{left_out}");
+        assert!(
+            left_out.contains("Send the file again any time"),
+            "{left_out}"
+        );
+        let large = why("P03a");
+        assert!(large.contains("larger than 50 MB"), "{large}");
+        assert!(large.contains("the build still counts"), "{large}");
+        let companion = why("M02a");
+        assert!(
+            companion.contains("goes with it (.tools) wasn't in the zip"),
+            "{companion}"
+        );
+        assert!(companion.contains("the build still counts"), "{companion}");
+        let no_step = why("S10a");
+        assert!(
+            no_step.contains("list on the portal has no step for S10a"),
+            "{no_step}"
+        );
+        assert!(no_step.contains("The build still counts"), "{no_step}");
+        assert!(j["not_stored"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|n| n["recipe"] != "X01a"));
+        // The same words when the receipt is read back by a re-post of the same zip.
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let again = pair_json(r).await;
+        assert_eq!(again["not_stored"], j["not_stored"]);
+    }
+
+    #[tokio::test]
+    async fn rerecord_batch_stores_the_uploads_a_batch_built_without_a_step() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "rerecord-helper", None, "fusion");
+        // X01a is built but its file was left out of the zip, so it has no upload.
+        let zip = fusion_zip_of(
+            &["P01a", "X01a"],
+            &[
+                ("P01a.f3d", b"fusion p01a".to_vec()),
+                ("P01a.step", b"ISO-10303-21; p".to_vec()),
+            ],
+        );
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let batch = pair_json(r).await["batch_id"].as_i64().unwrap();
+        let lines = builder::rerecord_batch(&st, batch).await.unwrap();
+        assert_eq!(lines, ["x01a: no file for it in the batch's folder"]);
+        // The file turns up in the batch's folder; recording it links the results row.
+        let dir: String = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT dir FROM builder_batches WHERE id=?1",
+                [batch],
+                |r| r.get(0),
+            )
+            .unwrap();
+        std::fs::write(st.data_dir.join(&dir).join("X01a.f3d"), b"fusion x01a").unwrap();
+        std::fs::write(st.data_dir.join(&dir).join("X01a.step"), b"ISO-10303-21; x").unwrap();
+        let lines = builder::rerecord_batch(&st, batch).await.unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].starts_with("fusion:X01a: "), "{lines:?}");
+        let linked: Option<i64> = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT upload_id FROM builder_results WHERE batch_id=?1 AND recipe='X01a'",
+                [batch],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(linked.is_some());
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
+        let again = builder::rerecord_batch(&st, batch).await.unwrap();
+        assert_eq!(
+            again,
+            [format!("batch {batch}: every built recipe has its upload")]
+        );
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
+    }
+
+    #[tokio::test]
+    async fn portal_builder_upload_queues_a_discord_receipt_for_a_linked_volunteer() {
+        let st = pair_state();
+        let linked = bot_volunteer(&st, "linked-sender", None, "solidworks-2026");
+        let unlinked = bot_volunteer(&st, "unlinked-sender", None, "solidworks-2026");
+        st.conn()
+            .unwrap()
+            .execute(
+                "UPDATE volunteers SET discord_user_id='123456789012345678' WHERE id=?1",
+                [linked.id],
+            )
+            .unwrap();
+        let results = portal_results();
+        let zip = zip_of(&[
+            ("results.json", results.as_bytes()),
+            ("FixtureBuilder.log", BUILDER_LOG.as_bytes()),
+            ("P01a.SLDPRT", b"sw part a"),
+            ("P01a.step", b"ISO-10303-21; a"),
+        ]);
+        // No Discord link: the portal says how to get a receipt and queues nothing.
+        let r = portal_builder_post(&st, &unlinked.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["discord_receipt"], "no_discord");
+        assert_eq!(
+            j["discord_receipt_note"],
+            "Link Discord to get a receipt there."
+        );
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_receipts"), 0);
+        // Linked: queued, and the bot reads it in the shape of a builder-output reply.
+        let r = portal_builder_post(&st, &linked.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["discord_receipt"], "queued");
+        let r = bot_call(&st, "/api/bot/builder-receipts", Some("bot-secret"), None).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let q = pair_json(r).await;
+        let rows = q["receipts"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["discord_user_id"], "123456789012345678");
+        assert_eq!(rows[0]["batch"], j["batch_id"]);
+        assert_eq!(rows[0]["already"], false);
+        assert_eq!(rows[0]["program"], "SolidWorks 2026");
+        assert_eq!(rows[0]["built"], 1);
+        assert_eq!(rows[0]["failed"], 1);
+        assert_eq!(rows[0]["not_scripted"], 1);
+        assert_eq!(rows[0]["consent"], "private");
+        assert!(rows[0]["previous"].is_null());
+        let next = q["next"].as_i64().unwrap();
+        // Sending the same zip again queues a second receipt that says it was already recorded.
+        let r = portal_builder_post(&st, &linked.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_json(r).await["discord_receipt"], "queued");
+        let r = bot_call(
+            &st,
+            &format!("/api/bot/builder-receipts?after={next}"),
+            Some("bot-secret"),
+            None,
+        )
+        .await;
+        let q2 = pair_json(r).await;
+        assert_eq!(q2["receipts"].as_array().unwrap().len(), 1);
+        assert_eq!(q2["receipts"][0]["already"], true);
+        assert_eq!(q2["receipts"][0]["batch"], j["batch_id"]);
+        assert!(q2["next"].as_i64().unwrap() > next);
+        // The cursor is checked and the route is the bot's only.
+        for path in [
+            "/api/bot/builder-receipts?after=-1",
+            "/api/bot/builder-receipts?limit=0",
+            "/api/bot/builder-receipts?limit=101",
+        ] {
+            let r = bot_call(&st, path, Some("bot-secret"), None).await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST, "{path}");
+        }
+        for token in [None, Some("wrong")] {
+            let r = bot_call(&st, "/api/bot/builder-receipts", token, None).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        }
+    }
+
     #[tokio::test]
     async fn portal_builder_upload_cc0_is_explicit_and_bot_intake_takes_extra_keys() {
         let st = pair_state();
@@ -17232,9 +17461,52 @@ esac
         let j = pair_json(r).await;
         assert_eq!(j["flow"], "solidedge-2026");
         assert_eq!(j["builder"], "2026.11.22.4");
+        // The year and the application's number, not the number and a build that repeats it.
+        assert_eq!(j["app_version"], "2026 (226.00.01.04)");
         assert_eq!(j["counts"]["built"], 1);
         assert_eq!(j["counts"]["failed"], 1);
         assert_eq!(j["uploads"][0]["recipe"], "P01a");
+    }
+
+    /// Everything the Solid Edge builder makes has a step in the Solid Edge flow (batch 20 built D04a,
+    /// D06a, S08a, S08b, S11a, S14a, S15a and S15b, and they had none), and the list the portal uses
+    /// has every recipe of the builder's spec.
+    #[test]
+    fn solid_edge_flow_has_a_step_for_every_recipe_its_builder_makes() {
+        let st = pair_state();
+        let app = App::from_key("solidedge-2026").unwrap();
+        let ids: Vec<String> = steps::steps_for(&st.content().booklet, &[app])
+            .iter()
+            .map(|s| s.file_id())
+            .collect();
+        for id in [
+            "D04a", "D06a", "S08a", "S08b", "S11a", "S14a", "S15a", "S15b", "P01a", "A01a",
+        ] {
+            assert!(ids.iter().any(|i| i == id), "{id} has no Solid Edge step");
+        }
+        // The files Solid Edge makes: parts .par, sheet metal .psm, assemblies .asm.
+        let ext = |id: &str| {
+            steps::steps_for(&st.content().booklet, &[app])
+                .into_iter()
+                .find(|s| s.file_id() == id)
+                .map(|s| s.extensions()[0])
+        };
+        assert_eq!(ext("S08a"), Some("psm"));
+        assert_eq!(ext("D04a"), Some("par"));
+        // Drawings are not part of this flow.
+        assert!(!ids.iter().any(|i| i == "D01a"));
+        let spec: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string("../builders/spec/recipes/solidedge.json").unwrap(),
+        )
+        .unwrap();
+        let listed = include_str!("solidedge-recipes.txt");
+        for r in spec["recipes"].as_array().unwrap() {
+            let id = r["id"].as_str().unwrap();
+            assert!(
+                listed.split_whitespace().any(|l| l == id),
+                "{id} is in the builder's spec but not in portal/src/solidedge-recipes.txt; run python3 builders/gen/solidedge_recipes.py"
+            );
+        }
     }
 
     #[tokio::test]
