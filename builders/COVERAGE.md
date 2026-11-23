@@ -11,7 +11,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Fusion | 347 | 282 | 65 |
 | Solid Edge | 183 | 175 | 8 |
 | Onshape | 106 | 16 | 90 |
-| Alibre Design | 97 | 44 | 53 |
+| Alibre Design | 97 | 46 | 51 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape | Alibre Design |
 |---|---|---|---|---|---|---|
@@ -32,20 +32,20 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P05d | scripted | scripted | scripted | scripted | scripted | scripted |
 | P05e | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet | scripted |
 | P05f | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet | scripted |
-| P06a | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature with a null multi-thickness collector fails with "Obj… |
-| P06b | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature with a null multi-thickness collector fails with "Obj… |
+| P06a | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
+| P06b | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
 | P07a | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
 | P07b | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
 | P08a | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
 | P08b | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P09a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API) |
-| P09b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API) |
+| P09a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
+| P09b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
 | P10a | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet | scripted |
 | P10b | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet | scripted |
 | P11a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 30} needs a construction plane feature | scripted |
 | P11b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 40} needs a construction plane feature | scripted |
-| P12a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADParameter.Equation works (a user parameter, a sketch dimension and an extrude dept… |
-| P12b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADParameter.Equation works (a user parameter, a sketch dimension and an extrude dept… |
+| P12a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |
+| P12b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |
 | P13a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 15} needs a construction plane feature | scripted |
 | P13b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature | scripted |
 | P14a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |

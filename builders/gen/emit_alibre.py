@@ -12,8 +12,8 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.2'
-LAST_PUBLISHED = '2026.11.22.1'
+BUILDER_VERSION = '2026.11.23.3'
+LAST_PUBLISHED = '2026.11.23.2'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.ps1')
 MARKER = "\n$DESIGNS = '__DESIGNS__' | ConvertFrom-Json\n"
@@ -28,23 +28,21 @@ def check_version_date(version=None, today=None, last_published=None):
 
 
 # Why a design is not scripted. Every text names the API fact that stops it, so a reader can check it.
+R_PUBLIC_ONLY = (' AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1, loaded in-process) adds no such call: its Part class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls only. The engine has the operation internally (com.alibre.design.ops), but neither public API reaches it, and the builder uses public calls only')
 R_PATTERN = ('Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no '
              'call to create one: it lists extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, scale and offset-face '
-             'features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree')
-R_MIRROR = 'IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API)'
-R_PARAM = ('Probed on Alibre Design 28.1.1: IADParameter.Equation works (a user parameter, a sketch dimension and an extrude depth can all carry an equation such as plate_w/2), '
-           'but the geometry that follows an equation is 100 times the equation value with every unit label (an equation worth 20 mm gave a 2000 mm rectangle side and a 1000 mm extrude, '
-           'a regenerate does not change it); only a plain Value assignment is right, so a parameter-driven model cannot be built correctly')
+             'features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree.'
+             + R_PUBLIC_ONLY)
+R_MIRROR = 'IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API).' + R_PUBLIC_ONLY
 R_FACE_COLOR = ('IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPartFeature.FaceColor) can be coloured, '
                 'so a colour on one face of a feature cannot be set')
 R_SM = ('Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, '
         'edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal '
-        'part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal')
-R_ASM_PATTERN = ('IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular component pattern cannot be created')
+        'part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal.' + R_PUBLIC_ONLY)
+R_ASM_PATTERN = ('IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular component pattern cannot be created; AlibreScript 6.1\'s Assembly class has no pattern call either')
 R_ASM_STATE = ('Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, '
                'IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, so a model state with a component suppressed cannot be made')
-R_SHELL = ('Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature with a null multi-thickness collector fails with "Object no longer exists in server"; '
-           'with the face also listed in the multi-thickness collector it creates a feature with VALUE_NEGATIVE or a wrong volume (3487.5 mm3 against 2098.5), so no working call for an inward shell with one thickness is confirmed')
+R_SHELL = ('Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed face in the first collector, another face with the same thickness in the multi-thickness collector: 2728.5 mm3, exactly an outward 1.5 mm shell open at the top), but every inward form fails in the engine: VALUE_NEGATIVE for a positive thickness, LOP_OFF_BAD_OFFSET for a negative one, and an empty multi-thickness list is refused (Array sizes not matching), so the inward shell of the recipe cannot be built')
 
 SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fillet_variable', 'chamfer', 'sweep', 'loft'))
 SKETCH_ENTITIES = frozenset(('rect_center', 'rect_2pt', 'circle', 'line', 'arc'))
@@ -70,7 +68,9 @@ def reason(design):
             if kind == 'mirror':
                 return R_MIRROR
             if kind == 'parameter':
-                return R_PARAM
+                if p.get('units') != 'mm' or not isinstance(p.get('value'), (int, float)) or not p.get('name'):
+                    return 'a user parameter %s is not scripted for Alibre Design (only a length in mm)' % json.dumps(p)
+                continue
             if kind == 'model_state':
                 return R_ASM_STATE
             if kind == 'sketch3d':
@@ -115,11 +115,13 @@ def reason(design):
             for e in op['entities']:
                 if e.get('construction') or e['type'] not in SKETCH_ENTITIES:
                     return 'sketch entity %s is not scripted for Alibre Design yet' % e['type']
+            if 'width_expression' in op and (len(op['entities']) != 1 or op['entities'][0]['type'] not in ('rect_center', 'rect_2pt') or 'on_face' in op):
+                return 'a width expression is scripted only on a sketch of one rectangle'
             sketched = True
         if t == 'extrude':
             if op.get('profile') != 'last' or not sketched:
                 return 'extrude profile %s is not scripted' % json.dumps(op.get('profile'))
-            if op['extent'] != 'distance' or op['direction'] != '+' or op['op'] not in ('new', 'join') or 'distance_expression' in op:
+            if op['extent'] != 'distance' or op['direction'] != '+' or op['op'] not in ('new', 'join'):
                 return 'extrude %s %s %s is not scripted for Alibre Design yet' % (op['extent'], op['direction'], op['op'])
             sketched = False
         if t == 'revolve':

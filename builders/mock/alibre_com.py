@@ -38,6 +38,8 @@ SIGNATURES = {
     'Occurrences.Add': 2,
     'NewTargetProxy': 2,
     'AddConstraint': 7,
+    'NewParameter': 2,
+    'PlaceLinearDimension': 2,
 }
 
 _OPS = {
@@ -68,6 +70,8 @@ def plan(design):
             calls.append('AddSketch')
             for e in op['entities']:
                 calls += _OPS[e['type']]
+            if 'width_expression' in op:
+                calls.append('PlaceLinearDimension')
         elif t == 'extrude':
             calls.append('AddExtrudedBoss')
         elif t == 'revolve':
@@ -89,6 +93,8 @@ def plan(design):
             calls += ['AddLine'] * len(op['params']['entities'])
         elif t == 'app_specific' and op.get('op') == 'appearance':
             pass
+        elif t == 'app_specific' and op.get('op') == 'parameter':
+            calls.append('NewParameter')
         else:
             raise ValueError('no plan for ' + t)
     return calls + ['PhysicalProperties', 'GetExtents', 'SaveAs', 'ExportAP214', 'Close']

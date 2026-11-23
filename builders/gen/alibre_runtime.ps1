@@ -1,7 +1,8 @@
 # Alibre Design Fixture Builder runtime (PowerShell 5.1). Hosts Alibre's own API engine inside THIS process
 # (AlibreX.AutomationHook), so it never attaches to, or disturbs, an Alibre window you have open.
 # Everything below the DESIGNS line is fixed code; the designs are data.
-param([Parameter(Mandatory = $true)][string]$OutputFolder)
+# -OutputFolder: where the files go (must not exist or be empty). Without it, a new run folder under Documents\FixtureBuilder.
+param([string]$OutputFolder = '')
 $ErrorActionPreference = 'Stop'
 $Program = $null
 foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
@@ -12,6 +13,9 @@ foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
     if ($Program) { break }
 }
 if (-not $Program) { throw 'Alibre Design is not installed (no Program\AlibreX.dll under Program Files)' }
+if (-not $OutputFolder) {
+    $OutputFolder = Join-Path (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'FixtureBuilder') ('alibre-' + $BUILDER_VERSION + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+}
 if (Test-Path $OutputFolder) { if (Get-ChildItem $OutputFolder -Force | Select-Object -First 1) { throw 'Output folder is not empty: pick a new folder' } }
 else { New-Item -ItemType Directory -Path $OutputFolder | Out-Null }
 $Log = Join-Path $OutputFolder 'FixtureBuilder.log'
@@ -45,7 +49,10 @@ Say ('engine started in process ' + $PID + '; Alibre windows already open: ' + $
 $ver = (Get-Item (Join-Path $Program 'Alibre Design.exe')).VersionInfo.FileVersion
 $AX = [AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetName().Name -eq 'AlibreX' } | Select-Object -First 1
 
-function MM($v) { [double]$v / 1000.0 }
+# AlibreX lengths are centimetres (Alibre's own STEP export of an API-built part declares SI_UNIT(.CENTI.,.METRE.), and a 20 mm
+# parameter reads RawValue 2 through AlibreScript); volumes are cm3. Every length crosses the API through these two names.
+$MMPerUnit = 10.0
+function MM($v) { [double]$v / $MMPerUnit }
 $PlaneName = @{ XY = 'XY-Plane'; XZ = 'ZX-Plane'; YZ = 'YZ-Plane' }
 # world (x,y,z) mm -> sketch (u,v) mm on each base plane (measured: the ZX plane's sketch axes are world X and minus world Z)
 function UV($plane, $p) {
@@ -69,7 +76,7 @@ function FaceBySelector($body, $sel) {
         $dot = $dir[0]*$axis[0] + $dir[1]*$axis[1] + $dir[2]*$axis[2]
         if ($dot -lt 0.999) { continue }
         $r = $g.RootPoint
-        $off = ($p[0]/1000.0 - $r.X)*$axis[0] + ($p[1]/1000.0 - $r.Y)*$axis[1] + ($p[2]/1000.0 - $r.Z)*$axis[2]
+        $off = ($p[0]/ $MMPerUnit - $r.X)*$axis[0] + ($p[1]/ $MMPerUnit - $r.Y)*$axis[1] + ($p[2]/ $MMPerUnit - $r.Z)*$axis[2]
         if ([math]::Abs($off) -lt 1e-6) { $hits += $f }
     }
     if ($hits.Count -ne 1) { throw ('face selector matched ' + $hits.Count + ' faces') }
@@ -87,10 +94,10 @@ function EdgeBySelector($body, $sel) {
         $ok = $true
         for ($k = 0; $k -lt 3; $k++) { if ($k -ne $axis -and -not (Near $a[$k] $b[$k])) { $ok = $false } }
         if (-not $ok) { continue }
-        for ($k = 0; $k -lt 3; $k++) { if ($k -ne $axis -and -not (Near $a[$k] ($p[$k]/1000.0))) { $ok = $false } }
+        for ($k = 0; $k -lt 3; $k++) { if ($k -ne $axis -and -not (Near $a[$k] ($p[$k]/ $MMPerUnit))) { $ok = $false } }
         if (-not $ok) { continue }
         $lo = [math]::Min($a[$axis], $b[$axis]); $hi = [math]::Max($a[$axis], $b[$axis])
-        if ($p[$axis]/1000.0 -ge $lo - 1e-6 -and $p[$axis]/1000.0 -le $hi + 1e-6) { $hits += $e }
+        if ($p[$axis]/ $MMPerUnit -ge $lo - 1e-6 -and $p[$axis]/ $MMPerUnit -le $hi + 1e-6) { $hits += $e }
     }
     if ($hits.Count -ne 1) { throw ('edge selector matched ' + $hits.Count + ' edges') }
     return $hits[0]
@@ -121,6 +128,10 @@ function ExactBox($ses) {
     return @($mn[0], $mn[1], $mn[2], $mx[0], $mx[1], $mx[2])
 }
 
+function SetEquation($ses, $prm, $eq) {
+    $ses.Parameters.OpenParameterTransaction(); $prm.Equation = [string]$eq; $ses.Parameters.CloseParameterTransaction()
+    if ($prm.Equation -ne [string]$eq) { throw ('the equation ' + $eq + ' did not stick (reads ' + $prm.Equation + ')') }
+}
 function BuildDesign($d, $ses, $state) {
     $sketch = $null; $sketchPlane = $null; $n = 0; $named = @{}
     foreach ($op in $d.ops) {
@@ -174,12 +185,26 @@ function BuildDesign($d, $ses, $state) {
                     }
                 }
                 $sk.EndChange()
+                if (Has $op 'width_expression') {
+                    # dimension the rectangle side that carries the width (its length is the recipe's w) and drive it by the expression
+                    $e0 = $op.entities[0]
+                    $wmm = if ($e0.type -eq 'rect_center') { [double]$e0.w } else { $a = UV $frame $e0.p1; $b = UV $frame $e0.p2; [math]::Abs($a[0] - $b[0]) }
+                    $side = $null
+                    for ($fi = 0; $fi -lt $sk.Figures.Count; $fi++) {
+                        $fg = $sk.Figures.Item($fi)
+                        if ([math]::Abs($fg.Length - (MM $wmm)) -lt 1e-7) { $side = $fg; break }
+                    }
+                    if (-not $side) { throw ('the rectangle has no side of length ' + $wmm + ' mm') }
+                    $sk.BeginChange(); $dim = $sk.Dimensions.PlaceLinearDimension($side, $null); $sk.EndChange()
+                    SetEquation $ses $dim.Parameter $op.width_expression
+                }
                 $sketch = $sk; $sketchPlane = $frame
                 if (Has $op 'name') { $named[$op.name] = $sk }
             }
             'extrude' {
                 if ($op.extent -ne 'distance' -or $op.direction -ne '+' -or $op.op -notin @('new', 'join')) { throw 'this extrude form is not scripted' }
-                [void]$ses.Features.AddExtrudedBoss($sketch, (MM $op.distance), 0, $null, $null, 0.0, 0, $null, $null, $false, $null, $false, ('Extrude' + $n), ('Depth' + $n), ('Angle' + $n))
+                $xf = $ses.Features.AddExtrudedBoss($sketch, (MM $op.distance), 0, $null, $null, 0.0, 0, $null, $null, $false, $null, $false, ('Extrude' + $n), ('Depth' + $n), ('Angle' + $n))
+                if (Has $op 'distance_expression') { SetEquation $ses $xf.DepthParameter $op.distance_expression }
             }
             'revolve' {
                 $ax = $ses.DesignAxes.Item('Z-Axis')
@@ -217,8 +242,8 @@ function BuildDesign($d, $ses, $state) {
                 $e = EdgeBySelector $ses.Bodies.Item(0) $op.edge
                 $v = $e.StartVertex.Point; $p0 = @($v.X, $v.Y, $v.Z)
                 $rs = $op.r_start; $re = $op.r_end
-                $ds = Dist3 $p0 @(($rs.at[0]/1000.0), ($rs.at[1]/1000.0), ($rs.at[2]/1000.0))
-                $de = Dist3 $p0 @(($re.at[0]/1000.0), ($re.at[1]/1000.0), ($re.at[2]/1000.0))
+                $ds = Dist3 $p0 @(($rs.at[0]/ $MMPerUnit), ($rs.at[1]/ $MMPerUnit), ($rs.at[2]/ $MMPerUnit))
+                $de = Dist3 $p0 @(($re.at[0]/ $MMPerUnit), ($re.at[1]/ $MMPerUnit), ($re.at[2]/ $MMPerUnit))
                 if ($ds -le $de) { $r0 = $rs.r; $r1 = $re.r } else { $r0 = $re.r; $r1 = $rs.r }
                 $ra = [object[]]@((MM $r0)); $rb = [object[]]@((MM $r1))
                 [void]$ses.Features.AddVariableRadiusFilletFeature((NewCollector @($e)), [ref]$ra, [ref]$rb, $false, ('VarFillet' + $n))
@@ -261,6 +286,13 @@ function BuildDesign($d, $ses, $state) {
                         $s3.EndChange()
                         $named[$p.name] = $s3
                     }
+                    'parameter' {
+                        # a user length parameter: its Value is in its own display unit (mm here); an equation that names it
+                        # evaluates to the API's centimetres, so a sketch dimension or a depth driven by it comes out right
+                        $p = $op.params
+                        $up = $ses.Parameters.NewParameter($p.name, 0)
+                        $ses.Parameters.OpenParameterTransaction(); $up.Units = 200; $up.Value = [double]$p.value; $ses.Parameters.CloseParameterTransaction()
+                    }
                     'appearance' {
                         if ($op.params.target -ne 'part') { throw 'only the colour of the whole part is scripted' }
                         $rgb = $Rgb[[string]$op.params.color]
@@ -298,20 +330,20 @@ function SelFace($occ, $sel) {   # the planar face a recipe selector names, in t
     $body = $occ.DesignSession.Bodies.Item(0)
     $nm = @{ '+X' = @(1,0,0); '-X' = @(-1,0,0); '+Y' = @(0,1,0); '-Y' = @(0,-1,0); '+Z' = @(0,0,1); '-Z' = @(0,0,-1) }[$sel.face.normal]
     $c = $sel.face.contains
-    if ($nm[2] -ne 0) { return PlaneFaceAt $body $nm[2] ($c[2] / 1000.0) }
+    if ($nm[2] -ne 0) { return PlaneFaceAt $body $nm[2] ($c[2] / $MMPerUnit) }
     return CylinderFaceOf $body
 }
 function WorldM($occ) { return @($occ.WorldTransform.Array() | ForEach-Object { [double]$_ }) }
 function XfPt($m, $p) { return @(($p[0]*$m[0] + $p[1]*$m[4] + $p[2]*$m[8] + $m[12]), ($p[0]*$m[1] + $p[1]*$m[5] + $p[2]*$m[9] + $m[13]), ($p[0]*$m[2] + $p[1]*$m[6] + $p[2]*$m[10] + $m[14])) }
 function XfDir($m, $v) { return @(($v[0]*$m[0] + $v[1]*$m[4] + $v[2]*$m[8]), ($v[0]*$m[1] + $v[1]*$m[5] + $v[2]*$m[9]), ($v[0]*$m[2] + $v[1]*$m[6] + $v[2]*$m[10])) }
 function Dot3($a, $b) { $a[0]*$b[0] + $a[1]*$b[1] + $a[2]*$b[2] }
-function WorldPlane($occ, $face) {   # @(point, unit normal) in world metres
+function WorldPlane($occ, $face) {   # @(point, unit normal) in world API units (cm)
     $g = $face.Geometry; $nv = @($g.Normal.X, $g.Normal.Y, $g.Normal.Z)
     if ($face.IsSenseReversed) { $nv = @(-$nv[0], -$nv[1], -$nv[2]) }
     $m = WorldM $occ
     return @((XfPt $m @($g.RootPoint.X, $g.RootPoint.Y, $g.RootPoint.Z)), (XfDir $m $nv))
 }
-function WorldAxis($occ, $face) {    # @(point on the axis, unit direction, radius) of a cylindrical face in world metres
+function WorldAxis($occ, $face) {    # @(point on the axis, unit direction, radius) of a cylindrical face in world API units (cm)
     $g = $face.Geometry; $m = WorldM $occ
     return @((XfPt $m @($g.BasePoint.X, $g.BasePoint.Y, $g.BasePoint.Z)), (XfDir $m @($g.Axis.X, $g.Axis.Y, $g.Axis.Z)), $g.Radius)
 }
@@ -370,7 +402,7 @@ function BuildAssembly($d, $asm, $state) {
                 'insert' {
                     # Alibre mates faces, not edges (an edge target is refused). The end face of the pin mates to the hole's face, then the two
                     # cylinders are aligned; the plane mate has to come first (a cylinder align first leaves the pin where it was).
-                    $za = $c.a.edge.through[2] / 1000.0; $zb = $c.b.edge.through[2] / 1000.0
+                    $za = $c.a.edge.through[2] / $MMPerUnit; $zb = $c.b.edge.through[2] / $MMPerUnit
                     $ea = PartExtents $oa.DesignSession; $eb = PartExtents $ob.DesignSession
                     $na = if ([math]::Abs($za - $ea[2]) -lt 1e-6) { -1 } elseif ([math]::Abs($za - $ea[5]) -lt 1e-6) { 1 } else { throw 'the insert edge is not on an end face' }
                     $nb = if ([math]::Abs($zb - $eb[2]) -lt 1e-6) { -1 } elseif ([math]::Abs($zb - $eb[5]) -lt 1e-6) { 1 } else { throw 'the insert edge is not on an end face' }
@@ -393,7 +425,7 @@ function BuildAssembly($d, $asm, $state) {
                     $sd = Dot3 (Sub3 $xa[0] $pb[0]) $pb[1]
                     $want = if ($c.solution -eq 'outside') { $xa[2] } else { -$xa[2] }
                     Expect ([math]::Abs((Dot3 $xa[1] $pb[1])) -lt 1e-6) 'the pin axis is not parallel to the face'
-                    Expect ([math]::Abs($sd - $want) -lt 1e-5) ('the pin axis is ' + [math]::Round($sd * 1000, 3) + ' mm from the face, not ' + [math]::Round($want * 1000, 3))
+                    Expect ([math]::Abs($sd - $want) -lt 1e-5) ('the pin axis is ' + [math]::Round($sd * $MMPerUnit, 3) + ' mm from the face, not ' + [math]::Round($want * $MMPerUnit, 3))
                 }
                 default { throw ('constraint ' + $c.type + ' is not scripted') }
             }
@@ -409,11 +441,45 @@ function BuildAssembly($d, $asm, $state) {
     $boxes = @()
     foreach ($k in ($occ.Keys | Sort-Object)) {
         $lo = $null; $hi = $null; $occ[$k].GetExtents([ref]$lo, [ref]$hi)
-        $boxes += ($k + '=' + (@(($lo.X*1000), ($lo.Y*1000), ($lo.Z*1000), ($hi.X*1000), ($hi.Y*1000), ($hi.Z*1000)) | ForEach-Object { [math]::Round($_, 3) }) -join ',')
+        $boxes += ($k + '=' + (@(($lo.X* $MMPerUnit), ($lo.Y* $MMPerUnit), ($lo.Z* $MMPerUnit), ($hi.X* $MMPerUnit), ($hi.Y* $MMPerUnit), ($hi.Z* $MMPerUnit)) | ForEach-Object { [math]::Round($_, 3) }) -join ',')
     }
     $state.placements = $boxes
 }
 
+# Independent size check on the exported STEP: its declared length unit and the box of its vertices, in mm, read from the file
+# itself, so a unit error in this script cannot cancel out the way it would between the API's own volume and extents.
+$StepPrefixMM = @{ '$' = 1000.0; 'DECI' = 100.0; 'CENTI' = 10.0; 'MILLI' = 1.0; 'MICRO' = 0.001 }
+function StepVertexBoxMM($path) {
+    $t = [IO.File]::ReadAllText($path)
+    $m = [regex]::Match($t, 'SI_UNIT\(\s*(\$|\.(\w+)\.)\s*,\s*\.METRE\.\s*\)')
+    if (-not $m.Success) { throw 'the exported STEP declares no metre-based length unit' }
+    $pre = if ($m.Groups[2].Success) { $m.Groups[2].Value } else { '$' }
+    if (-not $StepPrefixMM.ContainsKey($pre)) { throw ('the exported STEP length unit prefix ' + $pre + ' is not known') }
+    $f = $StepPrefixMM[$pre]
+    $pts = @{}
+    foreach ($c in [regex]::Matches($t, '#(\d+)\s*=\s*CARTESIAN_POINT\(\s*''[^'']*''\s*,\s*\(([^)]*)\)\s*\)')) { $pts[$c.Groups[1].Value] = $c.Groups[2].Value }
+    $mn = @(1e300, 1e300, 1e300); $mx = @(-1e300, -1e300, -1e300); $n = 0
+    foreach ($v in [regex]::Matches($t, 'VERTEX_POINT\(\s*''[^'']*''\s*,\s*#(\d+)\s*\)')) {
+        $xyz = @($pts[$v.Groups[1].Value] -split ',' | ForEach-Object { [double]::Parse($_.Trim(), [Globalization.CultureInfo]::InvariantCulture) * $f })
+        for ($k = 0; $k -lt 3; $k++) { if ($xyz[$k] -lt $mn[$k]) { $mn[$k] = $xyz[$k] }; if ($xyz[$k] -gt $mx[$k]) { $mx[$k] = $xyz[$k] } }
+        $n++
+    }
+    if ($n -eq 0) { throw 'the exported STEP has no vertices' }
+    return @($mn[0], $mn[1], $mn[2], $mx[0], $mx[1], $mx[2])
+}
+# Every vertex of the STEP must lie in the measured box, and the widest vertex span must reach a fifth of the box's widest side
+# (a cylinder's only vertices are on its seam, so a full-box test would be wrong): a body at the wrong scale (a factor of 10 or
+# more) fails one of the two.
+function CheckStepSize($path, $box) {
+    $sb = StepVertexBoxMM $path
+    for ($k = 0; $k -lt 3; $k++) {
+        if ($sb[$k] -lt $box[$k] - 0.01 -or $sb[$k+3] -gt $box[$k+3] + 0.01) { throw ('the exported STEP reaches outside the measured box: ' + (($sb | ForEach-Object { [math]::Round($_, 3) }) -join ',') + ' mm') }
+    }
+    $dv = [math]::Max([math]::Max($sb[3] - $sb[0], $sb[4] - $sb[1]), $sb[5] - $sb[2])
+    $db = [math]::Max([math]::Max($box[3] - $box[0], $box[4] - $box[1]), $box[5] - $box[2])
+    if ($dv -lt 0.2 * $db) { throw ('the exported STEP vertices span ' + [math]::Round($dv, 3) + ' mm, the measured box ' + [math]::Round($db, 3) + ' mm: wrong scale') }
+    return $sb
+}
 function Within($got, $want, $rel) { [math]::Abs($got - $want) -le [math]::Max($rel * [math]::Abs($want), 1e-9) }
 $results = @()
 $built = @{}
@@ -433,10 +499,10 @@ foreach ($d in $DESIGNS) {
         if ($isAsm) { BuildAssembly $d $ses $state } else { BuildDesign $d $ses $state }
         if (-not $isAsm) {
             $pp = $ses.PhysicalProperties(2); [void]$pp.calculate()
-            $vol = $pp.Volume * 1e9
+            $vol = $pp.Volume * [math]::Pow($MMPerUnit, 3)
             $lo = $null; $hi = $null; $pp.GetExtents([ref]$lo, [ref]$hi)
-            $box = @(($lo.X*1000), ($lo.Y*1000), ($lo.Z*1000), ($hi.X*1000), ($hi.Y*1000), ($hi.Z*1000))
-            if ($state.exact_box) { $eb = ExactBox $ses; $box = @($eb | ForEach-Object { $_ * 1000 }) }
+            $box = @(($lo.X* $MMPerUnit), ($lo.Y* $MMPerUnit), ($lo.Z* $MMPerUnit), ($hi.X* $MMPerUnit), ($hi.Y* $MMPerUnit), ($hi.Z* $MMPerUnit))
+            if ($state.exact_box) { $eb = ExactBox $ses; $box = @($eb | ForEach-Object { $_ * $MMPerUnit }) }
             $row.volume_mm3 = [math]::Round($vol, 3); $row.bbox_mm = @($box | ForEach-Object { [math]::Round($_, 4) })
             $ex = $d.expect
             if ($ex -and $ex.volume -ne $null -and -not (Within $vol $ex.volume 1e-4)) { throw ('volume ' + [math]::Round($vol, 3) + ' does not match the expected ' + $ex.volume) }
@@ -462,12 +528,16 @@ foreach ($d in $DESIGNS) {
         $ses.ExportAP214((Join-Path $OutputFolder $d.id))   # Alibre appends .stp
         if (-not (Test-Path $stp)) { throw 'STEP export wrote no file' }
         Move-Item $stp (Join-Path $OutputFolder ($d.id + '.step'))
+        if (-not $isAsm) { $row.step_bbox_mm = @(CheckStepSize (Join-Path $OutputFolder ($d.id + '.step')) $box | ForEach-Object { [math]::Round($_, 4) }) }
         $row.files = @(Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id -or $_.Name -like ($d.id + '.*') } | ForEach-Object { $_.Name })
         $saved = @(Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id -and $_.Extension -like '.AD_*' })
         if ($saved.Count -eq 1) { $built[$d.id] = $saved[0].FullName }
     } catch {
         $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
         $row.status = 'failed'; $row.error = $e.Message
+        # a design that fails a check after saving leaves nothing behind (only the files this run wrote for this id)
+        Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id } | Remove-Item -ErrorAction SilentlyContinue
+        $built.Remove($d.id)
     } finally {
         if ($ses) { try { $ses.Close($false) } catch { } }
     }
@@ -478,3 +548,17 @@ foreach ($d in $DESIGNS) {
 $results | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $OutputFolder 'results.json') -Encoding UTF8
 $pidsAfter = @(Get-Process -Name 'Alibre Design' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 Say ('done: ' + (@($results | Where-Object { $_.status -eq 'ok' }).Count) + ' ok, ' + (@($results | Where-Object { $_.status -eq 'failed' }).Count) + ' failed, ' + (@($results | Where-Object { $_.status -eq 'not_scripted' }).Count) + ' not scripted; Alibre windows before/after: ' + $pidsBefore.Count + '/' + $pidsAfter.Count)
+# The run folder goes into one zip next to it, to send as it is.
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$run = (Resolve-Path $OutputFolder).Path.TrimEnd('\')
+$zip = $run + '.zip'
+if (-not (Test-Path $zip)) { [IO.Compression.ZipFile]::CreateFromDirectory($run, $zip, [IO.Compression.CompressionLevel]::Optimal, $true) }
+$okN = @($results | Where-Object { $_.status -eq 'ok' }).Count; $nsN = @($results | Where-Object { $_.status -eq 'not_scripted' }).Count
+Write-Output ('Output folder: ' + $run)
+Write-Output ([string]$results.Count + ' recipes: ' + $okN + ' built, ' + ($results.Count - $okN - $nsN) + ' failed, ' + $nsN + ' not scripted (details in FixtureBuilder.log).')
+Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'
+Write-Output $zip
+# A person at a console gets the zip selected in Explorer; FIXTURE_UNATTENDED=1, a redirected or a scheduled run never opens a window.
+if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
+}

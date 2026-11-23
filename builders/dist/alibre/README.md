@@ -20,9 +20,9 @@ Alibre registers its COM helpers (the D-Cubed constraint solver among them) only
 
 ## What is scripted
 
-Forty-four designs, every one measured on a real install (Alibre Design Expert 28.1.1) against its answer key: volume to 1e-4 relative and bounding box to 0.01 mm where the key has them.
+Forty-six designs, every one measured on a real install (Alibre Design Expert 28.1.1) against its answer key: volume to 1e-4 relative and bounding box to 0.01 mm where the key has them. Each part's exported STEP is then read back by the script itself, independently of the API: its declared length unit (`SI_UNIT`) and the box of its vertices in mm must agree with the measured box, so a unit error in the script cannot cancel out between the API's own volume and extents (builder 2026.11.23.2 and earlier wrote every part at 1/100 scale for that reason).
 
-- Parts (27): P01a, P01b, P02a, P02b, P03a, P03b (counterbore), P04a to P04e (constant and variable fillets), P05a to P05f (chamfers, two distances and distance-angle), P10a, P10b (sweep along a line-arc-line path), P11a, P11b (loft), P13a, P13b, P14a, P14b (sweep along a 3D sketch), P15a (part colour), P16a. Lengths are metres in the API; the script converts from the recipes' millimetres.
+- Parts (29): P01a, P01b, P02a, P02b, P03a, P03b (counterbore), P04a to P04e (constant and variable fillets), P05a to P05f (chamfers, two distances and distance-angle), P10a, P10b (sweep along a line-arc-line path), P11a, P11b (loft), P12a, P12b (user parameter and equations), P13a, P13b, P14a, P14b (sweep along a 3D sketch), P15a (part colour), P16a. Lengths are centimetres in the API; the script converts from the recipes' millimetres.
 - Assemblies (17): A01a to A01e (place, ground, hide, suppress), A02a, A02b (mate), A03a, A03b (flush), A04a, A04b (angle), A05a, A05b (insert), A06a, A06b (tangent), A10a, A10b (component colour). The key of an assembly has no volume, so the script solves the constraints and then checks the resulting placement itself: the gap of a mate or flush, the angle, the common axis of an insert, the distance of the pin's axis from the face for a tangent, and the grounded, hidden, suppressed and colour flags are read back. A placement check that fails makes the design `failed`; nothing is saved.
 
 The calls used are in `builders/mock/alibre_com.py` (`SIGNATURES`), with their argument counts as read from the installed library; the tests count the arguments of every call in the script against that table.
@@ -30,7 +30,8 @@ The calls used are in `builders/mock/alibre_com.py` (`SIGNATURES`), with their a
 Facts measured on Alibre Design 28.1.1:
 
 - The sketch axes of the ZX plane are world X and minus world Z, so P02's rectangle at z 0 to 40 is sketched at v = minus z.
-- `PhysicalProperties(AD_VERY_HIGH).Volume` is in m3 and `GetExtents` returns the part's bounding box in metres. For a loft those extents are the control hull of the spline faces (0.37 mm too wide on P11a), so a loft's box is taken from its edges: the end points of every edge, plus the extents of circular edges.
+- AlibreX lengths are centimetres: Alibre's own STEP export of an API-built part declares `SI_UNIT(.CENTI.,.METRE.)`, the SAB header's unit is 10 mm, and a 20 mm user parameter reads `RawValue` 2 through AlibreScript. `PhysicalProperties(AD_VERY_HIGH).Volume` is in cm3 and `GetExtents` returns the part's bounding box in cm. For a loft those extents are the control hull of the spline faces (0.37 mm too wide on P11a), so a loft's box is taken from its edges: the end points of every edge, plus the extents of circular edges.
+- Equations: a user parameter (`Parameters.NewParameter`, units `AD_MILLIMETERS`, value in mm) can drive a sketch dimension (`Dimensions.PlaceLinearDimension` on the rectangle side) and an extrude depth (`DepthParameter.Equation`) inside `OpenParameterTransaction`/`CloseParameterTransaction`; the equation evaluates to centimetres, the API unit, so the geometry follows it exactly.
 - `ExportAP214` appends `.stp` to the name it is given; the script renames the file to `<id>.step`.
 - Part sessions must be reached by index (`Faces.Item(i)`); enumerating the collections with `foreach` returns objects without geometry.
 - Counterbore: `AddCounterBoredHole(sketch, depth, dia, counterbore depth, counterbore dia, ...)`. Its through-all form fails inside Alibre with a null reference for every argument form tried, so P03b is cut to a depth equal to the part's thickness, which removes the same material (the volume matches to 1e-4).
@@ -43,12 +44,13 @@ Facts measured on Alibre Design 28.1.1:
 
 ## What is not scripted, and why
 
+The builder uses public calls only: AlibreX and AlibreScript. AlibreScript 6.1 (the IronPython add-on shipped with Alibre Design 28.1.1) was loaded in the builder's own process and its API enumerated: its `Part` class has extrude, revolve, sweep, loft, fillet, chamfer, plane, point and axis calls and its `Assembly` class constraints, parts and configurations, so it adds no pattern, mirror, shell or sheet-metal call. Alibre's engine has those operations internally (`com.alibre.design.ops`: linear, circular and mirror patterns, flanges), but neither public API reaches them.
+
 Every other design appears in `results.json` as `not_scripted` with its reason, and the same reason is in `COVERAGE.md`.
 
-- P06a, P06b, shell: `AddShellFeature` was probed; a null multi-thickness collector fails, and listing the face gives a negative or wrong volume.
+- P06a, P06b, shell: `AddShellFeature` builds an outward shell (outward flag set, a thickness face in the multi-thickness collector: 2728.5 mm3, exactly an outward 1.5 mm shell open at the top), but every inward form fails in the engine (VALUE_NEGATIVE for a positive thickness, LOP_OFF_BAD_OFFSET for a negative one, an empty multi-thickness list is refused with "Array sizes not matching"). The recipes ask for an inward shell.
 - P07a, P07b, P08a, P08b: the API has no pattern call.
 - P09a, P09b: the API has no mirror-feature call.
-- P12a, P12b: equations work (a user parameter, a sketch dimension and an extrude depth can carry one), but the geometry that follows an equation is 100 times the equation value with every unit label, so the model comes out 100 times too big; only a plain value assignment is right.
 - P15b: a face colour cannot be set (`IADFace.Color` is read-only); only the part and a whole feature can be coloured.
 - S01a to S13d, all 36 sheet-metal recipes: Alibre can create a sheet-metal part (`CreateEmptyPartEx(name, true, ...)`, saved as `.AD_SMP`) but the API has no call that makes a base flange, edge flange, hem, corner relief or flat pattern, and an extrude in a sheet-metal part is a plain extrusion with no thickness or K-factor.
 - A07a, A07b: no component-pattern call.
