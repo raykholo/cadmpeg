@@ -14,7 +14,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 
 PLANE_NAMES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
                'edge-end-vertex', 'origin-on-curve']
-VARIABLE_NAMES = ['modify-definition-revolution', 'modify-definition-height', 'height-pitch-cumulative-height', 'revolution-pitch-revolutions']
+VARIABLE_NAMES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']  # round 12 removed the two ModifyDefinition candidates
 FAR_END = dict(helix_starts_at_6_oclock=True, vertex_by_coordinates_picks_far_end=True)
 
 
@@ -86,54 +86,22 @@ class SweepPath(Round10Base):
         self.assertEqual(row['probe_kept'], 'edge-start-vertex+path-segments')
 
 
-class VariablePitchByModifyDefinition(Round10Base):
-    def test_the_modify_definition_candidates_come_first_and_make_a_variable_helix(self):
+class VariablePitchWithoutModifyDefinition(Round10Base):
+    def test_only_the_two_insert_variable_pitch_helix_sequences_are_probed(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
-        self.assertEqual([(p['name'], p['ok']) for p in row['probes']],
-                         [(VARIABLE_NAMES[0], True), (VARIABLE_NAMES[1], True), (VARIABLE_NAMES[2], True), (VARIABLE_NAMES[3], False)])
+        self.assertEqual([(p['name'], p['ok']) for p in row['probes']], [(VARIABLE_NAMES[0], True), (VARIABLE_NAMES[1], False)])
         self.assertEqual(row['probe_kept'], VARIABLE_NAMES[0])
-        self.assertIn('VariablePitch=True PitchCount=2', ' '.join(self.log(entries, 'helix read-back')))
-
-    def test_the_constant_helix_is_edited_through_the_helix_feature_data(self):
-        row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
-        first_helix = self.index_of(app, 'InsertHelix')
-        end = self.index_of(app, 'InsertVariablePitchHelix')
-        calls = [c for c in app.calls[first_helix:end] if c[0] in ('InsertHelix', 'VariablePitch', 'SetRegionParameterAtIndex', 'ModifyDefinition')]
-        self.assertEqual(calls[0][0], 'InsertHelix')
-        self.assertEqual(calls[1], ('VariablePitch', True))
-        sets = [c[1:] for c in calls if c[0] == 'SetRegionParameterAtIndex']
-        self.assertEqual([s[:2] for s in sets[:3]], [(0, 0), (0, 1), (0, 3)])  # region 0: revolution, pitch, diameter
-        self.assertTrue(any(c[0] == 'ModifyDefinition' for c in calls))
-        height = [c[1:3] for c in app.calls if c[0] == 'SetRegionParameterAtIndex' and c[2] == 2]
-        self.assertEqual(height[0][1], 2)  # the -height candidate sets the Height parameter (2)
-        self.assertTrue(self.log(entries, 'helix region'))
-        self.assertIn('ModifyDefinition returned True', ' '.join(self.log(entries, 'helix')))
-
-    def test_a_missing_record_is_added_by_insert_record_then_add_last_record(self):
-        for refused, wanted in ((False, 'InsertRecord'), (True, 'AddLastRecord')):
-            with self.subTest(refused=refused):
-                from builders.mock import solidworks_com as sw
-                original = sw.HelixFeatureData.VariablePitch.fset
-
-                def one_record(data, value, original=original):
-                    original(data, value)
-                    if value:
-                        data.regions = data.regions[:1]
-                with patch.object(sw.HelixFeatureData, 'VariablePitch', sw.HelixFeatureData.VariablePitch.setter(one_record)):
-                    row, app, entries = self.build_one('W01h', helix_insert_record_refused=refused)
-                self.assertEqual(row['status'], 'ok', row.get('error'))
-                self.assertTrue([c for c in app.calls if c[0] == wanted])
-                self.assertIn('record 1 added by ' + wanted, ' '.join(self.log(entries, 'helix')))
+        self.assertEqual([c for c in app.calls if c[0] in ('ModifyDefinition', 'VariablePitch', 'SetRegionParameterAtIndex')], [])
 
 
 class VbaFront(Round10Base):
     def test_the_macro_mirrors_the_candidates_and_passes_the_lints(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        for name in ('edge-start-vertex', 'edge-end-vertex', 'path-by-name', 'path-segments', 'modify-definition-revolution',
-                     'modify-definition-height'):
+        for name in ('edge-start-vertex', 'edge-end-vertex', 'path-by-name', 'path-segments'):
             self.assertIn('"' + name, macro)
-        for call in ('SelectEdgeVertex(curveFeature', 'SelectSweepPath feature', 'ModifiedHelix(', 'SetRegionParameterAtIndex', 'InsertRecord', 'AddLastRecord',
-                     'ModifyDefinition(helixData, doc, Nothing)', 'profile-plane-through-curve-end'):
+        for name in ('modify-definition-revolution', 'modify-definition-height', 'ModifiedHelix'):
+            self.assertNotIn(name, macro)
+        for call in ('SelectEdgeVertex(curveFeature', 'SelectSweepPath feature', 'profile-plane-through-curve-end'):
             self.assertIn(call, macro)
         validate_vba_dispatch(macro)
         self.assertEqual(bare_references(macro), [])

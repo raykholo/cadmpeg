@@ -167,8 +167,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.9'
-LAST_PUBLISHED = '2026.11.22.9'
+BUILDER_VERSION = '2026.11.23.1'
+LAST_PUBLISHED = '2026.11.23.1'
 
 
 def next_version(last_published=None, today=None):
@@ -184,6 +184,7 @@ def check_version_date(version=None, today=None, last_published=None):
 PY_RUNTIME = r'''
 import json
 import math
+import os
 import pathlib
 import re
 import sys
@@ -227,16 +228,17 @@ CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-
 PLANE_CANDIDATES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
                     'edge-end-vertex', 'origin-on-curve']
 PLANE_BASES = ('edge-start-vertex', 'edge-end-vertex', 'curve-start-vertex', 'origin-on-curve', '3d-sketch-point')
-# Round 11: the variable-pitch helix as a constant helix edited through IHelixFeatureData (VariablePitch, region parameters, ModifyDefinition)
-# first, then the two InsertVariablePitchHelix sequences that made no feature on SolidWorks 2026 (kept as controls).
-VARIABLE_HELIX_CANDIDATES = ['modify-definition-revolution', 'modify-definition-height', 'height-pitch-cumulative-height',
-                             'revolution-pitch-revolutions']
+# Round 11/12: the two InsertVariablePitchHelix sequences (the first made no feature on SolidWorks 2026; the second is kept as a control).
+VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']
+# modify-definition-revolution / -height (a constant helix edited with IFeature.ModifyDefinition) were removed: ModifyDefinition crashed
+# SolidWorks 2026 for the variable fillet (field run r119), and no candidate may risk that call again.
 # Round 11 (P04d/e): every variable-fillet route of the rounds 3-8 ended at ISimpleFilletFeatureData2.AccessSelections ("the object invoked has
 # disconnected from its client") on SolidWorks 2026. The first candidate is that old route sequence (the control); the others avoid it:
 # FeatureFillet3 without the UniformRadius flag, the newer IFeatureManager.FeatureFillet, a constant fillet edited into a variable one
 # (IFeature.GetDefinition / ModifyDefinition, with and without AccessSelections), and feature data built without AccessSelections.
-VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'constant-then-modify',
-                              'constant-then-modify-access', 'featuredata-no-access']
+VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'featuredata-no-access']
+# Field run r119 (builder .9, SolidWorks 2026): constant-then-modify and constant-then-modify-access (a constant fillet edited into a variable one
+# with IFeature.ModifyDefinition) died with "the object invoked has disconnected from its clients" and then crashed SolidWorks. Removed.
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 
@@ -1815,10 +1817,7 @@ class Builder:
         doc.ClearSelection2(True)
         self.select_feature(check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built'), False, 0, 'helix sketch')
         before_name = self.feature_name()
-        if plan['regions'] and probe_candidate.startswith('modify-definition'):
-            # Outside a probe run the round 10 sequence stays the default; every candidate runs in a probe run.
-            feature = self.modified_helix(plan, probe_candidate, before_name)
-        elif plan['regions']:
+        if plan['regions']:
             regions = plan['regions']
             # Round 10: the first route (PitchAndRevolution, each region's Height argument its revolutions, sketch selected by Select2) made
             # no feature on SolidWorks 2026. Candidates: HeightAndPitch with each region's cumulative height (steady pitch change: the
@@ -1851,55 +1850,6 @@ class Builder:
         self.helix_readback(feature, plan, label)
         self.curves.add(p['name'])
         self.refs[p['name']] = feature
-        return feature
-
-    def modified_helix(self, plan, candidate, before_name):
-        """Round 11: a constant helix (InsertHelix, which works), then IHelixFeatureData.VariablePitch = True and the regions set by
-        SetRegionParameterAtIndex (Revolution, Pitch, Diameter; the -height candidate sets Height, the cumulative height, instead of Revolution),
-        with InsertRecord / AddLastRecord for a missing record, and IFeature.ModifyDefinition. The read-back decides."""
-        doc = self.doc
-        regions = plan['regions']
-        total_revolutions = regions[-1][0]
-        doc.InsertHelix(plan['reverse'], plan['clockwise'], False, False, swHelixDefinedBy_PitchAndRevolution, regions[0][1]*total_revolutions,
-                        regions[0][1], total_revolutions, 0.0, plan['start'])
-        feature = self.new_feature_after(before_name, 'InsertHelix', 'helix|spiral')
-        data = check(feature.GetDefinition(), 'the helix definition is unavailable (IFeature.GetDefinition returned nothing)')
-        data.VariablePitch = True
-        by_height = candidate.endswith('-height')
-        heights, total = [0.0], 0.0
-        for (r0, p0, _d0), (r1, p1, _d1) in zip(regions, regions[1:]):
-            total += (p0 + p1) / 2 * (r1 - r0)
-            heights.append(total)
-        notes = ['PitchCount after VariablePitch=True is %s' % data.PitchCount]
-        for index, (revolutions, pitch, diameter) in enumerate(regions):
-            if index >= int(data.PitchCount):
-                added = data.InsertRecord(index)
-                if not added:
-                    added = data.AddLastRecord((revolutions, pitch, heights[index], diameter))
-                    notes.append('record %d added by AddLastRecord: %s' % (index, bool(added)))
-                else:
-                    notes.append('record %d added by InsertRecord' % index)
-            if by_height:
-                setting = ((swVariablePitchHelixRegionParameter_Height, heights[index]),)
-            else:
-                setting = ((swVariablePitchHelixRegionParameter_Revolution, revolutions),)
-            for parameter, value in setting + ((swVariablePitchHelixRegionParameter_Pitch, pitch), (swVariablePitchHelixRegionParameter_Diameter, diameter)):
-                status = data.SetRegionParameterAtIndex(index, parameter, value)
-                if status:
-                    notes.append('SetRegionParameterAtIndex(%d, %d) returned %s' % (index, parameter, status))
-        returned = feature.ModifyDefinition(data, doc, None)
-        notes.append('ModifyDefinition returned %s' % bool(returned))
-        self.probe_note = '%s: %s' % (candidate, '; '.join(notes))
-        self.log('helix', candidate + ': ' + '; '.join(notes))
-        shown = check(feature.GetDefinition(), 'the helix definition is unavailable after ModifyDefinition')
-        for index in range(int(shown.PitchCount)):
-            try:
-                self.log('helix region', 'region %d: revolution %.9g, pitch %.9g mm, height %.9g mm, diameter %.9g mm' % (
-                    (index,) + tuple(float(shown.GetRegionParameterAtIndex(index, parameter)) * (1.0 if parameter == swVariablePitchHelixRegionParameter_Revolution else 1000.0)
-                                     for parameter in (swVariablePitchHelixRegionParameter_Revolution, swVariablePitchHelixRegionParameter_Pitch,
-                                                       swVariablePitchHelixRegionParameter_Height, swVariablePitchHelixRegionParameter_Diameter))))
-            except Exception as exc:
-                self.log('helix region', 'region %d is unreadable (%s)' % (index, safe_error(exc)))
         return feature
 
     def false_call(self, name, returned):
@@ -2353,35 +2303,7 @@ class Builder:
             feature = fm.CreateFeature(data)
             self.probe_note = 'featuredata-no-access: ' + call_inputs
             return feature
-        # constant-then-modify[-access]: a constant fillet (the call that works on this revision), edited into a variable radius one.
-        accessed_first = name.endswith('-access')
-        select(doc, edge, False, 1)
-        feature = check(fm.FeatureFillet3(195, values[0], 0, 0, 0, 0, 0, None, None, None, None, None, None, None),
-                        'the constant fillet that the edit starts from returned no feature' + selection_summary(doc))
-        data = check(feature.GetDefinition(), 'IFeature.GetDefinition of the constant fillet returned nothing: ' + call_inputs)
-        accessed = False
-        if accessed_first:
-            try:
-                accessed = bool(data.AccessSelections(doc, None))
-            except Exception as exc:
-                raise RuntimeError('ISimpleFilletFeatureData2.AccessSelections on the constant fillet failed with "%s" (%s)' % (' '.join(safe_error(exc).split()), call_inputs))
-            call_inputs += '; AccessSelections returned %s' % (accessed,)
-        check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) on the constant fillet returned False: ' + call_inputs)
-        data.IsMultipleRadius = True
-        data.DefaultRadius = values[0]
-        count = data.FilletItemsCount
-        call_inputs += '; FilletItemsCount=%s after Initialize(VariableRadius)' % (count,)
-        if count == 2:
-            self.assign_fillet_radii(data, edge, values)
-        else:
-            call_inputs += ' (vertex radii not set: two end-vertex items expected)'
-        modified = feature.ModifyDefinition(data, doc, None)
-        if accessed:
-            data.ReleaseSelectionAccess()
-        check(modified, 'IFeature.ModifyDefinition returned False: ' + call_inputs)
-        after = feature.GetDefinition()
-        self.probe_note = '%s: %s; Type after modify=%s' % (name, call_inputs, getattr(after, 'Type', '?') if after is not None else 'no definition')
-        return feature
+        raise RuntimeError('unknown variable fillet candidate ' + name)
 
     def assign_fillet_radii(self, data, edge, values):
         """SetRadius on the two end-vertex fillet items of data (read-back kept in call_inputs); the item to vertex mapping is checked."""
@@ -3644,6 +3566,71 @@ def load_built(parent, exclude, version, build, previous=None):
     return built
 
 
+MARKER = 'inprogress.txt'
+CRASHED = 'crashed.txt'
+
+
+class SkippedCrashed(Exception):
+    pass
+
+
+def process_died():
+    # True inside a finally block while something that is not an Exception (a simulated SolidWorks crash, Ctrl-C) leaves the run:
+    # a real crash runs no cleanup at all, so the marker and the log stay exactly as they were.
+    error = sys.exc_info()[1]
+    return error is not None and not isinstance(error, Exception)
+
+
+def crash_marker_write(folder, recipe, candidate, label, version, build):
+    # One line "recipe<TAB>candidate<TAB>step<TAB>version<TAB>build", written and closed (flushed to disk) before the risky work.
+    with (pathlib.Path(folder) / MARKER).open('w', encoding='utf-8') as stream:
+        stream.write('\t'.join((recipe, candidate or '-', label, version, build)) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def crash_marker_clear(folder):
+    try:
+        (pathlib.Path(folder) / MARKER).unlink()
+    except FileNotFoundError:
+        pass
+
+
+def scan_crashes(parent, exclude, version, build):
+    # {(recipe, candidate): folder name} of attempts that crashed SolidWorks: a leftover inprogress.txt in a sibling output folder
+    # (renamed to crashed.txt, so it is counted once) and the crashed.txt files of older runs. A unit recorded on another SolidWorks
+    # version or build is reported but not applied. Also returns the log lines.
+    crashed, notes = {}, []
+    for folder in sorted(p for p in pathlib.Path(parent).iterdir() if p.is_dir() and p.name.startswith(OUTPUT_PREFIX) and p.name != exclude):
+        fresh = folder / MARKER
+        known = folder / CRASHED
+        try:
+            if fresh.is_file():
+                text = fresh.read_text(encoding='utf-8-sig')
+                fresh.replace(known)
+                new = True
+            elif known.is_file():
+                text = known.read_text(encoding='utf-8-sig')
+                new = False
+            else:
+                continue
+        except OSError:
+            continue
+        for line in text.splitlines():
+            fields = line.rstrip('\r').split('\t')
+            if len(fields) < 2 or not fields[0]:
+                continue
+            recorded_version = fields[3] if len(fields) > 3 else ''
+            recorded_build = fields[4] if len(fields) > 4 else ''
+            same = (not recorded_version or recorded_version == version) and (not recorded_build or recorded_build == build)
+            text = '%s %s (in %s)' % (fields[0], fields[1], folder.name)
+            notes.append(('previous run crashed during ' if new else 'known crash (crashed.txt): ') + text
+                         + ('' if same else '; recorded on SolidWorks %s build %s, not this one, so not skipped' % (recorded_version, recorded_build)))
+            if same:
+                crashed.setdefault((fields[0], fields[1]), folder.name)
+    return crashed, notes
+
+
 def design_dependencies(design):
     # Parts that a scripted assembly or drawing opens from the current output folder.
     if not design.get('scripted', True):
@@ -3688,6 +3675,11 @@ def run_quiet(app, output, run_mode='left', previous=None):
     log_setup(folder, revision)
     results = []
     write_results(folder, results)
+    # Crash guard: an attempt that crashed SolidWorks in an earlier run left inprogress.txt; it is skipped from here on.
+    current_identity = 'setup'
+    crashed, crash_notes = scan_crashes(folder.parent, folder.name, version, build)
+    for note in crash_notes:
+        log_line(folder, 'crash guard', note)
     skip = {}
     if run_mode == 'left':
         built = load_built(folder.parent, folder.name, version, build, previous)
@@ -3755,6 +3747,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
                 # closed unsaved; the first candidate that passes the checks is saved, the rest only record their outcome.
                 names = probe_candidates(design)
                 probing = bool(names)
+                if not probing and (design['id'], '-') in crashed:
+                    raise SkippedCrashed('crashed SolidWorks in %s; skipped' % crashed[(design['id'], '-')])
                 if probing:
                     row['probes'], row['probe_kept'] = [], None
                 outcomes = row.get('probes')
@@ -3765,11 +3759,20 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         outcomes.append(probe_entry(candidate, False, reason))
                         log_line(folder, 'probe', 'probe %s candidate %d %s: %s' % (design['id'], number, candidate, reason))
                         continue
+                    if probing and (design['id'], candidate) in crashed:
+                        reason = 'crashed SolidWorks in %s (skipped)' % crashed[(design['id'], candidate)]
+                        outcomes.append(probe_entry(candidate, False, reason))
+                        full_errors.append('%s: %s' % (candidate, reason))
+                        log_line(folder, 'probe', 'probe %s candidate %d %s: %s' % (design['id'], number, candidate, reason))
+                        continue
                     probe_candidate = candidate
                     if probing and number > 1:
                         # The mitigation counters of a recipe are the kept candidate's (or the last one's when none passes).
                         mitigations.clear()
                     try:
+                        # Crash guard: marker on disk first, then the log line; both gone again when the attempt ends.
+                        crash_marker_write(folder, design['id'], candidate, 'attempt', version, build)
+                        log_line(folder, 'start', 'start %s candidate %s' % (design['id'], candidate or '-'))
                         doc = app.NewDocument(template, 0, 0.0, 0.0)
                         if doc is None:
                             raise TemplateError('Template could not be opened. Paths tried: ' + template)
@@ -3824,11 +3827,13 @@ def run_quiet(app, output, run_mode='left', previous=None):
                             if row['probe_kept'] is None:
                                 (folder / (design['id'] + extension)).unlink(missing_ok=True)
                     finally:
-                        probe_candidate = ''
-                        if probing:
-                            # The next candidate starts in a fresh document; nothing of this one is saved from here on.
-                            release_documents(app, folder, row, results, doc, old_feature_errors, [], builder)
-                            doc = builder = old_feature_errors = None
+                        if not process_died():
+                            crash_marker_clear(folder)
+                            probe_candidate = ''
+                            if probing:
+                                # The next candidate starts in a fresh document; nothing of this one is saved from here on.
+                                release_documents(app, folder, row, results, doc, old_feature_errors, [], builder)
+                                doc = builder = old_feature_errors = None
                 if probing and row['probe_kept'] is not None:
                     mitigations.clear()
                     mitigations.update(kept_mitigations)
@@ -3836,25 +3841,29 @@ def run_quiet(app, output, run_mode='left', previous=None):
                     raise RuntimeError('every candidate failed: ' + ' | '.join(full_errors))
             except NotScripted as exc:
                 row.update(status='not_scripted', error=safe_error(exc))
+            except SkippedCrashed as exc:
+                log_line(folder, 'crash guard', 'skipped %s: %s' % (design['id'], exc))
+                row.update(status='failed', error=str(exc))
             except Exception as exc:
                 log_error(folder, exc)
                 row.update(status='failed', error=diagnostic_error(exc))
             finally:
-                row['seconds'] = round(time.perf_counter() - start, 4)
-                results.append(row)
-                write_results(folder, results)
-                release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
-                if row['status'] != 'ok':
-                    for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
-                        try:
-                            (folder / (design['id'] + extension)).unlink(missing_ok=True)
-                        except Exception as exc:
-                            log_error(folder, exc)
-                            row.update(status='failed', error=diagnostic_error(exc), files=[])
-                            write_results(folder, results)
-                row['seconds'] = round(time.perf_counter() - start, 4)
-                write_results(folder, results)
-                log_mitigations(folder)
+                if not process_died():
+                    row['seconds'] = round(time.perf_counter() - start, 4)
+                    results.append(row)
+                    write_results(folder, results)
+                    release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
+                    if row['status'] != 'ok':
+                        for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
+                            try:
+                                (folder / (design['id'] + extension)).unlink(missing_ok=True)
+                            except Exception as exc:
+                                log_error(folder, exc)
+                                row.update(status='failed', error=diagnostic_error(exc), files=[])
+                                write_results(folder, results)
+                    row['seconds'] = round(time.perf_counter() - start, 4)
+                    write_results(folder, results)
+                    log_mitigations(folder)
         counts = {}
         for r in results:
             counts[r['status']] = counts.get(r['status'], 0) + 1
@@ -3938,6 +3947,9 @@ Private flangeEdges(7) As Object
 Private flangeSketches(7) As Object
 Private skipBuilt As Object
 Private runBuild As String
+' Crash guard: "recipe|candidate" -> folder name of the attempts that crashed SolidWorks in earlier runs, and this run's version.
+Private crashedUnits As Object
+Private runVersion As String
 Private pickView As Object
 Private drawingInterface As Object
 Private dimensionValue As Object
@@ -4026,6 +4038,8 @@ Public Sub main()
     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
     Set skipBuilt = CreateObject("Scripting.Dictionary")
     runBuild = build
+    runVersion = version
+    ScanCrashes target, root, folder, version, build
     If GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "left") = "full" Then
         AppendLog folder, "setup", "run mode", 0, 0, "run mode: full"
     Else
@@ -4108,8 +4122,13 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
         status = "not_scripted"
         GoTo Finished
     End If
-    If CandidateCount(index) = 0 Then
+    If CandidateCount(index) = 0 And crashedUnits.Exists(identity & "|-") Then
+        message = "crashed SolidWorks in " & CStr(crashedUnits(identity & "|-")) & "; skipped"
+        AppendLog folder, identity, "crash guard", 0, 0, "skipped " & identity & ": " & message
+        status = "failed"
+    ElseIf CandidateCount(index) = 0 Then
         AttemptDesign index, folder, True
+        ClearMarker folder
         status = "ok"
         files = attemptFiles
     Else
@@ -4118,6 +4137,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     GoTo Finished
 Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
+    ClearMarker folder
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
     status = "failed"
@@ -4288,6 +4308,78 @@ Private Sub FindBuilt(ByVal parent As String, ByVal ownName As String, ByVal ver
     On Error GoTo 0
 End Sub
 
+Private Sub BeginUnit(ByVal folder As String, ByVal identity As String, ByVal candidate As String)
+    ' Crash guard: the marker (recipe, candidate or "-", step label, SolidWorks version, build) is written and closed before the risky
+    ' work, then the log line; ClearMarker removes it when the attempt ends, trapped failure or not. A crash leaves it behind.
+    Dim channel As Integer, shown As String
+    shown = IIf(Len(candidate) > 0, candidate, "-")
+    channel = FreeFile
+    Open folder & "\inprogress.txt" For Output As #channel
+    Print #channel, identity & vbTab & shown & vbTab & "attempt" & vbTab & runVersion & vbTab & runBuild
+    Close #channel
+    AppendLog folder, identity, "start", 0, 0, "start " & identity & " candidate " & shown
+End Sub
+
+Private Sub ClearMarker(ByVal folder As String)
+    Dim fs As Object
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If fs.FileExists(folder & "\inprogress.txt") Then fs.DeleteFile folder & "\inprogress.txt", True
+    Err.Clear
+End Sub
+
+Private Sub ScanCrashes(ByVal parent As String, ByVal ownName As String, ByVal folder As String, ByVal version As String, ByVal build As String)
+    ' Crash guard: an inprogress.txt left in a sibling output folder means that attempt crashed SolidWorks. It is renamed to crashed.txt
+    ' (counted once) and, with the crashed.txt files of older runs, its recipe|candidate is skipped in this run, unless it was recorded on
+    ' another SolidWorks version or build.
+    Dim fs As Object, sub1 As Object, markerPath As String, knownPath As String, channel As Integer, textLine As String, fresh As Boolean
+    Dim fields As Variant, sameBuild As Boolean, unitText As String, found As Boolean, lead As String
+    Set crashedUnits = CreateObject("Scripting.Dictionary")
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    For Each sub1 In fs.GetFolder(parent).SubFolders
+        If InStr(1, sub1.Name, "FixtureBuilder-SolidWorks-", vbTextCompare) = 1 And sub1.Name <> ownName Then
+            markerPath = fs.BuildPath(sub1.Path, "inprogress.txt")
+            knownPath = fs.BuildPath(sub1.Path, "crashed.txt")
+            found = False
+            If fs.FileExists(markerPath) Then
+                If fs.FileExists(knownPath) Then fs.DeleteFile knownPath, True
+                fs.MoveFile markerPath, knownPath
+                fresh = True: found = True
+            ElseIf fs.FileExists(knownPath) Then
+                fresh = False: found = True
+            End If
+            If found Then
+                lead = IIf(fresh, "previous run crashed during ", "known crash (crashed.txt): ")
+                channel = FreeFile
+                Open knownPath For Input As #channel
+                Do While Not EOF(channel)
+                    Line Input #channel, textLine
+                    fields = Split(textLine, vbTab)
+                    If UBound(fields) >= 1 Then
+                        sameBuild = True
+                        If UBound(fields) >= 3 Then
+                            If Len(fields(3)) > 0 And fields(3) <> version Then sameBuild = False
+                        End If
+                        If UBound(fields) >= 4 Then
+                            If Len(fields(4)) > 0 And fields(4) <> build Then sameBuild = False
+                        End If
+                        unitText = fields(0) & " " & fields(1) & " (in " & sub1.Name & ")"
+                        If sameBuild Then
+                            If Not crashedUnits.Exists(fields(0) & "|" & fields(1)) Then crashedUnits.Add fields(0) & "|" & fields(1), sub1.Name
+                            AppendLog folder, "setup", "crash guard", 0, 0, lead & unitText
+                        Else
+                            AppendLog folder, "setup", "crash guard", 0, 0, lead & unitText & "; recorded on another SolidWorks version or build, not skipped"
+                        End If
+                    End If
+                Loop
+                Close #channel
+            End If
+        End If
+    Next sub1
+    Err.Clear
+End Sub
+
 Private Sub ResolveSkips(ByVal folder As String)
     ' A skipped part that a recipe which runs needs is rebuilt in this run (its row is an ordinary ok row).
     Dim i As Long, k As Long, changed As Boolean, parts As Variant, found As Long, rebuilt As String, dependency As String
@@ -4346,6 +4438,7 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
     Dim identity As String, fs As Object, template As String, model As Object, modelErrors As Long, modelWarnings As Long
     Dim native As String, stepFile As String
     identity = currentIdentity
+    BeginUnit folder, identity, probeCandidate
     matrixLogged = False
     drivenCount = 0
     Set widthDimension = Nothing
@@ -4475,6 +4568,12 @@ Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started
             failure = "skipped: the recipe had already used " & CStr(CLng(elapsed)) & " s (limit " & CStr(PROBE_SECONDS) & " s for probes after the first success)"
             entry = ProbeEntry(name, False, failure, "")
             AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": " & failure
+        ElseIf crashedUnits.Exists(currentIdentity & "|" & name) Then
+            failure = "crashed SolidWorks in " & CStr(crashedUnits(currentIdentity & "|" & name)) & " (skipped)"
+            entry = ProbeEntry(name, False, failure, "")
+            AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": " & failure
+            If Len(summary) > 0 Then summary = summary & " | "
+            summary = summary & name & ": " & failure
         Else
             probeCandidate = name
             If k > 1 Then
@@ -4485,6 +4584,7 @@ Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started
             End If
             failure = TryAttempt(index, folder, Not kept)
             ReleaseAttempt folder
+            ClearMarker folder
             probeCandidate = ""
             If Len(failure) = 0 Then
                 entry = ProbeEntry(name, True, "", probeNote)
@@ -6776,9 +6876,9 @@ End Function
 Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Variant, ByVal straight As Long) As Object
     ' Round 11 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin). Every route of the rounds 3-8 died at
     ' ISimpleFilletFeatureData2.AccessSelections on SolidWorks 2026; these avoid it, or call it on the feature's own data.
-    Dim filletData As Object, feature As Object, afterData As Object, edgeArray(0) As Object, edgeList As Variant
-    Dim options As Long, count As Long, accessed As Boolean, modified As Boolean, chosen As String, failure As String, failureNumber As Long
-    Dim startRadius As Double, endRadius As Double, typeText As String
+    Dim filletData As Object, feature As Object, edgeArray(0) As Object, edgeList As Variant
+    Dim options As Long, count As Long, chosen As String
+    Dim startRadius As Double, endRadius As Double
     chosen = probeCandidate
     startRadius = radii(LBound(radii)): endRadius = radii(LBound(radii) + 1)
     callInputs = "candidate=" & chosen & " radii(m) start,end=" & NumberList(Array(startRadius, endRadius))
@@ -6814,40 +6914,7 @@ Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Va
         Set VariableFilletCandidate = feature
         Exit Function
     End If
-    ' constant-then-modify[-access]: the constant fillet that works on this revision, edited into a variable radius one.
-    Pick edge, False, 1
-    Set feature = doc.FeatureManager.FeatureFillet3(195, startRadius, 0#, 0#, 0, 0, 0, Empty, Empty, Empty, Empty, Empty, Empty, Empty)
-    If feature Is Nothing Then Err.Raise 5, , "The constant fillet that the edit starts from returned no feature" & SelectionSummary()
-    Set filletData = feature.GetDefinition()
-    If filletData Is Nothing Then Err.Raise 5, , "IFeature.GetDefinition of the constant fillet returned nothing: " & callInputs
-    If Right$(chosen, 7) = "-access" Then
-        On Error Resume Next
-        accessed = filletData.AccessSelections(doc, Nothing)
-        failureNumber = Err.Number
-        failure = Err.Description
-        Err.Clear
-        On Error GoTo 0
-        If failureNumber <> 0 Then Err.Raise 5, , "ISimpleFilletFeatureData2.AccessSelections on the constant fillet failed with """ & Replace(Replace(failure, vbCr, " "), vbLf, " ") & """ (" & callInputs & ")"
-        callInputs = callInputs & "; AccessSelections returned " & CStr(accessed)
-    End If
-    If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) on the constant fillet returned False: " & callInputs
-    filletData.IsMultipleRadius = True
-    filletData.DefaultRadius = startRadius
-    count = filletData.FilletItemsCount
-    callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " after Initialize(VariableRadius)"
-    If count = 2 Then
-        AssignFilletRadii filletData, edge, startRadius, endRadius
-    Else
-        callInputs = callInputs & " (vertex radii not set: two end-vertex items expected)"
-    End If
-    modified = feature.ModifyDefinition(filletData, doc, Nothing)
-    If accessed Then filletData.ReleaseSelectionAccess
-    If Not modified Then Err.Raise 5, , "IFeature.ModifyDefinition returned False: " & callInputs
-    Set afterData = feature.GetDefinition()
-    typeText = "no definition"
-    If Not afterData Is Nothing Then typeText = CStr(afterData.Type)
-    probeNote = chosen & ": " & callInputs & "; Type after modify=" & typeText
-    Set VariableFilletCandidate = feature
+    Err.Raise 5, , "Unknown variable fillet candidate " & chosen
 End Function
 
 Private Sub AssignFilletRadii(ByVal filletData As Object, ByVal edge As Object, ByVal startRadius As Double, ByVal endRadius As Double)
@@ -7026,10 +7093,6 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     Dim beforeName As String, candidate As Object, made As Object, i As Long, chosen As String, defined As Long, byHeight As Boolean
     Dim total As Double, argument As Double
     chosen = probeCandidate
-    If Left$(chosen, 17) = "modify-definition" Then
-        Set BuildVariableHelix = ModifiedHelix(sketchFeature, reverse, clockwise, startAngle, regions, label, chosen)
-        Exit Function
-    End If
     If Not IsVariableCandidate(chosen) Then chosen = "height-pitch-cumulative-height"
     byHeight = (Left$(chosen, 12) = "height-pitch")
     If byHeight Then defined = swHelixDefinedBy_HeightAndPitch Else defined = swHelixDefinedBy_PitchAndRevolution
@@ -7050,72 +7113,9 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     Set BuildVariableHelix = made
 End Function
 
-Private Function ModifiedHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String, ByVal chosen As String) As Object
-    ' Round 11: a constant helix (InsertHelix), then IHelixFeatureData.VariablePitch = True and the regions set by SetRegionParameterAtIndex
-    ' (Revolution, Pitch, Diameter; the -height candidate sets Height, the cumulative height, instead of Revolution), InsertRecord /
-    ' AddLastRecord for a missing record, IFeature.ModifyDefinition. regions = Array(revolutions, pitch, diameter, ...) per region, metres.
-    Dim beforeName As String, made As Object, helixData As Object, shown As Object, i As Long, count As Long, regionCount As Long, byHeight As Boolean
-    Dim total As Double, notes As String, status As Long, added As Boolean, modified As Boolean, heights() As Double, lastRevolutions As Double
-    regionCount = (UBound(regions) + 1) \ 3
-    lastRevolutions = regions(3 * (regionCount - 1))
-    byHeight = (Right$(chosen, 7) = "-height")
-    ReDim heights(regionCount - 1)
-    For i = 1 To regionCount - 1
-        total = total + (regions(3 * (i - 1) + 1) + regions(3 * i + 1)) / 2# * (regions(3 * i) - regions(3 * (i - 1)))
-        heights(i) = total
-    Next i
-    doc.ClearSelection2 True
-    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
-    beforeName = NewestName()
-    doc.InsertHelix reverse, clockwise, False, False, swHelixDefinedBy_PitchAndRevolution, regions(1) * lastRevolutions, regions(1), lastRevolutions, 0#, startAngle
-    Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
-    Set helixData = made.GetDefinition()
-    Require helixData, "The helix definition is unavailable (IFeature.GetDefinition returned nothing)"
-    helixData.VariablePitch = True
-    notes = "PitchCount after VariablePitch=True is " & CStr(helixData.PitchCount)
-    For i = 0 To regionCount - 1
-        If i >= helixData.PitchCount Then
-            added = helixData.InsertRecord(i)
-            If added Then
-                notes = notes & "; record " & CStr(i) & " added by InsertRecord"
-            Else
-                added = helixData.AddLastRecord(Array(regions(3 * i), regions(3 * i + 1), heights(i), regions(3 * i + 2)))
-                notes = notes & "; record " & CStr(i) & " added by AddLastRecord: " & YesNo(added)
-            End If
-        End If
-        If byHeight Then
-            status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Height, heights(i))
-        Else
-            status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Revolution, regions(3 * i))
-        End If
-        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", region parameter) returned " & CStr(status)
-        status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Pitch, regions(3 * i + 1))
-        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", pitch) returned " & CStr(status)
-        status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Diameter, regions(3 * i + 2))
-        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", diameter) returned " & CStr(status)
-    Next i
-    modified = made.ModifyDefinition(helixData, doc, Nothing)
-    notes = notes & "; ModifyDefinition returned " & YesNo(modified)
-    probeNote = chosen & ": " & notes
-    AppendLog currentFolder, currentIdentity, "helix", 0, 0, chosen & ": " & notes
-    Set shown = made.GetDefinition()
-    Require shown, "The helix definition is unavailable after ModifyDefinition"
-    count = shown.PitchCount
-    On Error Resume Next
-    For i = 0 To count - 1
-        AppendLog currentFolder, currentIdentity, "helix region", 0, 0, "region " & CStr(i) & ": revolution " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Revolution))) & _
-            ", pitch " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Pitch) * 1000#)) & " mm, height " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Height) * 1000#)) & _
-            " mm, diameter " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Diameter) * 1000#)) & " mm"
-        Err.Clear
-    Next i
-    On Error GoTo 0
-    HelixReadBack made, Array(-1#, -1#, -1#), label, True, regionCount
-    Set ModifiedHelix = made
-End Function
-
 Private Function IsVariableCandidate(ByVal name As String) As Boolean
     ' The probe candidates of the variable-pitch helix (the plane candidates share a recipe with it, W01h).
-    IsVariableCandidate = (name = "modify-definition-revolution" Or name = "modify-definition-height" Or name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions")
+    IsVariableCandidate = (name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions")
 End Function
 
 Private Sub CurveStart(ByVal curveFeature As Object)

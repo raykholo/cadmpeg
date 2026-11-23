@@ -199,13 +199,13 @@ class ApiContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
             with patch.object(sw.SketchManager, 'CreateCornerRectangle', return_value=None):
                 rows = self.scope['run'](app, output)
-            entries = [json.loads(line) for line in (Path(output)/'FixtureBuilder-SolidWorks-2026.11.22.9'/'FixtureBuilder.log').read_text().splitlines()]
+            entries = [json.loads(line) for line in (Path(output)/'FixtureBuilder-SolidWorks-2026.11.23.1'/'FixtureBuilder.log').read_text().splitlines()]
         self.assertTrue(all(r['status'] == 'failed' for r in rows))
         self.assertFalse(app.currentdoc.SketchManager.AddToDB)
         error = rows[0]['error']
         for value in ('CreateCornerRectangle', 'XZ', 'p1', 'p2', '0.02', '0.03', '0.04'):
             self.assertIn(value, error)
-        self.assertEqual(entries[0]['builder'], '2026.11.22.9')
+        self.assertEqual(entries[0]['builder'], '2026.11.23.1')
         # Restoration also covers exceptions, and preserves a pre-existing True setting.
         self.scope['sw_major'] = 34
         manager = app.currentdoc.SketchManager
@@ -250,7 +250,7 @@ class ApiContractTests(unittest.TestCase):
                 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
                     with patch.dict(self.scope, save=save):
                         rows = self.scope['run'](app, output)
-                    folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.22.9'
+                    folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.23.1'
                     self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
                     entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
                 self.assertEqual([r['status'] for r in rows], ['ok', 'failed'])
@@ -291,7 +291,7 @@ class ApiContractTests(unittest.TestCase):
                     with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
                         with patch.object(sw.Edge, 'Select4', select), patch.object(sw.Extension, 'MultiSelect2', multi):
                             rows = self.scope['run'](app, output)
-                        folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.22.9'
+                        folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.23.1'
                         self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
                         entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
                     summaries = [e for e in entries if e['Err.Description'].startswith('mitigations: ')]
@@ -489,7 +489,7 @@ class SwRevolveResultsTests(unittest.TestCase):
         app = sw.Application('31.5.0')
         sw.prepare_topology(scope, app)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
-            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.22.9'
+            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.23.1'
             original_new = app.NewDocument
             original_close = app.CloseDoc
             original_revolve = sw.FeatureManager.FeatureRevolve2
@@ -609,7 +609,7 @@ class SwRevolveResultsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
             with patch.object(app, 'CloseDoc', side_effect=close_document):
                 rows = scope['run'](app, output)
-            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.22.9'
+            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.23.1'
             self.assertEqual([r['status'] for r in rows], ['failed', 'ok'])
             self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
             entry = next(e for e in map(json.loads, (folder / 'FixtureBuilder.log').read_text().splitlines()) if e['Err.Number'] or 'CloseDoc' in e['step'])
@@ -642,7 +642,7 @@ class Sw2026Round3Tests(unittest.TestCase):
         sw.prepare_topology(self.scope, app)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
             rows = self.scope['run'](app, output)
-            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.22.9'
+            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.23.1'
             self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
             entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
         geometry = [c for c in app.calls if c[0] in self.CREATE]
@@ -802,7 +802,7 @@ class Sw2026Round3Tests(unittest.TestCase):
 
     def test_vba_local_point_recovery_paths(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.22.9"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.23.1"', macro)
         local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
         self.assertIn('And (x <> 0# Or y <> 0# Or z <> 0#) Then', local)
         self.assertIn('LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)', local)

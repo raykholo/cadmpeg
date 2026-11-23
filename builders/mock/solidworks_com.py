@@ -2364,6 +2364,11 @@ class Application:
 
     def NewDocument(self, template, size, width, height):
         self.record('NewDocument', template, size, width, height)
+        crash_on = getattr(self, 'crash_on', None)
+        scope = getattr(self, 'scope', None)
+        if crash_on and scope is not None and (scope['current_identity'], scope['probe_candidate'] or '-') == tuple(crash_on):
+            # Round 12 crash guard: SolidWorks dies here. Nothing after this runs, no cleanup, no zip.
+            raise ProcessDied('SolidWorks crashed in %s %s' % tuple(crash_on))
         self.currentdoc = DrawingDocument(self) if template == self.drawing_template else Document(self)
         self.chamfer_model = None
         return self.currentdoc
@@ -2396,8 +2401,13 @@ class Application:
         self.record('CloseDoc', title)
 
 
+class ProcessDied(BaseException):
+    """A simulated SolidWorks crash (app.crash_on = (recipe id, candidate or '-')): not an Exception, so no handler of the builder sees it."""
+
+
 def prepare_topology(scope, app):
     """Seed selector topology identically for coverage and contract tests."""
+    app.scope = scope
     # Topology fixtures come from the selector coordinates, never from names.
     edges, faces = [], []
     geometry = {}
