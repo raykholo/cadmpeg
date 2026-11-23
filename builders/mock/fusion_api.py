@@ -4,6 +4,8 @@ Models the verified block's B-rep for coordinate selectors. It writes placeholde
 archives and STEP headers so batch packaging and privacy cleanup run unchanged.
 """
 import math
+import re
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -698,6 +700,15 @@ class FeatureCollection:
                         and self.root.bRepBodies:
                     # The joined solid's edges become edges of the body (later fillets pick them).
                     self.root.bRepBodies[0].edges.extend(body.edges)
+                elif inp.args[1] == ENUMS['FeatureOperations']['CutFeatureOperation'] and entity[0] == 'rectangle':
+                    # A rectangular pocket leaves a planar floor; the mock keeps no other pocket geometry.
+                    z = start
+                    floor = z + min(0, height)
+                    self.root.bRepBodies[0].faces.append(PlanarFace((min(a.x, b.x), min(a.y, b.y), floor),
+                                                                   (max(a.x, b.x), max(a.y, b.y), floor), 2, 1))
+                    for x in (a.x, b.x):
+                        for y in (a.y, b.y):
+                            self.root.bRepBodies[0].edge((x, y, floor), (x, y, z))
                 elif inp.args[1] == ENUMS['FeatureOperations']['CutFeatureOperation'] and entity[0] == 'circle':
                     self.root.bRepBodies[0].faces.append(CylinderFace(c,r,0,c.z,internal=True))
         if self.kind in ('revolve', 'loft', 'sweep'):
@@ -867,7 +878,7 @@ class CylinderFace:
     def __init__(self, center, radius, low, high, internal=False):
         self.center, self.radius, self.low, self.high, self.internal = center,radius,low,high,internal
         self.evaluator = self
-        self.geometry = NS(surfaceType=ENUMS['SurfaceTypes']['CylinderSurfaceType'],origin=center,axis=Point(0,0,1))
+        self.geometry = NS(surfaceType=ENUMS['SurfaceTypes']['CylinderSurfaceType'],origin=center,axis=Point(0,0,1),radius=radius)
 
     def getParameterAtPoint(self,p):
         return True,p
@@ -1010,6 +1021,219 @@ class Exports:
         return True
 
 
+# ---- Fusion Manufacture (CAM) double. Parameter names are the ones read from a real operation on 2706.1.17.
+CAM_PARAMETER_NAMES = {
+    'setup': ['job_stockOffsetSides', 'job_stockOffsetTop', 'job_stockOffsetBottom', 'wcs_origin_mode',
+              'wcs_origin_boxPoint', 'wcs_orientation_mode', 'wcs_orientation_flipX', 'wcs_orientation_flipZ',
+              'job_programName', 'job_programComment'],
+    'operation': ['tool_number', 'tool_diameter', 'tool_spindleSpeed', 'tool_feedCutting', 'tool_feedPlunge',
+                  'stepover', 'optimalLoad', 'maximumStepover', 'maximumStepdown', 'doMultipleDepths',
+                  'useStockToLeave', 'stockToLeave', 'verticalStockToLeave', 'passAngle', 'breakThroughDepth',
+                  'peckingDepth', 'drillTipThroughBottom', 'cycleType', 'holeMode', 'bottomHeight_mode',
+                  'bottomHeight_offset', 'group_tabs', 'tabShape', 'tabWidth', 'tabHeight', 'tabPositioning',
+                  'tabDistance', 'pockets', 'contours', 'holeFaces'],
+}
+
+
+class CamParameter:
+    def __init__(self, log, owner, name, value=''):
+        self.log, self.owner, self.name = log, owner, name
+        self._expression = value
+        outer = self
+        class Value(NS):
+            def __setattr__(inner, key, val):
+                if key == 'value':
+                    outer.log.append(('cam_value', outer.owner, outer.name, len(val)))
+                super().__setattr__(key, val)
+        self.value = Value(value=None, getCurveSelections=self.selections, applyCurveSelections=self.apply)
+        self._selections = []
+
+    def selections(self):
+        owner = self
+        class Selections(list):
+            def createNewPocketSelection(inner):
+                sel = NS(kind='pocket', inputGeometry=[]); inner.append(sel); return sel
+            def createNewChainSelection(inner):
+                sel = NS(kind='chain', inputGeometry=[]); inner.append(sel); return sel
+        return Selections(self._selections)
+
+    def apply(self, selections):
+        self._selections = list(selections)
+        self.log.append(('cam_select', self.owner, self.name, [(s.kind, len(s.inputGeometry)) for s in selections]))
+
+    @property
+    def expression(self):
+        return self._expression
+
+    @expression.setter
+    def expression(self, value):
+        self._expression = value
+        self.log.append(('cam_param', self.owner, self.name, value))
+
+
+class CamParameters:
+    def __init__(self, log, owner, kind, defaults=None):
+        self.params = {n: CamParameter(log, owner, n) for n in CAM_PARAMETER_NAMES[kind]}
+        for name, value in (defaults or {}).items():
+            self.params[name]._expression = value
+
+    def itemByName(self, name):
+        return self.params.get(name)
+
+
+class CamOperation:
+    def __init__(self, log, cam, strategy, tool):
+        self.log, self.tool = log, tool
+        self.strategy = strategy
+        self.parameters = CamParameters(log, strategy, 'operation',
+                                        {'tool_number': str(tool.number), 'tool_diameter': '%g mm' % tool.diameter})
+        self.hasToolpath = self.isToolpathValid = False
+        self.hasError = self.hasWarning = False
+        self.error = self.warning = ''
+
+
+class CamSetup:
+    def __init__(self, log, cam):
+        self.log, self.cam, self.name = log, cam, 'Setup'
+        self.parameters = CamParameters(log, 'setup', 'setup')
+        self.operations = NS(createInput=self.create_input, add=self.add)
+        self.workCoordinateSystem = NS(asArray=self.matrix)
+        self.models = []
+
+    def create_input(self, strategy):
+        if strategy not in ('face', 'adaptive2d', 'pocket2d', 'contour2d', 'drill', 'adaptive', 'parallel', 'scallop'):
+            raise RuntimeError('unknown strategy ' + strategy)
+        return NS(strategy=strategy, tool=None)
+
+    def add(self, inp):
+        if inp.tool is None:
+            raise RuntimeError('operation input has no tool')
+        op = CamOperation(self.log, self.cam, inp.strategy, inp.tool)
+        self.cam.operations.append(op)
+        self.log.append(('cam_operation', inp.strategy, inp.tool.number))
+        return op
+
+    def matrix(self):
+        p = self.parameters.params
+        side, top = (float(re.match(r'[-0-9.]+', p[n].expression).group()) for n in ('job_stockOffsetSides', 'job_stockOffsetTop'))
+        bounds = self.cam.bounds
+        lo = [bounds[0][0] - side, bounds[0][1] - side, bounds[0][2] - float(re.match(r'[-0-9.]+', p['job_stockOffsetBottom'].expression).group())]
+        hi = [bounds[1][0] + side, bounds[1][1] + side, bounds[1][2] + top]
+        point = p['wcs_origin_boxPoint'].expression.strip("'")
+        face, index = point.split()
+        flipped = p['wcs_orientation_flipZ'].expression == 'true'
+        if flipped:
+            # The stock box is laid out in the WCS: its top offset lies below the part when Z points down.
+            lo[2], hi[2] = bounds[0][2] - top, bounds[1][2] + float(re.match(r'[-0-9.]+', p['job_stockOffsetBottom'].expression).group())
+            z = lo[2] if face == 'top' else hi[2]
+        else:
+            z = hi[2] if face == 'top' else lo[2]
+        corner = {'center': ((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2), '1': (lo[0], lo[1]), '2': (hi[0], lo[1]),
+                  '3': (lo[0], hi[1]), '4': (hi[0], hi[1])}[index]
+        # Fusion reports the matrix in millimetres.
+        return [1, 0, 0, corner[0], 0, 1, 0, corner[1], 0, 0, -1 if flipped else 1, z, 0, 0, 0, 1]
+
+
+class CamFuture:
+    isGenerationCompleted = True
+
+
+class Cam:
+    def __init__(self, log, design):
+        self.log, self.operations, self.design = log, [], design
+        self.setups = NS(createInput=lambda kind: NS(kind=kind, models=None, stockMode=None), add=self.add_setup)
+        self.ncPrograms = NS(createInput=self.nc_input, add=self.nc_add)
+        self.fail_generation = None
+        self.generated = []
+
+    @property
+    def bounds(self):
+        box = self.design.rootComponent.bRepBodies[0].preciseBoundingBox
+        return [[box.minPoint.x * 10, box.minPoint.y * 10, box.minPoint.z * 10],
+                [box.maxPoint.x * 10, box.maxPoint.y * 10, box.maxPoint.z * 10]]
+
+    def add_setup(self, inp):
+        if not inp.models or inp.stockMode is None:
+            raise RuntimeError('setup input needs models and a stock mode')
+        setup = CamSetup(self.log, self)
+        self.log.append(('cam_setup', len(inp.models)))
+        return setup
+
+    def generateToolpath(self, operation):
+        if isinstance(operation, list):
+            raise RuntimeError('generateToolpath takes one object')
+        self.log.append(('cam_generate', operation.strategy))
+        if self.fail_generation != operation.strategy:
+            operation.hasToolpath = operation.isToolpathValid = True
+        else:
+            operation.error = 'Generated toolpath is empty'
+        return CamFuture()
+
+    def postProcessAll(self, *args):
+        if len(args) != 1:
+            raise RuntimeError('postProcessAll takes only the input')
+        pi = args[0]
+        self.log.append(('cam_post', Path(pi.postConfiguration).name))
+        Path(pi.outputFolder, pi.programName + '.nc').write_text('%\nO' + pi.programName + '\nG21\nM30\n%\n')
+        return True
+
+    def nc_input(self):
+        return NS(parameters=CamParameters(self.log, 'nc', 'nc'), operations=None, displayName='')
+
+    def nc_add(self, inp):
+        self.log.append(('cam_nc_program', len(inp.operations or [])))
+        params = inp.parameters.params
+        post = params['nc_program_post'].expression.strip("'")
+        folder = params['nc_program_output_folder'].expression.strip("'")
+        number = params['nc_program_name'].expression.strip("'")
+        def post_process(options):
+            self.log.append(('cam_post', Path(post).name))
+            Path(folder, number + '.nc').write_text('%\nO' + number + '\n(MOCK POST OUTPUT)\nG21\nG90\nM30\n%\n')
+            return True
+        return NS(postProcess=post_process, parameters=inp.parameters)
+
+
+CAM_NC_NAMES = ['nc_program_name', 'nc_program_comment', 'nc_program_unit', 'nc_program_post',
+                'nc_program_output_folder', 'nc_program_openInEditor']
+CAM_PARAMETER_NAMES['nc'] = CAM_NC_NAMES
+
+
+def make_cam_api(log, state):
+    tool_numbers = {}
+    def create_from_json(text):
+        import json as _json
+        data = _json.loads(text)
+        log.append(('cam_tool_json', data['type'], data['geometry']['DC']))
+        if 'n_ramp' not in data['start-values']['presets'][0]:
+            raise ValueError('ramp spindle speed is zero')
+        return NS(number=data['post-process']['number'], diameter=data['geometry']['DC'], data=data,
+                  description=data['description'])
+    class Library:
+        def __init__(self): self.tools = []
+        def add(self, tool): self.tools.append(tool); return True
+        def toJson(self):
+            import json as _json
+            return _json.dumps({'data': [t.data for t in self.tools], 'version': 1})
+    def post_input(name, post, folder, units):
+        return NS(programName=name, postConfiguration=post, outputFolder=folder, units=units, isOpenInEditor=True)
+    post_dir = Path(tempfile.mkdtemp(prefix='mock-fusion-app-'))
+    (post_dir / 'PostEngine' / 'bin').mkdir(parents=True)
+    (post_dir / 'PostEngine' / 'Data' / 'Posts').mkdir(parents=True)
+    for name in ('fanuc.cps', 'haas.cps'):
+        (post_dir / 'PostEngine' / 'Data' / 'Posts' / name).write_text('// mock post\n')
+    manager = NS(postEnginePath=str(post_dir / 'PostEngine' / 'bin'))
+    return NS(
+        CAM=NS(cast=lambda product: product if isinstance(product, Cam) else None),
+        OperationTypes=NS(MillingOperation=0),
+        SetupStockModes=NS(RelativeBoxStock=1),
+        Tool=NS(createFromJson=create_from_json),
+        ToolLibrary=NS(createEmpty=Library),
+        PostProcessInput=NS(create=post_input),
+        PostOutputUnitOptions=NS(MillimetersOutput=1),
+        CAMManager=NS(get=lambda: manager),
+        NCProgramPostProcessOptions=NS(create=lambda: NS()))
+
+
 def make_api():
     log = []
     root = make_root(log)
@@ -1027,13 +1251,34 @@ def make_api():
     def close(save):
         log.append(('close', save))
         return True
-    doc = NS(products=NS(itemByProductType=lambda _: design), close=close)
+    state = NS(workspace='FusionSolidEnvironment', cam=None)
+    def product(kind):
+        if kind == 'CAMProductType':
+            if state.workspace != 'CAMEnvironment':
+                raise RuntimeError('2 : failed to find product')
+            if state.cam is None:
+                state.cam = Cam(log, design)
+            return state.cam
+        return design
+    doc = NS(products=NS(itemByProductType=product), close=close)
     def add_doc(kind):
         validate_enum('DocumentTypes', kind)
         design.rootComponent = make_root(log)
         log.append(('document', kind))
         return doc
-    app = NS(version='2.0.12345', documents=NS(add=add_doc), materialLibraries=[library])
+    def workspace(identifier):
+        def activate():
+            state.workspace = identifier
+            log.append(('workspace', identifier))
+            return True
+        return NS(id=identifier, activate=activate)
+    ui = NS(workspaces=NS(itemById=workspace), activeWorkspace=None)
+    class Ui(NS):
+        @property
+        def activeWorkspace(self):
+            return NS(id=state.workspace)
+    ui = Ui(workspaces=ui.workspaces)
+    app = NS(version='2.0.12345', documents=NS(add=add_doc), materialLibraries=[library], userInterface=ui)
     core = NS(Point3D=NS(create=Point), ValueInput=NS(createByString=lambda s: s, createByReal=lambda n:n),
               Matrix3D=NS(create=lambda:NS()), Vector3D=NS(create=Point),
               ObjectCollection=NS(create=Items), Application=NS(get=lambda: app))
@@ -1047,4 +1292,4 @@ def make_api():
     for group in ENUMS:
         setattr(core if group in ('DocumentTypes', 'SurfaceTypes', 'Curve3DTypes') else fusion,
                 group, enum_namespace(group))
-    return NS(core=core, fusion=fusion), app, design, log
+    return NS(core=core, fusion=fusion, cam=make_cam_api(log, state), doEvents=lambda: None), app, design, log

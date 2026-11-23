@@ -25,9 +25,13 @@ The builder picks its own output folder: every run makes a brand-new folder name
 
 Open `results.json` in a text editor when it finishes. `ok` means that recipe was exported; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or another API feature. Partial batches help too. A saved file still needs the portal's checks.
 
+## Manufacture recipes (M01 to M11)
+
+The M recipes (a plate and a dome, a setup with a stock box and work coordinate system, a three-tool set, and one operation per recipe) need Fusion's Manufacture workspace. For each one the builder builds the part, switches to Manufacture, makes the setup and the operations, generates every toolpath, then switches back to your workspace and exports the design. It makes its three tools from its own definitions and never reads, imports or changes your tool library. A recipe is `ok` only when every toolpath generated and every value it set reads back as the recipe says, and each work coordinate origin is where the recipe says; otherwise it is `failed` with the reason. M02a also writes `M02a.tools`, and M11a and M11b write the posted program (`M11a__fanuc.nc`, `M11b__haas.nc`) with the post processor that ships inside the Fusion application folder.
+
 ## Privacy and sending the zip
 
-The builder exports new, unsaved designs locally instead of saving them to a Fusion cloud project. It leaves author/company fields blank where available and clears editable descriptions and STEP author details. It does not collect your account name. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
+The builder exports new, unsaved designs locally instead of saving them to a Fusion cloud project. It leaves author/company fields blank where available and clears editable descriptions and STEP author details. It does not collect your account name. One exception: the M recipes' designs carry Fusion's own toolpath logs and NC program settings, which name Fusion's install folder and your NC Programs folder, and those paths contain your operating-system account name. The builder cannot remove them. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
 
 Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “Fusion Fixture Builder” and give your actual Fusion build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
 

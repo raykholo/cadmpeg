@@ -8,7 +8,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 |---|---:|---:|---:|
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
-| Fusion | 322 | 187 | 135 |
+| Fusion | 347 | 212 | 135 |
 | Solid Edge | 172 | 120 | 52 |
 | Onshape | 106 | 16 | 90 |
 
@@ -344,6 +344,31 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| M01a | — | — | scripted | — | — |
+| M01b | — | — | scripted | — | — |
+| M01c | — | — | scripted | — | — |
+| M01d | — | — | scripted | — | — |
+| M01e | — | — | scripted | — | — |
+| M01f | — | — | scripted | — | — |
+| M02a | — | — | scripted | — | — |
+| M02b | — | — | scripted | — | — |
+| M03a | — | — | scripted | — | — |
+| M03b | — | — | scripted | — | — |
+| M04a | — | — | scripted | — | — |
+| M04b | — | — | scripted | — | — |
+| M05a | — | — | scripted | — | — |
+| M05b | — | — | scripted | — | — |
+| M06a | — | — | scripted | — | — |
+| M06b | — | — | scripted | — | — |
+| M07a | — | — | scripted | — | — |
+| M07b | — | — | scripted | — | — |
+| M08a | — | — | scripted | — | — |
+| M08b | — | — | scripted | — | — |
+| M09a | — | — | scripted | — | — |
+| M09b | — | — | scripted | — | — |
+| M10a | — | — | scripted | — | — |
+| M11a | — | — | scripted | — | — |
+| M11b | — | — | scripted | — | — |
 | O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. |
 | O02a | — | — | — | — | scripted |
 | O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. |

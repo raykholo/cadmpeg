@@ -7490,6 +7490,1699 @@
       "expect": {},
       "scripted": false,
       "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 40
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 15,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    15
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    15
+                  ],
+                  "w": 30,
+                  "h": 20
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "pick": [
+                  0,
+                  0,
+                  15
+                ]
+              },
+              "distance": 5,
+              "direction": "-",
+              "op": "cut",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      15,
+                      10,
+                      12.5
+                    ],
+                    "dir": "Z"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      15,
+                      -10,
+                      12.5
+                    ],
+                    "dir": "Z"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      -15,
+                      10,
+                      12.5
+                    ],
+                    "dir": "Z"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      -15,
+                      -10,
+                      12.5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 5
+            },
+            {
+              "type": "hole",
+              "at": [
+                [
+                  22,
+                  14,
+                  15
+                ],
+                [
+                  -22,
+                  14,
+                  15
+                ],
+                [
+                  -22,
+                  -14,
+                  15
+                ],
+                [
+                  22,
+                  -14,
+                  15
+                ]
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    22,
+                    14,
+                    15
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 6,
+              "through_all": true
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_setup",
+              "params": {
+                "name": "Setup1",
+                "operation_type": "milling",
+                "wcs": {
+                  "orientation": "model",
+                  "origin": {
+                    "point": "top_center"
+                  },
+                  "expect_origin": [
+                    0,
+                    0,
+                    16
+                  ]
+                },
+                "stock": {
+                  "mode": "relative_box",
+                  "side": 2,
+                  "top": 1,
+                  "bottom": 0
+                }
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 6,
+              "set": {
+                "params": {
+                  "name": "Setup1",
+                  "operation_type": "milling",
+                  "wcs": {
+                    "orientation": "model",
+                    "origin": {
+                      "point": "top_center"
+                    },
+                    "expect_origin": [
+                      0,
+                      0,
+                      17
+                    ]
+                  },
+                  "stock": {
+                    "mode": "relative_box",
+                    "side": 2,
+                    "top": 2,
+                    "bottom": 0
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Stock Top Offset 2"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 6,
+              "set": {
+                "params": {
+                  "name": "Setup1",
+                  "operation_type": "milling",
+                  "wcs": {
+                    "orientation": "model",
+                    "origin": {
+                      "point": "top_front_left"
+                    },
+                    "expect_origin": [
+                      -32,
+                      -22,
+                      16
+                    ]
+                  },
+                  "stock": {
+                    "mode": "relative_box",
+                    "side": 2,
+                    "top": 1,
+                    "bottom": 0
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "c: from a: WCS Origin at the stock box point on the top face's front-left corner (x −32, y −22, z 16)"
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 6,
+              "set": {
+                "params": {
+                  "name": "Setup1",
+                  "operation_type": "milling",
+                  "wcs": {
+                    "orientation": "model",
+                    "origin": {
+                      "point": "top_back_right"
+                    },
+                    "expect_origin": [
+                      32,
+                      22,
+                      16
+                    ]
+                  },
+                  "stock": {
+                    "mode": "relative_box",
+                    "side": 2,
+                    "top": 1,
+                    "bottom": 0
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "d: from a: WCS Origin at the top face's back-right corner (x 32, y 22, z 16)"
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 6,
+              "set": {
+                "params": {
+                  "name": "Setup1",
+                  "operation_type": "milling",
+                  "wcs": {
+                    "orientation": "model",
+                    "origin": {
+                      "point": "bottom_front_left"
+                    },
+                    "expect_origin": [
+                      -32,
+                      -22,
+                      0
+                    ]
+                  },
+                  "stock": {
+                    "mode": "relative_box",
+                    "side": 2,
+                    "top": 1,
+                    "bottom": 0
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "e: from a: WCS Origin at the bottom face's front-left corner (x −32, y −22, z 0)"
+        },
+        "f": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 6,
+              "set": {
+                "params": {
+                  "name": "Setup1",
+                  "operation_type": "milling",
+                  "wcs": {
+                    "orientation": "model",
+                    "origin": {
+                      "point": "top_front_right"
+                    },
+                    "expect_origin": [
+                      32,
+                      -22,
+                      16
+                    ]
+                  },
+                  "stock": {
+                    "mode": "relative_box",
+                    "side": 2,
+                    "top": 1,
+                    "bottom": 0
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "f: from a: WCS Origin at the top face's front-right corner (x 32, y −22, z 16)"
+        }
+      },
+      "id": "M01",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
+      "source_text": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "c": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "d": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "e": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "f": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_tool_library",
+              "params": {
+                "library": "CAM fixtures",
+                "tools": [
+                  {
+                    "number": 1,
+                    "kind": "flat end mill",
+                    "diameter": 6,
+                    "flutes": 3,
+                    "flute_length": 15,
+                    "shoulder_length": 20,
+                    "overall_length": 50,
+                    "shaft_diameter": 6,
+                    "length_below_holder": 25
+                  },
+                  {
+                    "number": 2,
+                    "kind": "ball end mill",
+                    "diameter": 6,
+                    "flutes": 2,
+                    "flute_length": 15,
+                    "shoulder_length": 20,
+                    "overall_length": 50,
+                    "shaft_diameter": 6,
+                    "length_below_holder": 25
+                  },
+                  {
+                    "number": 3,
+                    "kind": "drill",
+                    "diameter": 6,
+                    "flutes": 2,
+                    "tip_angle": 118,
+                    "flute_length": 30,
+                    "overall_length": 60,
+                    "shaft_diameter": 6,
+                    "length_below_holder": 40
+                  }
+                ],
+                "export_tools_for": "M02a"
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "face",
+                "tool": 1,
+                "spindle_speed": 10000,
+                "cutting_feedrate": 1000,
+                "stepover": 4.5
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityA tool library of three tools, and M01a with one Face operation that uses tool 1. Send the library too, exported as M02a.tools. Tool 1: flat end mill Ø6, 3 flutes. Tool 2: ball end mill Ø6, 2 flutes. Tool 3: drill Ø6, tip angle 118°.How: Manufacture → Manage → Tool Library. Under Local, right-click Library → New library, and name it CAM fixtures. In it, add three tools, units mm, with these Cutter values and the Post Processor Number shown. Tool 1, Flat end mill: Diameter 6, Number of flutes 3, Flute length 15, Shoulder length 20, Overall length 50, Shaft diameter 6, Length below holder 25; Number 1. Tool 2, Ball end mill: Diameter 6, Number of flutes 2, the same lengths; Number 2. Tool 3, Drill: Diameter 6, Tip angle 118°, Flute length 30, Overall length 60, Shaft diameter 6, Length below holder 40; Number 3. Right-click the library, Export, and save it as M02a.tools. Then open M01a, save it as M02a, and add 2D → Face: Tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min; Passes: Stepover 4.5; everything else as it comes."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 8,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "face",
+                  "tool": 1,
+                  "spindle_speed": 10000,
+                  "cutting_feedrate": 1000,
+                  "stepover": 3
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Face Stepover 3"
+        }
+      },
+      "id": "M02",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityA tool library of three tools, and M01a with one Face operation that uses tool 1. Send the library too, exported as M02a.tools. Tool 1: flat end mill Ø6, 3 flutes. Tool 2: ball end mill Ø6, 2 flutes. Tool 3: drill Ø6, tip angle 118°.How: Manufacture → Manage → Tool Library. Under Local, right-click Library → New library, and name it CAM fixtures. In it, add three tools, units mm, with these Cutter values and the Post Processor Number shown. Tool 1, Flat end mill: Diameter 6, Number of flutes 3, Flute length 15, Shoulder length 20, Overall length 50, Shaft diameter 6, Length below holder 25; Number 1. Tool 2, Ball end mill: Diameter 6, Number of flutes 2, the same lengths; Number 2. Tool 3, Drill: Diameter 6, Tip angle 118°, Flute length 30, Overall length 60, Shaft diameter 6, Length below holder 40; Number 3. Right-click the library, Export, and save it as M02a.tools. Then open M01a, save it as M02a, and add 2D → Face: Tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min; Passes: Stepover 4.5; everything else as it comes.",
+      "source_text": "Fusion onlyHigh priorityA tool library of three tools, and M01a with one Face operation that uses tool 1. Send the library too, exported as M02a.tools. Tool 1: flat end mill Ø6, 3 flutes. Tool 2: ball end mill Ø6, 2 flutes. Tool 3: drill Ø6, tip angle 118°.How: Manufacture → Manage → Tool Library. Under Local, right-click Library → New library, and name it CAM fixtures. In it, add three tools, units mm, with these Cutter values and the Post Processor Number shown. Tool 1, Flat end mill: Diameter 6, Number of flutes 3, Flute length 15, Shoulder length 20, Overall length 50, Shaft diameter 6, Length below holder 25; Number 1. Tool 2, Ball end mill: Diameter 6, Number of flutes 2, the same lengths; Number 2. Tool 3, Drill: Diameter 6, Tip angle 118°, Flute length 30, Overall length 60, Shaft diameter 6, Length below holder 40; Number 3. Right-click the library, Export, and save it as M02a.tools. Then open M01a, save it as M02a, and add 2D → Face: Tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min; Passes: Stepover 4.5; everything else as it comes.",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M02a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "adaptive2d",
+                "tool": 1,
+                "geometry": {
+                  "pocket_floor": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                },
+                "cutting_feedrate": 1000,
+                "optimal_load": 1,
+                "stock_to_leave": {
+                  "radial": 0.3,
+                  "axial": 0.2
+                },
+                "multiple_depths": true,
+                "maximum_roughing_stepdown": 2,
+                "spindle_speed": 10000
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityM02a + a 2D Adaptive Clearing of the pocket with tool 1.How: Open M02a, save it as M03a. 2D → 2D Adaptive Clearing. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Optimal Load 1; Stock to Leave ticked, Radial Stock to Leave 0.3, Axial Stock to Leave 0.2; Multiple Depths ticked, Maximum Roughing Stepdown 2. OK, and let it generate."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 9,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "adaptive2d",
+                  "tool": 1,
+                  "geometry": {
+                    "pocket_floor": {
+                      "face": {
+                        "contains": [
+                          0,
+                          0,
+                          10
+                        ],
+                        "normal": "+Z"
+                      }
+                    }
+                  },
+                  "cutting_feedrate": 1000,
+                  "optimal_load": 1.5,
+                  "stock_to_leave": {
+                    "radial": 0.3,
+                    "axial": 0.2
+                  },
+                  "multiple_depths": true,
+                  "maximum_roughing_stepdown": 2,
+                  "spindle_speed": 10000
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Optimal Load 1.5"
+        }
+      },
+      "id": "M03",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityM02a + a 2D Adaptive Clearing of the pocket with tool 1.How: Open M02a, save it as M03a. 2D → 2D Adaptive Clearing. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Optimal Load 1; Stock to Leave ticked, Radial Stock to Leave 0.3, Axial Stock to Leave 0.2; Multiple Depths ticked, Maximum Roughing Stepdown 2. OK, and let it generate.",
+      "source_text": "Fusion onlyHigh priorityM02a + a 2D Adaptive Clearing of the pocket with tool 1.How: Open M02a, save it as M03a. 2D → 2D Adaptive Clearing. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Optimal Load 1; Stock to Leave ticked, Radial Stock to Leave 0.3, Axial Stock to Leave 0.2; Multiple Depths ticked, Maximum Roughing Stepdown 2. OK, and let it generate.",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M02a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "pocket2d",
+                "tool": 1,
+                "geometry": {
+                  "pocket_floor": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    }
+                  }
+                },
+                "cutting_feedrate": 800,
+                "maximum_stepover": 2.4,
+                "multiple_depths": true,
+                "maximum_roughing_stepdown": 2,
+                "stock_to_leave": false,
+                "spindle_speed": 10000
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityM02a + a 2D Pocket of the pocket with tool 1.How: Open M02a, save it as M04a. 2D → 2D Pocket. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 800 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Maximum Stepover 2.4; Multiple Depths ticked, Maximum Roughing Stepdown 2; Stock to Leave unticked."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 9,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "pocket2d",
+                  "tool": 1,
+                  "geometry": {
+                    "pocket_floor": {
+                      "face": {
+                        "contains": [
+                          0,
+                          0,
+                          10
+                        ],
+                        "normal": "+Z"
+                      }
+                    }
+                  },
+                  "cutting_feedrate": 800,
+                  "maximum_stepover": 3,
+                  "multiple_depths": true,
+                  "maximum_roughing_stepdown": 2,
+                  "stock_to_leave": false,
+                  "spindle_speed": 10000
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Maximum Stepover 3"
+        }
+      },
+      "id": "M04",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityM02a + a 2D Pocket of the pocket with tool 1.How: Open M02a, save it as M04a. 2D → 2D Pocket. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 800 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Maximum Stepover 2.4; Multiple Depths ticked, Maximum Roughing Stepdown 2; Stock to Leave unticked.",
+      "source_text": "Fusion onlyHigh priorityM02a + a 2D Pocket of the pocket with tool 1.How: Open M02a, save it as M04a. 2D → 2D Pocket. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 800 mm/min. Geometry: Pocket Selections, the pocket's bottom edge loop. Passes: Maximum Stepover 2.4; Multiple Depths ticked, Maximum Roughing Stepdown 2; Stock to Leave unticked.",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M02a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "contour2d",
+                "tool": 1,
+                "geometry": {
+                  "outer_bottom_edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          0,
+                          -20,
+                          0
+                        ],
+                        "dir": "X"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          0,
+                          20,
+                          0
+                        ],
+                        "dir": "X"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          -30,
+                          0,
+                          0
+                        ],
+                        "dir": "Y"
+                      }
+                    },
+                    {
+                      "edge": {
+                        "through": [
+                          30,
+                          0,
+                          0
+                        ],
+                        "dir": "Y"
+                      }
+                    }
+                  ]
+                },
+                "cutting_feedrate": 1000,
+                "tabs": false,
+                "bottom_height": {
+                  "reference": "selected_contours",
+                  "offset": -1
+                },
+                "multiple_depths": true,
+                "maximum_roughing_stepdown": 3,
+                "stock_to_leave": false,
+                "spindle_speed": 10000
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityM02a + a 2D Contour round the outside of the plate with tool 1, cutting 1 below its bottom.How: Open M02a, save it as M05a. 2D → 2D Contour. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Contour Selections, the plate's bottom outer edge loop; Tabs unticked. Heights: Bottom Height Selected contour(s), Offset −1. Passes: Multiple Depths ticked, Maximum Roughing Stepdown 3; Stock to Leave unticked."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 9,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "contour2d",
+                  "tool": 1,
+                  "geometry": {
+                    "outer_bottom_edges": [
+                      {
+                        "edge": {
+                          "through": [
+                            0,
+                            -20,
+                            0
+                          ],
+                          "dir": "X"
+                        }
+                      },
+                      {
+                        "edge": {
+                          "through": [
+                            0,
+                            20,
+                            0
+                          ],
+                          "dir": "X"
+                        }
+                      },
+                      {
+                        "edge": {
+                          "through": [
+                            -30,
+                            0,
+                            0
+                          ],
+                          "dir": "Y"
+                        }
+                      },
+                      {
+                        "edge": {
+                          "through": [
+                            30,
+                            0,
+                            0
+                          ],
+                          "dir": "Y"
+                        }
+                      }
+                    ]
+                  },
+                  "cutting_feedrate": 1000,
+                  "tabs": {
+                    "enabled": true,
+                    "shape": "rectangular",
+                    "width": 5,
+                    "height": 2,
+                    "positioning": "by_distance",
+                    "distance": 50
+                  },
+                  "bottom_height": {
+                    "reference": "selected_contours",
+                    "offset": -1
+                  },
+                  "multiple_depths": true,
+                  "maximum_roughing_stepdown": 3,
+                  "stock_to_leave": false,
+                  "spindle_speed": 10000
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Tabs ticked, Tab Shape Rectangular, Tab Width 5, Tab Height 2, Tab Positioning By distance, Tab Distance 50"
+        }
+      },
+      "id": "M05",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityM02a + a 2D Contour round the outside of the plate with tool 1, cutting 1 below its bottom.How: Open M02a, save it as M05a. 2D → 2D Contour. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Contour Selections, the plate's bottom outer edge loop; Tabs unticked. Heights: Bottom Height Selected contour(s), Offset −1. Passes: Multiple Depths ticked, Maximum Roughing Stepdown 3; Stock to Leave unticked.",
+      "source_text": "Fusion onlyHigh priorityM02a + a 2D Contour round the outside of the plate with tool 1, cutting 1 below its bottom.How: Open M02a, save it as M05a. 2D → 2D Contour. Tool: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Geometry: Contour Selections, the plate's bottom outer edge loop; Tabs unticked. Heights: Bottom Height Selected contour(s), Offset −1. Passes: Multiple Depths ticked, Maximum Roughing Stepdown 3; Stock to Leave unticked.",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M02a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "drill",
+                "tool": 3,
+                "geometry": {
+                  "hole_wall_centres": [
+                    [
+                      22,
+                      14
+                    ],
+                    [
+                      -22,
+                      14
+                    ],
+                    [
+                      -22,
+                      -14
+                    ],
+                    [
+                      22,
+                      -14
+                    ]
+                  ],
+                  "hole_diameter": 6
+                },
+                "plunge_feedrate": 200,
+                "bottom_height": "hole_bottom",
+                "drill_tip_through_bottom": true,
+                "break_through_depth": 1,
+                "cycle_type": "drilling_rapid_out",
+                "spindle_speed": 10000
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityM02a + Drilling of the four Ø6 holes with tool 3.How: Open M02a, save it as M06a. Drilling → Drilling. Tool: tool 3, Spindle Speed 10000 rpm, Plunge Feedrate 200 mm/min. Geometry: Hole Mode Selected faces, and pick the four holes' walls. Heights: Bottom Height Hole bottom; Drill Tip Through Bottom ticked, Break-Through Depth 1. Cycle: Cycle Type Drilling - rapid out."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 9,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "drill",
+                  "tool": 3,
+                  "geometry": {
+                    "hole_wall_centres": [
+                      [
+                        22,
+                        14
+                      ],
+                      [
+                        -22,
+                        14
+                      ],
+                      [
+                        -22,
+                        -14
+                      ],
+                      [
+                        22,
+                        -14
+                      ]
+                    ],
+                    "hole_diameter": 6
+                  },
+                  "plunge_feedrate": 200,
+                  "bottom_height": "hole_bottom",
+                  "drill_tip_through_bottom": true,
+                  "break_through_depth": 1,
+                  "cycle_type": "deep_drilling_full_retract",
+                  "spindle_speed": 10000,
+                  "pecking_depth": 3
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Cycle Type Deep drilling - full retract, Pecking Depth 3"
+        }
+      },
+      "id": "M06",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityM02a + Drilling of the four Ø6 holes with tool 3.How: Open M02a, save it as M06a. Drilling → Drilling. Tool: tool 3, Spindle Speed 10000 rpm, Plunge Feedrate 200 mm/min. Geometry: Hole Mode Selected faces, and pick the four holes' walls. Heights: Bottom Height Hole bottom; Drill Tip Through Bottom ticked, Break-Through Depth 1. Cycle: Cycle Type Drilling - rapid out.",
+      "source_text": "Fusion onlyHigh priorityM02a + Drilling of the four Ø6 holes with tool 3.How: Open M02a, save it as M06a. Drilling → Drilling. Tool: tool 3, Spindle Speed 10000 rpm, Plunge Feedrate 200 mm/min. Geometry: Hole Mode Selected faces, and pick the four holes' walls. Heights: Bottom Height Hole bottom; Drill Tip Through Bottom ticked, Break-Through Depth 1. Cycle: Cycle Type Drilling - rapid out.",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 40
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 20,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      0,
+                      20,
+                      20
+                    ],
+                    "dir": "X"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      0,
+                      -20,
+                      20
+                    ],
+                    "dir": "X"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      30,
+                      0,
+                      20
+                    ],
+                    "dir": "Y"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      -30,
+                      0,
+                      20
+                    ],
+                    "dir": "Y"
+                  }
+                }
+              ],
+              "r": 10
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_setup",
+              "params": {
+                "name": "Setup1",
+                "operation_type": "milling",
+                "wcs": {
+                  "orientation": "model",
+                  "origin": {
+                    "point": "top_center"
+                  },
+                  "expect_origin": [
+                    0,
+                    0,
+                    21
+                  ]
+                },
+                "stock": {
+                  "mode": "relative_box",
+                  "side": 2,
+                  "top": 1,
+                  "bottom": 0
+                }
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_tool_library",
+              "params": {
+                "library": "CAM fixtures",
+                "tools": [
+                  {
+                    "number": 1,
+                    "kind": "flat end mill",
+                    "diameter": 6,
+                    "flutes": 3,
+                    "flute_length": 15,
+                    "shoulder_length": 20,
+                    "overall_length": 50,
+                    "shaft_diameter": 6,
+                    "length_below_holder": 25
+                  },
+                  {
+                    "number": 2,
+                    "kind": "ball end mill",
+                    "diameter": 6,
+                    "flutes": 2,
+                    "flute_length": 15,
+                    "shoulder_length": 20,
+                    "overall_length": 50,
+                    "shaft_diameter": 6,
+                    "length_below_holder": 25
+                  },
+                  {
+                    "number": 3,
+                    "kind": "drill",
+                    "diameter": 6,
+                    "flutes": 2,
+                    "tip_angle": 118,
+                    "flute_length": 30,
+                    "overall_length": 60,
+                    "shaft_diameter": 6,
+                    "length_below_holder": 40
+                  }
+                ]
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "adaptive3d",
+                "tool": 1,
+                "cutting_feedrate": 1000,
+                "optimal_load": 1,
+                "maximum_stepdown": 2,
+                "stock_to_leave": {
+                  "radial": 0.5,
+                  "axial": 0.5
+                },
+                "spindle_speed": 10000
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 5,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "adaptive3d",
+                  "tool": 1,
+                  "cutting_feedrate": 1000,
+                  "optimal_load": 1,
+                  "maximum_stepdown": 3,
+                  "stock_to_leave": {
+                    "radial": 0.5,
+                    "axial": 0.5
+                  },
+                  "spindle_speed": 10000
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Maximum Stepdown 3"
+        }
+      },
+      "id": "M07",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
+      "source_text": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
+      "expect": {
+        "a": {
+          "volume": 44091.444627436045,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              20
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 44091.444627436045,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              20
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M07a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "parallel",
+                "tool": 2,
+                "cutting_feedrate": 1200,
+                "stepover": 0.5,
+                "pass_direction": 0,
+                "stock_to_leave": false,
+                "spindle_speed": 10000
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityM07a + a Parallel finish with tool 2.How: Open M07a, save it as M08a. 3D → Parallel. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.5, Pass Direction 0°; Stock to Leave unticked."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 6,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "parallel",
+                  "tool": 2,
+                  "cutting_feedrate": 1200,
+                  "stepover": 0.5,
+                  "pass_direction": 90,
+                  "stock_to_leave": false,
+                  "spindle_speed": 10000
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Pass Direction 90°"
+        }
+      },
+      "id": "M08",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityM07a + a Parallel finish with tool 2.How: Open M07a, save it as M08a. 3D → Parallel. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.5, Pass Direction 0°; Stock to Leave unticked.",
+      "source_text": "Fusion onlyHigh priorityM07a + a Parallel finish with tool 2.How: Open M07a, save it as M08a. 3D → Parallel. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.5, Pass Direction 0°; Stock to Leave unticked.",
+      "expect": {
+        "a": {
+          "volume": 44091.444627436045,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              20
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 44091.444627436045,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              20
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M07a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup1",
+                "strategy": "scallop",
+                "tool": 2,
+                "cutting_feedrate": 1200,
+                "stepover": 0.3,
+                "stock_to_leave": false,
+                "spindle_speed": 10000
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityM07a + a Scallop finish with tool 2.How: Open M07a, save it as M09a. 3D → Scallop. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.3; Stock to Leave unticked."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 6,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "strategy": "scallop",
+                  "tool": 2,
+                  "cutting_feedrate": 1200,
+                  "stepover": 0.5,
+                  "stock_to_leave": false,
+                  "spindle_speed": 10000
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Stepover 0.5"
+        }
+      },
+      "id": "M09",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityM07a + a Scallop finish with tool 2.How: Open M07a, save it as M09a. 3D → Scallop. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.3; Stock to Leave unticked.",
+      "source_text": "Fusion onlyHigh priorityM07a + a Scallop finish with tool 2.How: Open M07a, save it as M09a. 3D → Scallop. Tool: tool 2, Spindle Speed 10000 rpm, Cutting Feedrate 1200 mm/min. Passes: Stepover 0.3; Stock to Leave unticked.",
+      "expect": {
+        "a": {
+          "volume": 44091.444627436045,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              20
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 44091.444627436045,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              20
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M04a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_setup",
+              "params": {
+                "name": "Setup2",
+                "operation_type": "milling",
+                "wcs": {
+                  "orientation": "z_axis_from_face_flipped",
+                  "z_face": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "normal": "-Z"
+                    }
+                  },
+                  "origin": {
+                    "point": "top_center"
+                  },
+                  "expect_origin": [
+                    0,
+                    0,
+                    -1
+                  ]
+                },
+                "stock": {
+                  "mode": "relative_box",
+                  "side": 2,
+                  "top": 1,
+                  "bottom": 0
+                }
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_operation",
+              "params": {
+                "setup": "Setup2",
+                "strategy": "face",
+                "tool": 1,
+                "spindle_speed": 10000,
+                "cutting_feedrate": 1000,
+                "stepover": 4.5
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5."
+        }
+      },
+      "id": "M10",
+      "rev": 2,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
+      "source_text": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
+    },
+    {
+      "base": "M05a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "cam_nc_program",
+              "params": {
+                "setup": "Setup1",
+                "number": 1001,
+                "comment": "M11",
+                "post": "fanuc",
+                "units": "millimeters"
+              }
+            }
+          ],
+          "source_text": "Fusion onlyHigh priorityM05a with a post processor chosen in the setup, and its NC program. Send the NC file too if Fusion lets you post (M11a__fanuc.nc); it's welcome but optional.How: Open M05a, save it as M11a. Edit Setup1, Post Process tab: Program Name/Number 1001, Program Comment M11. Then right-click Setup1 → Create NC Program: Post Fanuc / fanuc from the Fusion library, Program name 1001, Program comment M11, Units Millimeters, Output folder anywhere. OK, so an NC Program appears in the browser and is saved with the design. Right-click it → Post Process to write M11a__fanuc.nc (some free plans can't post; then send just the design)."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 10,
+              "set": {
+                "params": {
+                  "setup": "Setup1",
+                  "number": 1001,
+                  "comment": "M11",
+                  "post": "haas",
+                  "units": "millimeters"
+                }
+              }
+            }
+          ],
+          "source_text": "b: from a: Post Haas / haas instead"
+        }
+      },
+      "id": "M11",
+      "rev": 1,
+      "app": "fusion",
+      "title": "Fusion onlyHigh priorityM05a with a post processor chosen in the setup, and its NC program. Send the NC file too if Fusion lets you post (M11a__fanuc.nc); it's welcome but optional.How: Open M05a, save it as M11a. Edit Setup1, Post Process tab: Program Name/Number 1001, Program Comment M11. Then right-click Setup1 → Create NC Program: Post Fanuc / fanuc from the Fusion library, Program name 1001, Program comment M11, Units Millimeters, Output folder anywhere. OK, so an NC Program appears in the browser and is saved with the design. Right-click it → Post Process to write M11a__fanuc.nc (some free plans can't post; then send just the design).",
+      "source_text": "Fusion onlyHigh priorityM05a with a post processor chosen in the setup, and its NC program. Send the NC file too if Fusion lets you post (M11a__fanuc.nc); it's welcome but optional.How: Open M05a, save it as M11a. Edit Setup1, Post Process tab: Program Name/Number 1001, Program Comment M11. Then right-click Setup1 → Create NC Program: Post Fanuc / fanuc from the Fusion library, Program name 1001, Program comment M11, Units Millimeters, Output folder anywhere. OK, so an NC Program appears in the browser and is saved with the design. Right-click it → Post Process to write M11a__fanuc.nc (some free plans can't post; then send just the design).",
+      "expect": {
+        "a": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        },
+        "b": {
+          "volume": 31410.840885362788,
+          "bbox": [
+            [
+              -30,
+              -20,
+              0
+            ],
+            [
+              30,
+              20,
+              15
+            ]
+          ],
+          "manual": "We check CAM setups, tools, and operations by hand."
+        }
+      },
+      "scripted": true
     }
   ]
 }
