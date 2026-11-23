@@ -65,7 +65,7 @@ def booklet_rows(app):
             include = rid[0] in 'PSA' and not marked_programs(text)
         if section == 'drawings':
             programs = marked_programs(text)
-            include = ((app == 'fusion' and programs == ['Fusion']) or
+            include = ((app == 'fusion' and 'Fusion' in programs and rid not in ('D04', 'D06')) or
                        (app == 'inventor' and 'Inventor' in programs) or
                        (app == 'solidworks' and 'SolidWorks' in programs))
         if include:

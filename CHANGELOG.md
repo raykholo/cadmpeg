@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.75 — 2026-11-23
+- The Fusion drawing recipes D01, D02, D03, D08 and D09 now say "Fusion and FreeCAD only". The FreeCAD Fixture Builder makes all of them through TechDraw (views, dimension values, notes, the parts list and the update after a part edit were read back), so its results count on the scoreboard. D05 and D07 keep their marks. The portal's Fusion flow is unchanged.
+- Builder spec only, booklet text unchanged: the hem's edge point in the S04 spec (and the Inventor and FreeCAD builders generated from it) is the flange's free edge at z = 20, not 22. The flange height is measured from the base's far face, as in S02a's expected values. Generated builder files regenerated.
+
 ## v1.74 — 2026-11-22
 - "Only" marks now follow what the Fixture Builders make. S08 and S09 (contour flanges) say "Inventor and FreeCAD only", D04 (the L bracket) "Inventor, SolidWorks, FreeCAD and Fusion only", and D06 (the plate with a sloped corner) "Inventor, FreeCAD and Fusion only". The D05 and D07 drawings keep their marks. The portal's Fusion flow now asks for D04a and D06a too (after D03, tracked by file ID so nobody's done files move), and the Fusion table has a row for them.
 - SolidWorks wording: W01 checks the helix start as the circle's angle 0 point in the program's own Top plane coordinates, not always (10, 0, 0); SolidWorks 2026 starts it at (0, 0, 10) because its Top plane is XZ. W01 is r2.

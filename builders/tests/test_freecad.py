@@ -230,7 +230,7 @@ class RuntimeHelperTests(unittest.TestCase):
         build.shape_owner = mock.MagicMock()
         feat = build.sm_feature.return_value
         feat.Shape.cut.return_value.Solids = [mock.MagicMock(Volume=10.0, CenterOfMass=mock.MagicMock(x=50.0, y=55.0, z=20.0))]
-        op = {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}}, 'hem_type': 'single', 'direction': '-Y', 'gap': 1, 'length': 8}
+        op = {'edge': {'edge': {'through': [50, 60, 20], 'dir': 'X'}}, 'hem_type': 'single', 'direction': '-Y', 'gap': 1, 'length': 8}
         build.sm_hem({'action': 'hem', 'app': op}, op)
         self.assertEqual((feat.width, feat.opening, feat.HemType), (5.5, 1.0, 'Open'))
         op['gap'] = 1.5
