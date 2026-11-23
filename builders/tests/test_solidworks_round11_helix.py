@@ -13,7 +13,7 @@ from builders.tests.test_solidworks_vba_lint import bare_references
 from builders.tests.test_solidworks_api import validate_vba_dispatch
 
 from builders.tests.test_solidworks_round10_helix import PLANE_NAMES  # round 13 changed the list
-VARIABLE_NAMES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']  # round 12 removed the two ModifyDefinition candidates
+VARIABLE_NAMES = ['segments-only-height-pitch', 'first-pitch-before-insert', 'height-revolution-rebuild']  # round 13
 FAR_END = dict(helix_starts_at_6_oclock=True, vertex_by_coordinates_picks_far_end=True)
 
 
@@ -87,9 +87,9 @@ class SweepPath(Round10Base):
 
 
 class VariablePitchWithoutModifyDefinition(Round10Base):
-    def test_only_the_two_insert_variable_pitch_helix_sequences_are_probed(self):
+    def test_only_the_insert_variable_pitch_helix_sequences_are_probed(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
-        self.assertEqual([(p['name'], p['ok']) for p in row['probes']], [(VARIABLE_NAMES[0], True), (VARIABLE_NAMES[1], False)])
+        self.assertEqual([(p['name'], p['ok']) for p in row['probes']], [(VARIABLE_NAMES[0], True), (VARIABLE_NAMES[1], True), (VARIABLE_NAMES[2], False)])
         self.assertEqual(row['probe_kept'], VARIABLE_NAMES[0])
         self.assertEqual([c for c in app.calls if c[0] in ('ModifyDefinition', 'VariablePitch', 'SetRegionParameterAtIndex')], [])
 

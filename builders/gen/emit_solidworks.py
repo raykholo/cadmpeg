@@ -169,8 +169,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.2'
-LAST_PUBLISHED = '2026.11.23.2'
+BUILDER_VERSION = '2026.11.23.3'
+LAST_PUBLISHED = '2026.11.23.3'
 
 
 def next_version(last_published=None, today=None):
@@ -253,14 +253,25 @@ def plane_probe(name):
 
 
 # Round 11/12: the two InsertVariablePitchHelix sequences (the first made no feature on SolidWorks 2026; the second is kept as a control).
-VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']
+# Round 13 (field r1232, SolidWorks 2026): both round 11/12 sequences returned True from every call and EndVariablePitchHelix made no feature (the
+# newest feature stayed the circle sketch). Those two are dropped (twice the same result). The new candidates vary what the old ones never did:
+# the first region given as an ordinary segment without FirstPitchAndDiameter; FirstPitchAndDiameter before InsertVariablePitchHelix; and Helixdef
+# HeightAndRevolution with the sketch picked by name and a rebuild before End. Each records every call's return and the selection before End.
+VARIABLE_HELIX_CANDIDATES = ['segments-only-height-pitch', 'first-pitch-before-insert', 'height-revolution-rebuild']
 # modify-definition-revolution / -height (a constant helix edited with IFeature.ModifyDefinition) were removed: ModifyDefinition crashed
 # SolidWorks 2026 for the variable fillet (field run r119), and no candidate may risk that call again.
 # Round 11 (P04d/e): every variable-fillet route of the rounds 3-8 ended at ISimpleFilletFeatureData2.AccessSelections ("the object invoked has
 # disconnected from its client") on SolidWorks 2026. The first candidate is that old route sequence (the control); the others avoid it:
 # FeatureFillet3 without the UniformRadius flag, the newer IFeatureManager.FeatureFillet, a constant fillet edited into a variable one
 # (IFeature.GetDefinition / ModifyDefinition, with and without AccessSelections), and feature data built without AccessSelections.
-VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'featuredata-no-access']
+# Round 13 (field r1232): the four round 11 candidates all failed twice (the edge alone selected with mark 1 gives no feature in FeatureFillet3 or
+# FeatureFillet; the feature data counts one item, not two end vertices; AccessSelections disconnects). The variable-radius radii array is one radius
+# per VERTEX of the filleted edge, so the new candidates select the edge AND its two end vertices before the call: FeatureFillet3 with the vertices at
+# mark 1, the newer FeatureFillet the same way, FeatureFillet3 with the vertices at mark 0, and the old IModelDoc2.FeatureFillet3 with the vertices at
+# mark 1. None calls ModifyDefinition, AccessSelections or CreateFeature. 'legacy-routes' (the rounds 3-8 routes, which end in AccessSelections) is
+# only the fallback of a run without probing.
+VARIABLE_FILLET_CANDIDATES = ['fillet3-edge-vertices-mark1', 'featurefillet-edge-vertices-mark1', 'fillet3-edge-vertices-mark0',
+                              'modeldoc-fillet3-edge-vertices-mark1']
 # Field run r119 (builder .9, SolidWorks 2026): constant-then-modify and constant-then-modify-access (a constant fillet edited into a variable one
 # with IFeature.ModifyDefinition) died with "the object invoked has disconnected from its clients" and then crashed SolidWorks. Removed.
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
@@ -746,6 +757,39 @@ def selection_summary(doc):
     summary = ' (selected=%d mark0=%d mark1=%d)' % tuple(manager.GetSelectedObjectCount2(m) for m in (-1, 0, 1))
     step = saved
     return summary
+
+
+def selection_detail(doc):
+    """Every selected object as a type letter and its mark (E edge, V vertex, S sketch, R ref curve, ? other), for the probe notes."""
+    letters = {1: 'E', 3: 'V', 9: 'S', 23: 'R', 22: 'F', 2: 'A'}
+    try:
+        manager = doc.SelectionManager
+        count = manager.GetSelectedObjectCount2(-1)
+        shown = []
+        for i in range(1, min(count, 6) + 1):
+            shown.append('%s%d' % (letters.get(manager.GetSelectedObjectType3(i, -1), '?'), manager.GetSelectedObjectMark(i)))
+        return 'sel=%d:%s' % (count, ','.join(shown))
+    except Exception as exc:
+        return 'sel=?%s' % type(exc).__name__
+
+
+def vertex_text(vertex):
+    """A vertex as (x,y,z) in millimetres, for probe notes."""
+    try:
+        return '(%s)mm' % ','.join('%.1f' % (float(v) * 1000.0) for v in vertex.GetPoint()[:3])
+    except Exception as exc:
+        return '?' + type(exc).__name__
+
+
+def item_kind(item):
+    """V when the object has a point (a vertex), E when it has a curve (an edge), else ?."""
+    for method, letter in (('GetPoint', 'V'), ('GetCurve', 'E')):
+        try:
+            getattr(item, method)()
+            return letter
+        except Exception:
+            pass
+    return '?'
 
 
 def newest_feature(doc):
@@ -1890,13 +1934,12 @@ class Builder:
         before_name = self.feature_name()
         if plan['regions']:
             regions = plan['regions']
-            # Round 10: the first route (PitchAndRevolution, each region's Height argument its revolutions, sketch selected by Select2) made
-            # no feature on SolidWorks 2026. Candidates: HeightAndPitch with each region's cumulative height (steady pitch change: the
-            # mean pitch of a region times its revolutions); the sketch selected by name; and the first route again.
-            candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else 'height-pitch-cumulative-height'
-            by_height = candidate.startswith('height-pitch')
-            defined = swHelixDefinedBy_HeightAndPitch if by_height else plan['defined']
-            if candidate.endswith('sketch-by-name'):
+            # Round 13: the Round 10-12 sequences (FirstPitchAndDiameter after Insert, one segment per later region, HeightAndPitch or
+            # PitchAndRevolution) returned True from every call and End made no feature. The candidates differ in the order of the calls, the first
+            # region and the Helixdef; every call's return and the selection before End go into the probe note.
+            candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else VARIABLE_HELIX_CANDIDATES[0]
+            defined = swHelixDefinedBy_HeightAndRevolution if candidate == 'height-revolution-rebuild' else swHelixDefinedBy_HeightAndPitch
+            if candidate == 'height-revolution-rebuild':
                 doc.ClearSelection2(True)
                 name = check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built').Name
                 doc.Extension.SelectByID2(name, 'SKETCH', 0.0, 0.0, 0.0, False, 0, None, 0)
@@ -1906,13 +1949,25 @@ class Builder:
             for (r0, p0, _d0), (r1, p1, _d1) in zip(regions, regions[1:]):
                 total += (p0 + p1) / 2 * (r1 - r0)
                 heights.append(total)
-            if probe_candidate in VARIABLE_HELIX_CANDIDATES:
-                self.probe_note = '%s: Helixdef %d, region argument %s' % (candidate, defined, 'cumulative height' if by_height else 'revolutions')
-            self.false_call('InsertVariablePitchHelix', fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], defined, plan['start']))
-            self.false_call('AddVariablePitchHelixFirstPitchAndDiameter', fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2]))
+            self.probe_note = ''
+            self.probe_add('%s: Helixdef %d' % (candidate, defined))
+            returns = []
+            if candidate == 'first-pitch-before-insert':
+                returns.append('F=' + self.helix_call('AddVariablePitchHelixFirstPitchAndDiameter', lambda: fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2])))
+            returns.append('I=' + self.helix_call('InsertVariablePitchHelix', lambda: fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], defined, plan['start'])))
+            if candidate == 'segments-only-height-pitch':
+                # The first region as an ordinary segment at height 0.
+                returns.append('S0=' + self.helix_call('AddVariablePitchHelixSegment', lambda: fm.AddVariablePitchHelixSegment(0.0, regions[0][2], regions[0][1])))
+            elif candidate != 'first-pitch-before-insert':
+                returns.append('F=' + self.helix_call('AddVariablePitchHelixFirstPitchAndDiameter', lambda: fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2])))
             for index, (revolutions, pitch, diameter) in enumerate(regions[1:], 1):
-                self.false_call('AddVariablePitchHelixSegment', fm.AddVariablePitchHelixSegment(heights[index] if by_height else revolutions, diameter, pitch))
+                returns.append('S%d=%s' % (index, self.helix_call('AddVariablePitchHelixSegment', lambda: fm.AddVariablePitchHelixSegment(heights[index], diameter, pitch))))
+            self.probe_add(' '.join(returns))
+            if candidate == 'height-revolution-rebuild':
+                self.probe_add('rebuild=' + str(doc.ForceRebuild3(True)))
+            self.probe_add(self.helix_state(doc, before_name))
             candidate_feature = fm.EndVariablePitchHelix()
+            self.probe_add('End=' + ('feature' if candidate_feature is not None else 'none'))
             feature = self.new_feature_after(before_name, 'EndVariablePitchHelix', 'helix|spiral', candidate_feature)
         else:
             doc.InsertHelix(plan['reverse'], plan['clockwise'], plan['tapered'], plan['outward'], plan['defined'], plan['height'],
@@ -1922,6 +1977,27 @@ class Builder:
         self.curves.add(p['name'])
         self.refs[p['name']] = feature
         return feature
+
+    def probe_add(self, text):
+        """Append to the probe note (kept even when the candidate fails)."""
+        self.probe_note = (self.probe_note + '; ' if self.probe_note else '') + text
+
+    def helix_call(self, name, call):
+        """One variable-pitch API call that can never be fatal: its return as T / F / '-' (nothing), or the exception class."""
+        try:
+            returned = call()
+        except Exception as exc:
+            return 'ERR(%s)' % type(exc).__name__
+        self.false_call(name, returned)
+        return '-' if returned is None else ('T' if returned else 'F')
+
+    def helix_state(self, doc, before_name):
+        """Selection and sketch state just before EndVariablePitchHelix: what is selected (type letter + mark), whether a sketch is open."""
+        try:
+            editing = 'no' if doc.SketchManager.ActiveSketch is None else 'yes'
+        except Exception:
+            editing = '?'
+        return '%s edit=%s newest=%s' % (selection_detail(doc), editing, self.feature_name())
 
     def false_call(self, name, returned):
         """A Boolean API call that returned False: note it and go on; the created feature and its read-back decide."""
@@ -2421,60 +2497,66 @@ class Builder:
         return feature
 
     def variable_fillet_candidate(self, name, edge, radii, op):
-        """Round 11 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES). None of them calls AccessSelections before a failure
-        can be told from the others: a candidate that dies there fails with the exception text, which results.json keeps."""
+        """Round 13 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES): the edge and its two end vertices selected, then one of four calls."""
+        # Everything learned goes into the probe note, which a failure keeps. None of the calls edits existing feature data, reads fillet
+        # selections or builds a feature from data (editing a re-initialised fillet crashed SolidWorks in the field).
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
         doc, fm = self.doc, self.doc.FeatureManager
         values = tuple(float(v) for v in radii.value)
         straight = 4 if op.get('transition') == 'straight' else 0
-        call_inputs = 'candidate=%s radii(m) start,end=%s' % (name, values)
-        edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
-        if name in ('fillet3-no-uniform-flag', 'featurefillet-newer-api'):
-            # Options Propagate|AttachEdges|KeepFeatures (193): UniformRadius (2, set by the doc example route) is for constant radii.
-            options = 1 | 64 | 128 | straight
-            select(doc, edge, False, 1)
-            call_inputs += ' options=%d R1(m)=%g' % (options, values[0])
-            if name == 'fillet3-no-uniform-flag':
-                feature = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
-            else:
-                feature = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
-            self.probe_note = '%s: options %d, Ftyp VariableRadius, %s' % (name, options, 'a feature' if feature is not None else 'no feature')
-            return feature
-        if name == 'featuredata-no-access':
-            data = check(fm.CreateDefinition(swFmFillet), 'CreateDefinition(swFmFillet) returned nothing: ' + call_inputs)
-            check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: ' + call_inputs)
-            data.IsMultipleRadius = True
-            data.DefaultRadius = values[0]
-            data.Edges = edges
-            count = data.FilletItemsCount
-            call_inputs += '; FilletItemsCount=%s after Edges, no AccessSelections' % (count,)
-            if count != 2:
-                raise RuntimeError('variable fillet feature data reports %s fillet items for one edge without AccessSelections; two end-vertex items expected (%s)' % (count, call_inputs))
-            self.assign_fillet_radii(data, edge, values)
-            feature = fm.CreateFeature(data)
-            self.probe_note = 'featuredata-no-access: ' + call_inputs
-            return feature
-        raise RuntimeError('unknown variable fillet candidate ' + name)
+        options = 1 | 64 | 128 | straight
+        vertex_mark = 0 if name == 'fillet3-edge-vertices-mark0' else 1
+        call_inputs = 'candidate=%s radii(m) start,end=%s options=%d' % (name, values, options)
+        self.probe_note = ''
+        vertices = (edge.GetStartVertex(), edge.GetEndVertex())
+        self.probe_add('%s v0=%s v1=%s' % (name, vertex_text(vertices[0]), vertex_text(vertices[1])))
+        if name == VARIABLE_FILLET_CANDIDATES[0]:
+            self.probe_add(self.fillet_data_counts(edge))
+        select(doc, edge, False, 1)
+        self.probe_add('after edge ' + selection_detail(doc))
+        for vertex in vertices:
+            select(doc, vertex, True, vertex_mark)
+        self.probe_add('before call ' + selection_detail(doc))
+        before = self.feature_name()
+        if name == 'fillet3-edge-vertices-mark1' or name == 'fillet3-edge-vertices-mark0':
+            returned = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
+        elif name == 'featurefillet-edge-vertices-mark1':
+            returned = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
+        elif name == 'modeldoc-fillet3-edge-vertices-mark1':
+            # IModelDoc2.FeatureFillet3(R1, Propagate, Ftyp, VarRadTyp, OverflowType, NRadii, Radii, UseHelpPoint, UseTangentHoldLine) -> Int32.
+            returned = doc.FeatureFillet3(values[0], True, 1, straight != 0, 0, 2, radii, False, False)
+        else:
+            raise RuntimeError('unknown variable fillet candidate ' + name)
+        feature = returned if hasattr(returned, 'GetTypeName2') else None
+        self.probe_add('ret=%s' % ('feature' if feature is not None else 'none' if returned is None else returned))
+        if feature is None:
+            # A call that returns nothing may still have made the feature: the newest one decides.
+            newest = newest_feature(doc)
+            if newest is not None and newest.Name != before and 'fillet' in newest.GetTypeName2().lower():
+                self.probe_add('newest=' + newest.Name)
+                feature = newest
+        return feature
 
-    def assign_fillet_radii(self, data, edge, values):
-        """SetRadius on the two end-vertex fillet items of data (read-back kept in call_inputs); the item to vertex mapping is checked."""
-        global call_inputs
-        ends = [(edge.GetStartVertex(), values[0]), (edge.GetEndVertex(), values[1])]
-        assigned = set()
-        for index in range(data.FilletItemsCount):
-            item = check(data.GetFilletItemAtIndex(index), 'GetFilletItemAtIndex(%d) returned nothing' % index)
-            try:
-                point = tuple(float(v) for v in item.GetPoint()[:3])
-            except Exception as exc:
-                raise RuntimeError('fillet item %d is not a vertex (GetPoint failed: %s); cannot assign its radius (%s)' % (index, type(exc).__name__, call_inputs))
-            match = [i for i, (vertex, _) in enumerate(ends) if math.dist(point, tuple(float(v) for v in vertex.GetPoint()[:3])) <= TOL]
-            if len(match) != 1 or match[0] in assigned:
-                raise RuntimeError('fillet item %d at %s matches no unassigned edge end (%s)' % (index, point, call_inputs))
-            assigned.add(match[0])
-            data.SetRadius(item, ends[match[0]][1])
-        call_inputs += '; radii set start,end=%s' % (tuple(values),)
+    def fillet_data_counts(self, edge):
+        """FilletItemsCount of throw-away variable-fillet feature data after each step (the data is never used to build anything)."""
+        import pythoncom
+        from win32com.client import VARIANT
+        steps = []
+        try:
+            data = self.doc.FeatureManager.CreateDefinition(swFmFillet)
+            steps.append('init=%s' % (data.Initialize(swFeatureFilletType_VariableRadius),))
+            steps.append('n0=%s' % (data.FilletItemsCount,))
+            data.IsMultipleRadius = True
+            steps.append('n1=%s' % (data.FilletItemsCount,))
+            data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
+            steps.append('n2=%s' % (data.FilletItemsCount,))
+            item = data.GetFilletItemAtIndex(0)
+            steps.append('item0=' + ('none' if item is None else item_kind(item)))
+        except Exception as exc:
+            steps.append('ERR(%s)' % type(exc).__name__)
+        return 'items ' + ' '.join(steps)
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -3457,7 +3539,7 @@ class Builder:
             elif kind == 'fillet_variable':
                 edge = resolve(doc, op['edge'])
                 radii = endpoint_radii(edge, op)
-                if probe_candidate in VARIABLE_FILLET_CANDIDATES[1:]:
+                if probe_candidate in VARIABLE_FILLET_CANDIDATES:
                     feature = self.variable_fillet_candidate(probe_candidate, edge, radii, op)
                 else:
                     if variable_fillet_dead:
@@ -3996,9 +4078,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         if not probing:
                             raise
                         log_error(folder, exc)
-                        # Round 13: a failed W01 candidate keeps its diagnostics note (the expect.json check fails after the sweep is built).
-                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc),
-                                                    builder.probe_note if builder is not None and plane_probe(candidate)[0] else ''))
+                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc), builder.probe_note if builder is not None else ''))
                         full_errors.append('%s: %s' % (candidate, diagnostic_error(exc)))
                         log_line(folder, 'probe', 'probe %s candidate %d %s: failed %s' % (design['id'], number, candidate, diagnostic_error(exc)))
                         for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
@@ -4824,11 +4904,7 @@ Private Sub RunProbes(ByVal index As Long, ByVal folder As String, ByVal started
                     Set keptFallback = fallbackSuccesses
                 End If
             Else
-                If IsPlaneCandidate(name) Then
-                    entry = ProbeEntry(name, False, failure, probeNote)
-                Else
-                    entry = ProbeEntry(name, False, failure, "")
-                End If
+                entry = ProbeEntry(name, False, failure, probeNote)
                 AppendLog folder, currentIdentity, "probe", 0, 0, "probe " & currentIdentity & " candidate " & CStr(k) & " " & name & ": failed " & failure
                 If Len(summary) > 0 Then summary = summary & " | "
                 summary = summary & name & ": " & failure
@@ -7103,78 +7179,153 @@ Private Function VariableFilletFeatureData(ByVal edge As Object, ByVal radii As 
     End If
 End Function
 
-Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Variant, ByVal straight As Long) As Object
-    ' Round 11 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin). Every route of the rounds 3-8 died at
-    ' ISimpleFilletFeatureData2.AccessSelections on SolidWorks 2026; these avoid it, or call it on the feature's own data.
-    Dim filletData As Object, feature As Object, edgeArray(0) As Object, edgeList As Variant
-    Dim options As Long, count As Long, chosen As String
-    Dim startRadius As Double, endRadius As Double
-    chosen = probeCandidate
-    startRadius = radii(LBound(radii)): endRadius = radii(LBound(radii) + 1)
-    callInputs = "candidate=" & chosen & " radii(m) start,end=" & NumberList(Array(startRadius, endRadius))
-    Set edgeArray(0) = edge
-    edgeList = edgeArray
-    If chosen = "fillet3-no-uniform-flag" Or chosen = "featurefillet-newer-api" Then
-        ' Options Propagate|AttachEdges|KeepFeatures (193): UniformRadius (2, in the doc example route) is for constant radii.
-        options = 1 Or 64 Or 128 Or straight
-        Pick edge, False, 1
-        callInputs = callInputs & " options=" & CStr(options) & " R1(m)=" & NumberList(Array(startRadius))
-        If chosen = "fillet3-no-uniform-flag" Then
-            Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
-        Else
-            Set feature = doc.FeatureManager.FeatureFillet(options, startRadius, 1, 0, radii, Empty, Empty)
-        End If
-        probeNote = chosen & ": options " & CStr(options) & ", Ftyp VariableRadius, " & IIf(feature Is Nothing, "no feature", "a feature")
-        Set VariableFilletCandidate = feature
-        Exit Function
-    End If
-    If chosen = "featuredata-no-access" Then
-        Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
-        If filletData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmFillet) returned nothing: " & callInputs
-        If Not filletData.Initialize(swFeatureFilletType_VariableRadius) Then Err.Raise 5, , "ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: " & callInputs
-        filletData.IsMultipleRadius = True
-        filletData.DefaultRadius = startRadius
-        filletData.Edges = edgeList
-        count = filletData.FilletItemsCount
-        callInputs = callInputs & "; FilletItemsCount=" & CStr(count) & " after Edges, no AccessSelections"
-        If count <> 2 Then Err.Raise 5, , "Variable fillet feature data reports " & CStr(count) & " fillet items for one edge without AccessSelections; two end-vertex items expected (" & callInputs & ")"
-        AssignFilletRadii filletData, edge, startRadius, endRadius
-        Set feature = doc.FeatureManager.CreateFeature(filletData)
-        probeNote = "featuredata-no-access: " & callInputs
-        Set VariableFilletCandidate = feature
-        Exit Function
-    End If
-    Err.Raise 5, , "Unknown variable fillet candidate " & chosen
+Private Function IsFilletCandidate(ByVal name As String) As Boolean
+    ' The probe candidates of the variable fillet (VARIABLE_FILLET_CANDIDATES of the Python twin).
+    IsFilletCandidate = (name = "fillet3-edge-vertices-mark1" Or name = "featurefillet-edge-vertices-mark1" Or name = "fillet3-edge-vertices-mark0" Or name = "modeldoc-fillet3-edge-vertices-mark1")
 End Function
 
-Private Sub AssignFilletRadii(ByVal filletData As Object, ByVal edge As Object, ByVal startRadius As Double, ByVal endRadius As Double)
-    ' SetRadius on the two end-vertex fillet items; the item to vertex mapping is checked, never assumed.
-    Dim filletItem As Object, point As Variant, ends(1) As Object, endRadii(1) As Double, matched As Long, k As Long, index As Long
-    Dim assigned(1) As Boolean, failure As String
-    Set ends(0) = edge.GetStartVertex()
-    Set ends(1) = edge.GetEndVertex()
-    endRadii(0) = startRadius: endRadii(1) = endRadius
-    For index = 0 To filletData.FilletItemsCount - 1
-        Set filletItem = filletData.GetFilletItemAtIndex(index)
-        If filletItem Is Nothing Then Err.Raise 5, , "GetFilletItemAtIndex(" & CStr(index) & ") returned nothing"
-        On Error Resume Next
-        point = filletItem.GetPoint()
-        failure = Err.Description
-        If Err.Number <> 0 Then point = Empty
-        Err.Clear
-        On Error GoTo 0
-        If Not IsArray(point) Then Err.Raise 5, , "Fillet item " & CStr(index) & " is not a vertex (GetPoint failed: " & failure & "); cannot assign its radius (" & callInputs & ")"
-        matched = -1
-        For k = 0 To 1
-            If PointDistance(point, ends(k).GetPoint()) <= 0.0000001 Then matched = k
-        Next k
-        If matched < 0 Then Err.Raise 5, , "Fillet item " & CStr(index) & " matches no edge end (" & callInputs & ")"
-        If assigned(matched) Then Err.Raise 5, , "Fillet item " & CStr(index) & " repeats an edge end (" & callInputs & ")"
-        assigned(matched) = True
-        filletData.SetRadius filletItem, endRadii(matched)
-    Next index
-    callInputs = callInputs & "; radii set start,end=" & NumberList(Array(startRadius, endRadius))
+Private Sub NoteAdd(ByVal text As String)
+    ' Append to the probe note; a failed probe keeps it too.
+    If Len(probeNote) > 0 Then probeNote = probeNote & "; "
+    probeNote = probeNote & text
 End Sub
+
+Private Function SelectionDetail() As String
+    ' Every selected object as a type letter and its mark (E edge, V vertex, S sketch, R ref curve, F feature, ? other); never fatal.
+    Dim total As Long, i As Long, letter As String, shown As String
+    On Error Resume Next
+    total = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If Err.Number <> 0 Then
+        Err.Clear
+        SelectionDetail = "sel=?"
+        Exit Function
+    End If
+    For i = 1 To total
+        If i > 6 Then Exit For
+        Select Case doc.SelectionManager.GetSelectedObjectType3(i, -1)
+            Case 1: letter = "E"
+            Case 2: letter = "A"
+            Case 3: letter = "V"
+            Case 9: letter = "S"
+            Case 22: letter = "F"
+            Case 23: letter = "R"
+            Case Else: letter = "?"
+        End Select
+        If Len(shown) > 0 Then shown = shown & ","
+        shown = shown & letter & CStr(doc.SelectionManager.GetSelectedObjectMark(i))
+    Next i
+    Err.Clear
+    SelectionDetail = "sel=" & CStr(total) & ":" & shown
+End Function
+
+Private Function VertexText(ByVal vertex As Object) As String
+    ' A vertex as (x,y,z) in millimetres; never fatal.
+    Dim point As Variant
+    On Error Resume Next
+    point = vertex.GetPoint()
+    If Err.Number <> 0 Or Not IsArray(point) Then
+        Err.Clear
+        VertexText = "?"
+        Exit Function
+    End If
+    VertexText = "(" & NumberList(Array(point(0) * 1000#, point(1) * 1000#, point(2) * 1000#)) & ")mm"
+End Function
+
+Private Function ItemKind(ByVal target As Object) As String
+    ' V when the object has a point (a vertex), E when it has a curve (an edge), else ?; never fatal.
+    Dim found As Variant
+    ItemKind = "?"
+    On Error Resume Next
+    found = target.GetPoint()
+    If Err.Number = 0 Then
+        ItemKind = "V"
+        Exit Function
+    End If
+    Err.Clear
+    Set found = target.GetCurve()
+    If Err.Number = 0 Then ItemKind = "E"
+    Err.Clear
+End Function
+
+Private Function FilletDataCounts(ByVal edge As Object) As String
+    ' FilletItemsCount of throw-away variable-fillet feature filletData after each step (never AccessSelections, never CreateFeature); never fatal.
+    Dim filletData As Object, item As Object, edgeArray(0) As Object, edgeList As Variant, text As String
+    On Error Resume Next
+    Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
+    If Err.Number <> 0 Or filletData Is Nothing Then
+        FilletDataCounts = "items ERR " & Left$(Err.Description, 60)
+        Err.Clear
+        Exit Function
+    End If
+    text = "init=" & YesNo(filletData.Initialize(swFeatureFilletType_VariableRadius))
+    text = text & " n0=" & CStr(filletData.FilletItemsCount)
+    filletData.IsMultipleRadius = True
+    text = text & " n1=" & CStr(filletData.FilletItemsCount)
+    Set edgeArray(0) = edge
+    edgeList = edgeArray
+    filletData.Edges = edgeList
+    text = text & " n2=" & CStr(filletData.FilletItemsCount)
+    Set item = filletData.GetFilletItemAtIndex(0)
+    If item Is Nothing Then
+        text = text & " item0=none"
+    Else
+        text = text & " item0=" & ItemKind(item)
+    End If
+    If Err.Number <> 0 Then text = text & " ERR " & Left$(Err.Description, 60)
+    Err.Clear
+    FilletDataCounts = "items " & text
+End Function
+
+Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Variant, ByVal straight As Long) As Object
+    ' Round 13 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin): the edge and its two end vertices are selected, then
+    ' one of four calls. No call edits existing feature data or builds a feature from data. Everything learned goes into the probe note, which a failure keeps.
+    Dim feature As Object, newest As Object, vertices(1) As Object, options As Long, vertexMark As Long, i As Long
+    Dim startRadius As Double, endRadius As Double, chosen As String, beforeName As String, returnedCount As Variant, returnText As String
+    chosen = probeCandidate
+    startRadius = radii(LBound(radii)): endRadius = radii(LBound(radii) + 1)
+    options = 1 Or 64 Or 128 Or straight
+    vertexMark = 1
+    If chosen = "fillet3-edge-vertices-mark0" Then vertexMark = 0
+    callInputs = "candidate=" & chosen & " radii(m) start,end=" & NumberList(Array(startRadius, endRadius)) & " options=" & CStr(options)
+    probeNote = ""
+    Set vertices(0) = edge.GetStartVertex()
+    Set vertices(1) = edge.GetEndVertex()
+    NoteAdd chosen & " v0=" & VertexText(vertices(0)) & " v1=" & VertexText(vertices(1))
+    If chosen = "fillet3-edge-vertices-mark1" Then NoteAdd FilletDataCounts(edge)
+    Pick edge, False, 1
+    NoteAdd "after edge " & SelectionDetail()
+    For i = 0 To 1
+        Pick vertices(i), True, vertexMark
+    Next i
+    NoteAdd "before call " & SelectionDetail()
+    beforeName = NewestName()
+    returnText = "none"
+    Select Case chosen
+        Case "fillet3-edge-vertices-mark1", "fillet3-edge-vertices-mark0"
+            Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
+        Case "featurefillet-edge-vertices-mark1"
+            Set feature = doc.FeatureManager.FeatureFillet(options, startRadius, 1, 0, radii, Empty, Empty)
+        Case "modeldoc-fillet3-edge-vertices-mark1"
+            ' IModelDoc2.FeatureFillet3(R1, Propagate, Ftyp, VarRadTyp, OverflowType, NRadii, Radii, UseHelpPoint, UseTangentHoldLine) -> Long.
+            returnedCount = doc.FeatureFillet3(startRadius, True, 1, (straight <> 0), 0, 2, radii, False, False)
+            returnText = CStr(returnedCount)
+        Case Else
+            Err.Raise 5, , "Unknown variable fillet candidate " & chosen
+    End Select
+    If Not feature Is Nothing Then returnText = "feature"
+    NoteAdd "ret=" & returnText
+    If feature Is Nothing Then
+        ' A call that returns nothing may still have made the feature: the newest one decides.
+        Set newest = NewestFeature()
+        If Not newest Is Nothing Then
+            If newest.Name <> beforeName And InStr(LCase$(newest.GetTypeName2()), "fillet") > 0 Then
+                NoteAdd "newest=" & newest.Name
+                Set feature = newest
+            End If
+        End If
+    End If
+    Set VariableFilletCandidate = feature
+End Function
 
 Private Function YesNo(ByVal value As Boolean) As String
     If value Then
@@ -7317,35 +7468,109 @@ Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long
 End Function
 
 Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String) As Object
-    ' regions = Array(revolutions, pitch, diameter, ...) per region, metres. Round 10 candidates: HeightAndPitch with each region's
-    ' cumulative height (the mean pitch of a region times its revolutions), or PitchAndRevolution with its revolutions; the sketch
-    ' selected by Select2 or by name.
-    Dim beforeName As String, candidate As Object, made As Object, i As Long, chosen As String, defined As Long, byHeight As Boolean
-    Dim total As Double, argument As Double
+    ' regions = Array(revolutions, pitch, diameter, ...) per region, metres. Round 13 candidates (see VARIABLE_HELIX_CANDIDATES): the first region as a
+    ' plain segment, FirstPitchAndDiameter before Insert, and Helixdef HeightAndRevolution with the sketch picked by name and a rebuild before End.
+    ' Every call is guarded (never fatal) and its return goes into the probe note, with the selection state before End.
+    Dim beforeName As String, candidate As Object, made As Object, i As Long, chosen As String, defined As Long
+    Dim total As Double, returns As String, editing As String
     chosen = probeCandidate
-    If Not IsVariableCandidate(chosen) Then chosen = "height-pitch-cumulative-height"
-    byHeight = (Left$(chosen, 12) = "height-pitch")
-    If byHeight Then defined = swHelixDefinedBy_HeightAndPitch Else defined = swHelixDefinedBy_PitchAndRevolution
+    If Not IsVariableCandidate(chosen) Then chosen = "segments-only-height-pitch"
+    If chosen = "height-revolution-rebuild" Then defined = swHelixDefinedBy_HeightAndRevolution Else defined = swHelixDefinedBy_HeightAndPitch
     doc.ClearSelection2 True
-    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    If chosen = "height-revolution-rebuild" Then
+        doc.Extension.SelectByID2 sketchFeature.Name, "SKETCH", 0#, 0#, 0#, False, 0, Nothing, 0
+        If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then Err.Raise 5, , "The helix sketch """ & sketchFeature.Name & """ could not be selected by name" & SelectionSummary()
+    Else
+        SelectFeature sketchFeature, False, 0, "Helix sketch", ""
+    End If
     beforeName = NewestName()
-    If IsVariableCandidate(probeCandidate) Then probeNote = chosen & ": Helixdef " & CStr(defined) & ", region argument " & IIf(byHeight, "cumulative height", "revolutions")
-    NoteFalseCall "InsertVariablePitchHelix", doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, defined, startAngle)
-    NoteFalseCall "AddVariablePitchHelixFirstPitchAndDiameter", doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))
+    probeNote = ""
+    NoteAdd chosen & ": Helixdef " & CStr(defined)
+    If chosen = "first-pitch-before-insert" Then returns = "F=" & HelixFirstCall(regions(1), regions(2))
+    If Len(returns) > 0 Then returns = returns & " "
+    returns = returns & "I=" & HelixInsertCall(reverse, clockwise, defined, startAngle)
+    If chosen = "segments-only-height-pitch" Then
+        ' The first region as an ordinary segment at height 0.
+        returns = returns & " S0=" & HelixSegmentCall(0#, regions(2), regions(1))
+    ElseIf chosen <> "first-pitch-before-insert" Then
+        returns = returns & " F=" & HelixFirstCall(regions(1), regions(2))
+    End If
     For i = 1 To (UBound(regions) + 1) \ 3 - 1
         total = total + (regions(3 * (i - 1) + 1) + regions(3 * i + 1)) / 2# * (regions(3 * i) - regions(3 * (i - 1)))
-        If byHeight Then argument = total Else argument = regions(3 * i)
-        NoteFalseCall "AddVariablePitchHelixSegment", doc.FeatureManager.AddVariablePitchHelixSegment(argument, regions(3 * i + 2), regions(3 * i + 1))
+        returns = returns & " S" & CStr(i) & "=" & HelixSegmentCall(total, regions(3 * i + 2), regions(3 * i + 1))
     Next i
+    NoteAdd returns
+    If chosen = "height-revolution-rebuild" Then NoteAdd "rebuild=" & HelixRebuildCall()
+    editing = "?"
+    On Error Resume Next
+    If doc.SketchManager.ActiveSketch Is Nothing Then editing = "no" Else editing = "yes"
+    Err.Clear
+    On Error GoTo 0
+    NoteAdd SelectionDetail() & " edit=" & editing & " newest=" & NewestName()
     Set candidate = doc.FeatureManager.EndVariablePitchHelix()
+    NoteAdd "End=" & IIf(candidate Is Nothing, "none", "feature")
     Set made = NewFeatureAfter(beforeName, "EndVariablePitchHelix", "helix|spiral", candidate, "")
     HelixReadBack made, Array(-1#, -1#, -1#), label, True, (UBound(regions) + 1) \ 3
     Set BuildVariableHelix = made
 End Function
 
+Private Function HelixReturnText(ByVal callName As String, ByVal returned As Variant, ByVal failed As Boolean) As String
+    ' T / F / - (nothing) for a Boolean API return, ERR for a call that raised; a False return is noted like the old sequence did.
+    If failed Then
+        HelixReturnText = "ERR"
+    ElseIf IsEmpty(returned) Then
+        HelixReturnText = "-"
+    ElseIf CBool(returned) Then
+        HelixReturnText = "T"
+    Else
+        HelixReturnText = "F"
+        NoteFalseCall callName, False
+    End If
+End Function
+
+Private Function HelixInsertCall(ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal defined As Long, ByVal startAngle As Double) As String
+    Dim returned As Variant, failed As Boolean
+    On Error Resume Next
+    returned = doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, defined, startAngle)
+    failed = (Err.Number <> 0)
+    Err.Clear
+    On Error GoTo 0
+    HelixInsertCall = HelixReturnText("InsertVariablePitchHelix", returned, failed)
+End Function
+
+Private Function HelixFirstCall(ByVal pitch As Double, ByVal diameter As Double) As String
+    Dim returned As Variant, failed As Boolean
+    On Error Resume Next
+    returned = doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(pitch, diameter)
+    failed = (Err.Number <> 0)
+    Err.Clear
+    On Error GoTo 0
+    HelixFirstCall = HelixReturnText("AddVariablePitchHelixFirstPitchAndDiameter", returned, failed)
+End Function
+
+Private Function HelixSegmentCall(ByVal height As Double, ByVal diameter As Double, ByVal pitch As Double) As String
+    Dim returned As Variant, failed As Boolean
+    On Error Resume Next
+    returned = doc.FeatureManager.AddVariablePitchHelixSegment(height, diameter, pitch)
+    failed = (Err.Number <> 0)
+    Err.Clear
+    On Error GoTo 0
+    HelixSegmentCall = HelixReturnText("AddVariablePitchHelixSegment", returned, failed)
+End Function
+
+Private Function HelixRebuildCall() As String
+    Dim returned As Variant, failed As Boolean
+    On Error Resume Next
+    returned = doc.ForceRebuild3(True)
+    failed = (Err.Number <> 0)
+    Err.Clear
+    On Error GoTo 0
+    HelixRebuildCall = HelixReturnText("ForceRebuild3", returned, failed)
+End Function
+
 Private Function IsVariableCandidate(ByVal name As String) As Boolean
     ' The probe candidates of the variable-pitch helix (the plane candidates share a recipe with it, W01h).
-    IsVariableCandidate = (name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions")
+    IsVariableCandidate = (name = "segments-only-height-pitch" Or name = "first-pitch-before-insert" Or name = "height-revolution-rebuild")
 End Function
 
 Private Sub CurveStart(ByVal curveFeature As Object)
@@ -8141,7 +8366,7 @@ def _vb_ops(ops, helpers):
             arrays = ['Array(' + ', '.join(_vb(x*.001) for x in p['at']) + ')' for p in (start,end)]
             lines.append('    radii = EndpointRadii(segment, ' + arrays[0] + ', ' + _vb(start['r']*.001) + ', ' + arrays[1] + ', ' + _vb(end['r']*.001) + ')')
             options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
-            lines.append('    If Len(probeCandidate) = 0 Or probeCandidate = "legacy-routes" Then')
+            lines.append('    If Not IsFilletCandidate(probeCandidate) Then')
             lines.append('        If Len(variableFilletDead) > 0 Then Err.Raise 5, , "Variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): " & variableFilletDead')
             lines.append('        Pick segment, False, 1')
             lines.append('        Set feature = doc.FeatureManager.FeatureFillet3(' + str(options) + ', 0#, 0#, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)')

@@ -85,7 +85,7 @@ SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
 LAST_ZIP = []
-BUILDER_VERSION = '2026.11.23.2'
+BUILDER_VERSION = '2026.11.23.3'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -105,8 +105,8 @@ def plane_probe(name):
     """(is a plane candidate, base, modifiers) of a probe candidate name: the base before the first plus sign, the modifiers after it."""
     base, _, rest = str(name).partition('+')
     return (name in PLANE_CANDIDATES, base, frozenset(rest.split('+')) if rest else frozenset())
-VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']
-VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'featuredata-no-access']
+VARIABLE_HELIX_CANDIDATES = ['segments-only-height-pitch', 'first-pitch-before-insert', 'height-revolution-rebuild']
+VARIABLE_FILLET_CANDIDATES = ['fillet3-edge-vertices-mark1', 'featurefillet-edge-vertices-mark1', 'fillet3-edge-vertices-mark0', 'modeldoc-fillet3-edge-vertices-mark1']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 def probe_entry(name, ok, error='', note=''):
@@ -559,6 +559,40 @@ def selection_summary(doc):
     summary = ' (selected=%d mark0=%d mark1=%d)' % tuple((manager.GetSelectedObjectCount2(m) for m in (-1, 0, 1)))
     step = saved
     return summary
+
+def selection_detail(doc):
+    """Every selected object as a type letter and its mark (E edge, V vertex, S sketch, R ref curve, ? other), for the probe notes."""
+    letters = {1: 'E', 3: 'V', 9: 'S', 23: 'R', 22: 'F', 2: 'A'}
+    try:
+        set_step('SelectionManager')
+        manager = doc.SelectionManager
+        set_step('GetSelectedObjectCount2')
+        count = manager.GetSelectedObjectCount2(-1)
+        shown = []
+        for i in range(1, min(count, 6) + 1):
+            set_step('GetSelectedObjectType3')
+            shown.append('%s%d' % (letters.get(manager.GetSelectedObjectType3(i, -1), '?'), manager.GetSelectedObjectMark(i)))
+        return 'sel=%d:%s' % (count, ','.join(shown))
+    except Exception as exc:
+        return 'sel=?%s' % type(exc).__name__
+
+def vertex_text(vertex):
+    """A vertex as (x,y,z) in millimetres, for probe notes."""
+    try:
+        set_step('GetPoint')
+        return '(%s)mm' % ','.join(('%.1f' % (float(v) * 1000.0) for v in vertex.GetPoint()[:3]))
+    except Exception as exc:
+        return '?' + type(exc).__name__
+
+def item_kind(item):
+    """V when the object has a point (a vertex), E when it has a curve (an edge), else ?."""
+    for method, letter in (('GetPoint', 'V'), ('GetCurve', 'E')):
+        try:
+            getattr(item, method)()
+            return letter
+        except Exception:
+            pass
+    return '?'
 
 def newest_feature(doc):
     """The newest feature. A sheet-metal part keeps Flat-Pattern last in the
@@ -1653,10 +1687,9 @@ class Builder:
         before_name = self.feature_name()
         if plan['regions']:
             regions = plan['regions']
-            candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else 'height-pitch-cumulative-height'
-            by_height = candidate.startswith('height-pitch')
-            defined = swHelixDefinedBy_HeightAndPitch if by_height else plan['defined']
-            if candidate.endswith('sketch-by-name'):
+            candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else VARIABLE_HELIX_CANDIDATES[0]
+            defined = swHelixDefinedBy_HeightAndRevolution if candidate == 'height-revolution-rebuild' else swHelixDefinedBy_HeightAndPitch
+            if candidate == 'height-revolution-rebuild':
                 set_step('ClearSelection2')
                 doc.ClearSelection2(True)
                 set_step('Name')
@@ -1670,17 +1703,31 @@ class Builder:
             for (r0, p0, _d0), (r1, p1, _d1) in zip(regions, regions[1:]):
                 total += (p0 + p1) / 2 * (r1 - r0)
                 heights.append(total)
-            if probe_candidate in VARIABLE_HELIX_CANDIDATES:
-                self.probe_note = '%s: Helixdef %d, region argument %s' % (candidate, defined, 'cumulative height' if by_height else 'revolutions')
+            self.probe_note = ''
+            self.probe_add('%s: Helixdef %d' % (candidate, defined))
+            returns = []
+            if candidate == 'first-pitch-before-insert':
+                set_step('AddVariablePitchHelixFirstPitchAndDiameter')
+                returns.append('F=' + self.helix_call('AddVariablePitchHelixFirstPitchAndDiameter', lambda: fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2])))
             set_step('InsertVariablePitchHelix')
-            self.false_call('InsertVariablePitchHelix', fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], defined, plan['start']))
-            set_step('AddVariablePitchHelixFirstPitchAndDiameter')
-            self.false_call('AddVariablePitchHelixFirstPitchAndDiameter', fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2]))
+            returns.append('I=' + self.helix_call('InsertVariablePitchHelix', lambda: fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], defined, plan['start'])))
+            if candidate == 'segments-only-height-pitch':
+                set_step('AddVariablePitchHelixSegment')
+                returns.append('S0=' + self.helix_call('AddVariablePitchHelixSegment', lambda: fm.AddVariablePitchHelixSegment(0.0, regions[0][2], regions[0][1])))
+            elif candidate != 'first-pitch-before-insert':
+                set_step('AddVariablePitchHelixFirstPitchAndDiameter')
+                returns.append('F=' + self.helix_call('AddVariablePitchHelixFirstPitchAndDiameter', lambda: fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2])))
             for index, (revolutions, pitch, diameter) in enumerate(regions[1:], 1):
                 set_step('AddVariablePitchHelixSegment')
-                self.false_call('AddVariablePitchHelixSegment', fm.AddVariablePitchHelixSegment(heights[index] if by_height else revolutions, diameter, pitch))
+                returns.append('S%d=%s' % (index, self.helix_call('AddVariablePitchHelixSegment', lambda: fm.AddVariablePitchHelixSegment(heights[index], diameter, pitch))))
+            self.probe_add(' '.join(returns))
+            if candidate == 'height-revolution-rebuild':
+                set_step('ForceRebuild3')
+                self.probe_add('rebuild=' + str(doc.ForceRebuild3(True)))
+            self.probe_add(self.helix_state(doc, before_name))
             set_step('EndVariablePitchHelix')
             candidate_feature = fm.EndVariablePitchHelix()
+            self.probe_add('End=' + ('feature' if candidate_feature is not None else 'none'))
             feature = self.new_feature_after(before_name, 'EndVariablePitchHelix', 'helix|spiral', candidate_feature)
         else:
             set_step('InsertHelix')
@@ -1690,6 +1737,28 @@ class Builder:
         self.curves.add(p['name'])
         self.refs[p['name']] = feature
         return feature
+
+    def probe_add(self, text):
+        """Append to the probe note (kept even when the candidate fails)."""
+        self.probe_note = (self.probe_note + '; ' if self.probe_note else '') + text
+
+    def helix_call(self, name, call):
+        """One variable-pitch API call that can never be fatal: its return as T / F / '-' (nothing), or the exception class."""
+        try:
+            returned = call()
+        except Exception as exc:
+            return 'ERR(%s)' % type(exc).__name__
+        self.false_call(name, returned)
+        return '-' if returned is None else 'T' if returned else 'F'
+
+    def helix_state(self, doc, before_name):
+        """Selection and sketch state just before EndVariablePitchHelix: what is selected (type letter + mark), whether a sketch is open."""
+        try:
+            set_step('ActiveSketch')
+            editing = 'no' if doc.SketchManager.ActiveSketch is None else 'yes'
+        except Exception:
+            editing = '?'
+        return '%s edit=%s newest=%s' % (selection_detail(doc), editing, self.feature_name())
 
     def false_call(self, name, returned):
         """A Boolean API call that returned False: note it and go on; the created feature and its read-back decide."""
@@ -2268,8 +2337,7 @@ class Builder:
         return feature
 
     def variable_fillet_candidate(self, name, edge, radii, op):
-        """Round 11 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES). None of them calls AccessSelections before a failure
-        can be told from the others: a candidate that dies there fails with the exception text, which results.json keeps."""
+        """Round 13 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES): the edge and its two end vertices selected, then one of four calls."""
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
@@ -2277,66 +2345,69 @@ class Builder:
         doc, fm = (self.doc, self.doc.FeatureManager)
         values = tuple((float(v) for v in radii.value))
         straight = 4 if op.get('transition') == 'straight' else 0
-        call_inputs = 'candidate=%s radii(m) start,end=%s' % (name, values)
-        edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
-        if name in ('fillet3-no-uniform-flag', 'featurefillet-newer-api'):
-            options = 1 | 64 | 128 | straight
-            select(doc, edge, False, 1)
-            call_inputs += ' options=%d R1(m)=%g' % (options, values[0])
-            if name == 'fillet3-no-uniform-flag':
-                set_step('FeatureFillet3')
-                feature = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
-            else:
-                set_step('FeatureFillet')
-                feature = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
-            self.probe_note = '%s: options %d, Ftyp VariableRadius, %s' % (name, options, 'a feature' if feature is not None else 'no feature')
-            return feature
-        if name == 'featuredata-no-access':
+        options = 1 | 64 | 128 | straight
+        vertex_mark = 0 if name == 'fillet3-edge-vertices-mark0' else 1
+        call_inputs = 'candidate=%s radii(m) start,end=%s options=%d' % (name, values, options)
+        self.probe_note = ''
+        set_step('GetStartVertex')
+        vertices = (edge.GetStartVertex(), edge.GetEndVertex())
+        self.probe_add('%s v0=%s v1=%s' % (name, vertex_text(vertices[0]), vertex_text(vertices[1])))
+        if name == VARIABLE_FILLET_CANDIDATES[0]:
+            self.probe_add(self.fillet_data_counts(edge))
+        select(doc, edge, False, 1)
+        self.probe_add('after edge ' + selection_detail(doc))
+        for vertex in vertices:
+            select(doc, vertex, True, vertex_mark)
+        self.probe_add('before call ' + selection_detail(doc))
+        before = self.feature_name()
+        if name == 'fillet3-edge-vertices-mark1' or name == 'fillet3-edge-vertices-mark0':
+            set_step('FeatureFillet3')
+            returned = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
+        elif name == 'featurefillet-edge-vertices-mark1':
+            set_step('FeatureFillet')
+            returned = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
+        elif name == 'modeldoc-fillet3-edge-vertices-mark1':
+            set_step('FeatureFillet3')
+            returned = doc.FeatureFillet3(values[0], True, 1, straight != 0, 0, 2, radii, False, False)
+        else:
+            raise RuntimeError('unknown variable fillet candidate ' + name)
+        feature = returned if hasattr(returned, 'GetTypeName2') else None
+        self.probe_add('ret=%s' % ('feature' if feature is not None else 'none' if returned is None else returned))
+        if feature is None:
+            newest = newest_feature(doc)
+            set_step('Name')
+            if newest is not None and newest.Name != before and ('fillet' in newest.GetTypeName2().lower()):
+                set_step('Name')
+                self.probe_add('newest=' + newest.Name)
+                feature = newest
+        return feature
+
+    def fillet_data_counts(self, edge):
+        """FilletItemsCount of throw-away variable-fillet feature data after each step (the data is never used to build anything)."""
+        import pythoncom
+        from win32com.client import VARIANT
+        steps = []
+        try:
             set_step('CreateDefinition')
-            data = check(fm.CreateDefinition(swFmFillet), 'CreateDefinition(swFmFillet) returned nothing: ' + call_inputs)
+            data = self.doc.FeatureManager.CreateDefinition(swFmFillet)
             set_step('Initialize')
-            check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: ' + call_inputs)
+            steps.append('init=%s' % (data.Initialize(swFeatureFilletType_VariableRadius),))
+            set_step('FilletItemsCount')
+            steps.append('n0=%s' % (data.FilletItemsCount,))
             set_step('IsMultipleRadius')
             data.IsMultipleRadius = True
-            set_step('DefaultRadius')
-            data.DefaultRadius = values[0]
-            set_step('Edges')
-            data.Edges = edges
             set_step('FilletItemsCount')
-            count = data.FilletItemsCount
-            call_inputs += '; FilletItemsCount=%s after Edges, no AccessSelections' % (count,)
-            if count != 2:
-                raise RuntimeError('variable fillet feature data reports %s fillet items for one edge without AccessSelections; two end-vertex items expected (%s)' % (count, call_inputs))
-            self.assign_fillet_radii(data, edge, values)
-            set_step('CreateFeature')
-            feature = fm.CreateFeature(data)
-            self.probe_note = 'featuredata-no-access: ' + call_inputs
-            return feature
-        raise RuntimeError('unknown variable fillet candidate ' + name)
-
-    def assign_fillet_radii(self, data, edge, values):
-        """SetRadius on the two end-vertex fillet items of data (read-back kept in call_inputs); the item to vertex mapping is checked."""
-        global call_inputs
-        set_step('GetStartVertex')
-        ends = [(edge.GetStartVertex(), values[0]), (edge.GetEndVertex(), values[1])]
-        assigned = set()
-        set_step('FilletItemsCount')
-        for index in range(data.FilletItemsCount):
+            steps.append('n1=%s' % (data.FilletItemsCount,))
+            set_step('Edges')
+            data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
+            set_step('FilletItemsCount')
+            steps.append('n2=%s' % (data.FilletItemsCount,))
             set_step('GetFilletItemAtIndex')
-            item = check(data.GetFilletItemAtIndex(index), 'GetFilletItemAtIndex(%d) returned nothing' % index)
-            try:
-                set_step('GetPoint')
-                point = tuple((float(v) for v in item.GetPoint()[:3]))
-            except Exception as exc:
-                raise RuntimeError('fillet item %d is not a vertex (GetPoint failed: %s); cannot assign its radius (%s)' % (index, type(exc).__name__, call_inputs))
-            set_step('GetPoint')
-            match = [i for i, (vertex, _) in enumerate(ends) if math.dist(point, tuple((float(v) for v in vertex.GetPoint()[:3]))) <= TOL]
-            if len(match) != 1 or match[0] in assigned:
-                raise RuntimeError('fillet item %d at %s matches no unassigned edge end (%s)' % (index, point, call_inputs))
-            assigned.add(match[0])
-            set_step('SetRadius')
-            data.SetRadius(item, ends[match[0]][1])
-        call_inputs += '; radii set start,end=%s' % (tuple(values),)
+            item = data.GetFilletItemAtIndex(0)
+            steps.append('item0=' + ('none' if item is None else item_kind(item)))
+        except Exception as exc:
+            steps.append('ERR(%s)' % type(exc).__name__)
+        return 'items ' + ' '.join(steps)
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -3434,7 +3505,7 @@ class Builder:
             elif kind == 'fillet_variable':
                 edge = resolve(doc, op['edge'])
                 radii = endpoint_radii(edge, op)
-                if probe_candidate in VARIABLE_FILLET_CANDIDATES[1:]:
+                if probe_candidate in VARIABLE_FILLET_CANDIDATES:
                     feature = self.variable_fillet_candidate(probe_candidate, edge, radii, op)
                 else:
                     if variable_fillet_dead:
@@ -3964,7 +4035,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         if not probing:
                             raise
                         log_error(folder, exc)
-                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc), builder.probe_note if builder is not None and plane_probe(candidate)[0] else ''))
+                        outcomes.append(probe_entry(candidate, False, diagnostic_error(exc), builder.probe_note if builder is not None else ''))
                         full_errors.append('%s: %s' % (candidate, diagnostic_error(exc)))
                         log_line(folder, 'probe', 'probe %s candidate %d %s: failed %s' % (design['id'], number, candidate, diagnostic_error(exc)))
                         for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):

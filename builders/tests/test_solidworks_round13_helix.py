@@ -1,4 +1,4 @@
-"""Round 13: W01a-g, the sweep that came out short on SolidWorks 2026 (builder 2026.11.23.2, run r1232).
+"""Round 13: W01a-g, the sweep that came out short on SolidWorks 2026 (builder 2026.11.23.3, run r1232).
 
 Field evidence: the profile plane was right everywhere (0 rad off the tangent, the helix start at the sketch origin), yet every clockwise
 sweep was short (W01a/d/e 681-683 mm3 of 792.06, bbox max Y 18.48-18.61 of 21.0; W01g 18.56; W01f 1285 of 1580.5; W01b 98 mm3, half a turn
@@ -45,7 +45,7 @@ class CandidateList(Round10Base):
 
     def test_the_variable_pitch_recipe_keeps_its_own_candidates(self):
         design = next(d for d in self.designs if d['id'] == 'W01h')
-        self.assertEqual(self.scope['probe_candidates'](design), ['height-pitch-cumulative-height', 'revolution-pitch-revolutions'])
+        self.assertEqual(self.scope['probe_candidates'](design), ['segments-only-height-pitch', 'first-pitch-before-insert', 'height-revolution-rebuild'])
 
 
 class PierceRelation(Round10Base):
@@ -185,7 +185,7 @@ class MacroTwin(Round10Base):
 
     def test_a_failed_plane_candidate_keeps_its_note_in_the_macro(self):
         macro = re.sub(r'(?m)^\d+ ', '', self.macro())
-        self.assertIn('If IsPlaneCandidate(itemName) Then', macro)
+        # Round 13 (merged with the fillet lane): every failed candidate keeps its note, plane candidates included.
         self.assertIn('entry = ProbeEntry(itemName, False, failure, probeNote)', macro)
 
     def test_the_lints_pass(self):
