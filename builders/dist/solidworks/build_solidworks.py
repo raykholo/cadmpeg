@@ -83,7 +83,8 @@ TOL = 1e-07
 SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
-BUILDER_VERSION = '2026.11.23.1'
+LAST_ZIP = []
+BUILDER_VERSION = '2026.11.23.2'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -685,6 +686,32 @@ def log_line(folder, label, text):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
+
+def finish_message(rows, zip_path):
+    """The outcome and the next step, in plain words."""
+
+    def count(status):
+        return sum((1 for row in rows if row['status'] == status))
+    earlier = count('skipped_built')
+    return '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).\nNext: send this zip to Dutchy in a Discord direct message:\n%s' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '', zip_path)
+
+def unattended():
+    """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
+    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+        return True
+    try:
+        return not sys.stdout.isatty()
+    except Exception:
+        return True
+
+def reveal_file(path):
+    """Select the file in Explorer. Never raises, never waits."""
+    try:
+        import subprocess
+        set_step('Popen')
+        subprocess.Popen(['explorer', '/select,' + str(path)])
+    except Exception:
+        pass
 
 def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
@@ -3847,6 +3874,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join(('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built'))))
         archive = folder.parent / (folder.name + '.zip')
+        LAST_ZIP[:] = [archive]
+        log_line(folder, 'summary', finish_message(results, archive))
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             names = ['results.json'] + [n for r in results for n in r['files']]
             if (folder / 'FixtureBuilder.log').exists():
@@ -3866,4 +3895,9 @@ if __name__ == '__main__':
     application = win32com.client.Dispatch('SldWorks.Application')
     set_step('Visible')
     application.Visible = True
-    run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
+    outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
+    if LAST_ZIP:
+        message = finish_message(outcome, LAST_ZIP[0])
+        print(message)
+        if not unattended():
+            reveal_file(LAST_ZIP[0])

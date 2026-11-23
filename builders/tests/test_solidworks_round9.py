@@ -69,8 +69,8 @@ class ScopeTests(Round9Base):
 
     def test_the_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.1')
-        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.1')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.2')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.2')
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):

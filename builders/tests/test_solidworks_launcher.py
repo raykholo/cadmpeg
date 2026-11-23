@@ -146,7 +146,8 @@ class LauncherTests(unittest.TestCase):
         self.assertIn('"UploadConsent", "no") = "yes" And Len(LoadLink()) > 0', body)
         else_part = body.split('Else', 1)[1]
         self.assertIn('zipPath', else_part)
-        self.assertIn('Post it in the thread as usual', else_part)
+        self.assertIn('send this zip to Dutchy in a Discord direct message', else_part)
+        self.assertIn('LastFinish', else_part)
         self.assertIn('vbInformation', else_part)
         for bad in ('vbExclamation', 'fail', 'error', 'fallback', 'did not work', 'could not'):
             self.assertNotIn(bad, else_part.lower() if bad.islower() else else_part)
