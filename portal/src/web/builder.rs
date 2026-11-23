@@ -596,6 +596,116 @@ pub(crate) async fn record_run(
     })
 }
 
+/// Records the recipes a batch built but stored no upload for (say the flow had no step for them
+/// then), from the files the batch kept, as `record_run` would have, and links them to the batch's
+/// results. Safe to repeat: a file already recorded byte for byte is left alone. Returns a line each.
+pub async fn rerecord_batch(st: &AppState, batch: i64) -> Result<Vec<String>, String> {
+    let (volunteer, flow, builder, app_version, consent, consent_note, dir): (
+        i64,
+        String,
+        String,
+        String,
+        String,
+        Option<String>,
+        String,
+    ) = st
+        .conn()
+        .map_err(|e| e.1)?
+        .query_row(
+            "SELECT volunteer_id,flow,builder,app_version,consent,consent_note,dir FROM builder_batches WHERE id=?1",
+            [batch],
+            |r| {
+                Ok((
+                    r.get(0)?,
+                    r.get(1)?,
+                    r.get(2)?,
+                    r.get(3)?,
+                    r.get(4)?,
+                    r.get(5)?,
+                    r.get(6)?,
+                ))
+            },
+        )
+        .optional()
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("no batch {batch}"))?;
+    let v = db::volunteer_by_id(&*st.conn().map_err(|e| e.1)?, volunteer)?
+        .ok_or("the batch's volunteer is gone")?;
+    let app = App::from_key(&flow).ok_or_else(|| format!("no flow {flow}"))?;
+    let missing: HashSet<String> = {
+        let c = st.conn().map_err(|e| e.1)?;
+        let mut q = c
+            .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL")
+            .map_err(|e| e.to_string())?;
+        let rows = q
+            .query_map([batch], |r| r.get::<_, String>(0))
+            .map_err(|e| e.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?;
+        rows.into_iter().map(|r| r.to_ascii_lowercase()).collect()
+    };
+    if missing.is_empty() {
+        return Ok(vec![format!("batch {batch}: every built recipe has its upload")]);
+    }
+    let mut files = folder_files(&st.data_dir.join(&dir))?;
+    files.remove(&RESULTS_NAME.to_ascii_lowercase());
+    files.remove(&LOG_NAME.to_ascii_lowercase());
+    let v = ensure_flow(st, &v, app)?;
+    let note = format!("Fixture Builder {builder}, {} version {app_version}", app.label());
+    let booklet = st.content().booklet.version.clone();
+    let plan = ImportPlan {
+        booklet: &booklet,
+        keep_note: None,
+        apps: vec![app],
+        only: Some(&missing),
+        left_out_why: "already recorded with the batch",
+        step_beside: true,
+        note: Some(&note),
+        app_version: Some(&app_version),
+    };
+    let imported = import_files(st, &v, &files, &plan).await?;
+    let mut lines = Vec::new();
+    let mut seen = HashSet::new();
+    for i in &imported {
+        match i {
+            Imported::Recorded { key, upload, .. } | Imported::Already { key, upload } => {
+                let id = key.rsplit_once(':').map_or(key.as_str(), |x| x.1);
+                if !missing.contains(&id.to_ascii_lowercase()) {
+                    continue;
+                }
+                seen.insert(id.to_ascii_lowercase());
+                let c = st.conn().map_err(|e| e.1)?;
+                c.execute(
+                    "UPDATE builder_results SET upload_id=?3 WHERE batch_id=?1 AND recipe=?2 COLLATE NOCASE AND upload_id IS NULL",
+                    rusqlite::params![batch, id, upload],
+                )
+                .map_err(|e| e.to_string())?;
+                if consent == "cc0" && matches!(i, Imported::Recorded { .. }) {
+                    c.execute(
+                        "UPDATE uploads SET consent='cc0', consent_note=?2, consent_at=?3 WHERE id=?1",
+                        rusqlite::params![upload, consent_note, db::now()],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+                lines.push(i.line());
+            }
+            Imported::Skipped { key, why } => {
+                let id = key.rsplit_once(':').map_or(key.as_str(), |x| x.1);
+                if missing.contains(&id.to_ascii_lowercase()) {
+                    seen.insert(id.to_ascii_lowercase());
+                    lines.push(format!("{key}: {why}"));
+                }
+            }
+            Imported::LeftOut { .. } => {}
+        }
+    }
+    for id in missing.iter().filter(|m| !seen.contains(*m)) {
+        lines.push(format!("{id}: no file for it in the batch's folder"));
+    }
+    lines.sort();
+    Ok(lines)
+}
+
 /// The volunteer a Discord account sends as: the one matched to that id, else the one with that
 /// username (matched now), else a new volunteer for them (no link is sent; the team can).
 pub(crate) fn volunteer_for_discord(

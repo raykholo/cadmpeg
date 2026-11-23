@@ -49,6 +49,7 @@ const USAGE: &str = "usage: fixture-portal <command>
                           portal (P01a.ipt, F10a.f3z, …), in booklet order; a redo named
                           S03a-v2.ipt counts as S03a (the highest -vN wins); --keep-note keeps
                           the ones that don't match, with that note
+  rerecord-batch BATCH   (record the recipes a batch built but stored no upload for, from its kept files)
   refile-as-fixtures PAIR... [--flow solidworks-2026] [--builder VER] [--app-version VER]
                      [--results results.json] [--log FixtureBuilder.log] [--booklet VER] [--dry-run]
                           move pairs that were really Fixture Builder output (P04a.SLDPRT …) into
@@ -701,6 +702,20 @@ async fn run() -> Result<(), String> {
             )
             .await?
             {
+                println!("{line}");
+            }
+            Ok(())
+        }
+        "rerecord-batch" => {
+            // fixture-portal rerecord-batch BATCH: the recipes the batch built but stored no upload for
+            // (the flow had no step for them then), recorded from the batch's kept files.
+            let batch: i64 = args
+                .get(1)
+                .and_then(|b| b.parse().ok())
+                .ok_or("give a batch number")?;
+            let admin = admin_token(&conn)?;
+            let st = app_state(conn, data, admin)?;
+            for line in web::rerecord_batch(&st, batch).await? {
                 println!("{line}");
             }
             Ok(())

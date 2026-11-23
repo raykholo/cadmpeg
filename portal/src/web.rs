@@ -9,7 +9,7 @@ use crate::steps::{self, App, Kind, Step};
 use axum::extract::{DefaultBodyLimit, Multipart, Path, Query, State};
 use axum::http::{header, StatusCode};
 mod builder;
-pub use builder::{refile_pairs, RefileArgs};
+pub use builder::{refile_pairs, rerecord_batch, RefileArgs};
 mod bulk;
 mod remeasure;
 pub use remeasure::remeasure;
@@ -17252,6 +17252,47 @@ esac
         assert_eq!(r.status(), StatusCode::OK);
         let again = pair_json(r).await;
         assert_eq!(again["not_stored"], j["not_stored"]);
+    }
+
+    #[tokio::test]
+    async fn rerecord_batch_stores_the_uploads_a_batch_built_without_a_step() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "rerecord-helper", None, "fusion");
+        // X01a is built but its file was left out of the zip, so it has no upload.
+        let zip = fusion_zip_of(
+            &["P01a", "X01a"],
+            &[("P01a.f3d", b"fusion p01a".to_vec()), ("P01a.step", b"ISO-10303-21; p".to_vec())],
+        );
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let batch = pair_json(r).await["batch_id"].as_i64().unwrap();
+        let lines = builder::rerecord_batch(&st, batch).await.unwrap();
+        assert_eq!(lines, ["x01a: no file for it in the batch's folder"]);
+        // The file turns up in the batch's folder; recording it links the results row.
+        let dir: String = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT dir FROM builder_batches WHERE id=?1", [batch], |r| r.get(0))
+            .unwrap();
+        std::fs::write(st.data_dir.join(&dir).join("X01a.f3d"), b"fusion x01a").unwrap();
+        std::fs::write(st.data_dir.join(&dir).join("X01a.step"), b"ISO-10303-21; x").unwrap();
+        let lines = builder::rerecord_batch(&st, batch).await.unwrap();
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert!(lines[0].starts_with("fusion:X01a: "), "{lines:?}");
+        let linked: Option<i64> = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT upload_id FROM builder_results WHERE batch_id=?1 AND recipe='X01a'",
+                [batch],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert!(linked.is_some());
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
+        let again = builder::rerecord_batch(&st, batch).await.unwrap();
+        assert_eq!(again, [format!("batch {batch}: every built recipe has its upload")]);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 2);
     }
 
     #[tokio::test]
