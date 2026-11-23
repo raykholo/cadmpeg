@@ -52,6 +52,18 @@ ENUMS = {'FeatureOperations': {'CutFeatureOperation': 1,
                          'SuppressedFeatureHealthState': 3,
                          'UnknownFeatureHealthState': 5,
                          'WarningFeatureHealthState': 1},
+ 'BendPositionTypes': {'InsideBendPositionType': 2, 'LegacyBendPositionType': 0, 'OutsideBendPositionType': 1,
+                       'StartEdgeBendPositionType': 3, 'TangentToSideBendPositionType': 4},
+ 'FlangeHeightDatumTypes': {'InnerFacesFlangeHeightDatumType': 0, 'OuterFacesFlangeHeightDatumType': 1,
+                            'TangentToBendFlangeHeightDatumType': 2},
+ 'BendReliefShapes': {'RoundBendReliefShape': 2, 'StraightBendReliefShape': 0, 'TearBendReliefShape': 1},
+ 'CornerTwoBendReliefShapeTypes': {'ArcWeldCornerTwoBendReliefShapeType': 5, 'LaserWeldCornerTwoBendReliefShapeType': 6,
+                                   'LinearWeldCornerTwoBendReliefShapeType': 4, 'RoundCornerTwoBendReliefShapeType': 0,
+                                   'SquareCornerTwoBendReliefShapeType': 1, 'TearCornerTwoBendReliefShapeType': 2,
+                                   'TrimToBendCornerTwoBendReliefShapeType': 3},
+ 'CornerTwoBendReliefPlacementTypes': {'IntersectionCornerTwoBendReliefPlacementType': 1,
+                                       'TangentCornerTwoBendReliefPlacementType': 0,
+                                       'VertexCornerTwoBendReliefPlacementType': 2},
  'CalculationAccuracy': {'HighCalculationAccuracy': 2,
                          'LowCalculationAccuracy': 0,
                          'MediumCalculationAccuracy': 1,
@@ -972,7 +984,14 @@ class PlanarFace:
 
     @property
     def boundingBox(self):
-        return NS(minPoint=Point(*self.low), maxPoint=Point(*self.high))
+        low, high = list(self.low), list(self.high)
+        low[self.axis] = high[self.axis] = self.high[self.axis] if self.sign == 1 else self.low[self.axis]
+        return NS(minPoint=Point(*low), maxPoint=Point(*high))
+
+    @property
+    def area(self):
+        spans = [self.high[i] - self.low[i] for i in range(3) if i != self.axis]
+        return spans[0] * spans[1]
 
     @property
     def pointOnFace(self):
@@ -1061,8 +1080,12 @@ class Body:
         self.vertices = Items()
         self.appearance = None
         self.isSolid = True
+        self.isSheetMetal = False
         self.isLightBulbOn = True
         self.preciseBoundingBox = NS(minPoint=Point(*low),maxPoint=Point(*high))
+
+    def createForAssemblyContext(self, occurrence):
+        return self  # mock occurrences have identity transforms
 
     def edge(self,a,b):
         body = self
@@ -1111,6 +1134,222 @@ class PlaneInput:
         return True
 
 
+# ---- Sheet metal. Call names and the numbers that matter were measured on Fusion 2706.1.17; the mock has no solver,
+# so it keeps only the edges, bounding boxes and faces the builder reads back.
+class RuleValue:
+    def __init__(self, expression, centimetres):
+        self._expression, self.value = expression, centimetres
+
+    @property
+    def expression(self):
+        return self._expression
+
+    @expression.setter
+    def expression(self, text):
+        self._expression = text
+        self.value = float(text.split()[0]) / 10 if text[0].isdigit() else self.value
+
+
+class Rule:
+    def __init__(self, name, log):
+        self.log = log
+        self.name = name
+        self.thickness = RuleValue('2.50 mm', .25)
+        self.bendRadius = RuleValue('Thickness', .25)
+        self.reliefWidth = RuleValue('Thickness', .25)
+        self.reliefDepth = RuleValue('Thickness * 0.5', .125)
+        self.reliefRemnant = RuleValue('Thickness * 2.0', .5)
+        self.gap = RuleValue('Thickness', .25)
+        self.twoBendReliefSize = RuleValue('Thickness * 4.0', 1.0)
+        self.kFactor = .44
+        self.reliefShape = 0
+        self.twoBendReliefShape = 3
+        self.twoBendReliefPlacement = 0
+        self.ready = True
+
+    def __setattr__(self, name, value):
+        if name in ('kFactor', 'reliefShape', 'twoBendReliefShape', 'twoBendReliefPlacement') and hasattr(self, 'ready'):
+            group = {'reliefShape': 'BendReliefShapes', 'twoBendReliefShape': 'CornerTwoBendReliefShapeTypes',
+                     'twoBendReliefPlacement': 'CornerTwoBendReliefPlacementTypes'}.get(name)
+            if group:
+                validate_enum(group, value)
+            self.log.append(('rule_property', name, value))
+        object.__setattr__(self, name, value)
+
+
+class SheetMetalRules(Items):
+    def __init__(self, log):
+        super().__init__()
+        self.log, self.first = log, True
+
+    def addByCopy(self, existing, name):
+        if not isinstance(existing, Rule) or name in [r.name for r in self]:
+            raise RuntimeError('3 : invalid argument')
+        self.append(Rule(name, self.log))
+        self.log.append(('rule_copy', name))
+        if self.first:
+            self.first = False
+            # Measured: the first copy into a new design is made, then the call raises.
+            raise RuntimeError('2 : InternalValidationError : smDataRoot')
+        return self[-1]
+
+    def itemByName(self, name):
+        return next((r for r in self if r.name == name), None)
+
+
+class Override:
+    def __init__(self, log, label, groups=()):
+        self.log, self.label, self.groups = log, label, groups
+
+    def setOverride(self, *values):
+        for group, value in zip(self.groups, values):
+            if group:
+                validate_enum(group, value)
+        self.log.append((self.label, *values))
+        return True
+
+
+class Definition:
+    def __init__(self, edge, definitions):
+        self.edge, self.definitions = edge, definitions
+
+    def deleteMe(self):
+        self.definitions.remove(self)
+
+
+class EdgeDefinitions(Items):
+    def addTwoOffsetsEdge(self, edge, one, two):
+        item = Definition(edge, self)
+        self.append(item)
+        self.log.append(('two_offsets', one, two))
+        return item
+
+
+class SheetInput:
+    def __init__(self, log, kind, edges=()):
+        object.__setattr__(self, 'log', log)
+        object.__setattr__(self, 'kind', kind)
+        self.edges = list(edges)
+        self.edgeDefinitions = EdgeDefinitions()
+        self.edgeDefinitions.log = log
+        for edge in self.edges:
+            self.edgeDefinitions.append(Definition(edge, self.edgeDefinitions))
+        self.bendRadiusOverride = Override(log, 'bend_radius_override')
+        self.bendReliefOverride = Override(log, 'bend_relief_override', ('BendReliefShapes',))
+        self.twoBendCornerOverride = Override(log, 'corner_override',
+                                              ('CornerTwoBendReliefShapeTypes', None, 'CornerTwoBendReliefPlacementTypes'))
+
+    def __setattr__(self, name, value):
+        group = {'heightDatumType': 'FlangeHeightDatumTypes', 'bendPositionType': 'BendPositionTypes'}.get(name)
+        if group:
+            validate_enum(group, value)
+        if name in ('angle', 'heightDatumType', 'bendPositionType'):
+            self.log.append(('flange_property', name, value))
+        object.__setattr__(self, name, value)
+
+    def hem(self, name, edge, *values):
+        validate_enum('BendPositionTypes', values[-1])
+        self.log.append((name, *values[:-1]))
+        self.hem_edge = edge
+        return True
+
+    def setOpenHem(self, edge, length, gap, flipped, position):
+        return self.hem('hem_open', edge, length, gap, flipped, position)
+
+    def setDoubleHem(self, edge, gap, length, setback, flipped, position):
+        return self.hem('hem_double', edge, gap, length, setback, flipped, position)
+
+    def setTeardropHem(self, edge, radius, length, gap, flipped, position):
+        return self.hem('hem_teardrop', edge, radius, length, gap, flipped, position)
+
+    def setRolledHem(self, edge, radius, angle, flipped, position):
+        return self.hem('hem_rolled', edge, radius, angle, flipped, position)
+
+
+def sheet_metal(root, log):
+    def thickness():
+        rule = getattr(root, 'activeSheetMetalRule', None)
+        if rule is None:
+            raise RuntimeError('3 : there is no active sheet-metal rule')
+        return rule.thickness.value
+
+    def feature(name, body):
+        faces = Items([NS(boundingBox=NS(minPoint=Point(0, 0, 0), maxPoint=Point(1, 1, 1)))])
+        return NS(name=name, faces=faces, bodies=Items([body]),
+                  healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'])
+
+    class Flanges:
+        def createBaseFlangeInput(self, profiles):
+            if not isinstance(profiles, list):
+                raise TypeError('createBaseFlangeInput takes a list of profiles')
+            return SheetInput(log, 'base', profiles)
+
+        def createEdgeFlangeInput(self, edges, distance):
+            if not isinstance(edges, list):
+                raise TypeError('createEdgeFlangeInput takes a list of edges')
+            inp = SheetInput(log, 'edge', edges)
+            inp.height = number(distance)
+            return inp
+
+        def createContourFlangeInput(self, profiles, distance):
+            if not isinstance(profiles, list):
+                raise TypeError('createContourFlangeInput takes a list of profiles')
+            inp = SheetInput(log, 'contour', profiles)
+            inp.width = number(distance)
+            return inp
+
+        def add(self, inp):
+            log.append(('flange', inp.kind))
+            t = thickness()
+            if inp.kind == 'base':
+                sketch = inp.edges[0].sketch
+                shape = next(e for e in sketch.entities if e[0] == 'rectangle')
+                a, b = [sketch.sketchToModelSpace(p) for p in shape[1:]]
+                body = Body((min(a.x, b.x), min(a.y, b.y), 0), (max(a.x, b.x), max(a.y, b.y), t))
+                body.isSheetMetal = True
+                root.bRepBodies.append(body)
+                made = body
+            elif inp.kind == 'contour':
+                a, b = inp.edges[0].open_curve
+                body = Body((min(a.x, b.x), 0, 0), (max(a.x, b.x), inp.width, max(a.z, b.z)))
+                body.isSheetMetal = True
+                root.bRepBodies.append(body)
+                made = body
+            else:
+                made = root.bRepBodies[0]
+                for edge in inp.edges:
+                    a, b = edge.startVertex.geometry, edge.endVertex.geometry
+                    inner = a.y - t if a.y > 0 else a.y + t
+                    for y in (a.y, inner):
+                        made.edge((a.x, y, inp.height), (b.x, y, inp.height))
+            return feature('Flange', made)
+
+    class Hems:
+        def createHemFeatureInput(self):
+            return SheetInput(log, 'hem')
+
+        def add(self, inp):
+            if not hasattr(inp, 'hem_edge'):
+                raise RuntimeError('3 : the hem has no definition')
+            log.append(('hem', inp.hem_edge.startVertex.geometry.y))
+            return feature('Hem', root.bRepBodies[0])
+
+    root.features.flangeFeatures = Flanges()
+    root.features.hemFeatures = Hems()
+    root.flatPattern = None
+
+    def create_flat_pattern(face):
+        if getattr(face, 'sign', None) != -1 or getattr(face, 'axis', None) != 2:
+            raise RuntimeError('3 : the stationary face must be on the top or bottom of the sheet')
+        body = root.bRepBodies[0]
+        low, high = body.preciseBoundingBox.minPoint, body.preciseBoundingBox.maxPoint
+        log.append(('flat_pattern',))
+        root.flatPattern = NS(name='Flat Pattern', healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],
+                              flatBody=NS(preciseBoundingBox=NS(minPoint=Point(0, 0, -.2), maxPoint=Point(high.x - low.x + 1, high.y - low.y + 1, 0))))
+        return root.flatPattern
+    root.createFlatPattern = create_flat_pattern
+
+
 def make_root(log):
     class BasePlane(str):
         pass
@@ -1143,7 +1382,10 @@ def make_root(log):
     root.features.removeFeatures = FeatureCollection(log,'remove')
     root.features.removeFeatures.root = root
     root.features.baseFeatures = NS(add=lambda: NS(startEdit=lambda: True, finishEdit=lambda: True))
-    root.createOpenProfile = lambda curve, chain: NS(open_curve=(curve.startSketchPoint.geometry, curve.endSketchPoint.geometry))
+    root.createOpenProfile = lambda curve, chain: (NS(open_curve=(curve[0].startSketchPoint.geometry, curve[-1].endSketchPoint.geometry))
+                                                   if isinstance(curve, list) else
+                                                   NS(open_curve=(curve.startSketchPoint.geometry, curve.endSketchPoint.geometry)))
+    sheet_metal(root, log)
     root.joints = FeatureCollection(log,'joint')
     root.joints.root = root
     root.jointOrigins = FeatureCollection(log,'jointOrigin')
@@ -1208,6 +1450,11 @@ class Exports:
 
     def createSTEPExportOptions(self, path):
         return ('step', path)
+
+    def createDXFFlatPatternExportOptions(self, path, flat_pattern):
+        if not isinstance(path, str) or flat_pattern is None:
+            raise TypeError('createDXFFlatPatternExportOptions takes the file name, then the flat pattern')
+        return ('dxf', path)
 
     def execute(self, options):
         kind, path = options
@@ -1442,7 +1689,11 @@ def make_api():
         return NS(name=name)
     library = NS(name='Fusion Appearance Library', appearances=NS(itemByName=lambda name: NS(name=name)
                  if name.startswith('Paint - Enamel Glossy (') else None))
+    library_rules = SheetMetalRules(log)
+    library_rules.append(Rule('Steel (mm)', log))
+    library_rules.itemByName = lambda name: next((r for r in library_rules if r.name == name), None)
     design = EnumProperties(rootComponent=root, unitsManager=EnumProperties(), exportManager=Exports(log),
+                designSheetMetalRules=SheetMetalRules(log), librarySheetMetalRules=library_rules,
                 appearances=NS(addByCopy=appearance_copy),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
     def set_suppressed(entities, flag):
@@ -1467,6 +1718,7 @@ def make_api():
     def add_doc(kind):
         validate_enum('DocumentTypes', kind)
         design.rootComponent = make_root(log)
+        design.designSheetMetalRules = SheetMetalRules(log)
         log.append(('document', kind))
         return doc
     def workspace(identifier):

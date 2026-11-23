@@ -8,7 +8,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 |---|---:|---:|---:|
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
-| Fusion | 347 | 228 | 119 |
+| Fusion | 347 | 282 | 65 |
 | Solid Edge | 183 | 126 | 57 |
 | Onshape | 106 | 16 | 90 |
 
@@ -107,53 +107,53 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E03c | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
 | E03d | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
 | E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| S01a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S01b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02d | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02h | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) t… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
-| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
-| S04a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04f | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04g | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06d | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S08a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
-| S08b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
-| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — |
-| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — |
-| S10a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — |
-| S11a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
-| S11b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
-| S12a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
-| S13a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13d | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S14a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
-| S15a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
-| S15b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
+| S01a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S01b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02h | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | not yet: Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belong… | not yet: Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) t… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
+| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part identical to the… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
+| S04a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04f | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04g | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S08a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
+| S08b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
+| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — |
+| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — |
+| S10a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — |
+| S11a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
+| S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
+| S12a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
+| S13a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S14a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
+| S15a | scripted | — | scripted | scripted | — |
+| S15b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
 | A01a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
 | A01b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
 | A01c | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
@@ -206,18 +206,18 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F05b | — | — | scripted | — | — |
 | F06a | — | — | scripted | — | — |
 | F06b | — | — | scripted | — | — |
-| F07a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F07b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F07c | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08c | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08d | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08e | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08f | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08g | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F08h | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F09a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F07a | — | — | scripted | — | — |
+| F07b | — | — | scripted | — | — |
+| F07c | — | — | scripted | — | — |
+| F08a | — | — | scripted | — | — |
+| F08b | — | — | scripted | — | — |
+| F08c | — | — | scripted | — | — |
+| F08d | — | — | scripted | — | — |
+| F08e | — | — | scripted | — | — |
+| F08f | — | — | scripted | — | — |
+| F08g | — | — | scripted | — | — |
+| F08h | — | — | scripted | — | — |
+| F09a | — | — | scripted | — | — |
 | F10a | — | — | scripted | — | — |
 | F10b | — | — | scripted | — | — |
 | F10c | — | — | scripted | — | — |
@@ -297,7 +297,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F27c | — | — | scripted | — | — |
 | F28a | — | — | scripted | — | — |
 | F28b | — | — | scripted | — | — |
-| F28c | — | — | not yet: Component body visibility requires a persistent body reference; not implemented | — | — |
+| F28c | — | — | scripted | — | — |
 | F29a | — | — | scripted | — | — |
 | F29b | — | — | scripted | — | — |
 | F29c | — | — | scripted | — | — |
@@ -322,12 +322,12 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
 | F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
 | F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — |
-| F38a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F38b | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F39a | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — | — |
-| F39b | — | — | not yet: Native sheet-metal contour_flange requires native creation/rule APIs still in October 2026 preview; distributed runne… | — | — |
-| F40a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
-| F41a | — | — | not yet: Native sheet-metal base_flange requires native creation/rule APIs still in October 2026 preview; distributed runner u… | — | — |
+| F38a | — | — | scripted | — | — |
+| F38b | — | — | scripted | — | — |
+| F39a | — | — | scripted | — | — |
+| F39b | — | — | scripted | — | — |
+| F40a | — | — | scripted | — | — |
+| F41a | — | — | scripted | — | — |
 | D01a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | D01b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | D01c | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |

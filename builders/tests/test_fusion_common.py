@@ -296,11 +296,85 @@ class CommonTests(unittest.TestCase):
             self.assertEqual(row['status'], 'not_scripted', did)
             self.assertIn(word, row['error'], did)
 
-    # S and D.
-    def test_s_sheet_metal_is_not_scripted_with_the_reason(self):
-        row, _ = self.run_designs('S01a')['S01a']
+    # S: sheet metal. The numbers in the calls are the ones measured on Fusion 2706.1.17 (mini 512).
+    def sheet_calls(self, did):
+        return self.feature_calls(did)
+
+    def test_s01_base_flange_makes_a_rule_and_the_flange(self):
+        log = self.sheet_calls('S01a')
+        self.assertIn(('rule_copy', 'Fixture rule'), log)
+        self.assertIn(('flange', 'base'), log)
+        self.assertIn(('rule_property', 'twoBendReliefShape', 0), log)   # corner relief round
+
+    def test_s02_edge_flange_options(self):
+        a = self.sheet_calls('S02a')
+        self.assertIn(('flange_property', 'heightDatumType', 1), a)       # outer faces
+        self.assertIn(('flange_property', 'bendPositionType', 2), a)      # inside: the bend stays inside the plate edge
+        self.assertIn(('flange_property', 'angle', '90 deg'), a)
+        self.assertIn(('flange_property', 'angle', '60 deg'), self.sheet_calls('S02c'))
+        self.assertIn(('flange_property', 'heightDatumType', 0), self.sheet_calls('S02d'))
+        self.assertIn(('flange_property', 'bendPositionType', 1), self.sheet_calls('S02e'))
+        self.assertIn(('two_offsets', '-20 mm', '-30.0 mm'), self.sheet_calls('S02f'))
+        self.assertIn(('two_offsets', '-10 mm', '-30 mm'), self.sheet_calls('S02g'))
+        self.assertTrue(any(c[0] == 'bend_relief_override' and c[1] == 0 for c in self.sheet_calls('S02h')))
+
+    def test_s02i_bend_transition_has_no_call(self):
+        row, _ = self.run_designs('S02i')['S02i']
         self.assertEqual(row['status'], 'not_scripted')
-        self.assertIn('sheet-metal', row['error'])
+        self.assertIn('bend-transition', row['error'])
+
+    def test_s03_corner_relief_of_two_flanges(self):
+        self.assertIn(('corner_override', 0, '4 mm', 2), self.sheet_calls('S03a'))
+        self.assertIn(('corner_override', 1, '4 mm', 2), self.sheet_calls('S03b'))
+        self.assertIn(('corner_override', 2, '4 mm', 2), self.sheet_calls('S03c'))
+        self.assertIn(('corner_override', 0, '5 mm', 2), self.sheet_calls('S03d'))
+
+    def test_s03f_is_not_scripted_because_fusion_makes_it_identical_to_s03a(self):
+        row, _ = self.run_designs('S03f')['S03f']
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertIn('identical', row['error'])
+
+    def test_s04_hems(self):
+        self.assertIn(('hem_open', '8 mm', '1 mm', False), self.sheet_calls('S04a'))
+        self.assertIn(('hem_open', '8 mm', '1.5 mm', False), self.sheet_calls('S04b'))
+        self.assertIn(('hem_double', '2 mm', '8 mm', '0 mm', False), self.sheet_calls('S04c'))
+        self.assertIn(('hem_teardrop', '2 mm', '8 mm', '1 mm', False), self.sheet_calls('S04d'))
+        self.assertIn(('hem_rolled', '2 mm', '180 deg', False), self.sheet_calls('S04e'))
+        self.assertIn(('hem_open', '8 mm', '1 mm', True), self.sheet_calls('S04f'))
+        self.assertIn(('hem_open', '12 mm', '1 mm', False), self.sheet_calls('S04g'))
+
+    def test_s05_s13_flat_pattern_and_holes(self):
+        self.assertIn(('flat_pattern',), self.sheet_calls('S05a'))
+        self.assertIn(('simple_hole', '6 mm'), self.sheet_calls('S13a'))
+        self.assertIn(('flat_pattern',), self.sheet_calls('S13d'))
+
+    def test_s06_s07_relief_and_corner_round(self):
+        self.assertTrue(any(c[0] == 'bend_relief_override' and c[1] == 2 and c[2] == '3 mm' for c in self.sheet_calls('S06a')))
+        self.assertTrue(any(c[0] == 'bend_relief_override' and c[1] == 0 and c[2] == '3 mm' for c in self.sheet_calls('S06b')))
+        self.assertIn(('constant_fillet', 1, '3 mm', True), self.sheet_calls('S07a'))
+        self.assertIn(('constant_fillet', 1, '5 mm', True), self.sheet_calls('S07b'))
+        self.assertIn(('constant_fillet', 4, '3 mm', True), self.sheet_calls('S07c'))
+
+    def test_f_sheet_metal_fusion_only_recipes(self):
+        self.assertIn(('flange', 'contour'), self.sheet_calls('F39a'))
+        self.assertEqual(sum(c == ('flange', 'edge') for c in self.sheet_calls('F38a')), 2)
+        self.assertIn(('flange_property', 'angle', '120 deg'), self.sheet_calls('F38b'))
+        self.assertIn(('hem_open', '8 mm', '1 mm', False), self.sheet_calls('F40a'))
+        self.assertIn(('export', 'dxf', 'F41a.dxf'), self.sheet_calls('F41a'))
+        self.assertIn(('rule_property', 'kFactor', 0.3), self.sheet_calls('F07c'))
+        self.assertIn(('rule_property', 'reliefShape', 0), self.sheet_calls('F08e'))   # square: the straight relief
+        self.assertIn(('rule_property', 'reliefShape', 1), self.sheet_calls('F08f'))   # tear
+
+    def test_f28c_hides_one_body_of_a_component(self):
+        row, _ = self.run_designs('F28c')['F28c']
+        self.assertEqual(row['status'], 'ok', row)
+        self.assertIn({'body_visible': False}, row['observations'])
+
+    def test_the_rest_of_the_s_family_says_it_is_not_mapped(self):
+        for did in ('S08a', 'S11a', 'S15b'):
+            row, _ = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'not_scripted', did)
+            self.assertIn('Not mapped yet', row['error'], did)
 
     def test_d04_part_is_scripted_and_d05_drawing_is_not(self):
         self.assertIn(('simple_hole', '6 mm'), self.feature_calls('D04a'))
