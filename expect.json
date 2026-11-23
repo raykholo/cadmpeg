@@ -1,5 +1,5 @@
 {
- "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'solidworks_size' = the same for SolidWorks when its own start position turns the part (W01f/W01g: SolidWorks starts the helix and spiral at (0,0,10), booklet v1.74, so X and Z swap); SolidWorks checks it instead of 'size'. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. 'flat' = a sheet-metal flat pattern's extents (length, width), shown to the volunteer to check in the app. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in.",
+ "_note": "Analytic expected values per file id (mm, mm^3). null = not checked. 'size' = bbox extents in X,Y,Z. 'solidworks_size' = the same for SolidWorks when its own start position turns the part (W01f/W01g: SolidWorks starts the helix and spiral at (0,0,10), booklet v1.74, so X and Z swap); SolidWorks checks it instead of 'size'. 'solidworks_volume' = the volume for SolidWorks where its kernel answer is proven deterministic and differs from the analytic value; SolidWorks checks it instead of 'volume', at the same tolerance. 'solidworks_why' says why. 'differs_from' = must not be identical to the volunteer's own file with that variant. 'manual' = checked by hand. 'flat' = a sheet-metal flat pattern's extents (length, width), shown to the volunteer to check in the app. Assemblies have no entry: a person checks them. 'hints' = known wrong results (volume and/or bbox) and what they usually mean. 'revisions' = each recipe's history after r1 (r1 = the recipe as of booklet v1.2, the oldest anyone made files from, or as first published), oldest first, matching the r-number on the recipe's row in recipes.html: 'wording' (files made before are still right), 'remake' (the recipe now asks for a different file; per file: 'redo' = what the volunteer is asked, 'also' = answers the older wording also allowed, 'unchecked_before' = the older wording left a value open), or 'added' (new twins; existing files unaffected). 'booklet' = the booklet version it shipped in.",
  "files": {
   "P01a": {
    "volume": 6000,
@@ -5302,6 +5302,8 @@
   },
   "W01a": {
    "volume": 792.06,
+    "solidworks_volume": 791.888,
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5323,6 +5325,8 @@
   },
   "W01b": {
    "volume": 792.06,
+    "solidworks_volume": 791.888,
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5344,6 +5348,8 @@
   },
   "W01c": {
    "volume": 792.06,
+    "solidworks_volume": 791.888,
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5365,6 +5371,8 @@
   },
   "W01d": {
    "volume": 792.06,
+    "solidworks_volume": 791.888,
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
@@ -5386,6 +5394,8 @@
   },
   "W01e": {
    "volume": 792.06,
+    "solidworks_volume": 791.888,
+    "solidworks_why": "SolidWorks' helix curve is 252.1132 mm against 252.1220 analytic; the swept tube is 791.888 mm3 on every route, run and accuracy level (f15sim, builder 2026.11.23.5)",
    "bbox": [
     [
      -11,
