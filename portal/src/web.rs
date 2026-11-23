@@ -765,7 +765,7 @@ const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 8] = [
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
     ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
     ("alibre", "Alibre Design", "Alibre Design 28 (tested on Expert 28.1.1)", "Build native Alibre Design parts and assemblies and matching STEP copies through Alibre's own API, without touching an Alibre window you have open.", &["build_alibre.ps1"]),
-    ("creo", "Creo Parametric", "Creo Parametric (probe first)", "Find out which scripting your Creo has, so its builder can use it: a 3-minute probe that builds nothing yet.", &["probe_creo.ps1"]),
+    ("creo", "Creo Parametric", "Creo Parametric (probe first)", "Find out which scripting your Creo has, so its builder can use it: a 3-minute probe that builds nothing yet.", &["probe_creo.ps1", "probe_creo.html"]),
     ("freecad", "FreeCAD", "FreeCAD 1.1+ (free)", "Build native FreeCAD fixtures with real PartDesign features and matching STEP copies, headless, from the supported booklet recipes.", &["build_freecad.py"]),
 ];
 
@@ -1070,7 +1070,7 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
         || !matches!(
             ext,
-            "vb" | "bas" | "py" | "ps1" | "md" | "txt" | "json" | "zip"
+            "vb" | "bas" | "py" | "ps1" | "md" | "txt" | "json" | "zip" | "html"
         )
     {
         return Err(not_found());
