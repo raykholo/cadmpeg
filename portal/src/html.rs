@@ -78,6 +78,7 @@ body.dragging #dragveil{display:block}
 .result{border-radius:12px;padding:12px 14px}
 .result.ok{background:var(--accent-soft);border:2px solid var(--accent)}
 .result.bad{background:var(--bad-soft);border:2px solid var(--bad)}
+.result.neutral{background:var(--panel);border:2px solid var(--line)}
 .result.note{background:var(--warn-soft);border:2px solid var(--warn)}
 .result.redo{background:var(--redo-soft);border:2px solid var(--redo)}
 .earlier{font-size:.88rem;margin:0}
@@ -236,6 +237,7 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .chip.done{background:var(--accent-soft);border-color:var(--accent)}
 .chip.attn{background:var(--bad-soft);border-color:var(--bad)}
 .chip.skip{background:var(--warn-soft);border-color:var(--warn)}
+.chip.notneeded{background:var(--panel);border-color:var(--muted);border-style:dotted;color:var(--muted)}
 .chip.unchecked{background:#eef2f6;border-color:#9aa8b6}
 .chip.here{outline:2px solid var(--fg)}
 .chip.locked{opacity:.45;border-style:dashed}

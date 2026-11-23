@@ -89,7 +89,7 @@ const USAGE: &str = "usage: fixture-portal <command>
                           CC0 pair the GitHub runner already judged (a checker bug since fixed). Logged with REASON
   consent UPLOAD cc0|private NOTE...
                           record one recipe upload release; cc0 requires where and when they agreed
-  verdict UPLOAD match|mismatch NOTE...
+  verdict UPLOAD match|mismatch|not_needed NOTE...
                           record a hand check (drawings, assemblies, CAM content) on a recipe upload; shown on the volunteer's page and logged
   previews                make previews for stored pairs that have none, from the thumbnail their file carries
   mark-test-bundle ID     hide an internal test bundle and its pairs from the owner dashboard
@@ -1079,11 +1079,7 @@ async fn run() -> Result<(), String> {
                 .get(1)
                 .and_then(|s| s.parse().ok())
                 .ok_or("give an upload number")?;
-            let verdict = match args.get(2).map(String::as_str) {
-                Some("match") => "match",
-                Some("mismatch") => "mismatch",
-                _ => return Err("say match or mismatch".into()),
-            };
+            let verdict = web::hand_verdict_word(args.get(2).map(String::as_str))?;
             let note = args.get(3..).map(|r| r.join(" ")).unwrap_or_default();
             let note = note.trim();
             if note.is_empty() || note.chars().count() > 500 {
@@ -1097,11 +1093,7 @@ async fn run() -> Result<(), String> {
             if !outcome.is_object() {
                 outcome = serde_json::json!({});
             }
-            let summary = if verdict == "match" {
-                "Checked by hand: it matches the recipe."
-            } else {
-                "Checked by hand: it doesn't match the recipe yet."
-            };
+            let summary = web::hand_verdict_summary(verdict);
             outcome["verdict"] = serde_json::json!(verdict);
             outcome["summary"] = serde_json::json!(summary);
             outcome["notes"] = serde_json::json!([note]);
