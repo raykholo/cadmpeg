@@ -1,0 +1,2764 @@
+{
+ "_source": "Onshape featurespecs response (library version 3132): parameter ids, kinds and enum options of the feature types the builder posts",
+ "assignVariable": {
+  "angleValue": {
+   "kind": "quantity"
+  },
+  "anyValue": {
+   "kind": "quantity"
+  },
+  "columnAccessType": {
+   "enum": "AccessType",
+   "kind": "enum",
+   "options": [
+    "INDEX",
+    "INDEX_RANGE",
+    "LABEL",
+    "ALL"
+   ]
+  },
+  "columnIndex": {
+   "kind": "quantity"
+  },
+  "columnLabelIndex": {
+   "kind": "quantity"
+  },
+  "columnMaxIndex": {
+   "kind": "quantity"
+  },
+  "columnMinIndex": {
+   "kind": "quantity"
+  },
+  "columnRegexp": {
+   "kind": "boolean"
+  },
+  "columnResult": {
+   "enum": "ResultType",
+   "kind": "enum",
+   "options": [
+    "SINGLE",
+    "ARRAY",
+    "MAP"
+   ]
+  },
+  "columnValue": {
+   "kind": "string"
+  },
+  "componentSelector": {
+   "enum": "AxisWithCustom",
+   "kind": "enum",
+   "options": [
+    "DISTANCE",
+    "X",
+    "Y",
+    "Z",
+    "CUSTOM"
+   ]
+  },
+  "conversionFactor": {
+   "kind": "quantity"
+  },
+  "csv": {
+   "kind": "ReferenceTable"
+  },
+  "customDirection": {
+   "kind": "query"
+  },
+  "customOffset": {
+   "kind": "quantity"
+  },
+  "description": {
+   "kind": "string"
+  },
+  "diameterEntity": {
+   "kind": "query"
+  },
+  "distance": {
+   "kind": "quantity"
+  },
+  "entityCouple": {
+   "kind": "query"
+  },
+  "extendEntities": {
+   "kind": "boolean"
+  },
+  "initEntities": {
+   "kind": "query"
+  },
+  "lengthEntities": {
+   "kind": "query"
+  },
+  "lengthValue": {
+   "kind": "quantity"
+  },
+  "measureFromAxis": {
+   "kind": "boolean"
+  },
+  "measurementMode": {
+   "enum": "VariableMeasurementMode",
+   "kind": "enum",
+   "options": [
+    "DISTANCE",
+    "LENGTH",
+    "DIAMETER"
+   ]
+  },
+  "minmax": {
+   "enum": "VariableMinMaxSelection",
+   "kind": "enum",
+   "options": [
+    "MINIMUM",
+    "MAXIMUM"
+   ]
+  },
+  "mode": {
+   "enum": "VariableMode",
+   "kind": "enum",
+   "options": [
+    "ASSIGNED",
+    "MEASURED",
+    "TABLE"
+   ]
+  },
+  "name": {
+   "kind": "string"
+  },
+  "numberValue": {
+   "kind": "quantity"
+  },
+  "radius": {
+   "kind": "boolean"
+  },
+  "rowAccessType": {
+   "enum": "AccessType",
+   "kind": "enum",
+   "options": [
+    "INDEX",
+    "INDEX_RANGE",
+    "LABEL",
+    "ALL"
+   ]
+  },
+  "rowIndex": {
+   "kind": "quantity"
+  },
+  "rowLabelIndex": {
+   "kind": "quantity"
+  },
+  "rowMaxIndex": {
+   "kind": "quantity"
+  },
+  "rowMinIndex": {
+   "kind": "quantity"
+  },
+  "rowRegexp": {
+   "kind": "boolean"
+  },
+  "rowResult": {
+   "enum": "ResultType",
+   "kind": "enum",
+   "options": [
+    "SINGLE",
+    "ARRAY",
+    "MAP"
+   ]
+  },
+  "rowValue": {
+   "kind": "string"
+  },
+  "useConversionFactor": {
+   "kind": "boolean"
+  },
+  "value": {
+   "kind": "quantity"
+  },
+  "variableType": {
+   "enum": "VariableType",
+   "kind": "enum",
+   "options": [
+    "LENGTH",
+    "ANGLE",
+    "NUMBER",
+    "ANY"
+   ]
+  },
+  "xOffset": {
+   "kind": "quantity"
+  },
+  "yOffset": {
+   "kind": "quantity"
+  },
+  "zOffset": {
+   "kind": "quantity"
+  }
+ },
+ "cPlane": {
+  "angle": {
+   "kind": "quantity"
+  },
+  "cplaneType": {
+   "enum": "CPlaneType",
+   "kind": "enum",
+   "options": [
+    "OFFSET",
+    "PLANE_POINT",
+    "LINE_ANGLE",
+    "LINE_POINT",
+    "THREE_POINT",
+    "MID_PLANE",
+    "CURVE_POINT",
+    "TANGENT_PLANE"
+   ]
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "flipAlignment": {
+   "kind": "boolean"
+  },
+  "flipNormal": {
+   "kind": "boolean"
+  },
+  "height": {
+   "kind": "quantity"
+  },
+  "offset": {
+   "kind": "quantity"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "width": {
+   "kind": "quantity"
+  }
+ },
+ "chamfer": {
+  "angle": {
+   "kind": "quantity"
+  },
+  "chamferMethod": {
+   "enum": "ChamferMethod",
+   "kind": "enum",
+   "options": [
+    "FACE_OFFSET",
+    "APEX_RANGE"
+   ]
+  },
+  "chamferType": {
+   "enum": "ChamferType",
+   "kind": "enum",
+   "options": [
+    "EQUAL_OFFSETS",
+    "TWO_OFFSETS",
+    "OFFSET_ANGLE"
+   ]
+  },
+  "directionOverrides": {
+   "kind": "query"
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "tangentPropagation": {
+   "kind": "boolean"
+  },
+  "width": {
+   "kind": "quantity"
+  },
+  "width1": {
+   "kind": "quantity"
+  },
+  "width2": {
+   "kind": "quantity"
+  }
+ },
+ "circularPattern": {
+  "angle": {
+   "kind": "quantity"
+  },
+  "axis": {
+   "kind": "query"
+  },
+  "booleanScope": {
+   "kind": "query"
+  },
+  "defaultScope": {
+   "kind": "boolean"
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "equalSpace": {
+   "kind": "boolean"
+  },
+  "faces": {
+   "kind": "query"
+  },
+  "fullFeaturePattern": {
+   "kind": "boolean"
+  },
+  "instanceCount": {
+   "kind": "quantity"
+  },
+  "instanceFunction": {
+   "kind": "featureList"
+  },
+  "isCentered": {
+   "kind": "boolean"
+  },
+  "operationType": {
+   "enum": "NewBodyOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD",
+    "REMOVE",
+    "INTERSECT"
+   ]
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "patternType": {
+   "enum": "PatternType",
+   "kind": "enum",
+   "options": [
+    "PART",
+    "FEATURE",
+    "FACE"
+   ]
+  },
+  "skipInstances": {
+   "kind": "boolean"
+  },
+  "skippedInstances": {
+   "items": {
+    "index": {
+     "kind": "quantity"
+    }
+   },
+   "kind": "array"
+  }
+ },
+ "extrude": {
+  "bodyType": {
+   "enum": "ExtendedToolBodyType",
+   "kind": "enum",
+   "options": [
+    "SOLID",
+    "SURFACE",
+    "THIN"
+   ]
+  },
+  "booleanScope": {
+   "kind": "query"
+  },
+  "booleanSurfaceScope": {
+   "kind": "query"
+  },
+  "defaultScope": {
+   "kind": "boolean"
+  },
+  "defaultSurfaceScope": {
+   "kind": "boolean"
+  },
+  "depth": {
+   "kind": "quantity"
+  },
+  "domain": {
+   "enum": "OperationDomain",
+   "kind": "enum",
+   "options": [
+    "MODEL",
+    "FLAT"
+   ]
+  },
+  "draftAngle": {
+   "kind": "quantity"
+  },
+  "draftPullDirection": {
+   "kind": "boolean"
+  },
+  "endBound": {
+   "enum": "BoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_NEXT",
+    "UP_TO_SURFACE",
+    "UP_TO_BODY",
+    "UP_TO_VERTEX",
+    "THROUGH_ALL"
+   ]
+  },
+  "endBoundEntityBody": {
+   "kind": "query"
+  },
+  "endBoundEntityFace": {
+   "kind": "query"
+  },
+  "endBoundEntityVertex": {
+   "kind": "query"
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "extrudeDirection": {
+   "kind": "query"
+  },
+  "flatOperationType": {
+   "enum": "FlatOperationType",
+   "kind": "enum",
+   "options": [
+    "ADD",
+    "REMOVE"
+   ]
+  },
+  "flipWall": {
+   "kind": "boolean"
+  },
+  "hasDraft": {
+   "kind": "boolean"
+  },
+  "hasExtrudeDirection": {
+   "kind": "boolean"
+  },
+  "hasOffset": {
+   "kind": "boolean"
+  },
+  "hasSecondDirection": {
+   "kind": "boolean"
+  },
+  "hasSecondDirectionDraft": {
+   "kind": "boolean"
+  },
+  "hasSecondDirectionOffset": {
+   "kind": "boolean"
+  },
+  "midplane": {
+   "kind": "boolean"
+  },
+  "offsetDistance": {
+   "kind": "quantity"
+  },
+  "offsetOppositeDirection": {
+   "kind": "boolean"
+  },
+  "operationType": {
+   "enum": "NewBodyOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD",
+    "REMOVE",
+    "INTERSECT"
+   ]
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "secondDirectionBound": {
+   "enum": "BoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_NEXT",
+    "UP_TO_SURFACE",
+    "UP_TO_BODY",
+    "UP_TO_VERTEX",
+    "THROUGH_ALL"
+   ]
+  },
+  "secondDirectionBoundEntityBody": {
+   "kind": "query"
+  },
+  "secondDirectionBoundEntityFace": {
+   "kind": "query"
+  },
+  "secondDirectionBoundEntityVertex": {
+   "kind": "query"
+  },
+  "secondDirectionDepth": {
+   "kind": "quantity"
+  },
+  "secondDirectionDraftAngle": {
+   "kind": "quantity"
+  },
+  "secondDirectionDraftPullDirection": {
+   "kind": "boolean"
+  },
+  "secondDirectionOffsetDistance": {
+   "kind": "quantity"
+  },
+  "secondDirectionOffsetOppositeDirection": {
+   "kind": "boolean"
+  },
+  "secondDirectionOppositeDirection": {
+   "kind": "boolean"
+  },
+  "startOffset": {
+   "kind": "boolean"
+  },
+  "startOffsetBound": {
+   "enum": "StartOffsetType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "ENTITY"
+   ]
+  },
+  "startOffsetDistance": {
+   "kind": "quantity"
+  },
+  "startOffsetEntity": {
+   "kind": "query"
+  },
+  "startOffsetOppositeDirection": {
+   "kind": "boolean"
+  },
+  "surfaceEntities": {
+   "kind": "query"
+  },
+  "surfaceOperationType": {
+   "enum": "NewSurfaceOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD"
+   ]
+  },
+  "symmetric": {
+   "kind": "boolean"
+  },
+  "thickness": {
+   "kind": "quantity"
+  },
+  "thickness1": {
+   "kind": "quantity"
+  },
+  "thickness2": {
+   "kind": "quantity"
+  },
+  "wallShape": {
+   "kind": "query"
+  }
+ },
+ "fillet": {
+  "allowEdgeOverflow": {
+   "kind": "boolean"
+  },
+  "blendControlType": {
+   "enum": "BlendControlType",
+   "kind": "enum",
+   "options": [
+    "RADIUS",
+    "WIDTH"
+   ]
+  },
+  "centerFaces": {
+   "kind": "query"
+  },
+  "crossSection": {
+   "enum": "FilletCrossSection",
+   "kind": "enum",
+   "options": [
+    "CIRCULAR",
+    "CONIC",
+    "CURVATURE"
+   ]
+  },
+  "defaultsChanged": {
+   "kind": "boolean"
+  },
+  "endPartialEntity": {
+   "kind": "query"
+  },
+  "endPartialOffset": {
+   "kind": "quantity"
+  },
+  "endPartialType": {
+   "enum": "EndTypePartialFillet",
+   "kind": "enum",
+   "options": [
+    "PERCENTAGE",
+    "ENTITY",
+    "OFFSET"
+   ]
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "filletType": {
+   "enum": "FilletType",
+   "kind": "enum",
+   "options": [
+    "EDGE",
+    "FULL_ROUND"
+   ]
+  },
+  "flipAsymmetric": {
+   "kind": "boolean"
+  },
+  "isAsymmetric": {
+   "kind": "boolean"
+  },
+  "isPartial": {
+   "kind": "boolean"
+  },
+  "isVariable": {
+   "kind": "boolean"
+  },
+  "keepEdges": {
+   "kind": "query"
+  },
+  "magnitude": {
+   "kind": "quantity"
+  },
+  "nonCircularRadius": {
+   "kind": "quantity"
+  },
+  "otherRadius": {
+   "kind": "quantity"
+  },
+  "partialFirstEdgeTotalParameter": {
+   "kind": "quantity"
+  },
+  "partialOppositeParameter": {
+   "kind": "boolean"
+  },
+  "partialSecondEdgeTotalParameter": {
+   "kind": "quantity"
+  },
+  "pointOnEdgeSettings": {
+   "items": {
+    "edge": {
+     "kind": "query"
+    },
+    "edgeParameter": {
+     "kind": "quantity"
+    },
+    "pointOnEdgeFlipAsymmetric": {
+     "kind": "boolean"
+    },
+    "pointOnEdgeOtherRadius": {
+     "kind": "quantity"
+    },
+    "pointOnEdgeRadius": {
+     "kind": "quantity"
+    },
+    "pointOnEdgeVariableMagnitude": {
+     "kind": "quantity"
+    },
+    "pointOnEdgeVariableRho": {
+     "kind": "quantity"
+    }
+   },
+   "kind": "array"
+  },
+  "radius": {
+   "kind": "quantity"
+  },
+  "rho": {
+   "kind": "quantity"
+  },
+  "secondBound": {
+   "kind": "boolean"
+  },
+  "side1Face": {
+   "kind": "query"
+  },
+  "side2Face": {
+   "kind": "query"
+  },
+  "smoothCornerExceptions": {
+   "kind": "query"
+  },
+  "smoothCorners": {
+   "kind": "boolean"
+  },
+  "smoothTransition": {
+   "kind": "boolean"
+  },
+  "startPartialEntity": {
+   "kind": "query"
+  },
+  "startPartialOffset": {
+   "kind": "quantity"
+  },
+  "startPartialType": {
+   "enum": "EndTypePartialFillet",
+   "kind": "enum",
+   "options": [
+    "PERCENTAGE",
+    "ENTITY",
+    "OFFSET"
+   ]
+  },
+  "tangentPropagation": {
+   "kind": "boolean"
+  },
+  "useTrimmedFirstBound": {
+   "kind": "boolean"
+  },
+  "useTrimmedSecondBound": {
+   "kind": "boolean"
+  },
+  "vertexSettings": {
+   "items": {
+    "variableMagnitude": {
+     "kind": "quantity"
+    },
+    "variableRho": {
+     "kind": "quantity"
+    },
+    "vertex": {
+     "kind": "query"
+    },
+    "vertexFlipAsymmetric": {
+     "kind": "boolean"
+    },
+    "vertexOtherRadius": {
+     "kind": "quantity"
+    },
+    "vertexRadius": {
+     "kind": "quantity"
+    }
+   },
+   "kind": "array"
+  },
+  "width": {
+   "kind": "quantity"
+  }
+ },
+ "helix": {
+  "actualPitch": {
+   "kind": "quantity"
+  },
+  "actualRevolutions": {
+   "kind": "quantity"
+  },
+  "axis": {
+   "kind": "query"
+  },
+  "axisType": {
+   "enum": "AxisType",
+   "kind": "enum",
+   "options": [
+    "SURFACE",
+    "AXIS",
+    "CIRCLE"
+   ]
+  },
+  "edge": {
+   "kind": "query"
+  },
+  "endPoint": {
+   "kind": "query"
+  },
+  "endRadToggle": {
+   "kind": "boolean"
+  },
+  "endRadius": {
+   "kind": "quantity"
+  },
+  "endType": {
+   "enum": "EndType",
+   "kind": "enum",
+   "options": [
+    "HEIGHT",
+    "END_POINT"
+   ]
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "handedness": {
+   "enum": "Direction",
+   "kind": "enum",
+   "options": [
+    "CW",
+    "CCW"
+   ]
+  },
+  "height": {
+   "kind": "quantity"
+  },
+  "helicalPitch": {
+   "kind": "quantity"
+  },
+  "initEntities": {
+   "kind": "query"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "oppositeOrigin": {
+   "kind": "boolean"
+  },
+  "pathType": {
+   "enum": "PathType",
+   "kind": "enum",
+   "options": [
+    "TURNS",
+    "PITCH",
+    "TURNS_PITCH"
+   ]
+  },
+  "revolutions": {
+   "kind": "quantity"
+  },
+  "roundUpPitch": {
+   "kind": "boolean"
+  },
+  "roundUpTurns": {
+   "kind": "boolean"
+  },
+  "showStartEndProfiles": {
+   "kind": "boolean"
+  },
+  "startAngle": {
+   "kind": "quantity"
+  },
+  "startPoint": {
+   "kind": "query"
+  },
+  "startRadius": {
+   "kind": "quantity"
+  },
+  "startType": {
+   "enum": "StartType",
+   "kind": "enum",
+   "options": [
+    "START_ANGLE",
+    "START_POINT"
+   ]
+  }
+ },
+ "hole": {
+  "ansiHoleTable": {
+   "kind": "LookupTablePath"
+  },
+  "ansiHoleTableEx": {
+   "kind": "LookupTablePath"
+  },
+  "ansiThreadClass": {
+   "kind": "LookupTablePath"
+  },
+  "ansiThreadClassV2": {
+   "kind": "LookupTablePath"
+  },
+  "cBoreDepth": {
+   "kind": "quantity"
+  },
+  "cBoreDepthPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "cBoreDepthToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "cBoreDepthToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "cBoreDepthToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "cBoreDepthToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "cBoreDepthToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "cBoreDepthToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "cBoreDepthV3": {
+   "kind": "quantity"
+  },
+  "cBoreDiameter": {
+   "kind": "quantity"
+  },
+  "cBoreDiameterPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "cBoreDiameterToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "cBoreDiameterToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "cBoreDiameterToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "cBoreDiameterToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "cBoreDiameterToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "cBoreDiameterToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "cBoreDiameterV3": {
+   "kind": "quantity"
+  },
+  "cSinkAngle": {
+   "kind": "quantity"
+  },
+  "cSinkAnglePrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "cSinkAngleToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "cSinkAngleToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "cSinkAngleToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "cSinkAngleToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "cSinkAngleToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "cSinkAngleToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "cSinkAngleV3": {
+   "kind": "quantity"
+  },
+  "cSinkDiameter": {
+   "kind": "quantity"
+  },
+  "cSinkDiameterPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "cSinkDiameterToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "cSinkDiameterToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "cSinkDiameterToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "cSinkDiameterToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "cSinkDiameterToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "cSinkDiameterToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "cSinkDiameterV3": {
+   "kind": "quantity"
+  },
+  "endBoundEntity": {
+   "kind": "query"
+  },
+  "endStyle": {
+   "enum": "HoleEndStyle",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "BLIND_IN_LAST",
+    "UP_TO_NEXT",
+    "UP_TO_ENTITY",
+    "THROUGH"
+   ]
+  },
+  "endStyleV2": {
+   "enum": "HoleEndStyleV2",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_NEXT",
+    "UP_TO_ENTITY",
+    "THROUGH"
+   ]
+  },
+  "featureName": {
+   "kind": "string"
+  },
+  "hasClearance": {
+   "kind": "boolean"
+  },
+  "holeDepth": {
+   "kind": "quantity"
+  },
+  "holeDepthComputed": {
+   "kind": "quantity"
+  },
+  "holeDepthComputedPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "holeDepthComputedToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "holeDepthComputedToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "holeDepthComputedToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "holeDepthComputedToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "holeDepthComputedToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "holeDepthComputedToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "holeDepthComputedV3": {
+   "kind": "quantity"
+  },
+  "holeDepthMultiple": {
+   "kind": "string"
+  },
+  "holeDepthMultiplePrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "holeDepthMultipleToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "holeDepthMultipleToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "holeDepthMultipleToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "holeDepthMultipleToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "holeDepthMultipleToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "holeDepthMultipleToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "holeDepthPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "holeDepthToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "holeDepthToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "holeDepthToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "holeDepthToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "holeDepthToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "holeDepthToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "holeDepthV3": {
+   "kind": "quantity"
+  },
+  "holeDiameter": {
+   "kind": "quantity"
+  },
+  "holeDiameterFitToleranceTable": {
+   "kind": "LookupTablePath"
+  },
+  "holeDiameterPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "holeDiameterToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "holeDiameterToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "holeDiameterToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "holeDiameterToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "holeDiameterToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "holeDiameterToleranceType": {
+   "enum": "ToleranceTypeExtended",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX",
+    "FIT",
+    "FIT_WITH_TOLERANCE",
+    "FIT_TOLERANCE_ONLY"
+   ]
+  },
+  "holeDiameterV2": {
+   "kind": "quantity"
+  },
+  "holeDiameterV2FitToleranceTable": {
+   "kind": "LookupTablePath"
+  },
+  "holeDiameterV2Precision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "holeDiameterV2ToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "holeDiameterV2ToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "holeDiameterV2ToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "holeDiameterV2ToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "holeDiameterV2ToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "holeDiameterV2ToleranceType": {
+   "enum": "ToleranceTypeExtended",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX",
+    "FIT",
+    "FIT_WITH_TOLERANCE",
+    "FIT_TOLERANCE_ONLY"
+   ]
+  },
+  "holeDiameterV2holeClassToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "holeDiameterV2holeClassToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "holeDiameterV3": {
+   "kind": "quantity"
+  },
+  "holeDiameterholeClassToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "holeDiameterholeClassToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "holeVersion": {
+   "enum": "HoleVersion",
+   "kind": "enum",
+   "options": [
+    "LEGACY",
+    "V3"
+   ]
+  },
+  "initEntities": {
+   "kind": "query"
+  },
+  "isMultiple": {
+   "kind": "boolean"
+  },
+  "isTappedThrough": {
+   "kind": "boolean"
+  },
+  "isV2": {
+   "kind": "boolean"
+  },
+  "isoHoleTable": {
+   "kind": "LookupTablePath"
+  },
+  "isoHoleTableEx": {
+   "kind": "LookupTablePath"
+  },
+  "isoThreadClass": {
+   "kind": "LookupTablePath"
+  },
+  "isoThreadClassV2": {
+   "kind": "LookupTablePath"
+  },
+  "locationSignatures": {
+   "kind": "quantity"
+  },
+  "locations": {
+   "kind": "query"
+  },
+  "majorDiameter": {
+   "kind": "quantity"
+  },
+  "offset": {
+   "kind": "boolean"
+  },
+  "offsetDistance": {
+   "kind": "quantity"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "oppositeOffsetDirection": {
+   "kind": "boolean"
+  },
+  "scope": {
+   "kind": "query"
+  },
+  "showTappedDepth": {
+   "kind": "boolean"
+  },
+  "showThreadClass": {
+   "kind": "boolean"
+  },
+  "showThreadClassV2": {
+   "kind": "boolean"
+  },
+  "standardBlindInLast": {
+   "kind": "LookupTablePath"
+  },
+  "standardTappedOrClearance": {
+   "kind": "LookupTablePath"
+  },
+  "startBoundEntity": {
+   "kind": "query"
+  },
+  "startStyle": {
+   "enum": "HoleStartStyle",
+   "kind": "enum",
+   "options": [
+    "PART",
+    "SKETCH",
+    "PLANE"
+   ]
+  },
+  "style": {
+   "enum": "HoleStyle",
+   "kind": "enum",
+   "options": [
+    "SIMPLE",
+    "C_BORE",
+    "C_SINK"
+   ]
+  },
+  "styleV2": {
+   "enum": "HoleStyle",
+   "kind": "enum",
+   "options": [
+    "SIMPLE",
+    "C_BORE",
+    "C_SINK"
+   ]
+  },
+  "tapClearance": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameter": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "tapDrillDiameterToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "tapDrillDiameterV2": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterV2Precision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "tapDrillDiameterV2ToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterV2ToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterV2ToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterV2ToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterV2ToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "tapDrillDiameterV2ToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "tapDrillDiameterV3": {
+   "kind": "quantity"
+  },
+  "tappedAngle": {
+   "kind": "quantity"
+  },
+  "tappedDepth": {
+   "kind": "quantity"
+  },
+  "tappedDepthPrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "tappedDepthToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "tappedDepthToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "tappedDepthToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "tappedDepthToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "tappedDepthToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "tappedDepthToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "tappedDepthV3": {
+   "kind": "quantity"
+  },
+  "threadStandard": {
+   "enum": "ThreadStandard",
+   "kind": "enum",
+   "options": [
+    "UNSET",
+    "ANSI",
+    "ISO"
+   ]
+  },
+  "tipAngle": {
+   "kind": "quantity"
+  },
+  "tipAnglePrecision": {
+   "enum": "PrecisionType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "ONES",
+    "TENTHS",
+    "HUNDREDTHS",
+    "THOUSANDTHS",
+    "TEN_THOUSANDTHS",
+    "HUNDRED_THOUSANDTHS",
+    "MILLIONTHS"
+   ]
+  },
+  "tipAngleStyle": {
+   "enum": "TipAngleStyle",
+   "kind": "enum",
+   "options": [
+    "DEGREE118",
+    "DEGREE135",
+    "FLAT",
+    "CUSTOM"
+   ]
+  },
+  "tipAngleToleranceBoundDeviationLower": {
+   "kind": "quantity"
+  },
+  "tipAngleToleranceBoundDeviationUpper": {
+   "kind": "quantity"
+  },
+  "tipAngleToleranceBoundLimitsLower": {
+   "kind": "quantity"
+  },
+  "tipAngleToleranceBoundLimitsUpper": {
+   "kind": "quantity"
+  },
+  "tipAngleToleranceBoundSymmetrical": {
+   "kind": "quantity"
+  },
+  "tipAngleToleranceType": {
+   "enum": "ToleranceType",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "SYMMETRICAL",
+    "DEVIATION",
+    "LIMITS",
+    "MIN",
+    "MAX"
+   ]
+  },
+  "tipAngleV3": {
+   "kind": "quantity"
+  },
+  "toleranceMatching": {
+   "kind": "quantity"
+  },
+  "unitsSystem": {
+   "enum": "UnitsSystem",
+   "kind": "enum",
+   "options": [
+    "INCH",
+    "METRIC"
+   ]
+  }
+ },
+ "linearPattern": {
+  "booleanScope": {
+   "kind": "query"
+  },
+  "defaultScope": {
+   "kind": "boolean"
+  },
+  "directionOne": {
+   "kind": "query"
+  },
+  "directionTwo": {
+   "kind": "query"
+  },
+  "distance": {
+   "kind": "quantity"
+  },
+  "distanceTwo": {
+   "kind": "quantity"
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "faces": {
+   "kind": "query"
+  },
+  "fullFeaturePattern": {
+   "kind": "boolean"
+  },
+  "hasSecondDir": {
+   "kind": "boolean"
+  },
+  "instanceCount": {
+   "kind": "quantity"
+  },
+  "instanceCountTwo": {
+   "kind": "quantity"
+  },
+  "instanceFunction": {
+   "kind": "featureList"
+  },
+  "isCentered": {
+   "kind": "boolean"
+  },
+  "isCenteredTwo": {
+   "kind": "boolean"
+  },
+  "operationType": {
+   "enum": "NewBodyOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD",
+    "REMOVE",
+    "INTERSECT"
+   ]
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "oppositeDirectionTwo": {
+   "kind": "boolean"
+  },
+  "patternType": {
+   "enum": "PatternType",
+   "kind": "enum",
+   "options": [
+    "PART",
+    "FEATURE",
+    "FACE"
+   ]
+  },
+  "skipInstances": {
+   "kind": "boolean"
+  },
+  "skippedInstances": {
+   "items": {
+    "index1": {
+     "kind": "quantity"
+    },
+    "index2": {
+     "kind": "quantity"
+    }
+   },
+   "kind": "array"
+  }
+ },
+ "loft": {
+  "addGuides": {
+   "kind": "boolean"
+  },
+  "addSections": {
+   "kind": "boolean"
+  },
+  "adjacentFacesEnd": {
+   "kind": "query"
+  },
+  "adjacentFacesStart": {
+   "kind": "query"
+  },
+  "bodyType": {
+   "enum": "ExtendedToolBodyType",
+   "kind": "enum",
+   "options": [
+    "SOLID",
+    "SURFACE",
+    "THIN"
+   ]
+  },
+  "booleanScope": {
+   "kind": "query"
+  },
+  "booleanSurfaceScope": {
+   "kind": "query"
+  },
+  "connections": {
+   "items": {
+    "connectionEdgeParameters": {
+     "kind": "quantity"
+    },
+    "connectionEdgeQueries": {
+     "kind": "query"
+    },
+    "connectionEntities": {
+     "kind": "query"
+    }
+   },
+   "kind": "array"
+  },
+  "curveCount": {
+   "kind": "quantity"
+  },
+  "defaultScope": {
+   "kind": "boolean"
+  },
+  "defaultSurfaceScope": {
+   "kind": "boolean"
+  },
+  "endCondition": {
+   "enum": "LoftEndDerivativeType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "NORMAL_TO_PROFILE",
+    "TANGENT_TO_PROFILE",
+    "MATCH_TANGENT",
+    "MATCH_CURVATURE",
+    "NORMAL_DIRECTION",
+    "TANGENT_DIRECTION"
+   ]
+  },
+  "endDirection": {
+   "kind": "query"
+  },
+  "endMagnitude": {
+   "kind": "quantity"
+  },
+  "flipWall": {
+   "kind": "boolean"
+  },
+  "guidesArray": {
+   "items": {
+    "guideDerivativeMagnitude": {
+     "kind": "quantity"
+    },
+    "guideDerivativeType": {
+     "enum": "LoftGuideDerivativeType",
+     "kind": "enum",
+     "options": [
+      "DEFAULT",
+      "NORMAL_TO_GUIDE",
+      "TANGENT_TO_GUIDE",
+      "MATCH_TANGENT",
+      "MATCH_CURVATURE"
+     ]
+    },
+    "guideEntities": {
+     "kind": "query"
+    }
+   },
+   "kind": "array"
+  },
+  "makePeriodic": {
+   "kind": "boolean"
+  },
+  "matchConnections": {
+   "kind": "boolean"
+  },
+  "midplane": {
+   "kind": "boolean"
+  },
+  "operationType": {
+   "enum": "NewBodyOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD",
+    "REMOVE",
+    "INTERSECT"
+   ]
+  },
+  "sectionCount": {
+   "kind": "quantity"
+  },
+  "sheetProfilesArray": {
+   "items": {
+    "sheetProfileEntities": {
+     "kind": "query"
+    }
+   },
+   "kind": "array"
+  },
+  "showIsocurves": {
+   "kind": "boolean"
+  },
+  "spine": {
+   "kind": "query"
+  },
+  "startCondition": {
+   "enum": "LoftEndDerivativeType",
+   "kind": "enum",
+   "options": [
+    "DEFAULT",
+    "NORMAL_TO_PROFILE",
+    "TANGENT_TO_PROFILE",
+    "MATCH_TANGENT",
+    "MATCH_CURVATURE",
+    "NORMAL_DIRECTION",
+    "TANGENT_DIRECTION"
+   ]
+  },
+  "startDirection": {
+   "kind": "query"
+  },
+  "startMagnitude": {
+   "kind": "quantity"
+  },
+  "surfaceOperationType": {
+   "enum": "NewSurfaceOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD"
+   ]
+  },
+  "thickness": {
+   "kind": "quantity"
+  },
+  "thickness1": {
+   "kind": "quantity"
+  },
+  "thickness2": {
+   "kind": "quantity"
+  },
+  "trimEnds": {
+   "kind": "boolean"
+  },
+  "trimGuidesByProfiles": {
+   "kind": "boolean"
+  },
+  "trimProfiles": {
+   "kind": "boolean"
+  },
+  "wireProfilesArray": {
+   "items": {
+    "wireProfileEntities": {
+     "kind": "query"
+    }
+   },
+   "kind": "array"
+  }
+ },
+ "mirror": {
+  "booleanScope": {
+   "kind": "query"
+  },
+  "defaultScope": {
+   "kind": "boolean"
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "faces": {
+   "kind": "query"
+  },
+  "fullFeaturePattern": {
+   "kind": "boolean"
+  },
+  "instanceFunction": {
+   "kind": "featureList"
+  },
+  "mirrorPlane": {
+   "kind": "query"
+  },
+  "operationType": {
+   "enum": "NewBodyOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD",
+    "REMOVE",
+    "INTERSECT"
+   ]
+  },
+  "patternType": {
+   "enum": "MirrorType",
+   "kind": "enum",
+   "options": [
+    "PART",
+    "FEATURE",
+    "FACE"
+   ]
+  }
+ },
+ "revolve": {
+  "angle": {
+   "kind": "quantity"
+  },
+  "angleBack": {
+   "kind": "quantity"
+  },
+  "axis": {
+   "kind": "query"
+  },
+  "bodyType": {
+   "enum": "ExtendedToolBodyType",
+   "kind": "enum",
+   "options": [
+    "SOLID",
+    "SURFACE",
+    "THIN"
+   ]
+  },
+  "booleanScope": {
+   "kind": "query"
+  },
+  "booleanSurfaceScope": {
+   "kind": "query"
+  },
+  "defaultScope": {
+   "kind": "boolean"
+  },
+  "defaultSurfaceScope": {
+   "kind": "boolean"
+  },
+  "endBound": {
+   "enum": "RevolveBoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_NEXT",
+    "UP_TO_SURFACE",
+    "UP_TO_BODY",
+    "UP_TO_VERTEX"
+   ]
+  },
+  "endBoundEntityBody": {
+   "kind": "query"
+  },
+  "endBoundEntityFace": {
+   "kind": "query"
+  },
+  "endBoundEntityVertex": {
+   "kind": "query"
+  },
+  "endBoundHasOffset": {
+   "kind": "boolean"
+  },
+  "endBoundOffset": {
+   "kind": "quantity"
+  },
+  "endBoundOffsetFlip": {
+   "kind": "boolean"
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "flipWall": {
+   "kind": "boolean"
+  },
+  "fullRevolve": {
+   "kind": "boolean"
+  },
+  "hasStartBound": {
+   "kind": "boolean"
+  },
+  "midplane": {
+   "kind": "boolean"
+  },
+  "operationType": {
+   "enum": "NewBodyOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD",
+    "REMOVE",
+    "INTERSECT"
+   ]
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "startBound": {
+   "enum": "RevolveBoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_NEXT",
+    "UP_TO_SURFACE",
+    "UP_TO_BODY",
+    "UP_TO_VERTEX"
+   ]
+  },
+  "startBoundEntityBody": {
+   "kind": "query"
+  },
+  "startBoundEntityFace": {
+   "kind": "query"
+  },
+  "startBoundEntityVertex": {
+   "kind": "query"
+  },
+  "startBoundHasOffset": {
+   "kind": "boolean"
+  },
+  "startBoundOffset": {
+   "kind": "quantity"
+  },
+  "startBoundOffsetFlip": {
+   "kind": "boolean"
+  },
+  "startOppositeDirection": {
+   "kind": "boolean"
+  },
+  "surfaceEntities": {
+   "kind": "query"
+  },
+  "surfaceOperationType": {
+   "enum": "NewSurfaceOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD"
+   ]
+  },
+  "symmetric": {
+   "kind": "boolean"
+  },
+  "thickness": {
+   "kind": "quantity"
+  },
+  "thickness1": {
+   "kind": "quantity"
+  },
+  "thickness2": {
+   "kind": "quantity"
+  },
+  "wallShape": {
+   "kind": "query"
+  }
+ },
+ "sheetMetalCornerBreak": {
+  "allowEdgeOverflow": {
+   "kind": "boolean"
+  },
+  "angle": {
+   "kind": "quantity"
+  },
+  "blendControlType": {
+   "enum": "BlendControlType",
+   "kind": "enum",
+   "options": [
+    "RADIUS",
+    "WIDTH"
+   ]
+  },
+  "blendType": {
+   "enum": "EdgeBlendType",
+   "kind": "enum",
+   "options": [
+    "FILLET",
+    "CHAMFER"
+   ]
+  },
+  "chamferMethod": {
+   "enum": "ChamferMethod",
+   "kind": "enum",
+   "options": [
+    "FACE_OFFSET",
+    "APEX_RANGE"
+   ]
+  },
+  "chamferType": {
+   "enum": "ChamferType",
+   "kind": "enum",
+   "options": [
+    "EQUAL_OFFSETS",
+    "TWO_OFFSETS",
+    "OFFSET_ANGLE"
+   ]
+  },
+  "crossSection": {
+   "enum": "FilletCrossSection",
+   "kind": "enum",
+   "options": [
+    "CIRCULAR",
+    "CONIC",
+    "CURVATURE"
+   ]
+  },
+  "directionOverrides": {
+   "kind": "query"
+  },
+  "entities": {
+   "kind": "query"
+  },
+  "filletWidth": {
+   "kind": "quantity"
+  },
+  "flipAsymmetric": {
+   "kind": "boolean"
+  },
+  "isAsymmetric": {
+   "kind": "boolean"
+  },
+  "keepEdges": {
+   "kind": "query"
+  },
+  "magnitude": {
+   "kind": "quantity"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "otherRadius": {
+   "kind": "quantity"
+  },
+  "radius": {
+   "kind": "quantity"
+  },
+  "rho": {
+   "kind": "quantity"
+  },
+  "width": {
+   "kind": "quantity"
+  },
+  "width1": {
+   "kind": "quantity"
+  },
+  "width2": {
+   "kind": "quantity"
+  }
+ },
+ "sheetMetalFlange": {
+  "angleControlType": {
+   "enum": "SMFlangeAngleControlType",
+   "kind": "enum",
+   "options": [
+    "BEND_ANGLE",
+    "ALIGN_GEOMETRY",
+    "ANGLE_FROM_DIRECTION"
+   ]
+  },
+  "angleFromDirection": {
+   "kind": "quantity"
+  },
+  "angleFromDirectionOppositeAngle": {
+   "kind": "boolean"
+  },
+  "autoMiter": {
+   "kind": "boolean"
+  },
+  "bendAngle": {
+   "kind": "quantity"
+  },
+  "bendRadius": {
+   "kind": "quantity"
+  },
+  "chainType": {
+   "enum": "SMPartialFlangeChainType",
+   "kind": "enum",
+   "options": [
+    "PER_EDGE",
+    "PER_CHAIN"
+   ]
+  },
+  "directionEntity": {
+   "kind": "query"
+  },
+  "distance": {
+   "kind": "quantity"
+  },
+  "edges": {
+   "kind": "query"
+  },
+  "firstBoundOffset": {
+   "kind": "quantity"
+  },
+  "firstBoundType": {
+   "enum": "SMFlangeBoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_ENTITY",
+    "UP_TO_ENTITY_OFFSET"
+   ]
+  },
+  "firstBoundingEntity": {
+   "kind": "query"
+  },
+  "firstBoundingEntityOffset": {
+   "kind": "quantity"
+  },
+  "firstBoundingEntityOppositeOffsetDirection": {
+   "kind": "boolean"
+  },
+  "flangeAlignment": {
+   "enum": "SMFlangeAlignment",
+   "kind": "enum",
+   "options": [
+    "INNER",
+    "OUTER",
+    "MIDDLE",
+    "BEND"
+   ]
+  },
+  "flipFlangeBounds": {
+   "kind": "boolean"
+  },
+  "hasSecondBound": {
+   "kind": "boolean"
+  },
+  "holdAdjacentEdges": {
+   "kind": "boolean"
+  },
+  "isPartialFlange": {
+   "kind": "boolean"
+  },
+  "limitEntity": {
+   "kind": "query"
+  },
+  "limitType": {
+   "enum": "SMFlangeBoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_ENTITY",
+    "UP_TO_ENTITY_OFFSET"
+   ]
+  },
+  "miterAngle": {
+   "kind": "quantity"
+  },
+  "offset": {
+   "kind": "quantity"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "oppositeOffsetDirection": {
+   "kind": "boolean"
+  },
+  "parallelEntity": {
+   "kind": "query"
+  },
+  "secondBoundOffset": {
+   "kind": "quantity"
+  },
+  "secondBoundType": {
+   "enum": "SMFlangeBoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_ENTITY",
+    "UP_TO_ENTITY_OFFSET"
+   ]
+  },
+  "secondBoundingEntity": {
+   "kind": "query"
+  },
+  "secondBoundingEntityOffset": {
+   "kind": "quantity"
+  },
+  "secondBoundingEntityOppositeOffsetDirection": {
+   "kind": "boolean"
+  },
+  "useDefaultRadius": {
+   "kind": "boolean"
+  }
+ },
+ "sheetMetalHem": {
+  "angle": {
+   "kind": "quantity"
+  },
+  "edges": {
+   "kind": "query"
+  },
+  "hemAlignment": {
+   "enum": "SMHemAlignment",
+   "kind": "enum",
+   "options": [
+    "OUTER",
+    "IN_PLACE"
+   ]
+  },
+  "hemCornerType": {
+   "enum": "SMHemCornerType",
+   "kind": "enum",
+   "options": [
+    "SIMPLE",
+    "CLOSED"
+   ]
+  },
+  "hemType": {
+   "enum": "SMHemType",
+   "kind": "enum",
+   "options": [
+    "STRAIGHT",
+    "ROLLED",
+    "TEAR_DROP"
+   ]
+  },
+  "innerRadius": {
+   "kind": "quantity"
+  },
+  "length": {
+   "kind": "quantity"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "tipGap": {
+   "kind": "quantity"
+  },
+  "useMinimalGapForStraight": {
+   "kind": "boolean"
+  },
+  "useMinimalGapForTipGap": {
+   "kind": "boolean"
+  }
+ },
+ "sheetMetalStart": {
+  "bendArcs": {
+   "kind": "query"
+  },
+  "bendCalculationType": {
+   "enum": "SMBendCalculationType",
+   "kind": "enum",
+   "options": [
+    "K_FACTOR",
+    "BEND_ALLOWANCE",
+    "BEND_DEDUCTION"
+   ]
+  },
+  "bends": {
+   "kind": "query"
+  },
+  "bendsIncluded": {
+   "kind": "boolean"
+  },
+  "clearance": {
+   "kind": "quantity"
+  },
+  "defaultBendReliefDepthScale": {
+   "kind": "quantity"
+  },
+  "defaultBendReliefScale": {
+   "kind": "quantity"
+  },
+  "defaultBendReliefStyle": {
+   "enum": "SMBendStrategyType",
+   "kind": "enum",
+   "options": [
+    "RECTANGLE",
+    "OBROUND",
+    "TEAR"
+   ]
+  },
+  "defaultCornerReliefScale": {
+   "kind": "quantity"
+  },
+  "defaultCornerStyle": {
+   "enum": "SMCornerStrategyType",
+   "kind": "enum",
+   "options": [
+    "SIZED_RECTANGLE",
+    "RECTANGLE",
+    "SIZED_ROUND",
+    "ROUND",
+    "CLOSED",
+    "SIMPLE"
+   ]
+  },
+  "defaultRoundReliefDiameter": {
+   "kind": "quantity"
+  },
+  "defaultSquareReliefWidth": {
+   "kind": "quantity"
+  },
+  "depth": {
+   "kind": "quantity"
+  },
+  "endBound": {
+   "enum": "SMExtrudeBoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_NEXT",
+    "UP_TO_SURFACE",
+    "UP_TO_BODY",
+    "UP_TO_VERTEX"
+   ]
+  },
+  "endBoundEntityBody": {
+   "kind": "query"
+  },
+  "endBoundEntityFace": {
+   "kind": "query"
+  },
+  "endBoundEntityVertex": {
+   "kind": "query"
+  },
+  "facesToExclude": {
+   "kind": "query"
+  },
+  "flipDirectionUp": {
+   "kind": "boolean"
+  },
+  "hasOffset": {
+   "kind": "boolean"
+  },
+  "hasSecondDirection": {
+   "kind": "boolean"
+  },
+  "hasSecondDirectionOffset": {
+   "kind": "boolean"
+  },
+  "initEntities": {
+   "kind": "query"
+  },
+  "kFactor": {
+   "kind": "quantity"
+  },
+  "kFactorRolled": {
+   "kind": "quantity"
+  },
+  "keepInputParts": {
+   "kind": "boolean"
+  },
+  "minimalClearance": {
+   "kind": "quantity"
+  },
+  "offsetDistance": {
+   "kind": "quantity"
+  },
+  "offsetOppositeDirection": {
+   "kind": "boolean"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "oppositeExtrudeDirection": {
+   "kind": "boolean"
+  },
+  "partToConvert": {
+   "kind": "query"
+  },
+  "process": {
+   "enum": "SMProcessType",
+   "kind": "enum",
+   "options": [
+    "CONVERT",
+    "EXTRUDE",
+    "THICKEN"
+   ]
+  },
+  "radius": {
+   "kind": "quantity"
+  },
+  "regions": {
+   "kind": "query"
+  },
+  "secondDirectionBound": {
+   "enum": "SMExtrudeBoundingType",
+   "kind": "enum",
+   "options": [
+    "BLIND",
+    "UP_TO_NEXT",
+    "UP_TO_SURFACE",
+    "UP_TO_BODY",
+    "UP_TO_VERTEX"
+   ]
+  },
+  "secondDirectionBoundEntityBody": {
+   "kind": "query"
+  },
+  "secondDirectionBoundEntityFace": {
+   "kind": "query"
+  },
+  "secondDirectionBoundEntityVertex": {
+   "kind": "query"
+  },
+  "secondDirectionDepth": {
+   "kind": "quantity"
+  },
+  "secondDirectionOffsetDistance": {
+   "kind": "quantity"
+  },
+  "secondDirectionOffsetOppositeDirection": {
+   "kind": "boolean"
+  },
+  "secondDirectionOppositeExtrudeDirection": {
+   "kind": "boolean"
+  },
+  "sketchCurves": {
+   "kind": "query"
+  },
+  "symmetric": {
+   "kind": "boolean"
+  },
+  "tangentPropagation": {
+   "kind": "boolean"
+  },
+  "thickness": {
+   "kind": "quantity"
+  }
+ },
+ "shell": {
+  "entities": {
+   "kind": "query"
+  },
+  "isHollow": {
+   "kind": "boolean"
+  },
+  "oppositeDirection": {
+   "kind": "boolean"
+  },
+  "parts": {
+   "kind": "query"
+  },
+  "thickness": {
+   "kind": "quantity"
+  }
+ },
+ "splitPart": {
+  "directionQuery": {
+   "kind": "query"
+  },
+  "faceTargets": {
+   "kind": "query"
+  },
+  "faceTools": {
+   "kind": "query"
+  },
+  "keepBothSides": {
+   "kind": "boolean"
+  },
+  "keepFront": {
+   "kind": "boolean"
+  },
+  "keepToolSurfaces": {
+   "kind": "boolean"
+  },
+  "keepTools": {
+   "kind": "boolean"
+  },
+  "projectionType": {
+   "enum": "ProjectionType",
+   "kind": "enum",
+   "options": [
+    "DIRECTION",
+    "NORMAL_TO_TARGET"
+   ]
+  },
+  "splitType": {
+   "enum": "SplitType",
+   "kind": "enum",
+   "options": [
+    "PART",
+    "FACE"
+   ]
+  },
+  "targets": {
+   "kind": "query"
+  },
+  "tool": {
+   "kind": "query"
+  },
+  "useSketchPlaneDirection": {
+   "kind": "boolean"
+  },
+  "useTrimmed": {
+   "kind": "boolean"
+  }
+ },
+ "sweep": {
+  "angle": {
+   "kind": "quantity"
+  },
+  "bodyType": {
+   "enum": "ExtendedToolBodyType",
+   "kind": "enum",
+   "options": [
+    "SOLID",
+    "SURFACE",
+    "THIN"
+   ]
+  },
+  "booleanScope": {
+   "kind": "query"
+  },
+  "booleanSurfaceScope": {
+   "kind": "query"
+  },
+  "ccw": {
+   "kind": "boolean"
+  },
+  "defaultScope": {
+   "kind": "boolean"
+  },
+  "defaultSurfaceScope": {
+   "kind": "boolean"
+  },
+  "extendToFullPath": {
+   "kind": "boolean"
+  },
+  "flipWall": {
+   "kind": "boolean"
+  },
+  "hasScale": {
+   "kind": "boolean"
+  },
+  "hasTwist": {
+   "kind": "boolean"
+  },
+  "lockDirectionQuery": {
+   "kind": "query"
+  },
+  "lockFaces": {
+   "kind": "query"
+  },
+  "midplane": {
+   "kind": "boolean"
+  },
+  "operationType": {
+   "enum": "NewBodyOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD",
+    "REMOVE",
+    "INTERSECT"
+   ]
+  },
+  "path": {
+   "kind": "query"
+  },
+  "pathOppositeDirection": {
+   "kind": "boolean"
+  },
+  "pitch": {
+   "kind": "quantity"
+  },
+  "profileControl": {
+   "enum": "ProfileControlMode",
+   "kind": "enum",
+   "options": [
+    "NONE",
+    "KEEP_ORIENTATION",
+    "LOCK_FACES",
+    "LOCK_DIRECTION"
+   ]
+  },
+  "profiles": {
+   "kind": "query"
+  },
+  "scaleFactor": {
+   "kind": "quantity"
+  },
+  "surfaceOperationType": {
+   "enum": "NewSurfaceOperationType",
+   "kind": "enum",
+   "options": [
+    "NEW",
+    "ADD"
+   ]
+  },
+  "surfaceProfiles": {
+   "kind": "query"
+  },
+  "thickness": {
+   "kind": "quantity"
+  },
+  "thickness1": {
+   "kind": "quantity"
+  },
+  "thickness2": {
+   "kind": "quantity"
+  },
+  "trimEnds": {
+   "kind": "boolean"
+  },
+  "turns": {
+   "kind": "quantity"
+  },
+  "twistType": {
+   "enum": "SweepTwistType",
+   "kind": "enum",
+   "options": [
+    "TURNS",
+    "ANGLE",
+    "PITCH"
+   ]
+  },
+  "wallShape": {
+   "kind": "query"
+  }
+ }
+}
