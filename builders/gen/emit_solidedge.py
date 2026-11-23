@@ -947,6 +947,16 @@ def common_designs():
     return result
 
 
+_R_VISIBLE = ('View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves '
+              'every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with '
+              'Solid Edge visible builds it, a hidden run reports it as not scripted')
+
+
+def visible_only(spec):
+    """{design id: reason} of the scripted designs that build only with the Solid Edge window visible (A09: view representations)."""
+    return {d['id']: _R_VISIBLE for d in designs(spec) if d['scripted'] and any(o.get('type')=='app_specific' and o.get('op')=='view_representation' for o in d['ops'])}
+
+
 def designs(spec):
     result=[]
     for d in list(iter_recipes(spec))+common_designs():

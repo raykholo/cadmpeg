@@ -77,11 +77,13 @@
  },
  "A09a": {
   "scripted": true,
-  "why_not": ""
+  "visible_only": true,
+  "why_not": "View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with Solid Edge visible builds it, a hidden run reports it as not scripted"
  },
  "A09b": {
   "scripted": true,
-  "why_not": ""
+  "visible_only": true,
+  "why_not": "View representations need a visible Solid Edge window: with Application.Visible = False, Configurations.Apply leaves every occurrence visible (measured on Solid Edge 2026), so the hidden view cannot be applied and read back; a run with Solid Edge visible builds it, a hidden run reports it as not scripted"
  },
  "A10a": {
   "scripted": true,

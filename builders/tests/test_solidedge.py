@@ -554,6 +554,12 @@ class SolidEdgeTests(unittest.TestCase):
         src=(ROOT/'builders/dist/solidedge/build_solidedge.ps1').read_text()
         for needle in ('axial.FixedRotate = False','CoordinateSystems.Item(1).Axis(3)','should stay free but went to','should be locked but read'):self.assertIn(needle,src)
 
+    def test_view_representations_are_scripted_but_visible_only_in_the_capability_table(self):
+        cap=json.loads((ROOT/'builders/dist/solidedge/capability.json').read_text())
+        for rid in ('A09a','A09b'):
+            self.assertTrue(cap[rid]['scripted'],rid);self.assertTrue(cap[rid].get('visible_only'),rid);self.assertIn('visible Solid Edge window',cap[rid]['why_not'])
+        self.assertEqual(sorted(k for k,v in cap.items() if v.get('visible_only')),['A09a','A09b'])
+
     def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
         for rid in ('D04a','D06a'):
             calls=self.execute_design(self.by_id[rid]).calls

@@ -245,18 +245,23 @@ def coverage_table(specs=None):
 
 
 def capability_lists(specs, results):
-    """{app: {design id: {scripted, why_not[, min_version]}}} from the same per-design results coverage.json counts.
+    """{app: {design id: {scripted, why_not[, min_version][, visible_only]}}} from the same per-design results coverage.json counts.
     min_version is the application release year a scripted design needs, where its emitter knows one."""
     lists = {}
     for app, rows in results.items():
         emitter = load_emitter(app)
         gates = emitter.min_versions(specs[app]) if emitter is not None and hasattr(emitter, 'min_versions') else {}
+        # visible_only: {design id: reason} of scripted designs that build only when the CAD window is visible (the idle
+        # alarm skips them on machines that run hidden).
+        visible = emitter.visible_only(specs[app]) if emitter is not None and hasattr(emitter, 'visible_only') else {}
         table = {}
         for did, row in sorted(rows.items()):
             ok = row['status'] == 'ok'
             entry = dict(scripted=ok, why_not='' if ok else ' '.join(str(row['error']).split()))
             if did in gates:
                 entry['min_version'] = gates[did]
+            if did in visible:
+                entry.update(visible_only=True, why_not=visible[did])
             table[did] = entry
         lists[app] = table
     return lists
