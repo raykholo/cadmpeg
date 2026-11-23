@@ -33,7 +33,8 @@ class FusionTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
 
     def execute(self, spec, queue=False, fail=None, extra=None, prepare=None):
-        outputs = emitter.emit(spec)
+        # These tests pin the Fusion-only recipes; the common ones have test_fusion_common.
+        outputs = emitter.emit(spec, common=False)
         key = 'builders/dist/fusion/fixture_job.py' if queue else 'builders/dist/fusion/FixtureBuilder/FixtureBuilder.py'
         api, app, design, log = mock.make_api()
         design.exportManager.fail = fail

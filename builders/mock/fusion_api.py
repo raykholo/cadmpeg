@@ -199,6 +199,40 @@ def polygon(points):
     return [BoundaryCurve([points[i-1],points[i]]) for i in range(len(points))]
 
 
+def overlapping_rectangles(sketch, rectangles):
+    """The regions of two overlapping rectangles: each one's own part and the overlap, as polygon loops."""
+    xs = sorted({v for a, b in rectangles for v in (a.x, b.x)})
+    ys = sorted({v for a, b in rectangles for v in (a.y, b.y)})
+    classes = {}
+    for x1, x2 in zip(xs, xs[1:]):
+        for y1, y2 in zip(ys, ys[1:]):
+            cx, cy = (x1+x2)/2, (y1+y2)/2
+            key = tuple(min(a.x, b.x) < cx < max(a.x, b.x) and min(a.y, b.y) < cy < max(a.y, b.y) for a, b in rectangles)
+            if any(key):
+                classes.setdefault(key, []).append((x1, x2, y1, y2))
+    result = Items()
+    for key, cells in classes.items():
+        edges = {}
+        for x1, x2, y1, y2 in cells:
+            corners = [(x1, y1), (x2, y1), (x2, y2), (x1, y2)]
+            for i in range(4):
+                edge = (corners[i], corners[(i+1) % 4])
+                if (edge[1], edge[0]) in edges:
+                    del edges[(edge[1], edge[0])]
+                else:
+                    edges[edge] = True
+        following = {a: b for a, b in edges}
+        start = next(iter(following))
+        loop, here = [], start
+        while True:
+            loop.append(Point(here[0], here[1], 0))
+            here = following[here]
+            if here == start:
+                break
+        result.append(Profile(sketch, 'region%s' % (key,), [polygon(loop)]))
+    return result
+
+
 def sketch_profiles(sketch):
     """Small independent region model: circle intersections and split rectangles.
 
@@ -227,6 +261,11 @@ def sketch_profiles(sketch):
                     if outside in regions:
                         regions[outside].append(curve)
             return Items([Profile(sketch,str(key),[curves]) for key,curves in regions.items()])
+    if len(rectangles) == 2 and not circles:
+        overlap = [min(max(a.x,b.x),max(c.x,d.x))-max(min(a.x,b.x),min(c.x,d.x)) for (a,b),(c,d) in [rectangles]] + \
+                  [min(max(a.y,b.y),max(c.y,d.y))-max(min(a.y,b.y),min(c.y,d.y)) for (a,b),(c,d) in [rectangles]]
+        if min(overlap) > 1e-9:
+            return overlapping_rectangles(sketch, rectangles)
     for a,b in rectangles:
         xmin,xmax = sorted((a.x,b.x)); ymin,ymax = sorted((a.y,b.y))
         xs = {xmin,xmax}
@@ -254,7 +293,8 @@ def sketch_profiles(sketch):
                 result.append(Profile(sketch,'cell%d'%len(result),loops))
     for c,r in circles:
         result.append(Profile(sketch,'circle%d'%len(result),[full_circle(c,r)]))
-    if not result and sketch.sketchCurves.sketchLines:
+    if not result and (sketch.sketchCurves.sketchLines or any(e[0] == 'spline' for e in sketch.entities)
+                       or sketch.curves):
         result.append(Profile(sketch,'line_profile',[]))
     return result
 
@@ -283,35 +323,96 @@ class Sketch:
         lines = Items()
         lines.addTwoPointRectangle = self.rectangle
         lines.addByTwoPoints = self.line
+        self.curves = Items()
         self.sketchCurves = NS(sketchLines=lines, sketchCircles=NS(addByCenterRadius=self.circle),
-                               sketchArcs=NS(addByThreePoints=self.arc))
+                               sketchArcs=NS(addByThreePoints=self.arc, addByCenterStartEnd=self.arc_center,
+                                             addFillet=self.fillet),
+                               sketchFittedSplines=NS(add=self.spline),
+                               item=lambda index: self.curves[index], count=lambda: len(self.curves))
         self.geometricConstraints = NS(**{name: self.constraint(name) for name in
             ('addHorizontal', 'addVertical', 'addVerticalPoints', 'addHorizontalPoints', 'addCoincident', 'addFixed')})
-        self.sketchDimensions = NS(addDistanceDimension=self.dimension, addDiameterDimension=self.dimension)
+        self.sketchDimensions = NS(addDistanceDimension=self.dimension, addDiameterDimension=self.dimension,
+                                   addRadialDimension=self.dimension)
 
     @property
     def profiles(self):
         return sketch_profiles(self)
 
+    def frame(self):
+        """(base plane name, world position along its axis) of a base or offset construction plane."""
+        if isinstance(self.plane, str):
+            return str(self.plane), 0
+        if getattr(self.plane, 'base', None):
+            return self.plane.base, self.plane.pos
+        return 'XY', getattr(self.plane, 'z', 0)
+
+    @property
+    def xDirection(self):
+        if isinstance(self.plane, PlanarFace):
+            return self._face_axes()[0]
+        return Point(*{'XY': (1, 0, 0), 'XZ': (1, 0, 0), 'YZ': (0, 1, 0)}[self.frame()[0]])
+
+    @property
+    def yDirection(self):
+        if isinstance(self.plane, PlanarFace):
+            return self._face_axes()[1]
+        return Point(*{'XY': (0, 1, 0), 'XZ': (0, 0, 1), 'YZ': (0, 0, 1)}[self.frame()[0]])
+
+    def _face_axes(self):
+        axis = self.plane.axis
+        first, second = [i for i in range(3) if i != axis]
+        x, y = [0, 0, 0], [0, 0, 0]
+        x[first] = 1
+        y[second] = 1
+        cross = (x[1]*y[2]-x[2]*y[1], x[2]*y[0]-x[0]*y[2], x[0]*y[1]-x[1]*y[0])
+        if cross[axis] != self.plane.sign:
+            y[second] = -1
+        return Point(*x), Point(*y)
+
     def modelToSketchSpace(self, p):
-        if self.plane == 'XZ':
-            return Point(p.x, p.z, -p.y)
-        if self.plane == 'YZ':
-            return Point(p.y, p.z, p.x)
-        return Point(p.x, p.y, p.z-getattr(self.plane,'z',0))
+        if isinstance(self.plane, PlanarFace) and self.plane.axis != 2:
+            axis = self.plane.axis
+            first, second = [i for i in range(3) if i != axis]
+            xyz = (p.x, p.y, p.z)
+            plane_at = self.plane.high[axis] if self.plane.sign == 1 else self.plane.low[axis]
+            return Point(xyz[first], xyz[second], xyz[axis]-plane_at)
+        base, pos = self.frame()
+        if base == 'XZ':
+            return Point(p.x, p.z, -(p.y-pos))
+        if base == 'YZ':
+            return Point(p.y, p.z, p.x-pos)
+        return Point(p.x, p.y, p.z-pos)
+
+    def normal(self):
+        """(world axis index, sign) of the sketch normal."""
+        if isinstance(self.plane, PlanarFace):
+            return self.plane.axis, self.plane.sign
+        return {'XY': (2, 1), 'XZ': (1, -1), 'YZ': (0, 1)}[self.frame()[0]]
 
     def sketchToModelSpace(self, p):
-        if self.plane == 'XZ':
-            return Point(p.x, -p.z, p.y)
-        if self.plane == 'YZ':
-            return Point(p.z, p.x, p.y)
-        z = getattr(self.plane, 'z', 0)
-        return Point(p.x, p.y, z)
+        if isinstance(self.plane, PlanarFace) and self.plane.axis != 2:
+            axis = self.plane.axis
+            first, second = [i for i in range(3) if i != axis]
+            xyz = [0, 0, 0]
+            xyz[first], xyz[second] = p.x, p.y
+            xyz[axis] = self.plane.high[axis] if self.plane.sign == 1 else self.plane.low[axis]
+            return Point(*xyz)
+        base, pos = self.frame()
+        if base == 'XZ':
+            return Point(p.x, pos-p.z, p.y)
+        if base == 'YZ':
+            return Point(pos+p.z, p.x, p.y)
+        return Point(p.x, p.y, pos)
 
     def line(self, a, b):
+        # Like Fusion, an end may be a point of an earlier curve (joined) or a plain 3D point.
+        joined = hasattr(a, 'geometry')
+        start = a if joined else SketchPoint(a)
+        a = a.geometry if joined else a
         self.log.append(('line', (a.x,a.y,a.z), (b.x,b.y,b.z)))
-        line = NS(startSketchPoint=SketchPoint(a), endSketchPoint=SketchPoint(b))
+        line = NS(startSketchPoint=start, endSketchPoint=SketchPoint(b))
         self.sketchCurves.sketchLines.append(line)
+        self.curves.append(line)
         return line
 
     def circle(self, center, radius):
@@ -320,15 +421,47 @@ class Sketch:
         return NS(centerSketchPoint=SketchPoint(center))
 
     def arc(self, a, through, b):
-        self.log.append(('arc', a,through,b))
-        return NS()
+        self.log.append(('arc', (a.x,a.y), (through.x,through.y), (b.x,b.y)))
+        # Circle through the three points (2D, sketch units).
+        d = 2*(a.x*(through.y-b.y)+through.x*(b.y-a.y)+b.x*(a.y-through.y))
+        ux = ((a.x**2+a.y**2)*(through.y-b.y)+(through.x**2+through.y**2)*(b.y-a.y)+(b.x**2+b.y**2)*(a.y-through.y))/d
+        uy = ((a.x**2+a.y**2)*(b.x-through.x)+(through.x**2+through.y**2)*(a.x-b.x)+(b.x**2+b.y**2)*(through.x-a.x))/d
+        arc = NS(centerSketchPoint=SketchPoint(Point(ux, uy, 0)), startSketchPoint=SketchPoint(a),
+                 endSketchPoint=SketchPoint(b), through=through, radius=math.hypot(a.x-ux, a.y-uy))
+        self.curves.append(arc)
+        return arc
+
+    def fillet(self, first, first_point, second, second_point, radius):
+        self.log.append(('sketch_fillet', radius))
+        return NS(centerSketchPoint=SketchPoint(Point(0, 0, 0)), startSketchPoint=SketchPoint(Point(0, 0, 0)),
+                  endSketchPoint=SketchPoint(Point(0, 0, 0)))
+
+    def spline(self, points):
+        self.log.append(('spline', len(points)))
+        fit = Items([SketchPoint(p) for p in points])
+        spline = Recorded(self.log, 'spline_property', fitPoints=fit)
+        self.entities.append(('spline',))
+        return spline
+
+    def project(self, entity):
+        self.log.append(('project',))
+        return Items([entity])
+
+    def arc_center(self, centre, start, end):
+        self.log.append(('arc_center', (centre.x,centre.y), (start.x,start.y), (end.x,end.y)))
+        arc = NS(centerSketchPoint=SketchPoint(centre), startSketchPoint=SketchPoint(start),
+                 endSketchPoint=SketchPoint(end), radius=math.dist((centre.x,centre.y),(start.x,start.y)))
+        self.curves.append(arc)
+        return arc
 
     def rectangle(self, a, b):
         self.log.append(('rectangle', (a.x, a.y, a.z), (b.x, b.y, b.z)))
         self.entities.append(('rectangle',a,b))
         points = [a, Point(b.x, a.y, 0), b, Point(a.x, b.y, 0)]
         points = [SketchPoint(p) for p in points]
-        return Items([NS(startSketchPoint=points[i], endSketchPoint=points[(i+1) % 4]) for i in range(4)])
+        lines = Items([NS(startSketchPoint=points[i], endSketchPoint=points[(i+1) % 4]) for i in range(4)])
+        self.sketchCurves.sketchLines.extend(lines)
+        return lines
 
     def constraint(self, name):
         def call(*args):
@@ -352,7 +485,7 @@ class Sketch:
     def dimension(self, *args):
         driving = args[4] if len(args)==5 else True
         args = args[:4] if len(args)==5 else args
-        if len(args) == 4:  # addDistanceDimension; diameter dimensions have no orientation
+        if len(args) == 4:  # addDistanceDimension; radial and diameter dimensions have no orientation
             validate_enum('DimensionOrientations', args[2])
         return Dimension(self,args,driving)
 
@@ -381,6 +514,8 @@ class Input:
         self.log = log
         self.edgeSetInputs = self
         self.chamferEdgeSets = self
+        self.chamfer = None
+        self.loftSections = Items()
 
     def setAsRigidJointMotion(self):
         self.log.append(('joint_rigid',))
@@ -479,6 +614,7 @@ class Input:
 
     def addDistanceAndAngleChamferEdgeSet(self, edges, d1, angle, flip, tangent):
         self.log.append(('angle_chamfer', len(edges), d1, angle, flip, tangent))
+        self.chamfer = (edges, number(d1), math.radians(number(angle)*10), flip)
         return True
 
 
@@ -488,7 +624,7 @@ class FeatureCollection:
         self.root = None
 
     def createInput(self, *args):
-        if self.kind in ('extrude', 'revolve'):
+        if self.kind in ('extrude', 'revolve', 'loft', 'sweep'):
             validate_enum('FeatureOperations', args[-1])
         elif self.kind == 'rectangularPattern':
             validate_enum('PatternDistanceType', args[-1])
@@ -527,15 +663,27 @@ class FeatureCollection:
             self.log.append(('extrude_profiles',tuple(p.name for p in profiles)))
             profile = profiles[0]
             sketch = profile.sketch
-            if sketch.entities and sketch.plane != 'XZ':
-                entity = sketch.entities[0]
+            shapes = [e for e in sketch.entities if e[0] in ('rectangle', 'circle')]
+            if not shapes:
+                # Lines, arcs and splines: the mock has no solver. A polyline profile gives its bounding block
+                # plus one face per axis-aligned segment; anything else is a generic block.
+                if inp.args[1] == ENUMS['FeatureOperations']['NewBodyFeatureOperation']:
+                    height = number(inp.extent) if isinstance(inp.extent, str) and inp.extent[0].isdigit() else 1
+                    height *= -1 if inp.direction == ENUMS['ExtentDirections']['NegativeExtentDirection'] else 1
+                    self.root.bRepBodies.append(self.polyline_body(sketch, height) or Body())
+            elif sketch.entities and sketch.plane != 'XZ':
+                entity = shapes[0]
                 if entity[0] == 'rectangle':
                     a,b = [sketch.sketchToModelSpace(p) for p in entity[1:]]
                     height = number(inp.extent) if isinstance(inp.extent, str) and inp.extent[0].isdigit() else 1
                     height *= -1 if inp.direction == ENUMS['ExtentDirections']['NegativeExtentDirection'] else 1
-                    z = self.start_z(inp,a.z)
-                    body = Body((min(a.x,b.x),min(a.y,b.y),min(z,z+height)),
-                                (max(a.x,b.x),max(a.y,b.y),max(z,z+height)))
+                    axis, sign = sketch.normal()
+                    pa, pb = [a.x, a.y, a.z], [b.x, b.y, b.z]
+                    start = self.start_z(inp, pa[axis])
+                    low = [min(pa[i], pb[i]) for i in range(3)]
+                    high = [max(pa[i], pb[i]) for i in range(3)]
+                    low[axis], high[axis] = sorted((start, start+height*sign))
+                    body = Body(tuple(low), tuple(high))
                 else:
                     _, c, r = entity
                     c = sketch.sketchToModelSpace(c)
@@ -546,10 +694,24 @@ class FeatureCollection:
                     body.faces.append(CylinderFace(c,r,c.z,c.z+height))
                 if inp.args[1] == ENUMS['FeatureOperations']['NewBodyFeatureOperation']:
                     self.root.bRepBodies.append(body)
+                elif inp.args[1] == ENUMS['FeatureOperations']['JoinFeatureOperation'] and entity[0] == 'rectangle' \
+                        and self.root.bRepBodies:
+                    # The joined solid's edges become edges of the body (later fillets pick them).
+                    self.root.bRepBodies[0].edges.extend(body.edges)
                 elif inp.args[1] == ENUMS['FeatureOperations']['CutFeatureOperation'] and entity[0] == 'circle':
                     self.root.bRepBodies[0].faces.append(CylinderFace(c,r,0,c.z,internal=True))
-        if self.kind == 'revolve':
+        if self.kind in ('revolve', 'loft', 'sweep'):
             self.root.bRepBodies.append(Body())
+        if self.kind == 'loft':
+            self.log.append(('loft_sections', len(inp.loftSections), inp.isSolid))
+        if self.kind == 'sweep':
+            self.log.append(('sweep_path', inp.args[1].name if hasattr(inp.args[1], 'name') else 'path'))
+        if self.kind in ('splitBody', 'splitFace'):
+            self.log.append(('split', self.kind))
+            if self.kind == 'splitBody':
+                self.root.bRepBodies.append(Body())
+        if self.kind == 'mirror':
+            self.log.append(('mirror', len(inp.args[0])))
         if self.kind == 'hole' and self.root.bRepBodies:
             for point in inp.points:
                 c = point.sketch.sketchToModelSpace(point.geometry)
@@ -560,11 +722,93 @@ class FeatureCollection:
         if self.kind in ('rectangularPattern','circularPattern','shell'):
             fields = ('directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle','isSymmetric','insideThickness')
             self.log.append((self.kind+'_options',)+tuple((f,getattr(inp,f)) for f in fields if hasattr(inp,f)))
-        obj = NS(name=self.kind,jointMotion=Recorded(self.log,'motion',
+        undo = self.chamfer_effect(inp) if self.kind == 'chamfer' else (lambda: None)
+        obj = NS(name=self.kind,deleteMe=lambda: self.log.append(('delete', self.kind)) or undo() or True,jointMotion=Recorded(self.log,'motion',
                  rotationLimits=Recorded(self.log,'rotation_limit'),slideLimits=Recorded(self.log,'slide_limit')))
         if self.kind != 'jointOrigin':
             obj.healthState = ENUMS['FeatureHealthStates']['HealthyFeatureHealthState']
         return obj
+
+    @staticmethod
+    def polyline_body(sketch, height):
+        lines = [c for c in sketch.curves if not hasattr(c, 'radius')]
+        arcs = [c for c in sketch.curves if hasattr(c, 'radius')]
+        if len(lines)+len(arcs) < 2 or (len(lines) < 3 and not arcs):
+            return None
+        axis, sign = sketch.normal()
+        model = [[sketch.sketchToModelSpace(l.startSketchPoint.geometry), sketch.sketchToModelSpace(l.endSketchPoint.geometry)]
+                 for l in lines]
+        points = [p for pair in model for p in pair]
+        for arc in arcs:
+            points += [sketch.sketchToModelSpace(q.geometry if hasattr(q, 'geometry') else q)
+                       for q in (arc.startSketchPoint, arc.endSketchPoint)]
+            if hasattr(arc, 'through'):
+                points.append(sketch.sketchToModelSpace(arc.through))
+        coords = [[getattr(p, 'xyz'[i]) for p in points] for i in range(3)]
+        low = [min(c) for c in coords]
+        high = [max(c) for c in coords]
+        start = low[axis]
+        low[axis], high[axis] = sorted((start, start+height*sign))
+        body = Body(tuple(low), tuple(high))
+        if arcs:
+            # The curved side replaces the block's flat sides.
+            body.faces = Items([f for f in body.faces if f.axis == axis])
+        if axis == 2:
+            for arc in arcs:
+                centre = sketch.sketchToModelSpace(arc.centerSketchPoint.geometry)
+                body.faces.append(CylinderFace(centre, arc.radius, low[2], high[2]))
+        flat = [i for i in range(3) if i != axis]
+        area = sum(getattr(a, 'xyz'[flat[0]])*getattr(b, 'xyz'[flat[1]])-getattr(b, 'xyz'[flat[0]])*getattr(a, 'xyz'[flat[1]])
+                   for a, b in model)
+        for a, b in model:
+            delta = [getattr(b, 'xyz'[i])-getattr(a, 'xyz'[i]) for i in flat]
+            if min(abs(d) for d in delta) > 1e-9:
+                continue            # sloped segments get no face in the mock
+            run = 0 if abs(delta[0]) > 1e-9 else 1
+            across = 1-run
+            outward = (delta[run] > 0) == (area > 0)
+            normal_axis = flat[across]
+            face_low, face_high = list(low), list(high)
+            position = getattr(a, 'xyz'[normal_axis])
+            face_low[normal_axis] = face_high[normal_axis] = position
+            for i in (flat[run],):
+                lo, hi = sorted((getattr(a, 'xyz'[i]), getattr(b, 'xyz'[i])))
+                face_low[i], face_high[i] = lo, hi
+            # With counter-clockwise winding the outward normal of a run along +u is -v.
+            direction = (-1 if run == 0 else 1) if outward else (1 if run == 0 else -1)
+            if arcs and abs(area) < 1e-9 and hasattr(arcs[0], 'through'):
+                # An open run closed by an arc: the flat side faces away from the arc.
+                inside = getattr(sketch.sketchToModelSpace(arcs[0].through), 'xyz'[normal_axis])
+                direction = -1 if inside > position else 1
+            body.faces.append(PlanarFace(face_low, face_high, normal_axis, direction))
+        return body
+
+    def chamfer_effect(self, inp):
+        """Pull the two faces of a distance-and-angle chamfer back from its edge. The mock's rule for which face
+        the distance runs along is deliberately arbitrary (the face with the higher normal axis when not flipped),
+        so the emitter must find out by measuring, as it must on real Fusion."""
+        if not inp.chamfer:
+            return lambda: None
+        edges, distance, angle, flip = inp.chamfer
+        edge = edges[0]
+        faces = edge.faces
+        primary, secondary = sorted(faces, key=lambda f: -f.axis)
+        if flip:
+            primary, secondary = secondary, primary
+        saved = [(f, list(f.low), list(f.high)) for f in faces]
+        a, b = edge.startVertex.geometry, edge.endVertex.geometry
+        run = [i for i in range(3) if abs(getattr(a, 'xyz'[i])-getattr(b, 'xyz'[i])) > 1e-9][0]
+        for face, amount in ((primary, distance), (secondary, distance*math.tan(angle))):
+            t = [i for i in range(3) if i not in (run, face.axis)][0]
+            coordinate = getattr(a, 'xyz'[t])
+            if abs(coordinate-face.high[t]) < 1e-9:
+                face.high[t] -= amount
+            else:
+                face.low[t] += amount
+        def undo():
+            for face, low, high in saved:
+                face.low[:], face.high[:] = low, high
+        return undo
 
     @staticmethod
     def start_z(inp, default):
@@ -573,7 +817,7 @@ class FeatureCollection:
             return default
         if start.kind == 'offset':
             return default+number(start.offset)
-        return start.entity.z + start.entity.sign*number(start.offset)
+        return start.entity.z + getattr(start.entity, 'sign', 1)*number(start.offset)
 
 
 def number(value):
@@ -592,6 +836,17 @@ class PlanarFace:
         self.centroid = Point(*center)
         self.z = self.centroid.z
         self.evaluator = self
+        self.appearance = None
+
+    @property
+    def boundingBox(self):
+        return NS(minPoint=Point(*self.low), maxPoint=Point(*self.high))
+
+    @property
+    def pointOnFace(self):
+        center = [(a+b)/2 for a, b in zip(self.low, self.high)]
+        center[self.axis] = self.high[self.axis] if self.sign == 1 else self.low[self.axis]
+        return Point(*center)
 
     def getParameterAtPoint(self, point):
         return True, point
@@ -646,13 +901,23 @@ class Body:
                     a[other[1]]=b[other[1]]=second
                     b[axis] = high[axis]
                     self.edge(a,b)
-        self.faces = Items([PlanarFace(low,high,axis,sign) for axis in range(3) for sign in (-1,1)])
+        self.faces = Items([PlanarFace(list(low),list(high),axis,sign) for axis in range(3) for sign in (-1,1)])
         self.vertices = Items()
+        self.appearance = None
         self.preciseBoundingBox = NS(minPoint=Point(*low),maxPoint=Point(*high))
 
     def edge(self,a,b):
-        self.edges.append(NS(startVertex=NS(geometry=Point(*a)),endVertex=NS(geometry=Point(*b)),
-                             geometry=NS(curveType=ENUMS['Curve3DTypes']['Line3DCurveType'])))
+        body = self
+        class Edge:
+            startVertex = NS(geometry=Point(*a))
+            endVertex = NS(geometry=Point(*b))
+            geometry = NS(curveType=ENUMS['Curve3DTypes']['Line3DCurveType'])
+            @property
+            def faces(self_):
+                # The planar faces whose plane holds both ends of the edge.
+                return Items([f for f in body.faces if isinstance(f, PlanarFace) and
+                              all(abs(v[f.axis]-(f.high[f.axis] if f.sign == 1 else f.low[f.axis])) < 1e-9 for v in (a, b))])
+        self.edges.append(Edge())
 
     def getPhysicalProperties(self,accuracy):
         validate_enum('CalculationAccuracy', accuracy)
@@ -665,6 +930,9 @@ class PlaneInput:
 
     def setByOffset(self, base, offset):
         self.z = number(offset) + getattr(base,'z',0)
+        self.base = str(base) if isinstance(base, str) else getattr(base, 'base', 'XY')
+        sign = base.geometry.normal.x + base.geometry.normal.y + base.geometry.normal.z if isinstance(base, str) else 1
+        self.pos = number(offset)*sign if isinstance(base, str) else number(offset)+getattr(base,'pos',0)
         self.log.append(('plane_offset',base if isinstance(base,str) else 'face',offset))
         return True
 
@@ -686,19 +954,29 @@ class PlaneInput:
 
 
 def make_root(log):
-    root = NS(name='Root',bRepBodies=Items(),xYConstructionPlane='XY',xZConstructionPlane='XZ',
-              yZConstructionPlane='YZ',xConstructionAxis='X',yConstructionAxis='Y',zConstructionAxis='Z')
+    class BasePlane(str):
+        pass
+    def base_plane(name, normal):
+        plane = BasePlane(name)
+        plane.geometry = NS(normal=Point(*normal))
+        return plane
+    # Fusion's XZ plane normal points along -Y: an offset on it is measured the other way round.
+    root = NS(name='Root',bRepBodies=Items(),xYConstructionPlane=base_plane('XY', (0, 0, 1)),
+              xZConstructionPlane=base_plane('XZ', (0, -1, 0)), yZConstructionPlane=base_plane('YZ', (1, 0, 0)),
+              xConstructionAxis='X',yConstructionAxis='Y',zConstructionAxis='Z')
     def sketch_add(plane):
         log.append(('sketch',plane if isinstance(plane,str) else 'face'))
         return Sketch(log,plane)
     root.sketches = NS(add=sketch_add)
     root.features = NS(**{k+'Features':FeatureCollection(log,k) for k in
-        ('extrude','revolve','hole','fillet','chamfer','rectangularPattern','circularPattern','shell','thread')})
+        ('extrude','revolve','hole','fillet','chamfer','rectangularPattern','circularPattern','shell','thread',
+         'loft','sweep','mirror','splitBody','splitFace')})
     for feature in vars(root.features).values():
         feature.root = root
-    root.features.createPath = lambda edge: edge
+    root.features.createPath = lambda curve, chain=True: curve
     def plane_add(inp):
-        return NS(name='Plane',healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],z=getattr(inp,'z',0))
+        return NS(name='Plane',healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],z=getattr(inp,'z',0),
+                  base=getattr(inp,'base',None),pos=getattr(inp,'pos',0))
     root.constructionPlanes = NS(createInput=lambda:PlaneInput(log),add=plane_add)
     root.joints = FeatureCollection(log,'joint')
     root.jointOrigins = FeatureCollection(log,'jointOrigin')
@@ -738,7 +1016,13 @@ def make_api():
     def parameter_add(name,value,units,comment):
         log.append(('parameter',name,value,units,comment))
         return NS(name=name)
+    def appearance_copy(source, name):
+        log.append(('appearance', name))
+        return NS(name=name)
+    library = NS(name='Fusion Appearance Library', appearances=NS(itemByName=lambda name: NS(name=name)
+                 if name.startswith('Paint - Enamel Glossy (') else None))
     design = EnumProperties(rootComponent=root, unitsManager=EnumProperties(), exportManager=Exports(log),
+                appearances=NS(addByCopy=appearance_copy),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
     def close(save):
         log.append(('close', save))
@@ -749,7 +1033,7 @@ def make_api():
         design.rootComponent = make_root(log)
         log.append(('document', kind))
         return doc
-    app = NS(version='2.0.12345', documents=NS(add=add_doc))
+    app = NS(version='2.0.12345', documents=NS(add=add_doc), materialLibraries=[library])
     core = NS(Point3D=NS(create=Point), ValueInput=NS(createByString=lambda s: s, createByReal=lambda n:n),
               Matrix3D=NS(create=lambda:NS()), Vector3D=NS(create=Point),
               ObjectCollection=NS(create=Items), Application=NS(get=lambda: app))

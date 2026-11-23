@@ -4,6 +4,8 @@ Please use a licensed copy.
 
 For volunteers with a current Fusion installation on Windows or macOS. You do not need to write code or install Python separately. The builder makes the supported booklet recipes with real Fusion features and a timeline, then exports local `.f3d` files and matching STEP copies. Recipes it cannot make are listed with a reason, not silently left out.
 
+Coverage: the Fusion-only recipes (F, M and the Fusion drawings in D) and the common recipes Fusion can make exactly, 93 of the 167 common designs: all 38 part designs (P), 32 of 39 extra-feature designs (X), 13 of 16 extent and split designs (E), 8 of 23 assembly designs (A: placing parts, grounding, hiding, a component pattern and an appearance override) and 2 of 4 shared part/drawing designs (D). Fusion cannot make the other 74 exactly, so `results.json` lists each as `not_scripted` with its reason: sheet metal (S, all 47), the coil (X10), trim and surface splits (E03b, E03c, E03e), assembly constraints, model states, view representations and component suppression (A), and drawings (D05, D07).
+
 ## Download and run
 
 Save and close your own work first. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave Fusion alone while it runs.

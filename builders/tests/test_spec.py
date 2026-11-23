@@ -192,8 +192,13 @@ class SpecTests(unittest.TestCase):
                              (Path(folder)/'coverage.json').read_bytes())
             table = (core.BUILDERS/'COVERAGE.md').read_text()
             for app, counts in totals.items():
+                emitter = core.load_emitter(app)
+                # Fusion also reports the common recipes it makes or declines (emit_fusion.design_ids).
+                expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
+                            else len(list(core.iter_recipes(self.specs[app]))))
                 # Solid Edge also emits the common X, E and D designs its capability table selects (75).
-                self.assertEqual(counts['designs'], len(list(core.iter_recipes(self.specs[app])))+(75 if app == 'solidedge' else 0))
+                expected += 75 if app == 'solidedge' else 0
+                self.assertEqual(counts['designs'], expected)
                 self.assertEqual(counts['designs'], counts['scripted']+counts['not_yet'])
                 self.assertIn(f"| {counts['designs']} | {counts['scripted']} | {counts['not_yet']} |", table)
             archive = Path(folder)/'fusion/FixtureBuilder.zip'

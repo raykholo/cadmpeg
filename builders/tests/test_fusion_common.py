@@ -1,0 +1,222 @@
+"""The Fusion builder makes the common recipes (P, S, A, X, E, D) too, chosen by its own capability table."""
+import importlib.util
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'builders/gen'))
+import core  # noqa: E402
+
+
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+emitter = load('emit_fusion_common', ROOT / 'builders/gen/emit_fusion.py')
+mock = load('fusion_api_common', ROOT / 'builders/mock/fusion_api.py')
+SPEC = core.load_spec('fusion')
+
+
+class CommonTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not os.environ.get('TMPDIR'):
+            raise RuntimeError('Set the Fusion lane TMPDIR before running tests')
+        cls.source = emitter.emit(SPEC)['builders/dist/fusion/FixtureBuilder/FixtureBuilder.py']
+
+    def run_designs(self, *ids):
+        """Run the generated builder on the given design ids; return {id: (row, log)}."""
+        result = {}
+        for did in ids:
+            api, app, design, log = mock.make_api()
+            with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
+                scope = {'__name__': 'common_test', 'adsk': api, 'app': app, 'FIXTURE_OUTPUT': folder,
+                         'RECIPE_FILTER': [did]}
+                exec(compile(self.source, 'FixtureBuilder.py', 'exec'), scope)
+                result[did] = (scope['main'](app, api)[0], log)
+        return result
+
+    def feature_calls(self, did):
+        row, log = self.run_designs(did)[did]
+        self.assertEqual(row['status'], 'ok', row)
+        return log
+
+    # The table.
+    def test_table_decides_every_common_recipe(self):
+        shared = core.load_spec(emitter.COMMON_SOURCE)
+        wanted = [r['id'] for r in shared['recipes'] if r['id'][0] in emitter.COMMON_FAMILIES
+                  and r['id'] not in {x['id'] for x in SPEC['recipes']}]
+        missing = [i for i in wanted if i not in emitter.COMMON]
+        self.assertEqual(missing, [], 'decide these in COMMON (scripted or a plain reason)')
+        for key, reason in emitter.COMMON.items():
+            self.assertTrue(reason is None or (isinstance(reason, str) and len(reason.split()) >= 4), key)
+
+    def test_selection_does_not_use_booklet_program_lists(self):
+        # Fusion is not in the Inventor spec's program lists; the rows still come from the table.
+        ids = emitter.design_ids(SPEC)
+        for did in ('P01a', 'P05f', 'P16a'):
+            self.assertIn(did, ids)
+        self.assertEqual(len(ids), len(set(ids)))
+
+    def test_every_scripted_common_design_translates_and_runs(self):
+        namespace = {'__name__': 'common_test'}
+        exec(compile(self.source, 'FixtureBuilder.py', 'exec'), namespace)
+        own = {r['id'] for r in SPEC['recipes']}
+        scripted = [r for r in emitter._rows(SPEC) if r['scripted'] and r['id'][:-1] not in own
+                    and r['id'][0] in emitter.COMMON_FAMILIES]
+        self.assertTrue(scripted)
+        for row in scripted:
+            try:
+                namespace['translate'](row['ops'])
+            except Exception as exc:  # a table entry that says "Fusion makes it" must translate
+                self.fail('%s: %s' % (row['id'], exc))
+
+    def test_not_scripted_rows_keep_a_reason_and_no_ops(self):
+        for row in emitter._rows(SPEC):
+            if not row['scripted']:
+                self.assertTrue(row['why_not'].strip(), row['id'])
+                self.assertEqual(row['ops'], [], row['id'])
+
+    # P: one per feature kind.
+    def test_p05_chamfer_distance_angle_picks_the_face_by_measuring(self):
+        log = self.feature_calls('P05e')
+        self.assertIn(('angle_chamfer', 1, '2 mm', '30 deg', False, True), log)
+        self.assertNotIn(('delete', 'chamfer'), log)
+        # Flipped in the recipe: the first try runs the distance along the wrong face, is removed and redone.
+        log = self.feature_calls('P05f')
+        flips = [c[4] for c in log if c[0] == 'angle_chamfer']
+        self.assertEqual(flips, [False, True])
+        self.assertEqual(log.count(('delete', 'chamfer')), 1)
+
+    def test_p06_shell_inside(self):
+        log = self.feature_calls('P06a')
+        self.assertIn(('input_property', 'insideThickness', '1.5 mm'), log)
+
+    def test_p09_boss_on_the_end_face_then_mirror(self):
+        log = self.feature_calls('P09a')
+        kinds = [c[1] for c in log if c[0] == 'feature']
+        self.assertEqual(kinds, ['extrude', 'extrude', 'mirror'])
+        self.assertIn(('input', 'mirror', 'XZ'), log)
+
+    def test_p10_sweep_along_line_arc_line(self):
+        log = self.feature_calls('P10a')
+        self.assertIn(('arc_center', (3.0, 1.0), (3.0, 0.0), (4.0, 1.0)), log)
+        self.assertIn(('dimension', '10 mm'), log)   # the R10 radial dimension
+        self.assertEqual([c[1] for c in log if c[0] == 'feature'], ['sweep'])
+
+    def test_p11_loft_two_sections(self):
+        log = self.feature_calls('P11a')
+        self.assertIn(('loft_sections', 2, True), log)
+
+    def test_p12_user_parameter_drives_the_sketch(self):
+        log = self.feature_calls('P12a')
+        self.assertIn(('parameter', 'plate_w', '20 mm', 'mm', ''), log)
+        self.assertIn(('dimension', 'plate_w'), log)
+
+    def test_p14_three_dimensional_polyline_path(self):
+        log = self.feature_calls('P14a')
+        self.assertIn(('line', (0.0, 0.0, 0.0), (2.0, 0.0, 0.0)), log)
+        self.assertIn(('line', (2.0, 0.0, 0.0), (2.0, 2.0, 1.0)), log)
+        self.assertIn(('sweep_path', 'path'), log)
+
+    def test_p15_appearance_by_library_name(self):
+        log = self.feature_calls('P15a')
+        self.assertIn(('appearance', 'Paint - Enamel Glossy (Red)'), log)
+        self.assertIn(('appearance', 'Paint - Enamel Glossy (Blue)'), self.feature_calls('P15b'))
+
+
+    # X: extra sketch and feature kinds.
+    def test_x04_projects_the_block_edge_into_the_sketch(self):
+        log = self.feature_calls('X04a')
+        self.assertIn(('project',), log)
+        self.assertEqual([c[1] for c in log if c[0] == 'feature'], ['extrude', 'extrude'])
+
+    def test_x06_arc_is_dimensioned_by_its_radius(self):
+        log = self.feature_calls('X06a')
+        self.assertIn(('arc', (1.0, 0.0), (0.0, 1.0), (-1.0, 0.0)), log)
+        self.assertIn(('dimension', '10.0 mm'), log)
+
+    def test_x08_sketch_fillet_on_the_dimensioned_corner(self):
+        log = self.feature_calls('X08a')
+        self.assertIn(('sketch_fillet', 0.3), log)
+        self.assertIn(('dimension', '3 mm'), log)
+
+    def test_x09_closed_fit_point_spline(self):
+        log = self.feature_calls('X09a')
+        self.assertIn(('spline', 4), log)
+        self.assertIn(('spline_property', 'isClosed', True), log)
+
+    def test_x11_extrude_to_the_curved_face_against_the_sketch_normal(self):
+        log = self.feature_calls('X11a')
+        # The XZ sketch normal points along -Y and the recipe says toward -Y, so Fusion's positive direction.
+        extents = [c for c in log if c[0] == 'extent' and isinstance(c[1], tuple)]
+        self.assertEqual(len(extents), 1)
+        self.assertEqual(extents[0][2], 0)
+        self.assertIn(('plane_offset', 'XZ', '-30 mm'), log)   # y = +30 is -30 along that normal
+
+    def test_x12_pattern_flip_is_a_negative_spacing(self):
+        log = self.feature_calls('X12b')
+        self.assertIn(('input', 'rectangularPattern', 'X', 3, '-10 mm', 1), log)
+
+    def test_x13_revolve_the_other_way_is_a_negative_angle(self):
+        self.assertIn(('angle', False, '-270 deg'), self.feature_calls('X13b'))
+
+    def test_x10_coil_is_not_scripted_with_a_reason(self):
+        row, _ = self.run_designs('X10a')['X10a']
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertIn('coil', row['error'])
+
+    # E: extents and splits.
+    def test_e01_between_two_work_planes(self):
+        log = self.feature_calls('E01e')
+        self.assertEqual([c[1] for c in log if c[0] == 'plane_offset'], ['XY', 'XY'])
+        self.assertTrue(any(c[0] == 'input_property' and c[1] == 'startExtent' for c in log))
+
+    def test_e03_split_body_and_split_face_by_a_work_plane(self):
+        self.assertIn(('split', 'splitBody'), self.feature_calls('E03a'))
+        self.assertIn(('split', 'splitFace'), self.feature_calls('E03d'))
+        row, _ = self.run_designs('E03b')['E03b']
+        self.assertEqual(row['status'], 'not_scripted')
+
+    # A: components.
+    def test_a01_inserts_components_with_their_grounding(self):
+        log = self.feature_calls('A01a')
+        self.assertEqual([c for c in log if c[:2] == ('occurrence_property', 'isGrounded')],
+                         [('occurrence_property', 'isGrounded', True), ('occurrence_property', 'isGrounded', False)])
+        self.assertEqual([c[1] for c in log if c[0] == 'feature'], ['extrude', 'revolve'])
+
+    def test_a07_component_pattern(self):
+        log = self.feature_calls('A07a')
+        self.assertIn(('input', 'rectangularPattern', 'X', 3, '70 mm', 1), log)
+
+    def test_a10_appearance_override_on_a_component(self):
+        log = self.feature_calls('A10a')
+        self.assertIn(('occurrence_property', 'appearance', mock.NS(name='Paint - Enamel Glossy (Blue)')), log)
+
+    def test_a02_constraints_are_not_scripted_with_the_reason(self):
+        row, _ = self.run_designs('A02a')['A02a']
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertIn('joints', row['error'])
+
+    # S and D.
+    def test_s_sheet_metal_is_not_scripted_with_the_reason(self):
+        row, _ = self.run_designs('S01a')['S01a']
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertIn('sheet-metal', row['error'])
+
+    def test_d04_part_is_scripted_and_d05_drawing_is_not(self):
+        self.assertIn(('simple_hole', '6 mm'), self.feature_calls('D04a'))
+        row, _ = self.run_designs('D05a')['D05a']
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertIn('drawing', row['error'])
+
+
+if __name__ == '__main__':
+    unittest.main()

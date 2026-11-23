@@ -68,7 +68,7 @@ def mock_results(app, spec):
                 scope['new_output_folder'] = hook.new_output_folder
                 with contextlib.redirect_stdout(io.StringIO()):
                     rows.extend(scope['run'](application, directory, [design]))
-    expected = [d['id'] for d in core.iter_recipes(spec)]
+    expected = emitter.design_ids(spec) if hasattr(emitter, 'design_ids') else [d['id'] for d in core.iter_recipes(spec)]
     if [row['id'] for row in rows] != expected:
         raise ValueError(f'{app}: mock coverage omitted or reordered designs')
     for row in rows:

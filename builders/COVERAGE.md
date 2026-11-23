@@ -8,179 +8,179 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 |---|---:|---:|---:|
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
-| Fusion | 155 | 94 | 61 |
+| Fusion | 322 | 187 | 135 |
 | Solid Edge | 172 | 120 | 52 |
 | Onshape | 106 | 16 | 90 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape |
 |---|---|---|---|---|---|
-| P01a | scripted | scripted | — | scripted | scripted |
-| P01b | scripted | scripted | — | scripted | scripted |
-| P02a | scripted | scripted | — | scripted | scripted |
-| P02b | scripted | scripted | — | scripted | scripted |
-| P03a | scripted | scripted | — | scripted | scripted |
-| P03b | scripted | scripted | — | scripted | scripted |
-| P04a | scripted | scripted | — | scripted | scripted |
-| P04b | scripted | scripted | — | scripted | scripted |
-| P04c | scripted | scripted | — | scripted | scripted |
-| P04d | scripted | scripted | — | scripted | not yet: fillet_variable is not scripted for Onshape yet |
-| P04e | scripted | scripted | — | scripted | not yet: fillet_variable is not scripted for Onshape yet |
-| P05a | scripted | scripted | — | scripted | scripted |
-| P05b | scripted | scripted | — | scripted | scripted |
-| P05c | scripted | scripted | — | scripted | scripted |
-| P05d | scripted | scripted | — | scripted | scripted |
-| P05e | scripted | scripted | — | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
-| P05f | scripted | scripted | — | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
-| P06a | scripted | scripted | — | scripted | not yet: shell is not scripted for Onshape yet |
-| P06b | scripted | scripted | — | scripted | not yet: shell is not scripted for Onshape yet |
-| P07a | scripted | scripted | — | scripted | not yet: pattern_rect is not scripted for Onshape yet |
-| P07b | scripted | scripted | — | scripted | not yet: pattern_rect is not scripted for Onshape yet |
-| P08a | scripted | scripted | — | scripted | not yet: pattern_circ is not scripted for Onshape yet |
-| P08b | scripted | scripted | — | scripted | not yet: pattern_circ is not scripted for Onshape yet |
-| P09a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P09b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P10a | scripted | scripted | — | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
-| P10b | scripted | scripted | — | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
-| P11a | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 30} needs a construction plane feature |
-| P11b | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 40} needs a construction plane feature |
-| P12a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P12b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P13a | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 15} needs a construction plane feature |
-| P13b | scripted | scripted | — | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature |
-| P14a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P14b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P15a | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P15b | scripted | scripted | — | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P16a | scripted | scripted | — | scripted | scripted |
-| X01a | scripted | — | — | scripted | — |
-| X01b | scripted | — | — | scripted | — |
-| X01c | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X02a | scripted | — | — | scripted | — |
-| X02b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X02c | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X03a | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X03b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X03c | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X04a | scripted | — | — | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
-| X04b | scripted | — | — | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
-| X05a | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X05b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X06a | scripted | — | — | scripted | — |
-| X06b | scripted | — | — | scripted | — |
-| X06c | scripted | — | — | scripted | — |
-| X07a | scripted | — | — | scripted | — |
-| X07b | scripted | — | — | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X08a | scripted | — | — | scripted | — |
-| X08b | scripted | — | — | scripted | — |
-| X09a | scripted | — | — | not yet: A closed, smooth interpolation spline through points has no confirmed Solid Edge call; a spline closed by repeating i… | — |
-| X10a | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10b | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10c | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10d | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10e | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10f | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10g | scripted | — | — | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X11a | scripted | — | — | scripted | — |
-| X11b | scripted | — | — | scripted | — |
-| X12a | scripted | — | — | scripted | — |
-| X12b | scripted | — | — | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
-| X12c | scripted | — | — | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
-| X13a | scripted | — | — | scripted | — |
-| X13b | scripted | — | — | scripted | — |
-| X14a | scripted | — | — | scripted | — |
-| X14b | scripted | — | — | scripted | — |
-| X15a | scripted | — | — | scripted | — |
-| X15b | scripted | — | — | scripted | — |
-| E01a | scripted | — | — | scripted | — |
-| E01b | scripted | — | — | scripted | — |
-| E01c | scripted | — | — | not yet: The finite extrusion call takes one distance and a side or a symmetric pair; two independent distances (10 up, 4 down… | — |
-| E01d | scripted | — | — | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
-| E01e | scripted | — | — | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
-| E01f | scripted | — | — | not yet: The finite extrusion call has no draft angle, so the tapered extent cannot be set | — |
-| E02a | scripted | — | — | not yet: An ordered Solid Edge part joins an overlapping protrusion into its one body, so a second separate solid body is not… | — |
-| E02b | scripted | — | — | scripted | — |
-| E02c | scripted | — | — | scripted | — |
-| E02d | scripted | — | — | not yet: Solid Edge has no Intersect operation for an extruded protrusion that keeps only the overlap with the existing body | — |
-| E02e | scripted | — | — | scripted | — |
-| E03a | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03b | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03c | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03d | scripted | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | — | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| S01a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S01b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02d | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02h | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | — | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
-| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
-| S04a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04f | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04g | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06d | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S08a | scripted | — | — | — | — |
-| S08b | scripted | — | — | — | — |
-| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | — | — |
-| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | — | — | — |
-| S10a | scripted | — | — | — | — |
-| S11a | scripted | — | — | — | — |
-| S11b | scripted | — | — | — | — |
-| S12a | scripted | — | — | — | — |
-| S13a | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13b | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13c | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13d | scripted | scripted | — | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S14a | scripted | — | — | — | — |
-| S15a | scripted | — | — | — | — |
-| S15b | scripted | — | — | — | — |
-| A01a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01c | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01d | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01e | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A02a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A02b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A03a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A03b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A04a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A04b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A05a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A05b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A06a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A06b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A07a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A07b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A09a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A09b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A10a | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| A10b | scripted | scripted | — | scripted | not yet: assembly is not scripted for Onshape yet |
-| D04a | scripted | scripted | — | scripted | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | — | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D06a | scripted | — | — | scripted | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | — | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| P01a | scripted | scripted | scripted | scripted | scripted |
+| P01b | scripted | scripted | scripted | scripted | scripted |
+| P02a | scripted | scripted | scripted | scripted | scripted |
+| P02b | scripted | scripted | scripted | scripted | scripted |
+| P03a | scripted | scripted | scripted | scripted | scripted |
+| P03b | scripted | scripted | scripted | scripted | scripted |
+| P04a | scripted | scripted | scripted | scripted | scripted |
+| P04b | scripted | scripted | scripted | scripted | scripted |
+| P04c | scripted | scripted | scripted | scripted | scripted |
+| P04d | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet |
+| P04e | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet |
+| P05a | scripted | scripted | scripted | scripted | scripted |
+| P05b | scripted | scripted | scripted | scripted | scripted |
+| P05c | scripted | scripted | scripted | scripted | scripted |
+| P05d | scripted | scripted | scripted | scripted | scripted |
+| P05e | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
+| P05f | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
+| P06a | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet |
+| P06b | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet |
+| P07a | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet |
+| P07b | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet |
+| P08a | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet |
+| P08b | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet |
+| P09a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P09b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P10a | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
+| P10b | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
+| P11a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 30} needs a construction plane feature |
+| P11b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 40} needs a construction plane feature |
+| P12a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P12b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P13a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 15} needs a construction plane feature |
+| P13b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature |
+| P14a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P14b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P15a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P15b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
+| P16a | scripted | scripted | scripted | scripted | scripted |
+| X01a | scripted | — | scripted | scripted | — |
+| X01b | scripted | — | scripted | scripted | — |
+| X01c | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X02a | scripted | — | scripted | scripted | — |
+| X02b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X02c | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X03a | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X03b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X03c | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X04a | scripted | — | scripted | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
+| X04b | scripted | — | scripted | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
+| X05a | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X05b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X06a | scripted | — | scripted | scripted | — |
+| X06b | scripted | — | scripted | scripted | — |
+| X06c | scripted | — | scripted | scripted | — |
+| X07a | scripted | — | scripted | scripted | — |
+| X07b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X08a | scripted | — | scripted | scripted | — |
+| X08b | scripted | — | scripted | scripted | — |
+| X09a | scripted | — | scripted | not yet: A closed, smooth interpolation spline through points has no confirmed Solid Edge call; a spline closed by repeating i… | — |
+| X10a | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10b | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10c | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10d | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10e | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10f | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10g | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X11a | scripted | — | scripted | scripted | — |
+| X11b | scripted | — | scripted | scripted | — |
+| X12a | scripted | — | scripted | scripted | — |
+| X12b | scripted | — | scripted | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
+| X12c | scripted | — | scripted | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
+| X13a | scripted | — | scripted | scripted | — |
+| X13b | scripted | — | scripted | scripted | — |
+| X14a | scripted | — | scripted | scripted | — |
+| X14b | scripted | — | scripted | scripted | — |
+| X15a | scripted | — | scripted | scripted | — |
+| X15b | scripted | — | scripted | scripted | — |
+| E01a | scripted | — | scripted | scripted | — |
+| E01b | scripted | — | scripted | scripted | — |
+| E01c | scripted | — | scripted | not yet: The finite extrusion call takes one distance and a side or a symmetric pair; two independent distances (10 up, 4 down… | — |
+| E01d | scripted | — | scripted | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
+| E01e | scripted | — | scripted | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
+| E01f | scripted | — | scripted | not yet: The finite extrusion call has no draft angle, so the tapered extent cannot be set | — |
+| E02a | scripted | — | scripted | not yet: An ordered Solid Edge part joins an overlapping protrusion into its one body, so a second separate solid body is not… | — |
+| E02b | scripted | — | scripted | scripted | — |
+| E02c | scripted | — | scripted | scripted | — |
+| E02d | scripted | — | scripted | not yet: Solid Edge has no Intersect operation for an extruded protrusion that keeps only the overlap with the existing body | — |
+| E02e | scripted | — | scripted | scripted | — |
+| E03a | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03b | scripted | — | not yet: Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other half in a second… | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03c | scripted | — | not yet: Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other half in a second… | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03d | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | not yet: The split tool is a surface the recipe makes from a sketch; this script does not build surface bodies | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| S01a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S01b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02d | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02h | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
+| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
+| S04a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04f | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S04g | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S06d | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S07c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S08a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S08b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S10a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S11a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S11b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S12a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S13a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S13d | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
+| S14a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S15a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| S15b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | — | — |
+| A01a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01c | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01d | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01e | scripted | scripted | not yet: Fusion has no way to suppress a component | scripted | not yet: assembly is not scripted for Onshape yet |
+| A02a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the mate rather th… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A02b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the mate rather th… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A03a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the flush constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A03b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the flush constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A04a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the angle constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A04b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the angle constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A05a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the insert constra… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A05b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the insert constra… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A06a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the tangent constr… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A06b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the tangent constr… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A07a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A07b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion has no model states (its configurations are a different feature) | scripted | not yet: assembly is not scripted for Onshape yet |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion has no model states (its configurations are a different feature) | scripted | not yet: assembly is not scripted for Onshape yet |
+| A09a | scripted | scripted | not yet: Fusion has no view representations; hiding the part would change the design itself | scripted | not yet: assembly is not scripted for Onshape yet |
+| A09b | scripted | scripted | not yet: Fusion has no view representations; hiding the part would change the design itself | scripted | not yet: assembly is not scripted for Onshape yet |
+| A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| D04a | scripted | scripted | scripted | scripted | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D06a | scripted | — | scripted | scripted | — |
+| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | W01a | — | scripted | — | — | — |
 | W01b | — | scripted | — | — | — |
 | W01c | — | scripted | — | — | — |
@@ -226,8 +226,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F10f | — | — | scripted | — | — |
 | F10g | — | — | scripted | — | — |
 | F10h | — | — | scripted | — | — |
-| F11a | — | — | not yet: Native Fusion appearance feature/history semantics are not implemented | — | — |
-| F11b | — | — | not yet: Native Fusion appearance feature/history semantics are not implemented | — | — |
+| F11a | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — |
+| F11b | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — |
 | F12a | — | — | scripted | — | — |
 | F12b | — | — | scripted | — | — |
 | F12c | — | — | scripted | — | — |
@@ -309,7 +309,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F32c | — | — | not yet: Unsupported chamfer settings: edges | — | — |
 | F33a | — | — | scripted | — | — |
 | F33b | — | — | scripted | — | — |
-| F34a | — | — | not yet: Unsupported sketch settings: fillets | — | — |
+| F34a | — | — | not yet: Two-sided or symmetric non-distance extrudes are not implemented | — | — |
 | F35a | — | — | scripted | — | — |
 | F35b | — | — | scripted | — | — |
 | F35c | — | — | scripted | — | — |
