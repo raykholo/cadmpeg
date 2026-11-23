@@ -93,7 +93,7 @@ class TypedArray(tuple):
                 if not isinstance(v,(int,float)):raise TypeError('numeric typed array required')
             elif element in ('Object','FeaturePropertyConstants'):
                 pass
-            elif not isinstance(v,Node) or v.kind!=element:raise TypeError('interface typed array mismatch: '+element)
+            elif not isinstance(v,Node) or (v.kind!=element and not (element=='MultiEdgeFlange' and v.kind=='Flange')):raise TypeError('interface typed array mismatch: '+element)
         return result
 
 class DoubleMatrix(tuple):
@@ -156,7 +156,7 @@ ARRAY_TYPES={
  ('Chamfers','AddEqualSetback'):{1:'Edge'}, ('Chamfers','AddUnequalSetback'):{2:'Edge'}, ('Chamfers','AddSetbackAngle'):{2:'Edge'},
  ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
 }
-FEATURE_TYPES={'ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
+FEATURE_TYPES={'MultiEdgeFlange','ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
     key=(kind,name)
     for index,want in ARRAY_TYPES.get(key,{}).items():

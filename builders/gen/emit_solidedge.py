@@ -55,12 +55,10 @@ _R_TRANSITION = ('Installed ordered Solid Edge 2026 has no bend-transition choic
                  'ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet '
                  '(the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected')
 _R_CONTOUR_EDGE = ('Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on Solid Edge 2026 with the open profile, the edge and the end-of-edge '
-                    'or finite extent, but the call never reached the kernel (argument binding failed on the optional mitre arguments), so no working call is confirmed yet; '
+                    'or finite extent, but the first five arguments are required and the call was not accepted with the values tried (ContourFlanges.Add flags: nine required, then optional; the last probe failed on the relief enum name), so no working call is confirmed; '
                     'the base contour flange (Models.AddBaseContourFlange) is confirmed and used for S08')
-_R_REFOLD = ('Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) rejected the unbend feature object and an array of it with an invalid-cast / '
-             'no-such-interface error on Solid Edge 2026, so the bend cannot be refolded by a scripting call yet')
-_R_MIRROR_FLANGE = ('Mirroring a flange: MirrorCopies.Add(plane, 1, MultiEdgeFlange[]) is accepted on Solid Edge 2026 but leaves the body unchanged (volume stays 15428.319 mm3, no second flange), '
-                    'so the feature has no effect; no other member of MirrorCopies takes a sheet-metal flange in ordered mode')
+_R_REFOLD = ('Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026 rejected the unbend feature, its array, the flange and an array of the flange (invalid cast or no such interface), '
+             'and accepted one face of the unbend feature without refolding (volume stayed 15390.619 mm3, flat), so no confirmed call refolds the bend')
 NOT_EXPRESSIBLE = {}
 for _id, _why in [('X01c', _R_REGION), ('X02b', _R_REGION), ('X02c', _R_REGION), ('X03a', _R_REGION), ('X03b', _R_REGION), ('X03c', _R_REGION),
                   ('X04a', _R_PROJECT), ('X04b', _R_PROJECT), ('X05a', _R_REGION), ('X05b', _R_REGION), ('X07b', _R_REGION), ('X09a', _R_SPLINE),
@@ -119,7 +117,6 @@ def reason(design):
                 if extra:return 'Sheet-metal flange option mapping is not implemented: '+', '.join(sorted(extra))
             continue
         if t == 'app_specific':
-            if o['op']=='mirror' and o['params']['features']==['flange']:return _R_MIRROR_FLANGE
             if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
         elif t not in SUPPORTED_OPS:
@@ -587,7 +584,9 @@ def plan(design):
         elif t=='app_specific':
             params=o['params']
             if o['op']=='mirror':
-                fs=[features[n] for n in params['features']]
+                # A flange is mirrored through its multi-edge flange interface (real run on z87: a plane at y 30 on the
+                # reverse-normal side of the XZ plane, MultiEdgeFlange[] as the feature array: 15428.319 -> 18856.637 mm3).
+                fs=[(features['last'][0],'MultiEdgeFlange') if n=='flange' and n not in features else features[n] for n in params['features']]
                 rp=plane(params['plane'])
                 kinds={k for _,k in fs}
                 # The installed mixed-feature VARIANT path accepts Object[];

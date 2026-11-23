@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 228 | 119 |
-| Solid Edge | 183 | 125 | 58 |
+| Solid Edge | 183 | 126 | 57 |
 | Onshape | 106 | 16 | 90 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape |
@@ -145,13 +145,13 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — |
 | S10a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — |
 | S11a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
-| S11b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) rejected the unbend… | — |
-| S12a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) rejected the unbend… | — |
+| S11b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
+| S12a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
 | S13a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S13b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S13c | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S13d | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S14a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | not yet: Mirroring a flange: MirrorCopies.Add(plane, 1, MultiEdgeFlange[]) is accepted on Solid Edge 2026 but leaves the body… | — |
+| S14a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
 | S15a | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
 | S15b | scripted | — | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | — |
 | A01a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
