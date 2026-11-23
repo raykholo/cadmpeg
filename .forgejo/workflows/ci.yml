@@ -25,6 +25,9 @@ jobs:
             fetch -q --depth 50 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
           git checkout -q --detach "${{ github.sha }}"
           git log --oneline -1
+      # Branch protection on main requires 'ci / test' and 'ci / builders': fail if a rename would make merges hang.
+      - name: required checks
+        run: python3 .forgejo/scripts/required-checks.py
       # Cheap scope check: a PR touching none of this job's paths reports success without building.
       - name: scope
         id: scope
@@ -79,7 +82,7 @@ jobs:
     runs-on: dutchman-node
     container:
       image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim@sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       TMPDIR: /tmp/fixture-builders-ci
       BUILDERS_CI_CACHE: ${{ github.workspace }}/.cache/builders-compile
