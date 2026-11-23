@@ -51,6 +51,8 @@ SW_CONSTANTS = {
     # swFeatureFilletType_e VariableRadius 1; swCornerReliefBendType_e TwoBend 0;
     # swCornerReliefType_e Circular 0, Square 1, Tear 3; swEndConditions_e Blind 0.
     'swFmFillet': 1, 'swFmBaseFlange': 34, 'swFmCornerRelief': 120,
+    # Round 15: swFeatureNameID_e swFmVarFillet 23 (swconst 32.1.0; CreateDefinition of it is IVariableFilletFeatureData2).
+    'swFmVarFillet': 23,
     # Round 13: swFeatureNameID_e swFmSweep 17 (swconst 32.1.0), for IFeatureManager.CreateDefinition of a sweep.
     'swFmSweep': 17,
     'swFeatureFilletType_VariableRadius': 1, 'swCornerReliefBendType_TwoBend': 0,
@@ -284,8 +286,24 @@ VARIABLE_HELIX_CANDIDATES = ['segments-only-height-pitch', 'first-pitch-before-i
 # references at mark 256 with PointRadiusArray = the two radii; (4) CreateDefinition + Initialize(VariableRadius) + Edges, SetRadius on the two
 # end VERTICES (ISimpleFilletFeatureData2.SetRadius takes any item), then IFeatureManager.CreateFeature (never tried; not ModifyDefinition, not
 # AccessSelections). Every call is guarded and every return is in the probe note.
-VARIABLE_FILLET_CANDIDATES = ['fillet3-edge-only-var-flag', 'fillet3-edge-zero-arrays', 'fillet3-control-points-mark256',
-                              'createfeature-vertex-radii']
+# Round 15 (field r1234, SolidWorks 2026): the round 14 candidates failed too (the VarRadiusType bit, placeholder arrays, end vertices as control points at
+# mark 256, and CreateDefinition(swFmFillet) -> ISimpleFilletFeatureData2 -> SetRadius(vertex) -> CreateFeature, which read back radii 0/0 and then
+# disconnected). What the round 15 research found (the help.solidworks.com pages are script-rendered and refuse plain fetches, so this comes from search
+# excerpts of the help and from the interop metadata of 32.1.0): (a) the variable-radius interface is IVariableFilletFeatureData2, whose items are
+# VERTICES (SetRadius(Vertex), GetRadius2, control points by index) and which has NO Edges setter; it comes from CreateDefinition(swFmVarFillet = 23),
+# never tried; ISimpleFilletFeatureData2 (swFmFillet) only has Initialize(VariableRadius) as an afterthought and its one item was an EDGE. (b) The help
+# example "Create Curvature Continuous Variable Fillet Feature" calls FeatureFillet3(options, 0.00254, 0.0000001, 0, 1, 0, 0, (radiiArray2),
+# (dist2Array2), (conicRhosArray2), (setBackArray2), (pointArray2), (pointDist2Array2), (pointRhoArray2)): R2 is a tiny non-zero value and every array is
+# real and parenthesised (passed by value). (c) FeatureFillet3 help: edges at mark 1; the CONTROL POINT references along the edge at mark 256, one per
+# radius of PointRadiusArray (not the end vertices; the default control points are at 25/50/75 percent of the edge). (d) The 2012 help example
+# "Create Variable-Radius with Control Points Fillet Example" uses the older IFeatureManager.FeatureFillet(Options, R1, Ftyp, OverflowType, Radii,
+# SetBackDistances, PointRadiusArray) with control points on the edge ("you must calculate the control points on the selected edge"). The candidates:
+# (1) FeatureFillet3 as in (b) on the edge alone; (2) FeatureFillet3 with the edge at mark 1 plus ONE control point (a SelectByID2 on the edge at its
+# midpoint, mark 256) and PointRadiusArray = the mid radius; (3) the older FeatureFillet with the same selection; (4) CreateDefinition(swFmVarFillet)
+# with the edge selected at mark 1 and the two end vertices given their radii with IVariableFilletFeatureData2.SetRadius, then CreateFeature. No
+# ModifyDefinition or AccessSelections; every call is guarded and every return is in the probe note.
+VARIABLE_FILLET_CANDIDATES = ['fillet3-help-sized-arrays', 'fillet3-edge-plus-control-point', 'featurefillet-edge-plus-control-point',
+                              'createfeature-varfillet-data']
 # Field run r119 (builder .9, SolidWorks 2026): constant-then-modify and constant-then-modify-access (a constant fillet edited into a variable one
 # with IFeature.ModifyDefinition) died with "the object invoked has disconnected from its clients" and then crashed SolidWorks. Removed.
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
@@ -2550,39 +2568,46 @@ class Builder:
         return feature
 
     def variable_fillet_candidate(self, name, edge, radii, op):
-        """Round 14 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES). The first three are FeatureFillet3 calls that vary what rounds 11-13
-        never did (the VarRadiusType option bit, real placeholder arrays instead of Nothing, control-point marks); the fourth builds the feature
-        from feature data with CreateFeature (it never edits existing feature data or reads fillet selections). Every call is guarded and every return is noted."""
+        """Round 15 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES): FeatureFillet3 with the help example's array shapes, FeatureFillet3 and
+        FeatureFillet with one control point on the edge at mark 256, and CreateDefinition(swFmVarFillet) with CreateFeature. Nothing edits existing
+        feature data or reads fillet selections. Every call is guarded and every return is noted."""
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
         doc, fm = self.doc, self.doc.FeatureManager
         values = tuple(float(v) for v in radii.value)
-        # Options: Propagate 1, VarRadiusType 4 (the documented flag of a variable fillet), AttachEdges 64, KeepFeatures 128. UniformRadius (2) stays
-        # clear: it must be unset when several radii are given.
+        # Options: Propagate 1, VarRadiusType 4, AttachEdges 64, KeepFeatures 128. UniformRadius (2) stays clear.
         options = 1 | 4 | 64 | 128
-        if name == 'fillet3-edge-zero-arrays':
-            options = 1 | 64 | 128 | (4 if op.get('transition') == 'straight' else 0)
         call_inputs = 'candidate=%s radii(m) start,end=%s options=%d' % (name, values, options)
         self.probe_note = ''
         vertices = (edge.GetStartVertex(), edge.GetEndVertex())
         self.probe_add('%s v0=%s v1=%s' % (name, vertex_text(vertices[0]), vertex_text(vertices[1])))
         before = self.feature_name()
-        if name == 'createfeature-vertex-radii':
-            return self.variable_fillet_createfeature(edge, vertices, values)
         doc.ClearSelection2(True)
         select(doc, edge, False, 1)
-        if name == 'fillet3-control-points-mark256':
-            for vertex in vertices:
-                select(doc, vertex, True, 256)
+        if name == 'createfeature-varfillet-data':
+            return self.variable_fillet_varfilletdata(vertices, values, before)
+
+        def doubles(*numbers):
+            return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, tuple(float(n) for n in numbers))
+
+        middle = (values[0] + values[1]) / 2.0
+        if name != 'fillet3-help-sized-arrays':
+            points = [[float(v) for v in vertex.GetPoint()[:3]] for vertex in vertices]
+            mid = [(points[0][i] + points[1][i]) / 2.0 for i in range(3)]
+            try:
+                chosen = doc.Extension.SelectByID2('', 'EDGE', mid[0], mid[1], mid[2], True, 256, None, 0)
+            except Exception as exc:
+                chosen = type(exc).__name__
+            self.probe_add('cp=%s' % chosen)
         self.probe_add('before call ' + selection_detail(doc))
-        zero = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, (0.0,))
-        if name == 'fillet3-edge-only-var-flag':
-            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, None, None, None, None, None, None)
-        elif name == 'fillet3-edge-zero-arrays':
-            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, zero, zero, zero, zero, zero, zero)
-        elif name == 'fillet3-control-points-mark256':
-            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, zero, zero, zero, radii, zero, zero)
+        if name == 'fillet3-help-sized-arrays':
+            returned = fm.FeatureFillet3(options, values[0], 0.0000001, 0, 1, 0, 0, radii, doubles(0, 0), doubles(0, 0), doubles(0, 0), None, None, None)
+        elif name == 'fillet3-edge-plus-control-point':
+            returned = fm.FeatureFillet3(options, values[0], 0.0000001, 0, 1, 0, 0, radii, doubles(0, 0), doubles(0, 0), None,
+                                         doubles(middle), doubles(0), doubles(0))
+        elif name == 'featurefillet-edge-plus-control-point':
+            returned = fm.FeatureFillet(options, values[0], 1, 0, radii, None, doubles(middle))
         else:
             raise RuntimeError('unknown variable fillet candidate ' + name)
         return self.fillet_probe_result(returned, before)
@@ -2600,13 +2625,10 @@ class Builder:
                 feature = newest
         return feature
 
-    def variable_fillet_createfeature(self, edge, vertices, values):
-        """Candidate 4: CreateDefinition(swFmFillet), Initialize(VariableRadius), Edges, SetRadius on the two END VERTICES (ISimpleFilletFeatureData2.
-        SetRadius takes any fillet item, and IVariableFilletFeatureData2.SetRadius takes a vertex), then IFeatureManager.CreateFeature. Never fatal."""
-        import pythoncom
-        from win32com.client import VARIANT
-        doc, fm = self.doc, self.doc.FeatureManager
-        before = self.feature_name()
+    def variable_fillet_varfilletdata(self, vertices, values, before):
+        """Candidate 4: CreateDefinition(swFmVarFillet) is IVariableFilletFeatureData2 (no Edges setter: the edge is the selection, mark 1), SetRadius
+        on the two END VERTICES, then IFeatureManager.CreateFeature. Never fatal."""
+        fm = self.doc.FeatureManager
         steps = []
 
         def step(label, call):
@@ -2616,20 +2638,16 @@ class Builder:
             except Exception as exc:
                 steps.append('%s=ERR(%s)' % (label, type(exc).__name__))
 
-        doc.ClearSelection2(True)
         data = None
         try:
-            data = fm.CreateDefinition(swFmFillet)
+            data = fm.CreateDefinition(swFmVarFillet)
         except Exception as exc:
             steps.append('def=ERR(%s)' % type(exc).__name__)
         if data is None:
             self.probe_add(' '.join(steps) or 'def=none')
             return None
-        step('init', lambda: data.Initialize(swFeatureFilletType_VariableRadius))
-        step('mr', lambda: setattr(data, 'IsMultipleRadius', True))
+        step('ne', lambda: data.FilletEdgeCount)
         step('dr', lambda: setattr(data, 'DefaultRadius', values[0]))
-        step('edges', lambda: setattr(data, 'Edges', VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))))
-        step('n', lambda: data.FilletItemsCount)
         step('r0', lambda: data.SetRadius(vertices[0], values[0]))
         step('r1', lambda: data.SetRadius(vertices[1], values[1]))
         step('rb', lambda: '%g/%g' % (data.GetRadius(vertices[0]) * 1000, data.GetRadius(vertices[1]) * 1000))
@@ -7327,7 +7345,7 @@ End Function
 
 Private Function IsFilletCandidate(ByVal name As String) As Boolean
     ' The probe candidates of the variable fillet (VARIABLE_FILLET_CANDIDATES of the Python twin).
-    IsFilletCandidate = (name = "fillet3-edge-only-var-flag" Or name = "fillet3-edge-zero-arrays" Or name = "fillet3-control-points-mark256" Or name = "createfeature-vertex-radii")
+    IsFilletCandidate = (name = "fillet3-help-sized-arrays" Or name = "fillet3-edge-plus-control-point" Or name = "featurefillet-edge-plus-control-point" Or name = "createfeature-varfillet-data")
 End Function
 
 Private Sub NoteAdd(ByVal text As String)
@@ -7433,68 +7451,70 @@ Private Sub FilletStepNote(ByRef steps As String, ByVal label As String)
     Err.Clear
 End Sub
 
-Private Function FilletCreateFeatureRoute(ByVal edge As Object, ByVal vertex0 As Object, ByVal vertex1 As Object, ByVal startRadius As Double, ByVal endRadius As Double) As Object
-    ' Round 14 candidate createfeature-vertex-radii (the Python twin's variable_fillet_createfeature): CreateDefinition(swFmFillet), Initialize(VariableRadius),
-    ' Edges, SetRadius on the two end VERTICES, then IFeatureManager.CreateFeature. Never ModifyDefinition, never AccessSelections; never fatal.
-    Dim filletData As Object, edgeArray(0) As Object, edgeList As Variant, steps As String, count As Long, ok As Boolean
-    Dim radius0 As Double, radius1 As Double, created As Object
+Private Function FilletVarDataRoute(ByVal vertex0 As Object, ByVal vertex1 As Object, ByVal startRadius As Double, ByVal endRadius As Double) As Object
+    ' Round 15 candidate createfeature-varfillet-data (the Python twin's variable_fillet_varfilletdata): CreateDefinition(swFmVarFillet) is
+    ' IVariableFilletFeatureData2 (no Edges setter: the edge is the selection at mark 1), SetRadius on the two END VERTICES, then CreateFeature.
+    ' Never ModifyDefinition, never AccessSelections; never fatal.
+    Dim varFilletData As Object, steps As String, count As Long, created As Object
+    Dim radius0 As Double, radius1 As Double
     On Error Resume Next
-    doc.ClearSelection2 True
     Err.Clear
-    Set filletData = doc.FeatureManager.CreateDefinition(swFmFillet)
-    If Err.Number <> 0 Or filletData Is Nothing Then
+    Set varFilletData = doc.FeatureManager.CreateDefinition(swFmVarFillet)
+    If Err.Number <> 0 Or varFilletData Is Nothing Then
         NoteAdd "def=none " & Left$(Err.Description, 40)
         Err.Clear
         Exit Function
     End If
-    ok = filletData.Initialize(swFeatureFilletType_VariableRadius)
-    If Err.Number = 0 Then
-        steps = "init=" & IIf(ok, "T", "F")
-    Else
-        steps = "init=ERR"
-    End If
-    Err.Clear
-    filletData.IsMultipleRadius = True
-    FilletStepNote steps, "mr"
-    filletData.DefaultRadius = startRadius
-    FilletStepNote steps, "dr"
-    Set edgeArray(0) = edge
-    edgeList = edgeArray
-    filletData.Edges = edgeList
-    FilletStepNote steps, "edges"
     count = -9
-    count = filletData.FilletItemsCount
-    steps = steps & " n=" & CStr(count)
+    count = varFilletData.FilletEdgeCount
+    steps = "ne=" & CStr(count)
     Err.Clear
-    filletData.SetRadius vertex0, startRadius
+    varFilletData.DefaultRadius = startRadius
+    FilletStepNote steps, "dr"
+    varFilletData.SetRadius vertex0, startRadius
     FilletStepNote steps, "r0"
-    filletData.SetRadius vertex1, endRadius
+    varFilletData.SetRadius vertex1, endRadius
     FilletStepNote steps, "r1"
-    radius0 = filletData.GetRadius(vertex0) * 1000#
-    radius1 = filletData.GetRadius(vertex1) * 1000#
+    radius0 = varFilletData.GetRadius(vertex0) * 1000#
+    radius1 = varFilletData.GetRadius(vertex1) * 1000#
     steps = steps & " rb=" & CStr(Round(radius0, 4)) & "/" & CStr(Round(radius1, 4))
     Err.Clear
     NoteAdd steps
-    Set created = doc.FeatureManager.CreateFeature(filletData)
+    Set created = doc.FeatureManager.CreateFeature(varFilletData)
     If Err.Number <> 0 Then
         NoteAdd "cf=ERR " & Left$(Err.Description, 40)
         Err.Clear
         Exit Function
     End If
-    Set FilletCreateFeatureRoute = created
+    Set FilletVarDataRoute = created
+End Function
+
+Private Function FilletControlPoint(ByVal vertex0 As Object, ByVal vertex1 As Object) As String
+    ' Round 15: one control point reference on the selected edge, its midpoint, at mark 256 (FeatureFillet3 help). Returns True/False/ERR for the note; never fatal.
+    Dim p0 As Variant, p1 As Variant, picked As Boolean
+    On Error Resume Next
+    p0 = vertex0.GetPoint()
+    p1 = vertex1.GetPoint()
+    picked = doc.Extension.SelectByID2("", "EDGE", (p0(0) + p1(0)) / 2#, (p0(1) + p1(1)) / 2#, (p0(2) + p1(2)) / 2#, True, 256, Nothing, 0)
+    If Err.Number <> 0 Then
+        FilletControlPoint = "ERR"
+    Else
+        FilletControlPoint = YesNo(picked)
+    End If
+    Err.Clear
 End Function
 
 Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Variant, ByVal straight As Long) As Object
-    ' Round 14 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin): three FeatureFillet3 calls (edge alone with the
-    ' VarRadiusType bit, edge alone with placeholder arrays, edge plus its end vertices as control points at mark 256) and one CreateFeature route.
+    ' Round 15 probe candidates for P04d/e (the VARIABLE_FILLET_CANDIDATES of the Python twin): FeatureFillet3 with the help example's array shapes,
+    ' FeatureFillet3 and FeatureFillet with one control point on the edge at mark 256, and CreateDefinition(swFmVarFillet) + CreateFeature.
     ' Nothing here edits existing feature data or reads fillet selections. Everything learned goes into the probe note, which a failure keeps.
-    Dim feature As Object, newest As Object, vertices(1) As Object, options As Long, i As Long
-    Dim startRadius As Double, endRadius As Double, chosen As String, beforeName As String, returnText As String
-    Dim zeroArray(0) As Double, zero As Variant
+    Dim feature As Object, newest As Object, vertices(1) As Object, options As Long
+    Dim startRadius As Double, endRadius As Double, middle As Double, chosen As String, beforeName As String, returnText As String
+    Dim pairZero(1) As Double, onePoint(0) As Double, oneZero(0) As Double, zeroPair As Variant, zeroOne As Variant, pointRadius As Variant
     chosen = probeCandidate
     startRadius = radii(LBound(radii)): endRadius = radii(LBound(radii) + 1)
+    middle = (startRadius + endRadius) / 2#
     options = 1 Or 4 Or 64 Or 128
-    If chosen = "fillet3-edge-zero-arrays" Then options = 1 Or 64 Or 128 Or straight
     callInputs = "candidate=" & chosen & " radii(m) start,end=" & NumberList(Array(startRadius, endRadius)) & " options=" & CStr(options)
     probeNote = ""
     Set vertices(0) = edge.GetStartVertex()
@@ -7502,26 +7522,26 @@ Private Function VariableFilletCandidate(ByVal edge As Object, ByVal radii As Va
     NoteAdd chosen & " v0=" & VertexText(vertices(0)) & " v1=" & VertexText(vertices(1))
     beforeName = NewestName()
     returnText = "none"
-    If chosen = "createfeature-vertex-radii" Then
-        Set feature = FilletCreateFeatureRoute(edge, vertices(0), vertices(1), startRadius, endRadius)
+    doc.ClearSelection2 True
+    Pick edge, False, 1
+    If chosen = "createfeature-varfillet-data" Then
+        Set feature = FilletVarDataRoute(vertices(0), vertices(1), startRadius, endRadius)
     Else
-        doc.ClearSelection2 True
-        Pick edge, False, 1
-        If chosen = "fillet3-control-points-mark256" Then
-            For i = 0 To 1
-                Pick vertices(i), True, 256
-            Next i
-        End If
+        If chosen <> "fillet3-help-sized-arrays" Then NoteAdd "cp=" & FilletControlPoint(vertices(0), vertices(1))
         NoteAdd "before call " & SelectionDetail()
-        zeroArray(0) = 0#
-        zero = zeroArray
+        pairZero(0) = 0#: pairZero(1) = 0#
+        zeroPair = pairZero
+        oneZero(0) = 0#
+        zeroOne = oneZero
+        onePoint(0) = middle
+        pointRadius = onePoint
         Select Case chosen
-            Case "fillet3-edge-only-var-flag"
-                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, startRadius, 0#, 1, 0, 0, radii, Empty, Empty, Empty, Empty, Empty, Empty)
-            Case "fillet3-edge-zero-arrays"
-                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, startRadius, 0#, 1, 0, 0, radii, zero, zero, zero, zero, zero, zero)
-            Case "fillet3-control-points-mark256"
-                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, startRadius, 0#, 1, 0, 0, radii, zero, zero, zero, radii, zero, zero)
+            Case "fillet3-help-sized-arrays"
+                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, 0.0000001, 0#, 1, 0, 0, (radii), (zeroPair), (zeroPair), (zeroPair), Empty, Empty, Empty)
+            Case "fillet3-edge-plus-control-point"
+                Set feature = doc.FeatureManager.FeatureFillet3(options, startRadius, 0.0000001, 0#, 1, 0, 0, (radii), (zeroPair), (zeroPair), Empty, (pointRadius), (zeroOne), (zeroOne))
+            Case "featurefillet-edge-plus-control-point"
+                Set feature = doc.FeatureManager.FeatureFillet(options, startRadius, 1, 0, (radii), Empty, (pointRadius))
             Case Else
                 Err.Raise 5, , "Unknown variable fillet candidate " & chosen
         End Select

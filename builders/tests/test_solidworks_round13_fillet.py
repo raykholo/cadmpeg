@@ -1,5 +1,5 @@
 """Round 13: W01h (variable-pitch helix) probe candidates, and the shared helpers of the P04d/e fillet tests (SolidWorks 2026, field run r1232).
-The round 13 fillet candidates failed in run r1233 and were replaced in round 14: see test_solidworks_round14_fillet.py.
+The round 13 fillet candidates failed in run r1233 and were replaced in rounds 14 and 15: see test_solidworks_round15_fillet.py.
 
 Field evidence (builder 2026.11.23.4): every round 11 fillet candidate failed (the edge alone selected with mark 1 gave no feature in FeatureFillet3 /
 FeatureFillet, FilletItemsCount was 1 after Edges, AccessSelections disconnected); both W01h sequences returned True from every call and
