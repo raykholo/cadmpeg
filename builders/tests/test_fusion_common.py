@@ -214,10 +214,20 @@ class CommonTests(unittest.TestCase):
     def test_x13_revolve_the_other_way_is_a_negative_angle(self):
         self.assertIn(('angle', False, '-270 deg'), self.feature_calls('X13b'))
 
-    def test_x10_coil_is_not_scripted_with_a_reason(self):
-        row, _ = self.run_designs('X10a')['X10a']
+    def test_x10_coil_is_a_circle_swept_along_a_helix_wire(self):
+        # CoilFeatures has no create call; the helix is a temporary wire and the circle is swept along it.
+        for did, right, heading in (('X10a', True, 1), ('X10b', True, -1), ('X10c', False, 1), ('X10d', True, 1),
+                                    ('X10e', True, 1), ('X10g', True, 1)):
+            row, log = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'ok', (did, row))
+            coil = row['observations'][0]['coil']
+            self.assertEqual((coil['pitch'], coil['turns'], coil['right_handed']), (5, 4, right), did)
+            self.assertIn(('feature', 'sweep'), log, did)
+
+    def test_x10f_flat_spiral_is_not_scripted_with_a_reason(self):
+        row, _ = self.run_designs('X10f')['X10f']
         self.assertEqual(row['status'], 'not_scripted')
-        self.assertIn('coil', row['error'])
+        self.assertIn('spiral', row['error'])
 
     # E: extents and splits.
     def test_e01_between_two_work_planes(self):
@@ -228,8 +238,18 @@ class CommonTests(unittest.TestCase):
     def test_e03_split_body_and_split_face_by_a_work_plane(self):
         self.assertIn(('split', 'splitBody'), self.feature_calls('E03a'))
         self.assertIn(('split', 'splitFace'), self.feature_calls('E03d'))
-        row, _ = self.run_designs('E03b')['E03b']
-        self.assertEqual(row['status'], 'not_scripted')
+
+    def test_e03_trim_split_removes_the_half_on_the_named_side(self):
+        for did in ('E03b', 'E03c'):
+            log = self.feature_calls(did)
+            self.assertIn(('split', 'splitBody'), log, did)
+            self.assertIn(('remove_body',), log, did)
+
+    def test_e03e_split_by_a_surface_extruded_from_a_line(self):
+        log = self.feature_calls('E03e')
+        self.assertIn(('surface_extrude', False), log)
+        self.assertIn(('split', 'splitBody'), log)
+        self.assertIn(('remove_body',), log)   # the surface is removed once it has split the body
 
     # A: components.
     def test_a01_inserts_components_with_their_grounding(self):
@@ -246,10 +266,35 @@ class CommonTests(unittest.TestCase):
         log = self.feature_calls('A10a')
         self.assertIn(('occurrence_property', 'appearance', mock.NS(name='Paint - Enamel Glossy (Blue)')), log)
 
-    def test_a02_constraints_are_not_scripted_with_the_reason(self):
-        row, _ = self.run_designs('A02a')['A02a']
-        self.assertEqual(row['status'], 'not_scripted')
-        self.assertIn('joints', row['error'])
+    def test_a01e_suppresses_the_component(self):
+        row, log = self.run_designs('A01e')['A01e']
+        self.assertEqual(row['status'], 'ok', row)
+        self.assertIn(('suppress', 1, True), log)
+        self.assertIn({'suppressed': True}, row['observations'])
+
+    def test_a02_a03_mate_and_flush_are_planar_joints(self):
+        for did, flipped, offset in (('A02a', True, '0 mm'), ('A02b', True, '5 mm'),
+                                     ('A03a', False, '0 mm'), ('A03b', False, '5 mm')):
+            row, log = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'ok', (did, row))
+            self.assertIn(('joint_planar', 2), log, did)
+            self.assertIn(('input_property', 'isFlipped', flipped), log, did)
+            self.assertIn(('input_property', 'offset', offset), log, did)
+            self.assertEqual(row['observations'][-1]['joint']['type'], '5', did)
+
+    def test_a05_insert_is_a_revolute_joint_with_the_offset_counted_away(self):
+        for did, offset in (('A05a', '0 mm'), ('A05b', '-2 mm')):
+            row, log = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'ok', (did, row))
+            self.assertIn(('joint_revolute', 2), log, did)
+            self.assertIn(('input_property', 'offset', offset), log, did)
+
+    def test_a04_a06_a08_a09_are_not_scripted_with_the_exact_reason(self):
+        for did, word in (('A04a', 'angle'), ('A04b', 'angle'), ('A06a', 'tangent'), ('A06b', 'tangent'),
+                          ('A08a', 'restricted'), ('A08b', 'restricted'), ('A09a', 'restricted'), ('A09b', 'restricted')):
+            row, _ = self.run_designs(did)[did]
+            self.assertEqual(row['status'], 'not_scripted', did)
+            self.assertIn(word, row['error'], did)
 
     # S and D.
     def test_s_sheet_metal_is_not_scripted_with_the_reason(self):

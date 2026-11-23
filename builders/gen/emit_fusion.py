@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.5'
+BUILDER_VERSION = '2026.11.22.6'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -37,35 +37,37 @@ SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
 # a row (test_fusion_common checks it), so a new recipe in the spec forces a decision.
 COMMON_SOURCE = 'inventor'
 COMMON_FAMILIES = 'PSAXED'
-COMMON_ACTIONS = frozenset({'parameter', 'mirror', 'sketch3d', 'appearance', 'work_plane', 'split',
+COMMON_ACTIONS = frozenset({'parameter', 'mirror', 'sketch3d', 'appearance', 'work_plane', 'split', 'coil',
                             'interpolation_spline_sketch'})
 SHEET_METAL = ("Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat "
                "pattern (it is still in preview, and this builder uses released calls only)")
-JOINTS = ("Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the "
-          "%s rather than make it")
-DRAWINGS = "Fusion's public API cannot create drawing documents or views"
+DRAWINGS = ("Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved "
+            "to the cloud, which this builder never does")
 COMMON = {
     # P: every part recipe. Fusion makes all of them with its own features.
     **dict.fromkeys('P%02d' % n for n in range(1, 17)),
-    # X: extra features. Only the coil has no Fusion call.
+    # X: extra features. The coil has no create call (CoilFeatures only lists and reads); it is built as a sweep of
+    # the profile along a helix wire, which gives the same solid. The flat spiral has no helix wire.
     **dict.fromkeys('X%02d' % n for n in range(1, 16)),
-    'X10': ("Fusion's published API reference lists coil features for reading but has no call to create one "
-            "from a pitch and a number of turns"),
-    # E: extents, bodies and splits.
+    'X10f': ("Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the "
+             "helix wire the other coils are swept along cannot be flat"),
+    # E: extents, bodies and splits. A trim split is Split Body plus removing the other half; a surface tool is a
+    # surface extrude of the sketched line.
     'E01': None, 'E02': None, 'E03': None,
-    'E03b': ("Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other "
-             "half in a second feature is not the same single feature"),
-    'E03c': ("Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other "
-             "half in a second feature is not the same single feature"),
-    'E03e': "The split tool is a surface the recipe makes from a sketch; this script does not build surface bodies",
     # S: sheet metal.
-    # A: assemblies.
+    # A: assemblies. Fusion has joints, not assembly constraints: a mate or flush becomes a planar joint (the
+    # faces touch or lie flush and still slide), an insert becomes a revolute joint about the shared axis.
     'A01': None, 'A07': None, 'A10': None,
-    'A01e': "Fusion has no way to suppress a component",
-    'A02': JOINTS % 'mate', 'A03': JOINTS % 'flush constraint', 'A04': JOINTS % 'angle constraint',
-    'A05': JOINTS % 'insert constraint', 'A06': JOINTS % 'tangent constraint',
-    'A08': "Fusion has no model states (its configurations are a different feature)",
-    'A09': "Fusion has no view representations; hiding the part would change the design itself",
+    'A02': None, 'A03': None, 'A05': None,
+    'A04': ("Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, "
+            "which does not set the angle between the planes of two faces"),
+    'A06': ("Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical "
+            "face against a planar face, and the API has no tangent relationship"),
+    'A08': ("Fusion's configurations are the nearest to model states, but creating one is refused on this account "
+            "(Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"),
+    'A09': ("Fusion has no view representations; its configurations could hide the part, but creating one is "
+            "refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the "
+            "user is restricted')"),
     # D: the shared parts and drawings.
     'D04': None, 'D05': DRAWINGS, 'D06': None, 'D07': DRAWINGS,
 }
@@ -107,11 +109,12 @@ def _rows(spec, common=True):
                 # 6000); Fusion's default measures each side, which made the block 20 thick (12000).
                 op['symmetric_measure'] = 'whole'
             insert = op.get('insert') if op.get('type') == 'assembly' else None
-            if (insert and set(insert) == {'recipe', 'at', 'grounded', 'name'} and insert['recipe'] in ops_of
-                    and insert['at'] in ([0, 0, 0], 'off_to_side_default')):
+            if (insert and {'recipe', 'at'} <= set(insert) <= {'recipe', 'at', 'grounded', 'name'}
+                    and insert['recipe'] in ops_of and insert['at'] in ([0, 0, 0], 'off_to_side_default', 'default')):
+                # A part inserted without a name is called by its design id, which is how a constraint names it.
                 op.pop('insert')
-                op['component'] = dict(name=insert['name'], ops=copy.deepcopy(ops_of[insert['recipe']]),
-                                       grounded=insert['grounded'])
+                op['component'] = dict(name=insert.get('name', insert['recipe']), ops=copy.deepcopy(ops_of[insert['recipe']]),
+                                       grounded=insert.get('grounded', False))
         reason = COMMON.get(row['id'], COMMON.get(recipe_id))
         if recipe_id not in COMMON and row['id'] not in COMMON:
             reason = 'Not yet assessed for Fusion'
@@ -409,6 +412,31 @@ def build(design, recipe, adsk, component=None):
             return False
         ok, actual = evaluator.getPointAtParameter(uv)
         return bool(ok) and actual.distanceTo(point) <= 1e-5
+    def circle_edge_at(selector, owner):
+        # A circular edge given by a point on it and the tangent there, on one inserted component.
+        wanted = selector['edge']
+        point = P(wanted['through'])
+        found = []
+        for body in owner.component.bRepBodies:
+            for edge in body.edges:
+                if edge.geometry.curveType != core.Curve3DTypes.Circle3DCurveType:
+                    continue
+                evaluator = edge.evaluator
+                ok, parameter = evaluator.getParameterAtPoint(point)
+                if not ok:
+                    continue
+                ok, actual = evaluator.getPointAtParameter(parameter)
+                if not ok or actual.distanceTo(point) > 1e-5:
+                    continue
+                ok, tangent = evaluator.getTangent(parameter)
+                if not ok:
+                    continue
+                tangent.normalize()
+                if abs(abs(sum(a*b for a, b in zip((tangent.x, tangent.y, tangent.z), wanted['tangent'])))-1) < 1e-5:
+                    found.append(edge)
+        if len(found) != 1:
+            raise RuntimeError('Circular edge selection was not unique (%d match)' % len(found))
+        return found[0].createForAssemblyContext(owner)
     def one_profile(sketch):
         if sketch.profiles.count != 1:
             raise RuntimeError('Loft and sweep need a sketch with exactly one closed profile')
@@ -490,6 +518,12 @@ def build(design, recipe, adsk, component=None):
                     obj.isGrounded = spec['grounded']
             if 'visible' in spec:
                 obj.isLightBulbOn = spec['visible']
+            if 'suppressed' in spec:
+                if not design.setSuppressed([obj], bool(spec['suppressed'])):
+                    raise RuntimeError('Suppressing the component failed')
+                if obj.timelineObject.isSuppressed != bool(spec['suppressed']):
+                    raise RuntimeError('The component did not take the suppressed state')
+                observations['suppressed'] = bool(obj.timelineObject.isSuppressed)
         elif kind == 'ActivateRoot':
             design.activateRootComponent()
             obj = root
@@ -520,6 +554,106 @@ def build(design, recipe, adsk, component=None):
             obj = root.constructionPlanes.add(inp)
             if method == 'offset' and isinstance(settings['base'], str):
                 planes[json.dumps(dict(base=settings['base'],offset=settings['offset']),sort_keys=True)] = obj
+        elif kind == 'Constraint':
+            # Fusion has joints, not constraints: a mate or flush is a planar joint (the faces stay on each other and
+            # still slide and turn), an insert is a revolute joint about the shared axis.
+            settings = spec['constraint']
+            def joint_geometry(side):
+                pick = settings[side]
+                if 'face' in pick:
+                    return fusion.JointGeometry.createByPlanarFace(
+                        face_at({'face': pick['face'], 'component': pick['component']}), None,
+                        fusion.JointKeyPointTypes.CenterKeyPoint)
+                return fusion.JointGeometry.createByCurve(circle_edge_at(pick, occurrences[pick['component']]),
+                                                          fusion.JointKeyPointTypes.CenterKeyPoint)
+            inp = root.joints.createInput(joint_geometry('a'), joint_geometry('b'))
+            if settings['type'] == 'insert':
+                inp.setAsRevoluteJointMotion(fusion.JointDirections.ZAxisJointDirection)
+            else:
+                inp.setAsPlanarJointMotion(fusion.JointDirections.ZAxisJointDirection)
+            # Measured on 2706.1.17: unflipped, a joint turns the moving part so the two face normals point the
+            # same way (the ring ends upside down inside the block); a mate and an insert want them opposed, a
+            # flush wants them the same.
+            inp.isFlipped = settings['type'] != 'flush'
+            # The offset is measured away from the fixed part's face; a flipped revolute joint counts it the other way.
+            inp.offset = V(-settings.get('offset', 0) if settings['type'] == 'insert' else settings.get('offset', 0))
+            obj = root.joints.add(inp)
+            boxes = [body.preciseBoundingBox for body in occurrences[settings['a']['component']].bRepBodies]
+            low = [min(getattr(box.minPoint, k) for box in boxes)*10 for k in 'xyz']
+            high = [max(getattr(box.maxPoint, k) for box in boxes)*10 for k in 'xyz']
+            observations['joint'] = dict(type=str(obj.jointMotion.jointType), flipped=bool(inp.isFlipped),
+                                         moved_bbox=[[round(v, 6) for v in low], [round(v, 6) for v in high]])
+        elif kind == 'Coil':
+            # CoilFeatures has no create call, so the coil is the circle swept along a helix wire.
+            settings = spec['params']
+            sketch = sketches[-1]
+            if sketch.sketchCurves.sketchCircles.count != 1 or sketch.profiles.count != 1:
+                raise RuntimeError('A coil needs a sketch with exactly one circle')
+            circle = sketch.sketchCurves.sketchCircles.item(0)
+            start = sketch.sketchToModelSpace(circle.centerSketchPoint.geometry)
+            if isinstance(settings['axis'], str):
+                origin = core.Point3D.create(0, 0, 0)
+                heading = core.Vector3D.create(*[1.0 if c == settings['axis'] else 0.0 for c in 'XYZ'])
+            else:
+                a, b = settings['axis']['line']
+                origin = P(a)
+                heading = core.Vector3D.create(*[(q-p)/10 for p, q in zip(a, b)])
+            if settings['direction'] == '-':
+                heading = core.Vector3D.create(-heading.x, -heading.y, -heading.z)
+            heading.normalize()
+            size = settings['size_type']
+            pitch = settings['height']/settings['revolutions'] if size == 'revolution_height' else settings['pitch']
+            turns = settings['height']/settings['pitch'] if size == 'pitch_height' else settings['revolutions']
+            def turning(wire):
+                # +1 when the helix turns counter-clockwise seen from the tip of its axis (right-handed), else -1.
+                evaluator = wire.edges.item(0).evaluator
+                ok, low, high = evaluator.getParameterExtents()
+                ok, quarter = evaluator.getPointAtParameter(low+(high-low)/(4*turns))
+                first = [getattr(start, k)-getattr(origin, k) for k in 'xyz']
+                second = [getattr(quarter, k)-getattr(origin, k) for k in 'xyz']
+                cross = [first[1]*second[2]-first[2]*second[1], first[2]*second[0]-first[0]*second[2],
+                         first[0]*second[1]-first[1]*second[0]]
+                return 1 if sum(c*getattr(heading, k) for c, k in zip(cross, 'xyz')) > 0 else -1
+            manager = fusion.TemporaryBRepManager.get()
+            wanted = 1 if settings['rotation'] == 'default' else -1
+            wire = manager.createHelixWire(origin, heading, start, pitch/10, turns, 0)
+            if not wire:
+                raise RuntimeError('Helix wire creation failed')
+            if turning(wire) != wanted:
+                # createHelixWire only makes right-handed helices (a negative pitch runs it the other way along
+                # the axis, still right-handed). Reflect it in the plane of its axis and start point: that keeps
+                # the start and the axis and turns the helix the other way.
+                first = [getattr(start, k)-getattr(origin, k) for k in 'xyz']
+                axis_v = [heading.x, heading.y, heading.z]
+                normal = [axis_v[1]*first[2]-axis_v[2]*first[1], axis_v[2]*first[0]-axis_v[0]*first[2],
+                          axis_v[0]*first[1]-axis_v[1]*first[0]]
+                length = math.sqrt(sum(c*c for c in normal))
+                if length < 1e-9:
+                    raise RuntimeError('The coil start lies on its axis')
+                normal = [c/length for c in normal]
+                mirror = core.Matrix3D.create()
+                about = [getattr(origin, k) for k in 'xyz']
+                for i in range(3):
+                    for j in range(3):
+                        mirror.setCell(i, j, (1 if i == j else 0)-2*normal[i]*normal[j])
+                    mirror.setCell(i, 3, 2*normal[i]*sum(normal[k]*about[k] for k in range(3)))
+                if not manager.transform(wire, mirror) or turning(wire) != wanted:
+                    raise RuntimeError('Could not make the helix turn the requested way')
+            base = root.features.baseFeatures.add()
+            base.startEdit()
+            wire_body = root.bRepBodies.add(wire, base)
+            base.finishEdit()
+            wire_body.isLightBulbOn = False
+            sweeps = root.features.sweepFeatures
+            inp = sweeps.createInput(sketch.profiles.item(0), root.features.createPath(wire_body.edges.item(0)),
+                                     fusion.FeatureOperations.NewBodyFeatureOperation)
+            obj = sweeps.add(inp)
+            swept = obj.bodies.item(0)
+            box = swept.preciseBoundingBox
+            observations['coil'] = dict(
+                pitch=pitch, turns=turns, right_handed=turning(wire) == 1,
+                volume=round(swept.getPhysicalProperties(fusion.CalculationAccuracy.VeryHighCalculationAccuracy).volume*1000, 3),
+                bbox=[[round(v*10, 4) for v in (p.x, p.y, p.z)] for p in (box.minPoint, box.maxPoint)])
         elif kind == 'Joint':
             settings = spec['params']
             a,b = settings['a'],settings['b']
@@ -767,15 +901,28 @@ def build(design, recipe, adsk, component=None):
             inp = mirrors.createInput(collection([named[n] for n in spec['features']]), plane_at(spec['plane']))
             obj = mirrors.add(inp)
         elif kind == 'Split':
-            if root.bRepBodies.count != 1:
-                raise RuntimeError('Split needs exactly one body')
-            if spec['method'] == 'solid':
+            solids = [body for body in root.bRepBodies if body.isSolid]
+            if len(solids) != 1:
+                raise RuntimeError('Split needs exactly one solid body')
+            if spec['method'] in ('solid', 'trim'):
                 splits = root.features.splitBodyFeatures
-                inp = splits.createInput(root.bRepBodies.item(0), plane_at(spec['tool']), True)
+                surface = named[spec['tool']].bodies.item(0) if isinstance(spec['tool'], str) else None
+                inp = splits.createInput(solids[0], surface or plane_at(spec['tool']), True)
             else:
                 splits = root.features.splitFaceFeatures
                 inp = splits.createInput(collection([face_at(f) for f in spec['faces']]), plane_at(spec['tool']), True)
             obj = splits.add(inp)
+            if isinstance(spec['tool'], str):
+                # The surface did its work; an open sheet left in the design would also stop the body measuring.
+                root.features.removeFeatures.add(surface)
+            if spec['method'] == 'trim':
+                # Fusion's Split Body keeps both halves; the half on the removed side is then removed.
+                halves = [body for body in root.bRepBodies if body.isSolid]
+                if len(halves) != 2:
+                    raise RuntimeError('The split did not make two bodies')
+                sign = 1 if spec['remove'] == '+X' else -1
+                centre = lambda body: (body.preciseBoundingBox.minPoint.x+body.preciseBoundingBox.maxPoint.x)/2
+                obj = root.features.removeFeatures.add(max(halves, key=lambda body: sign*centre(body)))
         elif kind == 'ComponentPattern':
             pattern = spec['pattern']
             features = root.features.rectangularPatternFeatures
@@ -807,7 +954,14 @@ def build(design, recipe, adsk, component=None):
             else:
                 face_at(spec['target']).appearance = obj
         elif kind == 'Extrude':
-            inp = root.features.extrudeFeatures.createInput(selected_profiles(spec.get('profile', 'last')), operation(spec))
+            if spec.get('surface'):
+                lines = [c for c in sketches[-1].sketchCurves if not c.isConstruction]
+                if len(lines) != 1:
+                    raise RuntimeError('A surface extrude needs a sketch with exactly one curve')
+                inp = root.features.extrudeFeatures.createInput(root.createOpenProfile(lines[0], False), operation(spec))
+                inp.isSolid = False
+            else:
+                inp = root.features.extrudeFeatures.createInput(selected_profiles(spec.get('profile', 'last')), operation(spec))
             start = spec.get('start', 'profile')
             if start == 'offset':
                 inp.startExtent = fusion.OffsetStartDefinition.create(V(spec.get('start_offset', 0)))
@@ -1055,11 +1209,12 @@ def build(design, recipe, adsk, component=None):
         if spec.get('name'):
             named[spec['name']] = obj
         records.append({'type':kind, 'name':obj.name, 'recipe':spec, 'observations':observations})
-    if root.bRepBodies.count < 1:
+    solids = [candidate for candidate in root.bRepBodies if candidate.isSolid]
+    if not solids:
         if root.occurrences.count:
             return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}}
         raise RuntimeError('Expected at least one body')
-    body = root.bRepBodies.item(0)
+    body = solids[0]
     props = body.getPhysicalProperties(fusion.CalculationAccuracy.VeryHighCalculationAccuracy)
     box = body.preciseBoundingBox
     return {'features':records, 'selectors':{'edge_at':edge_at, 'face_at':face_at}, 'volume':props.volume*1000,
@@ -1453,7 +1608,7 @@ def translate(ops):
     allowed = {
         'sketch': {'plane', 'on_face', 'entities', 'dims', 'width_expression', 'project', 'fillets'},
         'extrude': {'profile', 'distance', 'direction', 'op', 'extent', 'distance2', 'taper',
-                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane'},
+                    'to_plane', 'symmetric_measure', 'distance_expression', 'start', 'start_face', 'start_offset', 'axis', 'to_face', 'from_plane', 'surface'},
         'revolve': {'profile', 'axis', 'angle', 'op', 'direction', 'extent', 'angle2', 'to_plane'},
         'hole': {'at', 'on_face', 'face', 'hole_type', 'dia', 'through_all', 'extent',
                  'cb_dia', 'cb_depth', 'cs_dia', 'cs_angle', 'depth', 'tip', 'tip_angle', 'to_face'},
@@ -1466,7 +1621,7 @@ def translate(ops):
         'loft': {'profiles'},
         'sweep': {'profile', 'path'},
         'thread': {'face', 'spec'},
-        'assembly': {'component', 'activate', 'grounded', 'visible', 'body', 'pattern'},
+        'assembly': {'component', 'activate', 'grounded', 'visible', 'suppressed', 'body', 'pattern', 'constraint'},
         'app_specific': {'app', 'op', 'params'},
     }
     def reject(message):
@@ -1650,6 +1805,8 @@ def translate(ops):
                 reject('Extrude distance2 requires two_sides direction')
             if op.get('direction','+') in ('sym','two_sides') and 'distance_expression' in op:
                 reject('Extrude expression is implemented for one-sided distance only')
+            if op.get('surface') and (op.get('op', 'new') != 'new' or extent != 'distance'):
+                reject('A surface extrude makes a new surface body by a distance')
             result = dict(op, type='Extrude', direction=op.get('direction','+'), extent=extent)
             if 'axis' in op:
                 # The recipe names the world axis the extrude runs along. A sketch on a face extrudes along that
@@ -1821,9 +1978,30 @@ def translate(ops):
             elif isinstance(component, str):
                 if op.get('body'):
                     reject('Component body visibility requires a persistent body reference; not implemented')
+                if component not in names:
+                    reject('A component state names an earlier inserted component')
                 result = dict(op, type='ComponentState')
+            elif 'constraint' in op:
+                constraint = op['constraint']
+                kind_of = constraint.get('type') if isinstance(constraint, dict) else None
+                if kind_of in ('angle', 'tangent'):
+                    reject(COMMON['A04'] if kind_of == 'angle' else COMMON['A06'])
+                if (kind_of not in ('mate', 'flush', 'insert') or set(constraint) - {'type', 'a', 'b', 'offset'}
+                        or not isinstance(constraint.get('offset', 0), (int, float))):
+                    reject('Assembly constraint is not implemented: ' + str(kind_of))
+                want = 'edge' if kind_of == 'insert' else 'face'
+                for side in ('a', 'b'):
+                    pick = constraint[side]
+                    if (set(pick) != {want, 'component'} or pick['component'] not in names
+                            or not isinstance(pick[want], dict)):
+                        reject('A constraint needs a ' + want + ' on an earlier inserted component')
+                    if want == 'face':
+                        face({'face': pick['face']})
+                    elif set(pick['edge']) != {'through', 'tangent'}:
+                        reject('A constraint edge is a circle given by a point on it and the tangent there')
+                result = dict(type='Constraint', constraint=constraint)
             else:
-                reject('Assembly constraints, occurrence patterns, suppression, and non-root activation are not implemented')
+                reject('Occurrence patterns and non-root activation are not implemented')
         elif kind == 'app_specific':
             action, params = op['op'], op['params']
             # The shared recipes were written against Inventor; these actions mean the same in Fusion.
@@ -1895,14 +2073,44 @@ def translate(ops):
                                                                     offset=params['offset']))
             elif action == 'split':
                 method = params.get('method')
-                if method not in ('solid', 'face') or isinstance(params.get('tool'), str):
-                    reject('Fusion splits a body or faces with a plane; a trim split or a surface tool is not the same feature')
-                if set(params) - {'method', 'tool', 'faces'} or ((method == 'face') != ('faces' in params)):
+                tool = params.get('tool')
+                if method not in ('solid', 'face', 'trim'):
+                    reject('Fusion splits a body or faces with a plane or a surface body')
+                if isinstance(tool, str):
+                    # A surface made earlier in the recipe (an extrude marked surface) is the tool.
+                    if tool not in names or method == 'face':
+                        reject('A split tool by name must be an earlier surface, and splits a body, not faces')
+                else:
+                    plane(tool)
+                allowed_keys = {'method', 'tool', 'faces'} | ({'remove'} if method == 'trim' else set())
+                if (set(params) - allowed_keys or ((method == 'face') != ('faces' in params))
+                        or (method == 'trim' and params.get('remove') not in ('+X', '-X'))):
                     reject('Split settings are not implemented')
-                plane(params['tool'])
                 for selected in params.get('faces', []):
                     face(selected)
-                result = dict(type='Split', method=method, tool=plane(params['tool']), faces=params.get('faces', []))
+                result = dict(type='Split', method=method, tool=tool if isinstance(tool, str) else plane(tool),
+                              faces=params.get('faces', []), remove=params.get('remove'))
+            elif action == 'coil':
+                coil = dict(params)
+                if (set(coil) - {'axis', 'direction', 'pitch', 'revolutions', 'taper', 'size_type', 'rotation',
+                                 'ends', 'height'}
+                        or coil.get('direction') not in ('+', '-') or coil.get('taper') != 0
+                        or coil.get('ends') != 'default' or coil.get('rotation') not in ('default', 'opposite_default')):
+                    reject('Coil settings are not implemented')
+                if coil.get('size_type') == 'spiral':
+                    reject(COMMON['X10f'])
+                if coil.get('size_type') not in ('pitch_revolution', 'revolution_height', 'pitch_height'):
+                    reject('Coil size type is not implemented')
+                need = {'pitch_revolution': {'pitch', 'revolutions'}, 'revolution_height': {'revolutions', 'height'},
+                        'pitch_height': {'pitch', 'height'}}[coil['size_type']]
+                if not need <= set(coil) or any(not isinstance(coil[k], (int, float)) or coil[k] <= 0 for k in need):
+                    reject('Coil size needs positive numbers for ' + ', '.join(sorted(need)))
+                axis(coil.get('axis'))
+                if not isinstance(coil['axis'], str):
+                    line = coil['axis']['line']
+                    if len(line) != 2 or any(len(point) != 3 for point in line) or line[0] == line[1]:
+                        reject('A coil axis line needs two different XYZ ends')
+                result = dict(type='Coil', params=coil)
             elif action == 'interpolation_spline_sketch':
                 if (set(params) != {'plane', 'points', 'closed', 'dims'} or not params['dims']
                         or any(len(point) != 3 for point in params['points']) or len(params['points']) < 3):
