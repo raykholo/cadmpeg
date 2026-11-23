@@ -758,12 +758,13 @@ fn booklet_link(st: &AppState) -> String {
     )
 }
 
-const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 6] = [
+const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 7] = [
     ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2024+, tested on 2026", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
     ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
     ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
+    ("alibre", "Alibre Design", "Alibre Design 28 (tested on Expert 28.1.1)", "Build native Alibre Design parts and assemblies and matching STEP copies through Alibre's own API, without touching an Alibre window you have open.", &["build_alibre.ps1"]),
     ("freecad", "FreeCAD", "FreeCAD 1.1+ (free)", "Build native FreeCAD fixtures with real PartDesign features and matching STEP copies, headless, from the supported booklet recipes.", &["build_freecad.py"]),
 ];
 
@@ -848,6 +849,7 @@ fn builder_cards() -> String {
         "solidedge",
         "onshape",
         "freecad",
+        "alibre",
     ] {
         let (_, name, versions, _, _) = BUILDER_APPS.iter().find(|entry| entry.0 == app).unwrap();
         let (needs, file, steps) = match app {
@@ -861,6 +863,8 @@ fn builder_cards() -> String {
                 "<li>Download the script. In Onshape, create API keys under <b>My account → Developer → API keys</b>.</li><li>Set <code>ONSHAPE_ACCESS_KEY</code> and <code>ONSHAPE_SECRET_KEY</code> in your shell, then run:</li><li class=\"command\"><code>python3 build_onshape.py ./onshape-fixtures --max-calls 60</code></li><li>It builds in one new <b>private</b> document and stops if Onshape makes it public. Send us the new output folder's <code>results.json</code>.</li>"),
             "freecad" => ("FreeCAD 1.1+ (free), any system. No separate Python install.", "build_freecad.py",
                 "<li>Download the script to a fresh folder.</li><li>Run it with FreeCAD's command-line program from a terminal (no FreeCAD window needed):</li><li class=\"command\"><code>FreeCADCmd build_freecad.py</code></li><li>Find the new folder in <code>FixtureBuilder/out</code> in your home folder; the last line the script prints gives its path. A full batch takes a few minutes.</li>"),
+            "alibre" => ("Windows, Alibre Design installed and licensed, and Windows PowerShell 5.1. Alibre does not have to be running.", "build_alibre.ps1",
+                "<li>Download the script to a fresh folder. You can keep working in Alibre: the builder runs Alibre's engine in its own hidden process and never touches an Alibre window you have open.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_alibre.ps1</code></li><li>It takes about 2 minutes. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
             _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
                 "<li>Start Solid Edge, with nothing of your own open: the builder uses the Solid Edge window that is already open, so save your work first or close it. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li><li>It takes about 10 minutes. A Solid Edge window may open, and that is normal. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
         };
@@ -18901,7 +18905,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 6);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 7);
             for text in [
                 "Fusion",
                 "Inventor 2016+",
@@ -18932,6 +18936,7 @@ esac
                 "solidedge",
                 "onshape",
                 "freecad",
+                "alibre",
             ] {
                 assert!(body.contains(&format!("href=\"/builders/{app}/\"")));
             }
@@ -19107,7 +19112,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 6);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 7);
             for text in [
                 "Inventor 2016+",
                 "SolidWorks 2024+, tested on 2026",
