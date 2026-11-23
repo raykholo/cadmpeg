@@ -1,11 +1,21 @@
-# Creo Parametric Fixture Builder (probe first)
+# Creo Parametric Fixture Builder
 
-Download: [probe_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/probe_creo.ps1) (VB API) and
-[probe_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/probe_creo.html) (Creo.JS).
+Downloads: [probe_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/probe_creo.ps1) (VB API probe),
+[probe_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/probe_creo.html) (Creo.JS probe), and the builder kit:
+[KIT.md](https://fixtures.dutchmancad.xyz/builders/creo/KIT.md),
+[creo_fixtures.json](https://fixtures.dutchmancad.xyz/builders/creo/creo_fixtures.json),
+[build_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/build_creo.html),
+[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1),
+[creo_recipes.creojs](https://fixtures.dutchmancad.xyz/builders/creo/creo_recipes.creojs) (the file your code goes in).
 
-There is no Creo builder yet. Creo can be scripted in several ways, and which ones a given install has depends on
-the options it was installed with and on its licence. This probe finds out, in about 3 minutes, so the builder we
-write next uses what your Creo really has. It builds nothing for the booklet yet.
+Creo's free scripting (Creo.JS, the VB API and free J-Link, which share one API) can open, copy, change, assemble,
+measure, save and export models, but can't create a sketched feature: PTC's reference lists `CreateFeature` as not
+implemented. So the Creo builder is a Creo.JS page that runs every design, checks it against the answer key and
+packs it, around one function per design that a contributor writes (template parts, UDFs, mapkeys), plus files
+made by hand that it opens and checks. Twins whose only change is one number it makes itself. **Start with
+[KIT.md](https://fixtures.dutchmancad.xyz/builders/creo/KIT.md).**
+
+The probes below tell us what a given Creo install can script. Each takes about 3 minutes.
 
 ## Run the probe
 
