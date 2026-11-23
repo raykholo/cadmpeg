@@ -31,12 +31,12 @@ def mock_results(app, spec):
     module_spec = importlib.util.spec_from_file_location('coverage_mock_'+app, mock_path)
     mock = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(mock)
-    if app == 'solidedge':
+    if app in ('solidedge', 'alibre'):
         with tempfile.TemporaryDirectory(prefix='coverage-solidedge-', dir=os.environ.get('TMPDIR')) as folder:
             # Coverage certifies dispatch, not mock stand-in geometry.
             rows = mock.run([dict(d, expect={}) for d in emitter.designs(spec)], mock.Application(), folder)
         if any(r['status'] in ('failed', 'fail') for r in rows):
-            raise ValueError('Solid Edge mock plan failed: '+str(rows))
+            raise ValueError(app+' mock plan failed: '+str(rows))
         return rows
     outputs = emitter.emit(spec)
     relative = ('fusion/FixtureBuilder/FixtureBuilder.py' if app == 'fusion'
@@ -86,7 +86,7 @@ def coverage_table(specs, results=None):
              'Scripted means a generated front end or (Solid Edge) its shared emitted COM call plan completed against its recording mock; real CAD execution is not verified.',
              'Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks and Fusion run complete batches.', '',
              '| App | Designs | Scripted | Not yet |', '|---|---:|---:|---:|']
-    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape')
+    labels = dict(inventor='Inventor', solidworks='SolidWorks', fusion='Fusion', solidedge='Solid Edge', onshape='Onshape', alibre='Alibre Design')
     for app, rows in results.items():
         count = sum(row['status'] == 'ok' for row in rows.values())
         lines.append(f'| {labels[app]} | {len(rows)} | {count} | {len(rows)-count} |')
