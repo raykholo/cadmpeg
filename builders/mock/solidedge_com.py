@@ -70,8 +70,12 @@ SIGNATURES['Relations3d']={'AddGround':(1,'Ground',()),'AddPlanar':(5,'PlanarRel
 SIGNATURES['Relations3d'].update({'AddAxial':(3,'AxialRelation',()),'AddTangent':(6,'TangentRelation',(2,3))})
 SIGNATURES['Ground']={'Delete':(0,None,())}
 SIGNATURES['Flanges']={'Add':(16,'Flange',())}
+SIGNATURES['Models'].update({'AddBaseContourFlange':(18,'Model',())})
+SIGNATURES['ContourFlanges']={'Add':(22,'ContourFlange',())}
+SIGNATURES['Unbends']={'Add':(2,'Unbend',())}
+SIGNATURES['Rebends']={'Add':(1,'Rebend',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
-SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})
@@ -79,7 +83,7 @@ SIGNATURES['RefPlanes']['AddAngularByAngle']=(5,'Plane',())
 SIGNATURES['Profile']['SetAxisOfRevolution']=(1,'Axis',())
 CHILDREN['Document']['HoleDataCollection']='HoleDataCollection'
 CHILDREN['Profile'].update({x:x for x in ('Arcs2d','Points2d','Holes2d')})
-CHILDREN['Model']={x:x for x in ('ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges','MultiEdgeFlanges')}
+CHILDREN['Model']={x:x for x in ('ContourFlanges','Unbends','Rebends','ExtrudedProtrusions','ExtrudedCutouts','RevolvedProtrusions','RevolvedCutouts','Holes','Rounds','Chamfers','Thinwalls','Patterns','MirrorCopies','SweptProtrusions','LoftedProtrusions','Flanges','MultiEdgeFlanges')}
 
 class TypedArray(tuple):
     def __new__(cls, element, items):
@@ -152,7 +156,7 @@ ARRAY_TYPES={
  ('Chamfers','AddEqualSetback'):{1:'Edge'}, ('Chamfers','AddUnequalSetback'):{2:'Edge'}, ('Chamfers','AddSetbackAngle'):{2:'Edge'},
  ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
 }
-FEATURE_TYPES={'CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
+FEATURE_TYPES={'ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
     key=(kind,name)
     for index,want in ARRAY_TYPES.get(key,{}).items():
@@ -507,6 +511,48 @@ class Node:
             else:volume=1e-5
             self.created_feature(name,node,'Tab' if name=='AddBaseTab' else 'ExtrudedProtrusion',volume)
             return node
+        if self.kind=='Models' and name=='AddBaseContourFlange':
+            profile,thickness_side,extent,side,width,radius,neutral=args[:7]
+            if profile.values.get('ended')!=12:raise RuntimeError('contour flange needs the open profile checked with End(12)')
+            if extent!=13 or side not in (1,2) or width<=0:raise TypeError('contour flange needs a finite extent, a side and a positive width')
+            if any(v is not None for v in args[7:]):raise TypeError('mitre arguments are left out')
+            points=profile.values['world_points'];t=self.parent.values['seSheetMetalGlobalMaterialThickness']
+            low=[min(p[k] for p in points) for k in range(3)];high=[max(p[k] for p in points) for k in range(3)]
+            legs=[math.dist(g[:2],g[2:4]) for g in (seg.values['geometry'] for seg in profile.values['segments'])]
+            low[1],high[1]=0.0,width
+            node=Node(self.app,'Model');node.values['nonbox']=True;node.values.update(low=low,high=high)
+            # independent cross section: the L is the outer face; two straight legs and a quarter bend on the centreline
+            volume=width*t*((legs[0]-radius-t)+(legs[1]-radius-t)+(math.pi/2)*(radius+t/2))
+            self.created_feature(name,node,'ContourFlange',volume)
+            return node
+        if self.kind=='Models' and name=='Item' and 'models' in (self.parent.values if self.parent else {}):
+            return self.parent.values['models'][args[0]-1]
+        if self.kind=='helpers' and name=='CheckContourBase':
+            doc,model,leg_a,leg_b,width,t,radius=args
+            measured=model.values['volume']
+            expected=width*t*((leg_a-radius-t)+(leg_b-radius-t)+(math.pi/2)*(radius+t/2))
+            if abs(measured-expected)>expected*1e-4:raise RuntimeError('Contour flange volume matches neither side of the L')
+            return None
+        if self.kind=='helpers' and name=='BendFace':
+            face=Node(self.app,'Face');face.values.update(plane='bend');return face
+        if self.kind=='Unbends' and name=='Add':
+            model=self.parent;face,bend=args
+            if face.kind!='Face' or bend.kind!='Face':raise TypeError('Unbends.Add takes a stationary face and a bend face')
+            if model.values['high'][2]<=.003:raise RuntimeError('nothing to unfold')
+            t=model.values['thickness'];r=.001;k=.44;h=model.values['high'][2]
+            developed=model.values['high'][1]+(h-2*(r+t)+(math.pi/2)*(r+k*t))
+            width=model.values['high'][0]-model.values['low'][0]
+            model.values['bent']=(model.values['high'][:],model.values['volume'])
+            model.values['high'][1]=developed;model.values['high'][2]=t
+            delta=t*width*developed-model.values['volume']
+            model.values['nonbox']=True
+            return self.created_feature(name,model,'Unbend',delta)
+        if self.kind=='Rebends' and name=='Add':
+            model=self.parent
+            if 'bent' not in model.values:raise RuntimeError('nothing to refold')
+            high,volume=model.values.pop('bent')
+            model.values['high']=high
+            return self.created_feature(name,model,'Rebend',volume-model.values['volume'])
         if self.kind=='Document' and name=='SetGlobalParameter':
             self.values[str(args[0]).split('.')[-1]]=args[1]
         if self.kind=='Models' and name.startswith('Add'):

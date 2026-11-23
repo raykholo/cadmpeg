@@ -15,7 +15,7 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.22.3'
+BUILDER_VERSION = '2026.11.22.4'
 LAST_PUBLISHED = '2026.11.22.1'
 
 
@@ -27,13 +27,14 @@ def check_version_date(version=None, today=None, last_published=None):
     return version_guard.check_version_date(version or BUILDER_VERSION, last_published or LAST_PUBLISHED, today)
 
 
-# Common recipes (families X, E, D) are not in this app's spec file: they are shared with the other programs and
+# Common recipes (families S, X, E, D) are not in this app's spec file: they are shared with the other programs and
 # live in those programs' spec files. This table is the Solid Edge selection, owned here so it does not depend on
 # any program list in the specs: recipe id -> the spec that holds its definition. Every design of a listed recipe
 # is emitted; a design Solid Edge cannot express exactly is listed in NOT_EXPRESSIBLE with a plain reason and is
 # reported as not scripted. The answer keys come with the definition unchanged.
 COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 E01 E02 E03 D04 D05 D06 D07'.split()] +
-                      [(r, 'fusion') for r in 'D01 D02 D03 D08 D09'.split()])
+                      [(r, 'fusion') for r in 'D01 D02 D03 D08 D09'.split()] +
+                      [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
 _R_REGION = 'Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch, so this region selection cannot be made'
 _R_PROJECT = 'The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge in the sketch, and drawing a line over the edge instead is a different sketch'
@@ -47,12 +48,25 @@ _R_TWOSIDE = 'The finite extrusion call takes one distance and a side or a symme
 _R_TAPER = 'The finite extrusion call has no draft angle, so the tapered extent cannot be set'
 _R_DRAFT = 'Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checked against an installed Solid Edge, and the Fusion-only drawings also need model recipes (F01a, F04a, F10a) that this program does not have'
 
+_R_BEND2FACES = ('Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, '
+                 'and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); '
+                 'Tabs has only AddTab (one more flat face), and no member of Bends, Tabs, Flanges, ContourFlanges or Unbends takes two separate faces and joins them with a bend')
+_R_TRANSITION = ('Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and '
+                 'ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet '
+                 '(the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected')
+_R_CONTOUR_EDGE = ('Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on Solid Edge 2026 with the open profile, the edge and the end-of-edge '
+                    'or finite extent, but the call never reached the kernel (argument binding failed on the optional mitre arguments), so no working call is confirmed yet; '
+                    'the base contour flange (Models.AddBaseContourFlange) is confirmed and used for S08')
+_R_REFOLD = ('Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) rejected the unbend feature object and an array of it with an invalid-cast / '
+             'no-such-interface error on Solid Edge 2026, so the bend cannot be refolded by a scripting call yet')
+_R_MIRROR_FLANGE = ('Mirroring a flange: MirrorCopies.Add(plane, 1, MultiEdgeFlange[]) is accepted on Solid Edge 2026 but leaves the body unchanged (volume stays 15428.319 mm3, no second flange), '
+                    'so the feature has no effect; no other member of MirrorCopies takes a sheet-metal flange in ordered mode')
 NOT_EXPRESSIBLE = {}
 for _id, _why in [('X01c', _R_REGION), ('X02b', _R_REGION), ('X02c', _R_REGION), ('X03a', _R_REGION), ('X03b', _R_REGION), ('X03c', _R_REGION),
                   ('X04a', _R_PROJECT), ('X04b', _R_PROJECT), ('X05a', _R_REGION), ('X05b', _R_REGION), ('X07b', _R_REGION), ('X09a', _R_SPLINE),
                   ('X10a', _R_COIL), ('X10b', _R_COIL), ('X10c', _R_COIL), ('X10d', _R_COIL), ('X10e', _R_COIL), ('X10f', _R_COIL), ('X10g', _R_COIL),
                   ('X12b', _R_FLIP), ('X12c', _R_FLIP), ('E01c', _R_TWOSIDE), ('E01f', _R_TAPER), ('E02a', _R_BODY), ('E02d', _R_INTERSECT),
-                  ('E03a', _R_SPLIT), ('E03b', _R_SPLIT), ('E03c', _R_SPLIT), ('E03d', _R_SPLIT), ('E03e', _R_SPLIT)]:
+                  ('S10a', _R_BEND2FACES), ('E03a', _R_SPLIT), ('E03b', _R_SPLIT), ('E03c', _R_SPLIT), ('E03d', _R_SPLIT), ('E03e', _R_SPLIT)]:
     NOT_EXPRESSIBLE[_id] = _why
 # Picks that together take every region of the sketch are the same as extruding the profile.
 WHOLE_PROFILE_PICKS = frozenset('X01a X01b X02a'.split())
@@ -82,20 +96,30 @@ def reason(design):
                 return 'Assembly '+c['type']+' relationship mapping is not implemented; requires curved geometry references and Relations3d solver options'
             continue
         if t == 'sheetmetal':
-            if o['action'] not in ('base_flange','flange','corner_round','flat_pattern','hem'):
+            if o['action'] not in ('base_flange','flange','corner_round','flat_pattern','hem','contour_flange','unfold','refold','cut'):
                 return 'Sheet-metal '+o['action']+' mapping is not implemented; native ordered API and saved-state validation required'
             a=o['app']
+            if o['action']=='contour_flange':
+                if 'edge' in a:
+                    return _R_CONTOUR_EDGE
+                    if a.get('extent')!='edge':return 'Contour flange extent '+str(a.get('extent'))+' is not mapped (only the whole edge)'
+                elif a.get('axis')!='Y' or a.get('thickness_side','default')!='default':return 'Contour flange width axis or thickness side is not mapped'
+            if o['action']=='unfold' and a.get('bend')!='flange_bend':return 'Only the unfold of the flange bend is mapped'
+            if o['action']=='refold':return _R_REFOLD
+            if o['action']=='refold' and a.get('bend')!='flange_bend':return 'Only the refold of the flange bend is mapped'
+            if o['action']=='cut' and a.get('extent')!='through_all':return 'Only a through-all sheet-metal cut is mapped'
             if o['action']=='flange':
                 if len(a['edges'])==2 and a.get('bend_relief')=='round' and a.get('bend_relief_width')=='default' and a.get('corner_relief')=='round' and a.get('corner_relief_size')==4 and a.get('corner_gap')==0.5:
                     return 'Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults'
                 if len(a['edges']) not in (1,2):return 'Only one edge or the specified adjacent X/Y edge pair is implemented'
                 for k in ('height_datum','bend_position'):
                     if a.get(k,'default') not in ('default','alternative_default_record_option'):return 'Unknown sheet-metal flange '+k+' choice'
-                if 'bend_transition' in a:return 'Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)'
+                if 'bend_transition' in a:return _R_TRANSITION
                 extra=set(a)-{'edges','height','angle','direction','height_datum','bend_position','bend_relief','bend_relief_width','bend_relief_depth','width_type','from_corner','offset','width','offset1','offset2','bend_radius','corner_relief','corner_relief_size','corner_gap'}
                 if extra:return 'Sheet-metal flange option mapping is not implemented: '+', '.join(sorted(extra))
             continue
         if t == 'app_specific':
+            if o['op']=='mirror' and o['params']['features']==['flange']:return _R_MIRROR_FLANGE
             if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
         elif t not in SUPPORTED_OPS:
@@ -258,6 +282,7 @@ def plan(design):
 
     commands, names, features = [], {}, {}
     profile_planes, profile_axes, profile_origins = {}, {}, {}
+    sketch_entities={}
     paths3d=set()
     serial = [0]
     def call(dest, receiver, member, *args, action='call'):
@@ -375,6 +400,7 @@ def plan(design):
         call(fresh('validation'),p[1:],'End',12 if o.get('open') and not multi_loop else 1,action='validate')
         call('',p[1:],'Visible',False,action='set')
         profile_planes[p]=rp
+        sketch_entities[p]=entities
         spec=o.get('plane','XY')
         normal=o['on_face']['face']['normal'][-1] if o.get('on_face') else {'XY':'Z','XZ':'Y','YZ':'X'}[spec] if isinstance(spec,str) else spec.get('normal',{'XY':'Z','XZ':'Y','YZ':'X'}[spec.get('base','XY')])
         profile_axes[p]='XYZ'.index(normal)
@@ -396,6 +422,7 @@ def plan(design):
         if t=='sketch':
             o=dict(o)
             if any(x.get('path')==o.get('name') for x in design['ops'][index+1:]):o['open']=True
+            if index+1<len(design['ops']) and design['ops'][index+1]['type']=='sheetmetal' and design['ops'][index+1]['action']=='contour_flange':o['open']=True
             p,rp=sketch(o)
         elif t=='sheetmetal':
             a=o['app']
@@ -404,6 +431,26 @@ def plan(design):
                 for key,value in [('seSheetMetalGlobalMaterialThickness',a['thickness']/1000),('seSheetMetalGlobalBendRadius',a['bend_radius']/1000),('seSheetMetalGlobalNeutralFactor',a['k_factor'])]:
                     call('', 'doc','SetGlobalParameter',enum(key,'SheetMetalGlobalConstants'),value)
                 call('model','doc.Models','AddBaseTab',names[a.get('profile','last')],{'side':[profile_planes[names[a.get('profile','last')]],profile_axes[names[a.get('profile','last')]],2]})
+            elif o['action']=='contour_flange' and 'edge' not in a:
+                # Contour Flange as the first feature: the open profile plus a finite width along the sketch plane's
+                # normal. Measured on a real Solid Edge 2026 (z87, 2026-11-22): with the thickness side left out the
+                # sheet goes to one side of the L, and the width runs along +Y when the projection side is the one
+                # against the XZ plane normal (PlaneSide resolves it). CheckContourBase checks the volume and the
+                # bounds against the independent cross-section of an L with the requested radius.
+                sheet_settings=a
+                for key,value in [('seSheetMetalGlobalMaterialThickness',a['thickness']/1000),('seSheetMetalGlobalBendRadius',a['bend_radius']/1000),('seSheetMetalGlobalNeutralFactor',a['k_factor'])]:
+                    call('', 'doc','SetGlobalParameter',enum(key,'SheetMetalGlobalConstants'),value)
+                cp=names[a.get('profile','last')];missing={'missing':True}
+                ents=sketch_entities[cp]
+                legs=[math.dist(e['a'],e['b'])/1000 for e in ents]
+                call('model','doc.Models','AddBaseContourFlange',cp,missing,enum('igFinite'),{'side':[profile_planes[cp],'XYZ'.index(a['axis']),2]},a['width']/1000,a['bend_radius']/1000,a['k_factor'],*([missing]*11))
+                call('model','doc.Models','Item',1)
+                call('','helpers','CheckContourBase','@doc','@model',legs[0],legs[1],a['width']/1000,a['thickness']/1000,a['bend_radius']/1000)
+            elif o['action']=='unfold':
+                call(fresh('unbend'),'model.Unbends','Add',select(a['stationary_face']),helper('bend','BendFace','@model'))
+            elif o['action']=='cut':
+                cp=names[a.get('profile','last')]
+                feature=call(fresh('feature'),'model.ExtrudedCutouts','AddThroughAll',cp,1,{'side':[profile_planes[cp],profile_axes[cp],1]})
             elif o['action']=='hem':
                 before=helper('volume','BodyVolume','@doc')
                 gap=a.get('gap','default');length=a.get('length','default')
@@ -574,7 +621,7 @@ def common_designs():
         for d in _core.iter_recipes(_core.load_spec(source)):
             found[source].setdefault(d['recipe_id'],[]).append(d)
     result=[]
-    for family in 'XED':
+    for family in 'SXED':
         for recipe in sorted(r for r in COMMON_RECIPES if r[0]==family):
             source=COMMON_RECIPES[recipe]
             for d in found[source].get(recipe,[]):
@@ -588,6 +635,12 @@ def designs(spec):
     return [dict(d, why_not=reason(d), scripted=not bool(reason(d)), plan=plan(d),
                  progid='SolidEdge.AssemblyDocument' if any(o['type']=='assembly' for o in d['ops']) else 'SolidEdge.SheetMetalDocument' if any(o['type']=='sheetmetal' for o in d['ops']) else 'SolidEdge.PartDocument',
                  suffix='.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par') for d in list(iter_recipes(spec))+common_designs()]
+
+
+# Calls made through the installed interface by reflection (optional arguments left out are passed as Missing; enum
+# arguments are converted to the declared enum type): receiver, member -> the interface that declares the member.
+TYPED_CALLS = {('doc.Models','AddBaseContourFlange'):'Models',('model.ContourFlanges','Add'):'ContourFlanges',
+               ('model.Unbends','Add'):'Unbends',('model.Rebends','Add'):'Rebends'}
 
 
 def vb_literal(value):
@@ -627,6 +680,8 @@ def module_source(spec):
                 statement=dest+' = InvokeFlange('+receiver+', New Object() {'+', '.join(rendered)+'})'
             elif receiver=='model.MultiEdgeFlanges' and member=='Add':
                 statement=dest+' = InvokeMultiEdgeFlange('+receiver+', New Object() {'+', '.join(rendered)+'})'
+            elif (receiver,member) in TYPED_CALLS:
+                statement=dest+' = InvokeTyped('+receiver+', '+vb_literal(TYPED_CALLS[(receiver,member)])+', '+vb_literal(member)+', New Object() {'+', '.join(rendered)+'})'
             else:statement=(dest+' = ' if dest else '')+target+('['+member+']' if member=='End' else member)+'('+', '.join(rendered)+')'
             lines.append('                '+statement)
             if action=='validate':lines.append('                If CInt('+dest+') <> 0 Then Throw New Exception("Profile.End returned " & CStr('+dest+'))')
@@ -1657,6 +1712,61 @@ Public Module SolidEdgeFixtureBuilder
         model.MakeActive()
         If Not CBool(model.IsModelActive) Then Throw New Exception("Folded model did not reactivate")
     End Sub
+
+    Private contourNote As String = ""
+    Private Function InvokeTyped(ByVal owner As Object, ByVal typeName As String, ByVal member As String, ByVal values As Object()) As Object
+        Dim method As System.Reflection.MethodInfo = ApiType(typeName).GetMethod(member)
+        If method Is Nothing Then Throw New Exception("Installed " & typeName & "." & member & " signature missing")
+        If method.GetParameters().Length <> values.Length Then Throw New Exception(typeName & "." & member & " has " & CStr(method.GetParameters().Length) & " parameters; expected " & CStr(values.Length))
+        Return method.Invoke(owner, BindFlangeArguments(method, values))
+    End Function
+    ' Contour flange as the first feature. The L profile is the outer face when the thickness goes to the inside of the
+    ' corner and the inner face when it goes to the outside; both cross sections are computed here from the legs, the
+    ' bend radius and the thickness, and the measured volume and bounds must equal one of them. Real z87 run
+    ' (2026-11-22): thickness inside gave 6171.327 mm3 and bounds x 0..50, z 0..30; outside 6491.327 and z -2..30, x to 52.
+    Private Sub CheckContourBase(ByVal doc As Object, ByVal model As Object, ByVal legA As Double, ByVal legB As Double, ByVal width As Double, ByVal thickness As Double, ByVal radius As Double)
+        stepName="contour flange geometry"
+        Dim measured As Double=ExactVolume(model.Body)
+        Dim bend As Double=(Math.PI/2)*(radius+thickness/2)
+        Dim inside As Double=width*thickness*((legA-radius-thickness)+(legB-radius-thickness)+bend)
+        Dim outside As Double=width*thickness*((legA-radius)+(legB-radius)+bend)
+        Dim low(2),high(2) As Double:model.Body.GetExactRange(low,high)
+        Dim insideBox As Boolean=Math.Abs(low(2))<0.0000001 AndAlso Math.Abs(high(0)-legA)<0.0000001
+        Dim outsideBox As Boolean=Math.Abs(low(2)+thickness)<0.0000001 AndAlso Math.Abs(high(0)-legA-thickness)<0.0000001
+        If insideBox AndAlso Math.Abs(measured-inside)<=inside*0.0001 Then
+            contourNote="thickness inside the corner"
+        ElseIf outsideBox AndAlso Math.Abs(measured-outside)<=outside*0.0001 Then
+            contourNote="thickness outside the corner"
+        Else
+            Throw New Exception("Contour flange volume " & CStr(measured*1000000000.0) & " mm3 matches neither side of the L: inside " & CStr(inside*1000000000.0) & ", outside " & CStr(outside*1000000000.0))
+        End If
+        If Math.Abs(high(1)-low(1)-width)>0.0000001 Then Throw New Exception("Contour flange width " & CStr((high(1)-low(1))*1000) & " mm; expected " & CStr(width*1000))
+        LogMessage("Contour flange: " & contourNote)
+    End Sub
+    ' The flange's bend: the first of its two cylindrical faces (inner and outer). Unbends.Add takes one bend face and
+    ' unfolds the whole bend (real run: S11a volume 15390.619, flat y to 76.953).
+    Private Function BendFace(ByVal model As Object) As Object
+        stepName="bend face lookup"
+        Dim found As New List(Of Object)()
+        Dim faces As Object=model.Body.Faces(ApiConstant("FeatureTopologyQueryTypeConstants","igQueryAll"))
+        For i As Integer=1 To CInt(faces.Count)
+            Dim face As Object=faces.Item(i)
+            If IsBendFace(face) Then found.Add(face)
+        Next
+        If found.Count<>2 Then Throw New Exception("Expected the inner and outer bend face of one bend; found " & CStr(found.Count))
+        Return found(0)
+    End Function
+    Private Function IsBendFace(ByVal face As Object) As Boolean
+        Dim low(2),high(2) As Double
+        face.GetRange(low,high)
+        Dim spans As Integer=0
+        For k As Integer=0 To 2
+            If high(k)-low(k)>0.0000001 Then spans+=1
+        Next
+        ' a planar face of this part is flat in one axis; a bend face is curved in two
+        Dim a1 As Double=high(1)-low(1),a2 As Double=high(2)-low(2),a0 As Double=high(0)-low(0)
+        Return spans=3 OrElse (spans=2 AndAlso a0>0.0000001 AndAlso a1>0.0000001 AndAlso a2>0.0000001)
+    End Function
 
     Private Function ParametricPlate(ByVal doc As Object, ByVal name As String, ByVal width As Double, ByVal height As Double, ByVal distance As Double, ByVal expression As String) As Object
         stepName="Variables.Add/plate_w"

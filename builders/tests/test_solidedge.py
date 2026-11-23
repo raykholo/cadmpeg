@@ -17,7 +17,7 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
-SCRIPTED_COMMON=('X01a X01b X02a X06a X06b X06c X07a X08a X08b X11a X11b X12a X13a X13b X14a X14b X15a X15b E01a E01b E02b E02c E02e D04a D06a').split()
+SCRIPTED_COMMON=('S08a S08b S11a S15a S15b X01a X01b X02a X06a X06b X06c X07a X08a X08b X11a X11b X12a X13a X13b X14a X14b X15a X15b E01a E01b E02b E02c E02e D04a D06a').split()
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -41,7 +41,7 @@ class SolidEdgeTests(unittest.TestCase):
         from test_spec import booklet_rows
         expected=list(booklet_rows('solidedge'))
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97+75)
+        self.assertEqual(len(self.designs),97+86)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original,d in zip(core.iter_recipes(self.spec),self.designs):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(original['why_not'],d['why_not'])
@@ -370,9 +370,9 @@ class SolidEdgeTests(unittest.TestCase):
     def test_common_recipes_come_from_the_emitter_table_not_from_program_lists(self):
         from builders.gen.emit_solidedge import COMMON_RECIPES,NOT_EXPRESSIBLE
         common=[d for d in self.designs if d['recipe_id'] in COMMON_RECIPES]
-        self.assertEqual(len(common),75)
-        self.assertEqual({d['recipe_id'][0]:sum(1 for x in common if x['id'][0]==d['recipe_id'][0] and x['recipe_id']==d['recipe_id']) for d in common}.keys(),{'X','E','D'})
-        self.assertEqual({f:sum(1 for d in common if d['id'][0]==f) for f in 'XED'},{'X':39,'E':16,'D':20})
+        self.assertEqual(len(common),86)
+        self.assertEqual({d['recipe_id'][0]:sum(1 for x in common if x['id'][0]==d['recipe_id'][0] and x['recipe_id']==d['recipe_id']) for d in common}.keys(),{'S','X','E','D'})
+        self.assertEqual({f:sum(1 for d in common if d['id'][0]==f) for f in 'SXED'},{'S':11,'X':39,'E':16,'D':20})
         self.assertEqual({r['id'] for r in self.spec['recipes']}&set(COMMON_RECIPES),set())
         for d in common:
             self.assertEqual(d['app'],'solidedge');self.assertNotIn('"app": "inventor"',json.dumps(d['ops']));self.assertNotIn('"app": "fusion"',json.dumps(d['ops']))
@@ -523,7 +523,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertFalse(self.by_id['S03f']['scripted'])
         self.assertIn('differs_from',self.by_id['S03f']['why_not'])
         self.assertFalse(self.by_id['S02i']['scripted'])
-        self.assertIn('probe rejected',self.by_id['S02i']['why_not'])
+        self.assertIn('no bend-transition choice',self.by_id['S02i']['why_not'])
 
     def test_planes_offset_angle_sketch_on_face_points_and_dimensions(self):
         calls=self.execute_design(self.by_id['P13a']).calls
