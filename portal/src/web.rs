@@ -758,12 +758,13 @@ fn booklet_link(st: &AppState) -> String {
     )
 }
 
-const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 5] = [
+const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 6] = [
     ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2024+, tested on 2026", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
     ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
     ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
+    ("freecad", "FreeCAD", "FreeCAD 1.1+ (free)", "Build native FreeCAD fixtures with real PartDesign features and matching STEP copies, headless, from the supported booklet recipes.", &["build_freecad.py"]),
 ];
 
 /// Folders inside a builder with their own guide and downloads: (app, folder, title, files). They live in the repository
@@ -840,7 +841,14 @@ fn builder_page(title: &str, body: &str) -> Response {
 // Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
 fn builder_cards() -> String {
     let mut cards = String::from("<div class=\"builder-grid\">");
-    for app in ["fusion", "inventor", "solidworks", "solidedge", "onshape"] {
+    for app in [
+        "fusion",
+        "inventor",
+        "solidworks",
+        "solidedge",
+        "onshape",
+        "freecad",
+    ] {
         let (_, name, versions, _, _) = BUILDER_APPS.iter().find(|entry| entry.0 == app).unwrap();
         let (needs, file, steps) = match app {
             "fusion" => ("Windows or macOS. No separate Python install.", "FixtureBuilder.zip",
@@ -851,6 +859,8 @@ fn builder_cards() -> String {
                 "<li>Download the module. In <b>Tools → Macro → New</b>, save <code>FixtureBuilder.swp</code> in a new folder.</li><li>In the Visual Basic editor, use <b>File → Import File</b> to import the downloaded module.</li><li>Click inside its <code>main</code> procedure, then <b>Run → Run Sub/UserForm</b>. Output goes to <code>Documents/FixtureBuilder</code>.</li>"),
             "onshape" => ("Python 3 and your own Onshape API keys (each build uses API calls from your yearly allowance).", "build_onshape.py",
                 "<li>Download the script. In Onshape, create API keys under <b>My account → Developer → API keys</b>.</li><li>Set <code>ONSHAPE_ACCESS_KEY</code> and <code>ONSHAPE_SECRET_KEY</code> in your shell, then run:</li><li class=\"command\"><code>python3 build_onshape.py ./onshape-fixtures --max-calls 60</code></li><li>It builds in one new <b>private</b> document and stops if Onshape makes it public. Send us the new output folder's <code>results.json</code>.</li>"),
+            "freecad" => ("FreeCAD 1.1+ (free), any system. No separate Python install.", "build_freecad.py",
+                "<li>Download the script to a fresh folder.</li><li>Run it with FreeCAD's command-line program from a terminal (no FreeCAD window needed):</li><li class=\"command\"><code>FreeCADCmd build_freecad.py</code></li><li>Find the new folder in <code>FixtureBuilder/out</code> in your home folder; the last line the script prints gives its path. A full batch takes a few minutes.</li>"),
             _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
                 "<li>Start Solid Edge. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li>"),
         };
@@ -1043,7 +1053,7 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(
         app.as_str(),
-        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape"
+        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape" | "freecad"
     ) || file.is_empty()
         || file.len() > 120
         || file.starts_with('.')
@@ -18063,12 +18073,15 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 5);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 6);
             for text in [
                 "Fusion",
                 "Inventor 2016+",
                 "SolidWorks 2024+, tested on 2026",
                 "Solid Edge 2026",
+                "FreeCAD 1.1+ (free)",
+                "FreeCADCmd build_freecad.py",
+                "Download build_freecad.py",
                 "Please use a licensed copy.",
                 "No script for your program or version?",
                 "href=\"/booklet.pdf\"",
@@ -18084,7 +18097,14 @@ esac
             ] {
                 assert!(!body.contains(text), "{path}: {text}");
             }
-            for app in ["fusion", "inventor", "solidworks", "solidedge", "onshape"] {
+            for app in [
+                "fusion",
+                "inventor",
+                "solidworks",
+                "solidedge",
+                "onshape",
+                "freecad",
+            ] {
                 assert!(body.contains(&format!("href=\"/builders/{app}/\"")));
             }
             if path == "/" {
@@ -18150,6 +18170,56 @@ esac
     }
 
     #[tokio::test]
+    async fn freecad_builder_has_a_card_a_guide_and_downloads() {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        let dir = st.data_dir.join("builders").join("freecad");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("README.md"),
+            "# Run the Fixture Builder in FreeCAD\n\nFree to run.",
+        )
+        .unwrap();
+        std::fs::write(dir.join("build_freecad.py"), "print('x')").unwrap();
+        std::fs::write(dir.join("capability.json"), "{}").unwrap();
+        let text = |response: Response| async move {
+            String::from_utf8(
+                axum::body::to_bytes(response.into_body(), 100_000)
+                    .await
+                    .unwrap()
+                    .to_vec(),
+            )
+            .unwrap()
+        };
+        let response = owner_call(&st, "/builders/", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let index = text(response).await;
+        for want in [
+            "<h3>FreeCAD</h3>",
+            "FreeCAD 1.1+ (free)",
+            "FreeCADCmd build_freecad.py",
+            "href=\"/builders/freecad/build_freecad.py\" download>Download build_freecad.py",
+            "href=\"/builders/freecad/\">Full FreeCAD guide",
+        ] {
+            assert!(index.contains(want), "{want}");
+        }
+        let response = owner_call(&st, "/builders/freecad/", None).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let guide = text(response).await;
+        assert!(guide.contains("Run the Fixture Builder in FreeCAD"));
+        assert!(guide.contains("Download build_freecad.py"));
+        for file in ["build_freecad.py", "capability.json"] {
+            let response = owner_call(&st, &format!("/builders/freecad/{file}"), None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{file}");
+            assert_eq!(
+                response.headers()[header::CONTENT_DISPOSITION],
+                format!("attachment; filename=\"{file}\"")
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn builder_pages_show_coverage_guides_and_permanent_readme_redirects() {
         let mut st = pair_state();
         let state = Arc::get_mut(&mut st).unwrap();
@@ -18174,7 +18244,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 5);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 6);
             for text in [
                 "Inventor 2016+",
                 "SolidWorks 2024+, tested on 2026",
