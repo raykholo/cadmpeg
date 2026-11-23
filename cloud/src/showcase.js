@@ -58,9 +58,14 @@ const str = (x, max) => typeof x === "string" && x.length > 0 && x.length <= max
 const https = (x) => typeof x === "string" && /^https:\/\/[A-Za-z0-9.-]+\/[^\s"'<>]*$/.test(x) && x.length <= 300 ? x : null;
 // The gallery's own rule: only an entry with a `card` has a share page at /demo/d/<id>/; every other entry opens in the viewer.
 export const demoLink = (id, card) => (card && typeof card === "object" ? `${DEMO}d/${id}/` : `https://dutchmancad.xyz/demo/view.html?d=${id}`);
+// Entries of the demo list kept off this showcase on purpose (Ray, 2026-11-23): the three simple FreeCAD cards (F03a, F04b,
+// F21a). The demo's gallery.json lives in another repo and stays as it is; the showcase keeps Robot arm, Voron and RailCore
+// until replacements are verified. Remove an id here to show it again.
+export const HIDDEN_DEMO_IDS = new Set(["history-block", "counterbore-block", "raised-pad"]);
 export function demoEntries(list) {
   if (!Array.isArray(list)) return [];
   return list.slice(0, 50).flatMap((e) => {
+    if (HIDDEN_DEMO_IDS.has(e?.id)) return [];
     const id = typeof e?.id === "string" && /^[a-z0-9-]{1,60}$/.test(e.id) ? e.id : null;
     const thumb = typeof e?.thumb === "string" && /^demo\/thumbs\/[a-z0-9-]{1,60}\.png$/.test(e.thumb) ? `https://dutchman-cad.github.io/${e.thumb}` : null;
     const title = str(e?.title, 120);
