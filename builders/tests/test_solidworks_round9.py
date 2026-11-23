@@ -69,8 +69,8 @@ class ScopeTests(Round9Base):
 
     def test_the_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.2')
-        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.2')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.3')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.3')
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):
@@ -132,13 +132,14 @@ class HelixCallTests(Round9Base):
         self.assertEqual(row['status'], 'ok', row)
         self.assertEqual([c for c in app.calls if c[0] == 'InsertHelix'], [])
         names = [c[0] for c in app.calls if c[0].startswith(('InsertVariable', 'AddVariable', 'EndVariable'))]
-        self.assertEqual(names, ['InsertVariablePitchHelix', 'AddVariablePitchHelixFirstPitchAndDiameter',
-                                 'AddVariablePitchHelixSegment', 'EndVariablePitchHelix'])
+        # Round 13: the first candidate gives the first region as an ordinary segment at height 0 (no FirstPitchAndDiameter).
+        self.assertEqual(names, ['InsertVariablePitchHelix', 'AddVariablePitchHelixSegment', 'AddVariablePitchHelixSegment', 'EndVariablePitchHelix'])
         calls = {c[0]: c[1:] for c in app.calls if c[0] in names}
-        # Round 10: the first candidate is HeightAndPitch with the region's cumulative height (5 + 8) / 2 mm x 4 revolutions.
+        segments = [c[1:] for c in app.calls if c[0] == 'AddVariablePitchHelixSegment']
+        # HeightAndPitch with the region's cumulative height (5 + 8) / 2 mm x 4 revolutions.
         self.assertEqual(calls['InsertVariablePitchHelix'], (False, True, 2, 0.0))
-        near(self, calls['AddVariablePitchHelixFirstPitchAndDiameter'], (0.005, 0.02))
-        near(self, calls['AddVariablePitchHelixSegment'], (0.026, 0.02, 0.008))
+        near(self, segments[0], (0.0, 0.02, 0.005))
+        near(self, segments[1], (0.026, 0.02, 0.008))
         self.assertLess(self.index_of(app, 'Select2', 'Sketch', False, 0, start=self.index_of(app, 'CreateCircleByRadius')),
                         self.index_of(app, 'InsertVariablePitchHelix'))
 
@@ -445,7 +446,7 @@ class SignatureAndVbaTests(Round9Base):
         self.assertIn('StartSketchOnFeature Ref("profile_plane")', body)
         self.assertIn('ProfileCentre p', body)
         self.assertIn('PierceCircle segment, Ref("curve")', body)
-        self.assertIn('SelectSweepPath feature', body)
+        self.assertIn('SweepAlongHelix(Ref("profile"), Ref("curve"))', body)  # round 13: it selects the path (SelectSweepPath) and picks the route
         self.assertIn('Remember "curve", feature', body)
         self.assertIn('Remember "profile_plane", feature', body)
 
@@ -468,8 +469,8 @@ class SignatureAndVbaTests(Round9Base):
         macro = re.sub(r'(?m)^\d+ ', '', self.artifacts['builders/dist/solidworks/FixtureBuilder.bas'])
         for text in ('doc.InsertHelix reverse, clockwise, tapered, outward, defined, height, pitch, revolutions, taper, startAngle',
                      'doc.FeatureManager.InsertVariablePitchHelix(reverse, clockwise, defined, startAngle)',
-                     'doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(regions(1), regions(2))',
-                     'doc.FeatureManager.AddVariablePitchHelixSegment(argument, regions(3 * i + 2), regions(3 * i + 1))',
+                     'doc.FeatureManager.AddVariablePitchHelixFirstPitchAndDiameter(pitch, diameter)',
+                     'doc.FeatureManager.AddVariablePitchHelixSegment(height, diameter, pitch)',
                      'Set candidate = doc.FeatureManager.EndVariablePitchHelix()',
                      'doc.FeatureManager.InsertRefPlane(first, 0#, second, 0#, 0, 0#)',
                      'doc.SketchAddConstraints "sgATPIERCE"', 'Set helixData = helix.GetDefinition()', 'Set centrePoint = circleSegment.GetCenterPoint2()',

@@ -54,7 +54,7 @@ class TemplateTests(unittest.TestCase):
                   'swSuppressionChangeOk': ('swSuppressionError_e', 'swSuppressionChangeOk'), 'swThisConfiguration': ('swInConfigurationOpts_e', 'swThisConfiguration'), 'swAddMateError_NoError': ('swAddMateError_e', 'swAddMateError_NoError'),
                   # Round 5
                   'swFmFillet': ('swFeatureNameID_e', 'swFmFillet'), 'swFmBaseFlange': ('swFeatureNameID_e', 'swFmBaseFlange'),
-                  'swFmCornerRelief': ('swFeatureNameID_e', 'swFmCornerRelief'),
+                  'swFmCornerRelief': ('swFeatureNameID_e', 'swFmCornerRelief'), 'swFmSweep': ('swFeatureNameID_e', 'swFmSweep'),  # round 13
                   'swFeatureFilletType_VariableRadius': ('swFeatureFilletType_e', 'swFeatureFilletType_VariableRadius'),
                   'swCornerReliefBendType_TwoBend': ('swCornerReliefBendType_e', 'swCornerReliefBendType_TwoBend'),
                   'swCornerCircularRelief': ('swCornerReliefType_e', 'swCornerCircularRelief'),
@@ -168,7 +168,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.23.2' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.23.3' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 
