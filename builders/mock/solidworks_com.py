@@ -781,6 +781,18 @@ class SelectionManager:
         selections = getattr(self.app, 'selections', [])
         return len([s for s in selections if mark == -1 or s[1] == mark])
 
+    TYPES = {'Edge': 1, 'Face': 2, 'Vertex': 3, 'Sketch': 9, 'Helix': 23}
+
+    def GetSelectedObjectType3(self, index, mark):
+        # Round 13: swSelectType_e of the index-th (1-based) selected object: swSelEDGES 1, swSelFACES 2, swSelVERTICES 3, swSelSKETCHES 9,
+        # swSelREFCURVES 23, anything else swSelBODYFEATURES 22.
+        selections = [s for s in getattr(self.app, 'selections', []) if mark == -1 or s[1] == mark]
+        return self.TYPES.get(selections[index - 1][0].kind, 22) if 1 <= index <= len(selections) else 0
+
+    def GetSelectedObjectMark(self, index):
+        selections = getattr(self.app, 'selections', [])
+        return selections[index - 1][1] if 1 <= index <= len(selections) else 0
+
 
 class MathPoint:
     def __init__(self, app, coordinates):
@@ -1022,12 +1034,21 @@ class FeatureManager:
 
     def InsertVariablePitchHelix(self, reverse, clockwise, defined, start_angle):
         self.app.record('InsertVariablePitchHelix', reverse, clockwise, defined, start_angle)
+        pending = getattr(self, 'pending_first', None)
+        self.pending_first = None
         self.variable = dict(reverse=reverse, clockwise=clockwise, defined=defined, start=start_angle,
-                             radius=self._helix_circle(), regions=[])
+                             radius=self._helix_circle(), regions=[pending] if pending else [], first_before_insert=bool(pending),
+                             first_call=bool(pending), rebuilt=False)
+        self.app.variable_helix_rebuild_target = self.variable
         return not self.app.variable_helix_refused
 
     def AddVariablePitchHelixFirstPitchAndDiameter(self, pitch, diameter):
         self.app.record('AddVariablePitchHelixFirstPitchAndDiameter', pitch, diameter)
+        if getattr(self, 'variable', None) is None or self.variable.get('done'):
+            # Called before InsertVariablePitchHelix: remembered for it.
+            self.pending_first = (0.0, diameter, pitch)
+            return True
+        self.variable['first_call'] = True
         self.variable['regions'].append((0.0, diameter, pitch))
         return True
 
@@ -1039,15 +1060,21 @@ class FeatureManager:
     def EndVariablePitchHelix(self):
         self.app.record('EndVariablePitchHelix')
         v, regions = self.variable, self.variable['regions']
+        v['done'] = True
         # Steady change of pitch between regions: height = sum of mean pitch x revolutions of each region.
         revolutions = regions[-1][0]
         height = sum((a[2] + b[2]) / 2 * (b[0] - a[0]) for a, b in zip(regions, regions[1:]))
-        if v['defined'] == 2:
-            # HeightAndPitch: each region's first argument is its cumulative height, so the revolutions follow from the pitches.
+        if v['defined'] in (1, 2):
+            # HeightAndPitch / HeightAndRevolution: each region's first argument is its cumulative height, so the revolutions follow from the pitches.
             height, revolutions = regions[-1][0], sum((b[0] - a[0]) / ((a[2] + b[2]) / 2) for a, b in zip(regions, regions[1:]))
         required = self.app.variable_helix_needs_defined
         if required is not None and v['defined'] != required:
             # Field (SolidWorks 2026, W01h): the PitchAndRevolution sequence returned True everywhere and made no feature.
+            return None
+        sequence = self.app.variable_helix_needs_sequence
+        actual = ('first-before-insert' if v['first_before_insert'] else 'segments-only' if not v['first_call']
+                  else 'height-revolution-rebuild' if v['defined'] == 1 and v['rebuilt'] else 'classic')
+        if sequence is not None and actual != sequence:
             return None
         return self.helix_feature(v['defined'], self.app.variable_height_shown if self.app.variable_height_shown is not None else height,
                                   regions[0][2], revolutions, v['reverse'], v['clockwise'], v['start'], radius=v['radius'],
@@ -1103,11 +1130,26 @@ class FeatureManager:
         feature = self.feature('FeatureFillet', (options, r1, typ, overflow, radii, setbacks, points), 7)
         return self._variable_fillet_result(feature, options, typ)
 
+    def variable_fillet_gate(self, typ):
+        """Round 13 failure injection (app.variable_fillet_needs_vertices): a variable-radius fillet is made only when the selection holds ONE edge
+        and exactly its two end vertices, each at a mark in app.variable_fillet_vertex_marks (default {1}); the edge alone made no feature in the field."""
+        if typ != 1 or not getattr(self.app, 'variable_fillet_needs_vertices', False):
+            return True
+        selected = getattr(self.app, 'selections', [])
+        edges = [e for e, _ in selected if e.kind == 'Edge']
+        marks = getattr(self.app, 'variable_fillet_vertex_marks', {1})
+        if len(edges) != 1 or any(m != 1 for e, m in selected if e.kind == 'Edge'):
+            return False
+        wanted = {tuple(v.point) for v in edges[0].vertices}
+        return wanted == {tuple(e.point) for e, m in selected if e.kind == 'Vertex' and m in marks} and len(selected) == 3
+
     def _variable_fillet_result(self, feature, options, typ):
         # Round 11 field defect (34.4.0 / SolidWorks 2026, P04d/e): every variable-radius call returned no feature; with
         # app.variable_fillet_call_needs_no_uniform only the ones without the UniformRadius flag (2) do; with
         # app.variable_fillet_calls_return_nothing none does.
         if typ == 1:
+            if not self.variable_fillet_gate(typ):
+                return None
             if getattr(self.app, 'variable_fillet_calls_return_nothing', False):
                 return None
             if getattr(self.app, 'variable_fillet_call_needs_no_uniform', False) and options & 2:
@@ -1760,6 +1802,23 @@ class Document:
     def GraphicsRedraw2(self):
         self.app.record('GraphicsRedraw2')
 
+    def ForceRebuild3(self, top_only):
+        self.app.record('ForceRebuild3', top_only)
+        target = getattr(self.app, 'variable_helix_rebuild_target', None)
+        if target is not None:
+            target['rebuilt'] = True
+        return True
+
+    def FeatureFillet3(self, r1, propagate, ftyp, var_rad_typ, overflow, nradii, radii, help_point, tangent_hold):
+        # Round 13: the old IModelDoc2.FeatureFillet3 returns the number of fillets made (0 when none).
+        self.app.record('DocFeatureFillet3', r1, propagate, ftyp, var_rad_typ, overflow, nradii, help_point, tangent_hold)
+        gate = self.FeatureManager.variable_fillet_gate(ftyp)
+        if not gate or getattr(self.app, 'variable_fillet_calls_return_nothing', False):
+            return 0
+        feature = Feature(self.app, 'Fillet')
+        self.latest = feature
+        return 1
+
     def EditRebuild3(self):
         self.app.record('EditRebuild3')
         if getattr(self, 'state', None) is not None:
@@ -2275,6 +2334,12 @@ class Application:
         # UniformRadius flag do (the other half of the same switch); a constant fillet cannot be edited into a variable one.
         self.variable_fillet_calls_return_nothing = self.variable_fillet_call_needs_no_uniform = False
         self.fillet_edit_to_variable_fails = False
+        # Round 13 failure injection (P04d/e): a variable fillet needs the edge AND its two end vertices selected (see variable_fillet_gate).
+        self.variable_fillet_needs_vertices = False
+        self.variable_fillet_vertex_marks = {1}
+        # Round 13 (W01h): the variable-pitch sequence makes a feature only for this call order: None (any), 'segments-only' (the first region as a
+        # plain segment), 'first-before-insert', or 'height-revolution-rebuild' (Helixdef HeightAndRevolution and a rebuild before End).
+        self.variable_helix_needs_sequence = None
         # Round 9 failure injection (helix, W01): InsertHelix / InsertVariablePitchHelix create nothing; the plane is not
         # created; Select2 of a Helix or of the plane normal to it returns False but selects, or returns False and selects nothing;
         # which point selection types SolidWorks accepts; SelectByID2 returns False although it selects; the Pierce

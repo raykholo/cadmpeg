@@ -17,7 +17,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round4 import Round4Base
 from builders.tests.test_solidworks_vba_lint import bare_references
 
-FIRST, SECOND = 'fillet3-no-uniform-flag', 'featurefillet-newer-api'
+FIRST, SECOND = 'fillet3-edge-vertices-mark1', 'featurefillet-edge-vertices-mark1'  # round 13 candidates
 
 
 class Base(Round4Base):
@@ -171,9 +171,10 @@ class WholeRecipeCrash(Base):
 
 
 class Order(Base):
-    def test_the_known_failing_clean_route_stays_first_and_the_crashing_edits_are_gone(self):
+    def test_the_clean_route_is_first_and_the_crashing_edits_are_gone(self):
         names = self.scope['VARIABLE_FILLET_CANDIDATES']
-        self.assertEqual(names[0], 'legacy-routes')
+        self.assertEqual(names[0], 'fillet3-edge-vertices-mark1')
+        self.assertNotIn('legacy-routes', names)  # its AccessSelections route is only the fallback of a run without probing
         self.assertNotIn('constant-then-modify', names)
         self.assertNotIn('constant-then-modify-access', names)
 
@@ -184,7 +185,7 @@ class NoModifyDefinitionInProbePaths(Base):
     def test_the_generated_macro_has_no_modify_definition_in_the_w01h_and_p04d_probe_functions(self):
         import re
         macro = re.sub(r'(?m)^\d+ ', '', self.artifacts['builders/dist/solidworks/FixtureBuilder.bas'])
-        for function in ('BuildVariableHelix', 'VariableFilletCandidate', 'AssignFilletRadii', 'IsVariableCandidate'):
+        for function in ('BuildVariableHelix', 'VariableFilletCandidate', 'FilletDataCounts', 'IsVariableCandidate', 'HelixInsertCall'):
             start = macro.index('Function %s(' % function) if ('Function %s(' % function) in macro else macro.index('Sub %s(' % function)
             end = min(i for i in (macro.find('\nEnd Function', start), macro.find('\nEnd Sub', start)) if i >= 0)
             self.assertNotIn('ModifyDefinition', macro[start:end], function)
@@ -194,7 +195,7 @@ class NoModifyDefinitionInProbePaths(Base):
     def test_the_python_twin_has_no_modify_definition_path_for_them(self):
         import re
         source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
-        for method in ('helix_spiral', 'variable_fillet_candidate', 'assign_fillet_radii'):
+        for method in ('helix_spiral', 'variable_fillet_candidate', 'fillet_data_counts'):
             start = source.index('    def %s(' % method)
             end = re.search(r'\n    def ', source[start + 10:]).start() + start + 10
             self.assertNotIn('ModifyDefinition', source[start:end], method)

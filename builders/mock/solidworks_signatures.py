@@ -53,6 +53,9 @@ METHODS = {
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
+        # Round 13 (interop dump 32.1.0): ForceRebuild3(TopOnly) -> Boolean; the old FeatureFillet3(R1, Propagate, Ftyp, VarRadTyp, OverflowType,
+        # NRadii, Radii, UseHelpPoint, UseTangentHoldLine) -> Int32.
+        'ForceRebuild3': 'B', 'FeatureFillet3': 'DBIBIIOBB',
         # Round 6: IModelDoc2.ShowConfiguration2(ConfigurationName) -> Boolean (activates a configuration).
         'ShowConfiguration2': 'S',
         # Round 4: IModelDoc2.InsertSketchForEdgeFlange (FlangeEdge, DAngle, FlipDir)
@@ -139,7 +142,7 @@ METHODS = {
     'ISketch': {'GetSketchSegments': ''},  # In particular, there is NO ISketch.GetFeature.
     'ISketchLine': {'GetStartPoint2': '', 'GetEndPoint2': ''},
     'ISketchSegment': {'Select4': 'BO'}, 'ISketchPoint': {'Select4': 'BO'},
-    'ISelectionMgr': {'CreateSelectData': '', 'GetSelectedObjectCount2': 'I'},
+    'ISelectionMgr': {'CreateSelectData': '', 'GetSelectedObjectCount2': 'I', 'GetSelectedObjectType3': 'II', 'GetSelectedObjectMark': 'I'},  # Round 13
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
     'IMathPoint': {'MultiplyTransform': 'O'},
     # Round 7: IDisplayDimension.GetNext3() -> the next display dimension of the view (Nothing at the end).
