@@ -232,8 +232,8 @@
   "why_not": ""
  },
  "E03e": {
-  "scripted": false,
-  "why_not": "Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) splits the block into the same two bodies as the plane tool of E03a (volume 60000, bounds 0 to 100, 12 faces, same vertices), so the recipe check that this twin must differ from E03a cannot pass"
+  "scripted": true,
+  "why_not": ""
  },
  "F01a": {
   "scripted": true,

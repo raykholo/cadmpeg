@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.8'
-LAST_PUBLISHED = '2026.11.23.7'
+BUILDER_VERSION = '2026.11.23.9'
+LAST_PUBLISHED = '2026.11.23.8'
 
 
 def next_version(last_published=None, today=None):
@@ -45,7 +45,6 @@ COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08
 
 _R_SPIRAL = 'Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still builds a helix pitch x turns tall, so it makes no flat spiral; with a taper angle or taper by ratio it adds no solid at all; and HelicalCurves.AddSpiralCurve (the flat spiral curve, all three of its methods) fails with an invalid index because a new part has no reference axis to give it (RefAxes.Count is 0)'
 _R_FLIP = 'The reference index that puts the original hole at the far end of a direction was measured on a 3 x 2 pattern with one direction flipped; other counts and both directions flipped are not mapped'
-_R_SPLITSAME = 'Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) splits the block into the same two bodies as the plane tool of E03a (volume 60000, bounds 0 to 100, 12 faces, same vertices), so the recipe check that this twin must differ from E03a cannot pass'
 _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, trim, split face) and an extruded surface tool (split solid)'
 # Drawings (Draft documents): the part or assembly a drawing shows is a model recipe of another program (Fusion F01a,
 # F04a, F10a) or of the Inventor list (D04a, D06a), or is given inside the drawing recipe (D09). They are built first, beside the drawing.
@@ -71,7 +70,7 @@ _R_JOINT_ANGLE = ('A rigid joint turned by an angle about Z cannot be a locked S
                   'FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone '
                   'builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint')
 NOT_EXPRESSIBLE = {}
-for _id, _why in [('X10f', _R_SPIRAL), ('E03e', _R_SPLITSAME), ('S10a', _R_BEND2FACES)]:
+for _id, _why in [('X10f', _R_SPIRAL), ('S10a', _R_BEND2FACES)]:
     NOT_EXPRESSIBLE[_id] = _why
 # Picks that together take every region of the sketch are the same as extruding the profile.
 WHOLE_PROFILE_PICKS = frozenset('X01a X01b X02a'.split())
