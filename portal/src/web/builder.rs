@@ -1648,6 +1648,7 @@ fn portal_receipt(
         .map_err(internal)?
         .collect::<Result<_, _>>()
         .map_err(internal)?;
+    drop(q);
     let app = App::from_key(&flow);
     let unstored: Vec<String> = {
         let mut q = c
