@@ -23,15 +23,15 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertEqual(SCRIPT, emit_alibre.emit(SPEC)['builders/dist/alibre/build_alibre.ps1'])
 
     def test_every_design_is_scripted_or_has_a_reason(self):
-        self.assertEqual(len(DESIGNS), 95)
+        self.assertEqual(len(DESIGNS), 97)
         for i, d in DESIGNS.items():
             if 'not_scripted' in d:
                 self.assertGreater(len(d['not_scripted']), 40, i)
         self.assertEqual(SCRIPTED, ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P04a', 'P04b', 'P04c', 'P05a', 'P05b', 'P05c',
                                     'P13a', 'P13b', 'P16a'])
 
-    def test_no_assembly_a09_and_no_inventor_only_recipes(self):
-        self.assertNotIn('A09a', DESIGNS)
+    def test_a09_is_left_out_with_the_booklets_reason_and_no_inventor_only_recipes(self):
+        self.assertIn('no plain equivalent to a named view representation', DESIGNS['A09a']['not_scripted'])
         self.assertFalse([i for i in DESIGNS if i[0] in 'XED'])
 
     def test_every_call_in_the_script_has_the_real_signature(self):

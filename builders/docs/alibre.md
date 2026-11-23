@@ -31,7 +31,7 @@ Facts measured on Alibre Design 28.1.1:
 
 ## What is not scripted, and why
 
-Every other design appears in `results.json` as `not_scripted` with its reason: feature patterns and mirror (the API has no call to create them), the shell (the call was probed and gave no correct inward shell), counterbore holes, variable fillet, sweep, loft, parameters, 3D sketch and colours (not probed yet), and all sheet-metal and assembly recipes (the API has the features and constraints, but their calls have not been probed on a real install yet). A09 is left out by the booklet itself.
+Every other design appears in `results.json` as `not_scripted` with its reason: feature patterns and mirror (the API has no call to create them), the shell (the call was probed and gave no correct inward shell), counterbore holes, variable fillet, sweep, loft, parameters, 3D sketch and colours (not probed yet), and all sheet-metal and assembly recipes (the API has the features and constraints, but their calls have not been probed on a real install yet). A09 is listed as not scripted: the booklet leaves it out for Alibre Design.
 
 ## Privacy
 

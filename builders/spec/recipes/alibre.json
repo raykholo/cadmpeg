@@ -4702,6 +4702,59 @@
       {
        "type": "app_specific",
        "app": "inventor",
+       "op": "view_representation",
+       "params": {
+        "name": "View1",
+        "hide": [
+         "ring"
+        ],
+        "active": "Default"
+       }
+      }
+     ],
+     "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
+     "scripted": false,
+     "why_not": "Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (the booklet leaves A09 out for Alibre Design)"
+    },
+    "b": {
+     "from": "a",
+     "edit": [
+      {
+       "index": 2,
+       "set": {
+        "params": {
+         "name": "View1",
+         "hide": [
+          "ring"
+         ],
+         "active": "View1"
+        }
+       }
+      }
+     ],
+     "source_text": "save with View1 active",
+     "scripted": false,
+     "why_not": "Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (the booklet leaves A09 out for Alibre Design)"
+    }
+   },
+   "id": "A09",
+   "rev": 2,
+   "app": "alibre",
+   "title": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.",
+   "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
+   "expect": {},
+   "scripted": false,
+   "app_notes": "Alibre Design API (AlibreX); lengths are metres in the API, millimetres here. See builders/docs/alibre.md.",
+   "why_not": "Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (the booklet leaves A09 out for Alibre Design)"
+  },
+  {
+   "base": "A01a",
+   "variants": {
+    "a": {
+     "ops": [
+      {
+       "type": "app_specific",
+       "app": "inventor",
        "op": "appearance",
        "params": {
         "target": {

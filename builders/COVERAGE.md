@@ -11,7 +11,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Fusion | 347 | 282 | 65 |
 | Solid Edge | 183 | 156 | 27 |
 | Onshape | 106 | 16 | 90 |
-| Alibre Design | 95 | 14 | 81 |
+| Alibre Design | 97 | 14 | 83 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape | Alibre Design |
 |---|---|---|---|---|---|---|
@@ -174,8 +174,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A07b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
 | A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
 | A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
-| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | — |
-| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | — |
+| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
+| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
 | D04a | scripted | scripted | scripted | scripted | — | — |
