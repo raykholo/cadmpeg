@@ -1751,4 +1751,4 @@ def make_api():
     for group in ENUMS:
         setattr(core if group in ('DocumentTypes', 'SurfaceTypes', 'Curve3DTypes') else fusion,
                 group, enum_namespace(group))
-    return NS(core=core, fusion=fusion, cam=make_cam_api(log, state), doEvents=lambda: None), app, design, log
+    return NS(core=core, fusion=fusion, cam=make_cam_api(log, state), doEvents=lambda: None, SETTLE_SECONDS=0), app, design, log
