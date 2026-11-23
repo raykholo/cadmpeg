@@ -244,7 +244,25 @@ def coverage_table(specs=None):
     return render(specs or load_specs())
 
 
-def write_coverage(path=None, specs=None, json_path=None):
+def capability_lists(specs, results):
+    """{app: {design id: {scripted, why_not[, min_version]}}} from the same per-design results coverage.json counts.
+    min_version is the application release year a scripted design needs, where its emitter knows one."""
+    lists = {}
+    for app, rows in results.items():
+        emitter = load_emitter(app)
+        gates = emitter.min_versions(specs[app]) if emitter is not None and hasattr(emitter, 'min_versions') else {}
+        table = {}
+        for did, row in sorted(rows.items()):
+            ok = row['status'] == 'ok'
+            entry = dict(scripted=ok, why_not='' if ok else ' '.join(str(row['error']).split()))
+            if did in gates:
+                entry['min_version'] = gates[did]
+            table[did] = entry
+        lists[app] = table
+    return lists
+
+
+def write_coverage(path=None, specs=None, json_path=None, capability_dir=None):
     try:
         from .coverage import mock_results, coverage_table as render
     except ImportError:
@@ -261,4 +279,9 @@ def write_coverage(path=None, specs=None, json_path=None):
         json_target = Path(json_path)
         json_target.parent.mkdir(parents=True, exist_ok=True)
         json_target.write_text(json.dumps(totals, indent=2)+'\n', encoding='utf-8')
+    if capability_dir is not None:
+        for app, table in capability_lists(specs, results).items():
+            target_dir = Path(capability_dir)/app
+            target_dir.mkdir(parents=True, exist_ok=True)
+            (target_dir/'capability.json').write_text(json.dumps(table, indent=1, sort_keys=True)+'\n', encoding='utf-8')
     return target
