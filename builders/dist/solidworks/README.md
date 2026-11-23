@@ -37,6 +37,22 @@ The builder makes a new output folder named `FixtureBuilder-SolidWorks-<version>
 
 Open `results.json` in a text editor when it finishes. `ok` means that recipe was saved; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or a newer app. Partial batches help too. A saved file still needs the portal's checks.
 
+## Making S04d and S04e by hand
+
+The builder can't script these two hems, because the SolidWorks API has no way to create a Teardrop or Rolled hem with its default values. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)
+
+1. Find **S02a.SLDPRT** from your last builder run. It is in `Documents\FixtureBuilder\FixtureBuilder-SolidWorks-<version>\`, or inside the zip the builder made (unzip it first).
+2. Open S02a.SLDPRT in SolidWorks. You see a flat plate 100 × 60 with one wall 20 high standing up along its long top edge.
+3. Straight away, choose **File → Save As**, type the name **S04d** (type: Part, `.SLDPRT`), and save it in the same folder. From now on you are editing S04d, and S02a stays as it was.
+4. Choose **Insert → Sheet Metal → Hem**. Alternatively, on the **Sheet Metal** tab, click **Hem**.
+5. Click the **free top edge of the wall**: the 100 mm long edge at the very top of the upright wall, furthest from the plate. It turns blue and appears in the **Edges** box.
+6. Under **Type and Size**, click **Tear Drop**. Leave every number as SolidWorks shows it.
+7. Look at the yellow preview. The hem must curl **back over the plate** (toward the inside of the part), not away from it. If it curls outward, click the **Reverse Direction** button next to the Edges box.
+8. Click the green ✓. A Hem1 feature appears at the bottom of the FeatureManager tree.
+9. Press **Ctrl+S** to save S04d.SLDPRT.
+10. For **S04e**, repeat steps 2–9 from S02a again, but name it **S04e** in step 3 and click **Rolled** in step 6.
+11. Put S04d.SLDPRT and S04e.SLDPRT in one zip, and send it to **Dutchy in a Discord direct message** (or post it in your builder thread). Say which SolidWorks version you used, and that these two were made by hand. If you changed any value or clicked Reverse Direction, say so too.
+
 ## Privacy and sending the zip
 
 Before saving, the builder blanks author information and related summary fields, plus Author, Company, DrawnBy, and CheckedBy custom properties. Template lookup errors include every path tried so you can fix the template configuration. Other errors omit personal paths. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
