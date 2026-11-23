@@ -19,7 +19,9 @@ if (-not $OutputFolder) {
 if (Test-Path $OutputFolder) { if (Get-ChildItem $OutputFolder -Force | Select-Object -First 1) { throw 'Output folder is not empty: pick a new folder' } }
 else { New-Item -ItemType Directory -Path $OutputFolder | Out-Null }
 $Log = Join-Path $OutputFolder 'FixtureBuilder.log'
-function Say($m) { $l = (Get-Date -Format 'HH:mm:ss') + ' builder=' + $BUILDER_VERSION + ' ' + $m; Add-Content -Path $Log -Value $l; Write-Host $l }
+# Text files are UTF-8 without a byte-order mark (Windows PowerShell 5.1's Set-Content with UTF8 writes one, and JSON readers refuse it).
+$Utf8 = New-Object Text.UTF8Encoding $false
+function Say($m) { $l = (Get-Date -Format 'HH:mm:ss') + ' builder=' + $BUILDER_VERSION + ' ' + $m; [IO.File]::AppendAllText($Log, $l + "`r`n", $Utf8); Write-Host $l }
 
 # Alibre registers its COM helpers (D-Cubed constraint solver, ...) only in the manifest of its own exe, so activate
 # that manifest for this thread before the engine starts. No registry change is made.
@@ -545,7 +547,7 @@ foreach ($d in $DESIGNS) {
     Say ('recipe=' + $d.id + ' ' + $row.status + $(if ($row.error) { ': ' + $row.error } else { '' }))
     $results += [pscustomobject]$row
 }
-$results | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $OutputFolder 'results.json') -Encoding UTF8
+[IO.File]::WriteAllText((Join-Path $OutputFolder 'results.json'), (ConvertTo-Json -InputObject @($results) -Depth 6), $Utf8)
 $pidsAfter = @(Get-Process -Name 'Alibre Design' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 Say ('done: ' + (@($results | Where-Object { $_.status -eq 'ok' }).Count) + ' ok, ' + (@($results | Where-Object { $_.status -eq 'failed' }).Count) + ' failed, ' + (@($results | Where-Object { $_.status -eq 'not_scripted' }).Count) + ' not scripted; Alibre windows before/after: ' + $pidsBefore.Count + '/' + $pidsAfter.Count)
 # The run folder goes into one zip next to it, to send as it is.
