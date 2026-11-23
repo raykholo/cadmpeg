@@ -443,7 +443,7 @@ def sketch_checks(op):
 def extrude_checks(op, base):
     """`base` is the base plane of the profile sketch: None for a sketch on a face."""
     if op.get("surface"):
-        raise NotScripted("surface extrude is not scripted for Onshape yet")
+        raise NotScripted("surface extrude exists only as the split tool of E03e, and Split part has parameters that are not grounded")
     if op.get("taper"):
         raise NotScripted("extrude taper: the sign of Onshape's draftAngle against the pull direction is not grounded")
     extent, direction = op["extent"], op["direction"]
