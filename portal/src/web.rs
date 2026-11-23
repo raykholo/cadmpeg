@@ -22520,4 +22520,358 @@ esac
         }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
+
+    // ---------- the public Recipes section ----------
+
+    /// A portal with the small test booklet, two builders' capability lists, a reference drawing and a published
+    /// scoreboard folder. `Score` rows hold results of programs; `private_results` hold numbers only.
+    fn recipes_state() -> Arc<AppState> {
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        state.expect_path = state.data_dir.join("expect.json");
+        let dir = state.data_dir.clone();
+        std::fs::write(
+            &state.booklet_path,
+            include_str!("../tests/fixtures/recipes-site.html"),
+        )
+        .unwrap();
+        std::fs::write(
+            &state.expect_path,
+            r#"{"files":{
+"P04a":{"volume":6000,"bbox":[[-10,-15,0],[10,15,10]]},
+"P04b":{"volume":5987.5,"size":[20,30,10]},
+"S02a":{"solidworks_sheet":{"thickness":2,"bend_radius":1,"k_factor":0.44},"manual":"We check the bend transition by hand."},
+"W01f":{"volume":791.888,"solidworks_size":[57.023,2,59.512],"solidworks_volume":791.9,"solidworks_why":"SolidWorks' helix is a little shorter."}
+}}"#,
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("drawings")).unwrap();
+        std::fs::write(dir.join("drawings/P04a.png"), b"png").unwrap();
+        let caps = |app: &str, list: &str| {
+            std::fs::create_dir_all(dir.join("builders").join(app)).unwrap();
+            std::fs::write(dir.join("builders").join(app).join("capability.json"), list).unwrap();
+        };
+        caps(
+            "inventor",
+            r#"{"P04a":{"scripted":true,"why_not":""},"P04b":{"scripted":true,"why_not":""},"P04c":{"scripted":true,"why_not":""},"P04d":{"scripted":true,"why_not":"","min_version":2022}}"#,
+        );
+        caps(
+            "solidworks",
+            r#"{"P04a":{"scripted":true,"why_not":""},"P04b":{"scripted":false,"why_not":"the fillet type cannot be scripted yet"},"P04c":{"scripted":true,"why_not":"builds only with the window visible","visible_only":true},"S02h":{"scripted":true,"why_not":""}}"#,
+        );
+        st
+    }
+
+    /// Publishes a scoreboard folder the way the publisher lays it out.
+    fn publish_scoreboard(st: &AppState, score: &str, files: &str, on_disk: &[&str]) {
+        let dir = st.data_dir.join("scoreboard");
+        std::fs::create_dir_all(dir.join("files")).unwrap();
+        std::fs::write(dir.join("score.json"), score).unwrap();
+        std::fs::write(dir.join("public-files.json"), files).unwrap();
+        for name in on_disk {
+            std::fs::write(dir.join("files").join(name), b"file").unwrap();
+        }
+    }
+
+    const RECIPES_SCORE: &str = r#"{"generated_at":"2026-11-23T17:45:17Z",
+"recipes":[{"id":"P04a","programs":["Inventor","SolidWorks"]}],
+"rows":[
+{"recipe":"P04a","program":"Inventor","status":"Full history","credit":"Helper","render":"img/result-1.png","app":"inventor-2025"},
+{"recipe":"P04a","program":"SolidWorks","status":"Partial history","credit":"Helper","app":"solidworks-2024"}],
+"private_results":[
+{"recipe":"P04b","program":"SolidWorks","app":"solidworks-2026","status":"Failing","rebuilt":0,"total":0},
+{"recipe":"P04b","program":"SolidWorks","app":"solidworks-2025","status":"Geometry only","rebuilt":0,"total":0}]}"#;
+
+    const RECIPES_FILES: &str = r#"{"files":[
+{"file":"inventor-2025_P04a.ipt","recipe":"P04a","app":"inventor-2025","consent":"cc0","bytes":2000,"verdict":"match"},
+{"file":"inventor-2025_P04a.step","recipe":"P04a","app":"inventor-2025","consent":"cc0","bytes":1500000,"verdict":"built"},
+{"file":"held-back.ipt","recipe":"P04c","app":"inventor-2025","consent":"private","bytes":9,"verdict":"match"},
+{"file":"../score.json","recipe":"P04d","app":"inventor-2025","consent":"cc0","bytes":9,"verdict":"match"},
+{"file":"missing-on-disk.ipt","recipe":"P04e","app":"inventor-2025","consent":"cc0","bytes":9,"verdict":"match"}]}"#;
+
+    #[tokio::test]
+    async fn recipes_index_lists_every_recipe_by_family_with_status_chips() {
+        let st = recipes_state();
+        publish_scoreboard(&st, RECIPES_SCORE, RECIPES_FILES, &[]);
+        let r = scoreboard_get(&st, "/recipes").await;
+        assert_eq!(r.status(), StatusCode::OK);
+        let html = owner_text(r).await;
+        for want in [
+            "<html lang=\"en\">",
+            "<section class=\"fam\" id=\"fam-P\"><h2>P · Parts",
+            "<section class=\"fam\" id=\"fam-S\"><h2>S · Sheet metal",
+            "href=\"/recipes/P04\"",
+            "href=\"/recipes/S02\"",
+            "href=\"/recipes/P14\"",
+            "Block 20 × 30 × 10 with a fillet on the top edge.",
+            // The thumbnail is the reference drawing of the base file.
+            "src=\"/drawings/P04a.png\"",
+            // Search needs JS, so the box starts hidden and the whole list is already in the page.
+            "id=\"rsearch\"",
+            "hidden>",
+            "data-q=\"p04 block 20",
+            "href=\"/booklet.pdf\"",
+            "Results as of 2026-11-23",
+        ] {
+            assert!(html.contains(want), "missing {want}");
+        }
+        // Inventor has a full result for P04a, one of 5 files: some results; SolidWorks has one of five too.
+        assert!(html.contains("Inv 1/5"), "{html}");
+        assert!(
+            html.contains("SW 2/5"),
+            "the private result of P04b counts as a number: {html}"
+        );
+        // A recipe without a thumbnail has none.
+        assert!(html.contains("<span class=\"rl-thumb\"></span>"));
+        // The same route works with a trailing slash and the scoreboard folder missing.
+        assert_eq!(
+            scoreboard_get(&st, "/recipes/").await.status(),
+            StatusCode::OK
+        );
+        std::fs::remove_dir_all(st.data_dir.join("scoreboard")).unwrap();
+        let bare = owner_text(scoreboard_get(&st, "/recipes").await).await;
+        assert!(bare.contains("href=\"/recipes/P04\"") && !bare.contains("Results as of"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_recipe_page_shows_steps_numbers_statuses_with_reasons_and_cc0_files() {
+        let st = recipes_state();
+        publish_scoreboard(
+            &st,
+            RECIPES_SCORE,
+            RECIPES_FILES,
+            &[
+                "inventor-2025_P04a.ipt",
+                "inventor-2025_P04a.step",
+                "held-back.ipt",
+            ],
+        );
+        let html = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
+        for want in [
+            // The recipe's steps and its twins, from the booklet.
+            "Block 20 × 30 × 10 with a fillet on the top edge.",
+            "Sketch on XY, extrude 10, then add the fillet.",
+            "chamfer 1 instead of the fillet",
+            "variable fillet R3 to R1",
+            "id=\"P04e\"",
+            "High priority",
+            "href=\"/booklet.pdf\"",
+            // The figure the recipe points to, with its shared definitions.
+            "id=\"figdefs\"",
+            // Expected numbers in plain words; the browser formats them for its own locale.
+            "Its volume is <span class=\"num\" data-n=\"6000\">6000</span> cubic millimetres",
+            "It reaches x from <span class=\"num\" data-n=\"-10\">−10</span> to <span class=\"num\" data-n=\"10\">10</span>",
+            "It measures <span class=\"num\" data-n=\"20\">20</span> × <span class=\"num\" data-n=\"30\">30</span> × <span class=\"num\" data-n=\"10\">10</span> mm",
+            "toLocaleString",
+            "No numbers are fixed for this file",
+            // Reference drawing of the base file.
+            "alt=\"Reference drawing of P04a\"",
+            // The tool tables: only the rows naming P04, for the programs that have a table.
+            "SolidWorks: the tools for P04",
+            "Fillet (Constant size)",
+            "Creo: the tools for P04",
+            "Round",
+        ] {
+            assert!(html.contains(want), "missing {want}");
+        }
+        assert!(
+            !html.contains("Extruded Boss/Base"),
+            "general rows are not repeated"
+        );
+        // Each state, with its reason: built, not scripted, needs a visible window, not in this program.
+        let row = |id: &str, program: &str| -> String {
+            let start = html.find(&format!("id=\"{id}\"")).unwrap();
+            let block = &html[start..];
+            let end = block.find("</article>").unwrap();
+            let block = &block[..end];
+            let from = block.find(&format!(">{program}</a></th>")).unwrap();
+            let tail = &block[from..];
+            tail[..tail.find("</tr>").unwrap()].to_string()
+        };
+        let built = row("P04a", "SolidWorks");
+        assert!(
+            built.contains("built") && built.contains("partial"),
+            "{built}"
+        );
+        assert!(built.contains("href=\"/scoreboard/#P04a\""));
+        let not_scripted = row("P04b", "SolidWorks");
+        assert!(not_scripted.contains("not scripted"));
+        assert!(not_scripted.contains("the fillet type cannot be scripted yet"));
+        assert!(not_scripted.contains("(2 results)") && not_scripted.contains("geometry only"));
+        let window = row("P04c", "SolidWorks");
+        assert!(
+            window.contains("needs a visible window")
+                && window.contains("builds only with the window visible")
+        );
+        assert!(row("P04d", "Inventor").contains("Needs Inventor 2022 or newer."));
+        assert!(row("P04d", "Onshape").contains("not in this program"));
+        assert!(row("P04a", "Creo").contains("There is no Fixture Builder for Creo yet"));
+        assert!(row("P04a", "Inventor").contains("full"));
+        // CC0 downloads are the public URLs of the listed files, with their program and size.
+        let a = {
+            let start = html.find("id=\"P04a\"").unwrap();
+            html[start..start + html[start..].find("</article>").unwrap()].to_string()
+        };
+        assert!(a.contains("href=\"/scoreboard/files/inventor-2025_P04a.ipt\""));
+        assert!(a.contains("href=\"/scoreboard/files/inventor-2025_P04a.step\""));
+        assert!(a.contains("Inventor 2025, 2 kB, check: match") && a.contains("1.5 MB"));
+        assert!(a.contains("Released by their authors under CC0 1.0"));
+        // What is not released has no link: a private consent entry, an unsafe name, a file that is not there.
+        assert!(!html.contains("held-back.ipt"));
+        assert!(!html.contains("score.json\""));
+        assert!(!html.contains("missing-on-disk.ipt"));
+        assert!(html.contains("No public CC0 file for this one yet."));
+        // The link works: the scoreboard route serves the released file.
+        let file = scoreboard_get(&st, "/scoreboard/files/inventor-2025_P04a.ipt").await;
+        assert_eq!(file.status(), StatusCode::OK);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_skipped_twin_is_not_needed_with_the_booklets_own_sentence() {
+        let st = recipes_state();
+        publish_scoreboard(&st, RECIPES_SCORE, RECIPES_FILES, &[]);
+        let html = owner_text(scoreboard_get(&st, "/recipes/S02").await).await;
+        let start = html.find("id=\"S02i\"").unwrap();
+        let block = &html[start..start + html[start..].find("</article>").unwrap()];
+        let from = block.find(">SolidWorks</a></th>").unwrap();
+        let sw = &block[from..from + block[from..].find("</tr>").unwrap()];
+        assert!(sw.contains("not needed"), "{sw}");
+        assert!(sw.contains(
+            "S02i has no SolidWorks equivalent (Edge Flange has no Bend Transition): skip it"
+        ));
+        // Other programs do not skip it, and the twin before it is not skipped in SolidWorks.
+        let from = block.find(">Inventor</a></th>").unwrap();
+        let inventor = &block[from..from + block[from..].find("</tr>").unwrap()];
+        assert!(!inventor.contains("not needed"), "{inventor}");
+        let h = &html[html.find("id=\"S02h\"").unwrap()..];
+        let h = &h[h.find(">SolidWorks</a></th>").unwrap()..];
+        assert!(h[..h.find("</tr>").unwrap()].contains("built"));
+        // The sheet settings and the by-hand check are said in words.
+        assert!(
+            html.contains("Sheet settings: thickness <span class=\"num\" data-n=\"2\">2</span> mm")
+        );
+        assert!(html.contains("K-factor <span class=\"num\" data-n=\"0.44\">0.44</span>"));
+        assert!(
+            html.contains("A person checks this by hand: We check the bend transition by hand.")
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn private_results_never_produce_a_download_link() {
+        let st = recipes_state();
+        // Only numbers-only private results, and a builder file sitting where one could be (it is not listed).
+        publish_scoreboard(
+            &st,
+            r#"{"rows":[],"private_results":[
+{"recipe":"P04a","program":"SolidWorks","app":"solidworks-2026","status":"Full history","file":"solidworks-2026_P04a.sldprt","url":"https://example.invalid/private.sldprt"},
+{"recipe":"P04b","program":"Inventor","app":"inventor-2025","status":"Full history","path":"files/inventor-2025_P04b.ipt"}]}"#,
+            r#"{"files":[]}"#,
+            &["solidworks-2026_P04a.sldprt", "inventor-2025_P04b.ipt"],
+        );
+        let html = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
+        // The results count as numbers...
+        assert!(html.contains(">full</a>"));
+        // ...and nothing links to a file, or even names one.
+        for bad in [
+            "/scoreboard/files/",
+            "solidworks-2026_P04a.sldprt",
+            "inventor-2025_P04b.ipt",
+            "example.invalid",
+            "download=",
+        ] {
+            assert!(!html.contains(bad), "{bad}");
+        }
+        assert!(html.contains("No public CC0 file for this one yet."));
+        let index = owner_text(scoreboard_get(&st, "/recipes").await).await;
+        assert!(!index.contains("/scoreboard/files/") && !index.contains("sldprt"));
+        // A score.json that is not valid JSON is the same as none.
+        std::fs::write(st.data_dir.join("scoreboard/score.json"), "not json").unwrap();
+        assert_eq!(
+            scoreboard_get(&st, "/recipes/P04").await.status(),
+            StatusCode::OK
+        );
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn recipes_do_not_read_a_scoreboard_folder_that_is_a_link() {
+        let st = recipes_state();
+        let elsewhere = st.data_dir.join("private");
+        std::fs::create_dir_all(elsewhere.join("files")).unwrap();
+        std::fs::write(elsewhere.join("score.json"), RECIPES_SCORE).unwrap();
+        std::fs::write(elsewhere.join("public-files.json"), RECIPES_FILES).unwrap();
+        std::fs::write(elsewhere.join("files/inventor-2025_P04a.ipt"), b"x").unwrap();
+        std::os::unix::fs::symlink(&elsewhere, st.data_dir.join("scoreboard")).unwrap();
+        let html = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
+        assert!(!html.contains("/scoreboard/files/") && html.contains("none yet"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn solidworks_numbers_are_said_in_words_and_unknown_recipes_are_404() {
+        let st = recipes_state();
+        let e = &st.content().expect["W01f"];
+        let words = recipes::expected_words(Some(e)).concat();
+        assert!(
+            words.contains("In SolidWorks the part starts turned"),
+            "{words}"
+        );
+        assert!(words.contains(
+            "In SolidWorks the volume is <span class=\"num\" data-n=\"791.9\">791.9</span> mm³"
+        ));
+        assert!(words.contains("SolidWorks&#39; helix is a little shorter."));
+        // A twin ID goes to its recipe's page, at the twin.
+        let r = scoreboard_get(&st, "/recipes/P04c").await;
+        assert_eq!(r.status(), StatusCode::SEE_OTHER);
+        assert_eq!(r.headers()[header::LOCATION], "/recipes/P04#P04c");
+        for missing in [
+            "/recipes/Z99",
+            "/recipes/P99",
+            "/recipes/P04z",
+            "/recipes/P14b",
+            "/recipes/p04",
+            "/recipes/P044",
+            "/recipes/..%2fexpect.json",
+            "/recipes/P04%2f..",
+        ] {
+            let r = scoreboard_get(&st, missing).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{missing}");
+        }
+        // The recipes are public: no sign-in, no cookie.
+        let r = scoreboard_get(&st, "/recipes/P04").await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert!(!r.headers().contains_key(header::SET_COOKIE));
+        assert!(include_str!("../deploy/stack/Caddyfile").contains("/recipes /recipes/*"));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[test]
+    fn scoreboard_program_names_and_grades_map_to_the_portals_own() {
+        assert_eq!(recipes::program_key("Alibre Design"), Some("alibre"));
+        assert_eq!(recipes::program_key("Solid Edge"), Some("solidedge"));
+        assert_eq!(recipes::program_key("FreeCAD"), Some("freecad"));
+        assert_eq!(recipes::program_key("Unknown CAD"), None);
+        use recipes::Grade;
+        assert!(Grade::Full < Grade::Partial && Grade::Failing < Grade::Awaiting);
+        assert_eq!(Grade::from_status("Geometry only").label(), "geometry only");
+        assert_eq!(
+            Grade::from_status("Awaiting reader").label(),
+            "awaiting a reader"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_front_page_and_the_recipe_pages_link_to_each_other_and_the_booklet() {
+        let st = recipes_state();
+        let Html(front) = root(State(st.clone())).await;
+        assert!(front.contains("href=\"/recipes\""));
+        let page = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
+        assert!(page.contains("href=\"/booklet.pdf\"") && page.contains("href=\"/recipes\""));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
 }
