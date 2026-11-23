@@ -11,370 +11,371 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Fusion | 347 | 282 | 65 |
 | Solid Edge | 183 | 156 | 27 |
 | Onshape | 106 | 16 | 90 |
+| Alibre Design | 95 | 14 | 81 |
 
-| Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape |
-|---|---|---|---|---|---|
-| P01a | scripted | scripted | scripted | scripted | scripted |
-| P01b | scripted | scripted | scripted | scripted | scripted |
-| P02a | scripted | scripted | scripted | scripted | scripted |
-| P02b | scripted | scripted | scripted | scripted | scripted |
-| P03a | scripted | scripted | scripted | scripted | scripted |
-| P03b | scripted | scripted | scripted | scripted | scripted |
-| P04a | scripted | scripted | scripted | scripted | scripted |
-| P04b | scripted | scripted | scripted | scripted | scripted |
-| P04c | scripted | scripted | scripted | scripted | scripted |
-| P04d | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet |
-| P04e | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet |
-| P05a | scripted | scripted | scripted | scripted | scripted |
-| P05b | scripted | scripted | scripted | scripted | scripted |
-| P05c | scripted | scripted | scripted | scripted | scripted |
-| P05d | scripted | scripted | scripted | scripted | scripted |
-| P05e | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
-| P05f | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet |
-| P06a | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet |
-| P06b | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet |
-| P07a | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet |
-| P07b | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet |
-| P08a | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet |
-| P08b | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet |
-| P09a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P09b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P10a | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
-| P10b | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet |
-| P11a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 30} needs a construction plane feature |
-| P11b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 40} needs a construction plane feature |
-| P12a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P12b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P13a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 15} needs a construction plane feature |
-| P13b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature |
-| P14a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P14b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P15a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P15b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet |
-| P16a | scripted | scripted | scripted | scripted | scripted |
-| X01a | scripted | — | scripted | scripted | — |
-| X01b | scripted | — | scripted | scripted | — |
-| X01c | scripted | — | scripted | scripted | — |
-| X02a | scripted | — | scripted | scripted | — |
-| X02b | scripted | — | scripted | scripted | — |
-| X02c | scripted | — | scripted | scripted | — |
-| X03a | scripted | — | scripted | scripted | — |
-| X03b | scripted | — | scripted | scripted | — |
-| X03c | scripted | — | scripted | scripted | — |
-| X04a | scripted | — | scripted | scripted | — |
-| X04b | scripted | — | scripted | scripted | — |
-| X05a | scripted | — | scripted | scripted | — |
-| X05b | scripted | — | scripted | scripted | — |
-| X06a | scripted | — | scripted | scripted | — |
-| X06b | scripted | — | scripted | scripted | — |
-| X06c | scripted | — | scripted | scripted | — |
-| X07a | scripted | — | scripted | scripted | — |
-| X07b | scripted | — | scripted | scripted | — |
-| X08a | scripted | — | scripted | scripted | — |
-| X08b | scripted | — | scripted | scripted | — |
-| X09a | scripted | — | scripted | scripted | — |
-| X10a | scripted | — | scripted | scripted | — |
-| X10b | scripted | — | scripted | scripted | — |
-| X10c | scripted | — | scripted | scripted | — |
-| X10d | scripted | — | scripted | scripted | — |
-| X10e | scripted | — | scripted | scripted | — |
-| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still bui… | — |
-| X10g | scripted | — | scripted | scripted | — |
-| X11a | scripted | — | scripted | scripted | — |
-| X11b | scripted | — | scripted | scripted | — |
-| X12a | scripted | — | scripted | scripted | — |
-| X12b | scripted | — | scripted | scripted | — |
-| X12c | scripted | — | scripted | scripted | — |
-| X13a | scripted | — | scripted | scripted | — |
-| X13b | scripted | — | scripted | scripted | — |
-| X14a | scripted | — | scripted | scripted | — |
-| X14b | scripted | — | scripted | scripted | — |
-| X15a | scripted | — | scripted | scripted | — |
-| X15b | scripted | — | scripted | scripted | — |
-| E01a | scripted | — | scripted | scripted | — |
-| E01b | scripted | — | scripted | scripted | — |
-| E01c | scripted | — | scripted | scripted | — |
-| E01d | scripted | — | scripted | scripted | — |
-| E01e | scripted | — | scripted | scripted | — |
-| E01f | scripted | — | scripted | scripted | — |
-| E02a | scripted | — | scripted | scripted | — |
-| E02b | scripted | — | scripted | scripted | — |
-| E02c | scripted | — | scripted | scripted | — |
-| E02d | scripted | — | scripted | scripted | — |
-| E02e | scripted | — | scripted | scripted | — |
-| E03a | scripted | — | scripted | scripted | — |
-| E03b | scripted | — | scripted | scripted | — |
-| E03c | scripted | — | scripted | scripted | — |
-| E03d | scripted | — | scripted | scripted | — |
-| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | scripted | not yet: Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) spl… | — |
-| S01a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S01b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02h | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | not yet: Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belong… | not yet: Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) t… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… |
-| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part identical to the… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… |
-| S04a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04f | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S04g | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S06d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S07c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S08a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
-| S08b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
-| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — |
-| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — |
-| S10a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — |
-| S11a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
-| S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
-| S12a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — |
-| S13a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S13d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
-| S14a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
-| S15a | scripted | — | scripted | scripted | — |
-| S15b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — |
-| A01a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01c | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01d | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01e | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A02a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A02b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A03a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A03b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A05a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A05b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A07a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A07b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| D04a | scripted | scripted | scripted | scripted | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D06a | scripted | — | scripted | scripted | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| W01a | — | scripted | — | — | — |
-| W01b | — | scripted | — | — | — |
-| W01c | — | scripted | — | — | — |
-| W01d | — | scripted | — | — | — |
-| W01e | — | scripted | — | — | — |
-| W01f | — | scripted | — | — | — |
-| W01g | — | scripted | — | — | — |
-| W01h | — | scripted | — | — | — |
-| F01a | — | — | scripted | — | — |
-| F01b | — | — | scripted | — | — |
-| F02a | — | — | scripted | — | — |
-| F02b | — | — | scripted | — | — |
-| F03a | — | — | scripted | — | — |
-| F03b | — | — | scripted | — | — |
-| F03c | — | — | scripted | — | — |
-| F03d | — | — | scripted | — | — |
-| F04a | — | — | scripted | — | — |
-| F04b | — | — | scripted | — | — |
-| F04c | — | — | scripted | — | — |
-| F04d | — | — | scripted | — | — |
-| F04e | — | — | scripted | — | — |
-| F05a | — | — | scripted | — | — |
-| F05b | — | — | scripted | — | — |
-| F06a | — | — | scripted | — | — |
-| F06b | — | — | scripted | — | — |
-| F07a | — | — | scripted | — | — |
-| F07b | — | — | scripted | — | — |
-| F07c | — | — | scripted | — | — |
-| F08a | — | — | scripted | — | — |
-| F08b | — | — | scripted | — | — |
-| F08c | — | — | scripted | — | — |
-| F08d | — | — | scripted | — | — |
-| F08e | — | — | scripted | — | — |
-| F08f | — | — | scripted | — | — |
-| F08g | — | — | scripted | — | — |
-| F08h | — | — | scripted | — | — |
-| F09a | — | — | scripted | — | — |
-| F10a | — | — | scripted | — | — |
-| F10b | — | — | scripted | — | — |
-| F10c | — | — | scripted | — | — |
-| F10d | — | — | scripted | — | — |
-| F10e | — | — | scripted | — | — |
-| F10f | — | — | scripted | — | — |
-| F10g | — | — | scripted | — | — |
-| F10h | — | — | scripted | — | — |
-| F11a | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — |
-| F11b | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — |
-| F12a | — | — | scripted | — | — |
-| F12b | — | — | scripted | — | — |
-| F12c | — | — | scripted | — | — |
-| F12d | — | — | scripted | — | — |
-| F12e | — | — | scripted | — | — |
-| F12f | — | — | scripted | — | — |
-| F12g | — | — | scripted | — | — |
-| F12h | — | — | scripted | — | — |
-| F12i | — | — | scripted | — | — |
-| F12j | — | — | scripted | — | — |
-| F12k | — | — | scripted | — | — |
-| F12l | — | — | scripted | — | — |
-| F13a | — | — | not yet: Coil settings are not implemented | — | — |
-| F13b | — | — | not yet: Coil settings are not implemented | — | — |
-| F14a | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
-| F14b | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
-| F14c | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
-| F14d | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
-| F15a | — | — | scripted | — | — |
-| F15b | — | — | scripted | — | — |
-| F15c | — | — | scripted | — | — |
-| F15d | — | — | scripted | — | — |
-| F15e | — | — | scripted | — | — |
-| F15f | — | — | scripted | — | — |
-| F16a | — | — | scripted | — | — |
-| F16b | — | — | scripted | — | — |
-| F16c | — | — | scripted | — | — |
-| F16d | — | — | scripted | — | — |
-| F16e | — | — | scripted | — | — |
-| F16f | — | — | scripted | — | — |
-| F16g | — | — | not yet: Construction plane method/settings not implemented: three_points | — | — |
-| F16h | — | — | scripted | — | — |
-| F17a | — | — | scripted | — | — |
-| F17b | — | — | scripted | — | — |
-| F17c | — | — | scripted | — | — |
-| F17d | — | — | scripted | — | — |
-| F17e | — | — | scripted | — | — |
-| F17f | — | — | scripted | — | — |
-| F17g | — | — | scripted | — | — |
-| F18a | — | — | scripted | — | — |
-| F18b | — | — | scripted | — | — |
-| F18c | — | — | scripted | — | — |
-| F18d | — | — | scripted | — | — |
-| F18e | — | — | scripted | — | — |
-| F18f | — | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — | — |
-| F19a | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — |
-| F19b | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — |
-| F20a | — | — | scripted | — | — |
-| F20b | — | — | scripted | — | — |
-| F20c | — | — | scripted | — | — |
-| F20d | — | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — | — |
-| F21a | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — |
-| F21b | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — |
-| F21c | — | — | not yet: Unsupported sketch settings: text | — | — |
-| F22a | — | — | scripted | — | — |
-| F22b | — | — | not yet: Native Fusion align feature/history semantics are not implemented | — | — |
-| F22c | — | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — | — |
-| F23a | — | — | scripted | — | — |
-| F24a | — | — | scripted | — | — |
-| F25a | — | — | scripted | — | — |
-| F25b | — | — | scripted | — | — |
-| F25c | — | — | scripted | — | — |
-| F25d | — | — | scripted | — | — |
-| F26a | — | — | scripted | — | — |
-| F27a | — | — | scripted | — | — |
-| F27b | — | — | scripted | — | — |
-| F27c | — | — | scripted | — | — |
-| F28a | — | — | scripted | — | — |
-| F28b | — | — | scripted | — | — |
-| F28c | — | — | scripted | — | — |
-| F29a | — | — | scripted | — | — |
-| F29b | — | — | scripted | — | — |
-| F29c | — | — | scripted | — | — |
-| F29d | — | — | scripted | — | — |
-| F30a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
-| F30b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — |
-| F32a | — | — | scripted | — | — |
-| F32b | — | — | scripted | — | — |
-| F32c | — | — | not yet: Unsupported chamfer settings: edges | — | — |
-| F33a | — | — | scripted | — | — |
-| F33b | — | — | scripted | — | — |
-| F34a | — | — | not yet: Two-sided or symmetric non-distance extrudes are not implemented | — | — |
-| F35a | — | — | scripted | — | — |
-| F35b | — | — | scripted | — | — |
-| F35c | — | — | scripted | — | — |
-| F36a | — | — | scripted | — | — |
-| F36b | — | — | scripted | — | — |
-| F37a | — | — | scripted | — | — |
-| F37b | — | — | scripted | — | — |
-| F37c | — | — | scripted | — | — |
-| F37d | — | — | not yet: Occurrence patterns and non-root activation are not implemented | — | — |
-| F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
-| F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
-| F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — |
-| F38a | — | — | scripted | — | — |
-| F38b | — | — | scripted | — | — |
-| F39a | — | — | scripted | — | — |
-| F39b | — | — | scripted | — | — |
-| F40a | — | — | scripted | — | — |
-| F41a | — | — | scripted | — | — |
-| D01a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D01b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D01c | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D01d | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D01e | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D01f | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D01h | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D02a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D03a | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D03b | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D03c | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D08a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
-| M01a | — | — | scripted | — | — |
-| M01b | — | — | scripted | — | — |
-| M01c | — | — | scripted | — | — |
-| M01d | — | — | scripted | — | — |
-| M01e | — | — | scripted | — | — |
-| M01f | — | — | scripted | — | — |
-| M02a | — | — | scripted | — | — |
-| M02b | — | — | scripted | — | — |
-| M03a | — | — | scripted | — | — |
-| M03b | — | — | scripted | — | — |
-| M04a | — | — | scripted | — | — |
-| M04b | — | — | scripted | — | — |
-| M05a | — | — | scripted | — | — |
-| M05b | — | — | scripted | — | — |
-| M06a | — | — | scripted | — | — |
-| M06b | — | — | scripted | — | — |
-| M07a | — | — | scripted | — | — |
-| M07b | — | — | scripted | — | — |
-| M08a | — | — | scripted | — | — |
-| M08b | — | — | scripted | — | — |
-| M09a | — | — | scripted | — | — |
-| M09b | — | — | scripted | — | — |
-| M10a | — | — | scripted | — | — |
-| M11a | — | — | scripted | — | — |
-| M11b | — | — | scripted | — | — |
-| O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. |
-| O02a | — | — | — | — | scripted |
-| O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. |
-| O04a | — | — | — | — | not yet: construction sketch entities are not scripted for Onshape yet |
-| O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… |
-| O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. |
-| O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. |
-| O08a | — | — | — | — | not yet: shell is not scripted for Onshape yet |
-| O09a | — | — | — | — | scripted |
+| Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape | Alibre Design |
+|---|---|---|---|---|---|---|
+| P01a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P01b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P02a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P02b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P03a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P03b | scripted | scripted | scripted | scripted | scripted | not yet: only a plain through-all hole is scripted for Alibre Design (counterbore holes need the counterbored-hole call, not p… |
+| P04a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P04b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P04c | scripted | scripted | scripted | scripted | scripted | scripted |
+| P04d | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet | not yet: IADPartFeatures has only AddConstantRadiusFilletFeature and AddVariableRadiusFilletFeature with arrays of radii by ed… |
+| P04e | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet | not yet: IADPartFeatures has only AddConstantRadiusFilletFeature and AddVariableRadiusFilletFeature with arrays of radii by ed… |
+| P05a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P05b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P05c | scripted | scripted | scripted | scripted | scripted | scripted |
+| P05d | scripted | scripted | scripted | scripted | scripted | not yet: chamfer two_distances flipped is not scripted for Alibre Design yet |
+| P05e | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet | not yet: chamfer distance_angle is not scripted for Alibre Design yet |
+| P05f | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet | not yet: chamfer distance_angle flipped is not scripted for Alibre Design yet |
+| P06a | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature with a null multi-thickness collector fails with "Obj… |
+| P06b | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature with a null multi-thickness collector fails with "Obj… |
+| P07a | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P07b | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P08a | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P08b | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P09a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: only a circle is placed on a face by the Alibre builder |
+| P09b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: only a circle is placed on a face by the Alibre builder |
+| P10a | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet | not yet: sketch entity line is not scripted for Alibre Design yet |
+| P10b | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet | not yet: sketch entity line is not scripted for Alibre Design yet |
+| P11a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 30} needs a construction plane feature | not yet: loft is not scripted for Alibre Design yet |
+| P11b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 40} needs a construction plane feature | not yet: loft is not scripted for Alibre Design yet |
+| P12a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: the parameter step has no scripted Alibre call yet (the API has parameters, colours and 3D sketches, not probed on a… |
+| P12b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: the parameter step has no scripted Alibre call yet (the API has parameters, colours and 3D sketches, not probed on a… |
+| P13a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 15} needs a construction plane feature | scripted |
+| P13b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature | scripted |
+| P14a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: the sketch3d step has no scripted Alibre call yet (the API has parameters, colours and 3D sketches, not probed on a r… |
+| P14b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: the sketch3d step has no scripted Alibre call yet (the API has parameters, colours and 3D sketches, not probed on a r… |
+| P15a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: the appearance step has no scripted Alibre call yet (the API has parameters, colours and 3D sketches, not probed on a… |
+| P15b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: the appearance step has no scripted Alibre call yet (the API has parameters, colours and 3D sketches, not probed on a… |
+| P16a | scripted | scripted | scripted | scripted | scripted | scripted |
+| X01a | scripted | — | scripted | scripted | — | — |
+| X01b | scripted | — | scripted | scripted | — | — |
+| X01c | scripted | — | scripted | scripted | — | — |
+| X02a | scripted | — | scripted | scripted | — | — |
+| X02b | scripted | — | scripted | scripted | — | — |
+| X02c | scripted | — | scripted | scripted | — | — |
+| X03a | scripted | — | scripted | scripted | — | — |
+| X03b | scripted | — | scripted | scripted | — | — |
+| X03c | scripted | — | scripted | scripted | — | — |
+| X04a | scripted | — | scripted | scripted | — | — |
+| X04b | scripted | — | scripted | scripted | — | — |
+| X05a | scripted | — | scripted | scripted | — | — |
+| X05b | scripted | — | scripted | scripted | — | — |
+| X06a | scripted | — | scripted | scripted | — | — |
+| X06b | scripted | — | scripted | scripted | — | — |
+| X06c | scripted | — | scripted | scripted | — | — |
+| X07a | scripted | — | scripted | scripted | — | — |
+| X07b | scripted | — | scripted | scripted | — | — |
+| X08a | scripted | — | scripted | scripted | — | — |
+| X08b | scripted | — | scripted | scripted | — | — |
+| X09a | scripted | — | scripted | scripted | — | — |
+| X10a | scripted | — | scripted | scripted | — | — |
+| X10b | scripted | — | scripted | scripted | — | — |
+| X10c | scripted | — | scripted | scripted | — | — |
+| X10d | scripted | — | scripted | scripted | — | — |
+| X10e | scripted | — | scripted | scripted | — | — |
+| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still bui… | — | — |
+| X10g | scripted | — | scripted | scripted | — | — |
+| X11a | scripted | — | scripted | scripted | — | — |
+| X11b | scripted | — | scripted | scripted | — | — |
+| X12a | scripted | — | scripted | scripted | — | — |
+| X12b | scripted | — | scripted | scripted | — | — |
+| X12c | scripted | — | scripted | scripted | — | — |
+| X13a | scripted | — | scripted | scripted | — | — |
+| X13b | scripted | — | scripted | scripted | — | — |
+| X14a | scripted | — | scripted | scripted | — | — |
+| X14b | scripted | — | scripted | scripted | — | — |
+| X15a | scripted | — | scripted | scripted | — | — |
+| X15b | scripted | — | scripted | scripted | — | — |
+| E01a | scripted | — | scripted | scripted | — | — |
+| E01b | scripted | — | scripted | scripted | — | — |
+| E01c | scripted | — | scripted | scripted | — | — |
+| E01d | scripted | — | scripted | scripted | — | — |
+| E01e | scripted | — | scripted | scripted | — | — |
+| E01f | scripted | — | scripted | scripted | — | — |
+| E02a | scripted | — | scripted | scripted | — | — |
+| E02b | scripted | — | scripted | scripted | — | — |
+| E02c | scripted | — | scripted | scripted | — | — |
+| E02d | scripted | — | scripted | scripted | — | — |
+| E02e | scripted | — | scripted | scripted | — | — |
+| E03a | scripted | — | scripted | scripted | — | — |
+| E03b | scripted | — | scripted | scripted | — | — |
+| E03c | scripted | — | scripted | scripted | — | — |
+| E03d | scripted | — | scripted | scripted | — | — |
+| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | scripted | not yet: Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) spl… | — | — |
+| S01a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S01b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02h | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | not yet: Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belong… | not yet: Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) t… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part identical to the… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S04a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S04b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S04f | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S04g | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S06a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S06b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S06c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S06d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S07a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S07b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S07c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S08a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
+| S08b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
+| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — | — |
+| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on… | — | — |
+| S10a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — | — |
+| S11a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
+| S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — | — |
+| S12a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Refold: Unbends.Add works (S11a measured 15390.619 mm3, flat to y 76.953) but Rebends.Add(pBends) on Solid Edge 2026… | — | — |
+| S13a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S13b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S13c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S13d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTa… |
+| S14a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
+| S15a | scripted | — | scripted | scripted | — | — |
+| S15b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
+| A01a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A01b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A01c | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A01d | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A01e | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A02a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A02b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A03a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A03b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A05a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A05b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A07a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A07b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | — |
+| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | — |
+| A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fa… |
+| D04a | scripted | scripted | scripted | scripted | — | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D06a | scripted | — | scripted | scripted | — | — |
+| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| W01a | — | scripted | — | — | — | — |
+| W01b | — | scripted | — | — | — | — |
+| W01c | — | scripted | — | — | — | — |
+| W01d | — | scripted | — | — | — | — |
+| W01e | — | scripted | — | — | — | — |
+| W01f | — | scripted | — | — | — | — |
+| W01g | — | scripted | — | — | — | — |
+| W01h | — | scripted | — | — | — | — |
+| F01a | — | — | scripted | — | — | — |
+| F01b | — | — | scripted | — | — | — |
+| F02a | — | — | scripted | — | — | — |
+| F02b | — | — | scripted | — | — | — |
+| F03a | — | — | scripted | — | — | — |
+| F03b | — | — | scripted | — | — | — |
+| F03c | — | — | scripted | — | — | — |
+| F03d | — | — | scripted | — | — | — |
+| F04a | — | — | scripted | — | — | — |
+| F04b | — | — | scripted | — | — | — |
+| F04c | — | — | scripted | — | — | — |
+| F04d | — | — | scripted | — | — | — |
+| F04e | — | — | scripted | — | — | — |
+| F05a | — | — | scripted | — | — | — |
+| F05b | — | — | scripted | — | — | — |
+| F06a | — | — | scripted | — | — | — |
+| F06b | — | — | scripted | — | — | — |
+| F07a | — | — | scripted | — | — | — |
+| F07b | — | — | scripted | — | — | — |
+| F07c | — | — | scripted | — | — | — |
+| F08a | — | — | scripted | — | — | — |
+| F08b | — | — | scripted | — | — | — |
+| F08c | — | — | scripted | — | — | — |
+| F08d | — | — | scripted | — | — | — |
+| F08e | — | — | scripted | — | — | — |
+| F08f | — | — | scripted | — | — | — |
+| F08g | — | — | scripted | — | — | — |
+| F08h | — | — | scripted | — | — | — |
+| F09a | — | — | scripted | — | — | — |
+| F10a | — | — | scripted | — | — | — |
+| F10b | — | — | scripted | — | — | — |
+| F10c | — | — | scripted | — | — | — |
+| F10d | — | — | scripted | — | — | — |
+| F10e | — | — | scripted | — | — | — |
+| F10f | — | — | scripted | — | — | — |
+| F10g | — | — | scripted | — | — | — |
+| F10h | — | — | scripted | — | — | — |
+| F11a | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
+| F11b | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
+| F12a | — | — | scripted | — | — | — |
+| F12b | — | — | scripted | — | — | — |
+| F12c | — | — | scripted | — | — | — |
+| F12d | — | — | scripted | — | — | — |
+| F12e | — | — | scripted | — | — | — |
+| F12f | — | — | scripted | — | — | — |
+| F12g | — | — | scripted | — | — | — |
+| F12h | — | — | scripted | — | — | — |
+| F12i | — | — | scripted | — | — | — |
+| F12j | — | — | scripted | — | — | — |
+| F12k | — | — | scripted | — | — | — |
+| F12l | — | — | scripted | — | — | — |
+| F13a | — | — | not yet: Coil settings are not implemented | — | — | — |
+| F13b | — | — | not yet: Coil settings are not implemented | — | — | — |
+| F14a | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
+| F14b | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
+| F14c | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
+| F14d | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — | — |
+| F15a | — | — | scripted | — | — | — |
+| F15b | — | — | scripted | — | — | — |
+| F15c | — | — | scripted | — | — | — |
+| F15d | — | — | scripted | — | — | — |
+| F15e | — | — | scripted | — | — | — |
+| F15f | — | — | scripted | — | — | — |
+| F16a | — | — | scripted | — | — | — |
+| F16b | — | — | scripted | — | — | — |
+| F16c | — | — | scripted | — | — | — |
+| F16d | — | — | scripted | — | — | — |
+| F16e | — | — | scripted | — | — | — |
+| F16f | — | — | scripted | — | — | — |
+| F16g | — | — | not yet: Construction plane method/settings not implemented: three_points | — | — | — |
+| F16h | — | — | scripted | — | — | — |
+| F17a | — | — | scripted | — | — | — |
+| F17b | — | — | scripted | — | — | — |
+| F17c | — | — | scripted | — | — | — |
+| F17d | — | — | scripted | — | — | — |
+| F17e | — | — | scripted | — | — | — |
+| F17f | — | — | scripted | — | — | — |
+| F17g | — | — | scripted | — | — | — |
+| F18a | — | — | scripted | — | — | — |
+| F18b | — | — | scripted | — | — | — |
+| F18c | — | — | scripted | — | — | — |
+| F18d | — | — | scripted | — | — | — |
+| F18e | — | — | scripted | — | — | — |
+| F18f | — | — | not yet: Joint-origin between-face or custom orientation semantics are not implemented | — | — | — |
+| F19a | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — |
+| F19b | — | — | not yet: Native Fusion base_feature feature/history semantics are not implemented | — | — | — |
+| F20a | — | — | scripted | — | — | — |
+| F20b | — | — | scripted | — | — | — |
+| F20c | — | — | scripted | — | — | — |
+| F20d | — | — | not yet: Unsupported extrude settings: thickness, thin, wall_location | — | — | — |
+| F21a | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — |
+| F21b | — | — | not yet: Native Fusion emboss feature/history semantics are not implemented | — | — | — |
+| F21c | — | — | not yet: Unsupported sketch settings: text | — | — | — |
+| F22a | — | — | scripted | — | — | — |
+| F22b | — | — | not yet: Native Fusion align feature/history semantics are not implemented | — | — | — |
+| F22c | — | — | not yet: Native Fusion move_body feature/history semantics are not implemented | — | — | — |
+| F23a | — | — | scripted | — | — | — |
+| F24a | — | — | scripted | — | — | — |
+| F25a | — | — | scripted | — | — | — |
+| F25b | — | — | scripted | — | — | — |
+| F25c | — | — | scripted | — | — | — |
+| F25d | — | — | scripted | — | — | — |
+| F26a | — | — | scripted | — | — | — |
+| F27a | — | — | scripted | — | — | — |
+| F27b | — | — | scripted | — | — | — |
+| F27c | — | — | scripted | — | — | — |
+| F28a | — | — | scripted | — | — | — |
+| F28b | — | — | scripted | — | — | — |
+| F28c | — | — | scripted | — | — | — |
+| F29a | — | — | scripted | — | — | — |
+| F29b | — | — | scripted | — | — | — |
+| F29c | — | — | scripted | — | — | — |
+| F29d | — | — | scripted | — | — | — |
+| F30a | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — |
+| F30b | — | — | not yet: Native Fusion external_design feature/history semantics are not implemented | — | — | — |
+| F32a | — | — | scripted | — | — | — |
+| F32b | — | — | scripted | — | — | — |
+| F32c | — | — | not yet: Unsupported chamfer settings: edges | — | — | — |
+| F33a | — | — | scripted | — | — | — |
+| F33b | — | — | scripted | — | — | — |
+| F34a | — | — | not yet: Two-sided or symmetric non-distance extrudes are not implemented | — | — | — |
+| F35a | — | — | scripted | — | — | — |
+| F35b | — | — | scripted | — | — | — |
+| F35c | — | — | scripted | — | — | — |
+| F36a | — | — | scripted | — | — | — |
+| F36b | — | — | scripted | — | — | — |
+| F37a | — | — | scripted | — | — | — |
+| F37b | — | — | scripted | — | — | — |
+| F37c | — | — | scripted | — | — | — |
+| F37d | — | — | not yet: Occurrence patterns and non-root activation are not implemented | — | — | — |
+| F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — |
+| F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — | — |
+| F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — | — |
+| F38a | — | — | scripted | — | — | — |
+| F38b | — | — | scripted | — | — | — |
+| F39a | — | — | scripted | — | — | — |
+| F39b | — | — | scripted | — | — | — |
+| F40a | — | — | scripted | — | — | — |
+| F41a | — | — | scripted | — | — | — |
+| D01a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01c | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01d | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01e | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01f | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01h | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D02a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D03a | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D03b | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D03c | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D08a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| M01a | — | — | scripted | — | — | — |
+| M01b | — | — | scripted | — | — | — |
+| M01c | — | — | scripted | — | — | — |
+| M01d | — | — | scripted | — | — | — |
+| M01e | — | — | scripted | — | — | — |
+| M01f | — | — | scripted | — | — | — |
+| M02a | — | — | scripted | — | — | — |
+| M02b | — | — | scripted | — | — | — |
+| M03a | — | — | scripted | — | — | — |
+| M03b | — | — | scripted | — | — | — |
+| M04a | — | — | scripted | — | — | — |
+| M04b | — | — | scripted | — | — | — |
+| M05a | — | — | scripted | — | — | — |
+| M05b | — | — | scripted | — | — | — |
+| M06a | — | — | scripted | — | — | — |
+| M06b | — | — | scripted | — | — | — |
+| M07a | — | — | scripted | — | — | — |
+| M07b | — | — | scripted | — | — | — |
+| M08a | — | — | scripted | — | — | — |
+| M08b | — | — | scripted | — | — | — |
+| M09a | — | — | scripted | — | — | — |
+| M09b | — | — | scripted | — | — | — |
+| M10a | — | — | scripted | — | — | — |
+| M11a | — | — | scripted | — | — | — |
+| M11b | — | — | scripted | — | — | — |
+| O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. | — |
+| O02a | — | — | — | — | scripted | — |
+| O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. | — |
+| O04a | — | — | — | — | not yet: construction sketch entities are not scripted for Onshape yet | — |
+| O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… | — |
+| O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. | — |
+| O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. | — |
+| O08a | — | — | — | — | not yet: shell is not scripted for Onshape yet | — |
+| O09a | — | — | — | — | scripted | — |

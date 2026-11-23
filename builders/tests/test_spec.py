@@ -61,7 +61,7 @@ def booklet_rows(app):
     parser.feed((ROOT/'recipes.html').read_text())
     for section, rid, rev, text, twins in parser.rows:
         include = section == app or (section == 'cam' and app == 'fusion')
-        if app in ('solidworks', 'solidedge', 'onshape') and section == 'inventor':
+        if app in ('solidworks', 'solidedge', 'onshape', 'alibre') and section == 'inventor':
             include = rid[0] in 'PSA' and not marked_programs(text)
         if section == 'drawings':
             programs = marked_programs(text)
@@ -228,7 +228,7 @@ class SpecTests(unittest.TestCase):
             for url in urls:
                 with self.subTest(source=source, url=url):
                     relative = url.removeprefix('https://fixtures.dutchmancad.xyz/builders/')
-                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape|freecad)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip)\Z')
+                    self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape|alibre|freecad)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip)\Z')
                     self.assertTrue((core.BUILDERS/'dist'/relative).is_file(), url)
 
     def test_unsafe_output_paths_rejected(self):
