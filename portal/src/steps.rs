@@ -176,9 +176,13 @@ impl App {
     /// True if this app makes the recipe: its group, and not marked for another app only.
     pub fn makes(self, r: &Recipe) -> bool {
         self.groups().contains(&r.group)
-            && r.only
-                .as_deref()
-                .is_none_or(|o| o.split(" and ").any(|x| x == self.kind.label()))
+            && r.only.as_deref().is_none_or(|o| {
+                o.split(',')
+                    .flat_map(|part| part.split(" and "))
+                    .any(|x| x.trim() == self.kind.label())
+            })
+            // Fusion's builder makes the D04 and D06 parts, but the portal's Fusion flow stays its own D recipes.
+            && !(self.kind == Kind::Fusion && matches!(r.id.as_str(), "D04" | "D06"))
             && !(matches!(self.kind, Kind::Nx | Kind::Alibre) && r.id == "A09")
             && !(self.kind == Kind::Catia && matches!(r.id.as_str(), "P14" | "A08" | "A09"))
     }

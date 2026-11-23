@@ -15,8 +15,10 @@ the revision to `revisions` in `expect.json`: `wording` (files made before are s
 answers the older wording also allowed go in `also`), or `added` (new twins). The portal refuses to
 load if the two disagree. A new recipe starts at r1 and needs no entry.
 
-A recipe only one app can make carries `<span class="only">Inventor only</span>` (or `Fusion only`)
-in its Make cell; the other flows skip it. The Feature history sets (X, E) are Inventor's alone, and
+A recipe only some apps can make carries `<span class="only">Inventor only</span>` (or `Fusion only`,
+`Inventor and FreeCAD only`, `Inventor, SolidWorks, FreeCAD and Fusion only`) in its Make cell; the other
+flows skip it. A program is named only when its Fixture Builder makes what the recipe asks, not just a model
+behind a drawing recipe. The Feature history sets (X, E) are Inventor's alone, and
 Fusion's own Feature history (F15 onward) sits under `<h3 id="fusion-history">` in the Fusion section.
 
 The [portal](portal/README.md) accepts design files in any format, including unknown formats,

@@ -49,17 +49,25 @@ class Booklet(HTMLParser):
                 self.rows.append((self.section, match[1], int(match[2] or 1), self.cells[2], self.cells[3]))
 
 
+def marked_programs(text):
+    """The programs named in a row's "only" mark ("Inventor, FreeCAD and Fusion only"), or []."""
+    names = r'(?:Inventor|SolidWorks|Fusion|FreeCAD|Onshape)'
+    found = re.search(r'(%s(?:(?:, | and )%s)*) only' % (names, names), text)
+    return re.split(r', | and ', found[1]) if found else []
+
+
 def booklet_rows(app):
     parser = Booklet()
     parser.feed((ROOT/'recipes.html').read_text())
     for section, rid, rev, text, twins in parser.rows:
         include = section == app or (section == 'cam' and app == 'fusion')
         if app in ('solidworks', 'solidedge', 'onshape') and section == 'inventor':
-            include = rid[0] in 'PSA' and 'Inventor only' not in text
+            include = rid[0] in 'PSA' and not marked_programs(text)
         if section == 'drawings':
-            include = ((app == 'fusion' and 'Fusion only' in text) or
-                       (app in ('inventor', 'solidworks') and 'Inventor and SolidWorks only' in text) or
-                       (app == 'inventor' and 'Inventor only' in text))
+            programs = marked_programs(text)
+            include = ((app == 'fusion' and programs == ['Fusion']) or
+                       (app == 'inventor' and 'Inventor' in programs) or
+                       (app == 'solidworks' and 'SolidWorks' in programs))
         if include:
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
             yield rid, rev, text, letters
