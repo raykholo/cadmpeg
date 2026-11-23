@@ -862,11 +862,7 @@ fn builder_cards() -> String {
             "freecad" => ("FreeCAD 1.1+ (free), any system. No separate Python install.", "build_freecad.py",
                 "<li>Download the script to a fresh folder.</li><li>Run it with FreeCAD's command-line program from a terminal (no FreeCAD window needed):</li><li class=\"command\"><code>FreeCADCmd build_freecad.py</code></li><li>Find the new folder in <code>FixtureBuilder/out</code> in your home folder; the last line the script prints gives its path. A full batch takes a few minutes.</li>"),
             _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
-<<<<<<< HEAD
-                "<li>Start Solid Edge. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li><li>When it finishes it prints the zip path (the whole run takes about ten minutes). Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
-=======
                 "<li>Start Solid Edge, with nothing of your own open: the builder uses the Solid Edge window that is already open, so save your work first or close it. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li><li>It takes about 10 minutes. A Solid Edge window may open, and that is normal. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
->>>>>>> 64dfddb (Solid Edge guide and portal card: about 10 minutes, a window may open, an open Solid Edge is used)
         };
         cards.push_str(&format!(r#"<article class="panel builder-card"><header><h3>{name}</h3><p class="builder-version">{versions}</p></header><p><strong>You need:</strong> {needs}</p><ol>{steps}</ol><div class="builder-actions"><a class="btn" href="/builders/{app}/{file}" download>Download {file}</a><a href="/builders/{app}/">Full {name} guide →</a></div></article>"#));
     }
