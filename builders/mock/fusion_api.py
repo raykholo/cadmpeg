@@ -37,6 +37,7 @@ ENUMS = {'FeatureOperations': {'CutFeatureOperation': 1,
                    'MillimeterDistanceUnits': 0,
                    'NauticalMileDistanceUnits': 10,
                    'YardDistanceUnits': 5},
+ 'JointKeyPointTypes': {'CenterKeyPoint': 1, 'EndKeyPoint': 3, 'MiddleKeyPoint': 2, 'StartKeyPoint': 0},
  'JointDirections': {'CustomJointDirection': 3,
                      'XAxisJointDirection': 0,
                      'YAxisJointDirection': 1,
@@ -104,9 +105,24 @@ class Items(list):
         return True
 
 
+class BodyItems(Items):
+    def add(self, body, base=None):
+        self.append(body)
+        return body
+
+
 class Point:
     def __init__(self, x, y, z):
         self.x, self.y, self.z = x, y, z
+
+    def normalize(self):
+        length = math.hypot(self.x, self.y, self.z)
+        self.x, self.y, self.z = self.x/length, self.y/length, self.z/length
+        return True
+
+    @property
+    def xyz_(self):
+        return (self.x, self.y, self.z)
 
     def distanceTo(self, other):
         return math.dist((self.x, self.y, self.z), (other.x, other.y, other.z))
@@ -323,6 +339,12 @@ def sketch_profiles(sketch):
     return result
 
 
+class Curves(NS):
+    def __iter__(self):
+        return iter(list(self.sketchLines)+list(self.sketchCircles)
+                    +[c for c in self._curves if c not in self.sketchLines and c not in self.sketchCircles])
+
+
 class Sketch:
     def __init__(self, log, plane):
         self.log, self.plane = log, plane
@@ -350,17 +372,21 @@ class Sketch:
         lines.addTwoPointRectangle = self.rectangle
         lines.addByTwoPoints = self.line
         self.curves = Items()
+        circles = Items()
+        circles.addByCenterRadius = self.circle
+        self.circles = circles
         owner = self
 
-        class CurveSet(NS):
+        class CurveSet(Curves):
             @property
             def count(self):
                 return len(owner.curves)
-        self.sketchCurves = CurveSet(sketchLines=lines, sketchCircles=NS(addByCenterRadius=self.circle),
+        self.sketchCurves = CurveSet(sketchLines=lines, sketchCircles=circles,
                                      sketchArcs=NS(addByThreePoints=self.arc, addByCenterStartEnd=self.arc_center,
                                                    addFillet=self.fillet),
                                      sketchFittedSplines=NS(add=self.spline),
                                      item=lambda index: self.curves[index])
+        self.sketchCurves._curves = self.curves
         self.geometricConstraints = NS(**{name: self.constraint(name) for name in
             ('addHorizontal', 'addVertical', 'addVerticalPoints', 'addHorizontalPoints', 'addCoincident', 'addFixed')})
         self.sketchDimensions = NS(addDistanceDimension=self.dimension, addDiameterDimension=self.dimension,
@@ -453,7 +479,7 @@ class Sketch:
         start = a if joined else SketchPoint(a)
         a = a.geometry if joined else a
         self.log.append(('line', (a.x,a.y,a.z), (b.x,b.y,b.z)))
-        line = NS(startSketchPoint=start, endSketchPoint=SketchPoint(b))
+        line = NS(startSketchPoint=start, endSketchPoint=SketchPoint(b), isConstruction=False)
         self.sketchCurves.sketchLines.append(line)
         self.curves.append(line)
         return line
@@ -461,7 +487,9 @@ class Sketch:
     def circle(self, center, radius):
         self.log.append(('circle', center.x,center.y, radius))
         self.entities.append(('circle',center,radius))
-        return NS(centerSketchPoint=SketchPoint(center))
+        circle = NS(centerSketchPoint=SketchPoint(center), radius=radius, isConstruction=False)
+        self.circles.append(circle)
+        return circle
 
     def arc(self, a, through, b):
         self.log.append(('arc', (a.x,a.y), (through.x,through.y), (b.x,b.y)))
@@ -558,7 +586,7 @@ class Input:
     def __setattr__(self, name, value):
         if name in {'tipAngle','directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle',
                     'isSymmetric','insideThickness','isModeled','isFullLength','isRightHanded',
-                    'threadLength','threadOffset','offset','angle','offsetZ','startExtent'}:
+                    'threadLength','threadOffset','offset','angle','offsetZ','startExtent','isFlipped','isSolid'}:
             self.log.append(('input_property',name,value))
         object.__setattr__(self,name,value)
 
@@ -576,6 +604,7 @@ class Input:
     def setAsRevoluteJointMotion(self, direction):
         validate_enum('JointDirections', direction)
         self.log.append(('joint_revolute',direction))
+        self.motion_type = 1
         return True
 
     def setAsSliderJointMotion(self, direction):
@@ -597,6 +626,7 @@ class Input:
     def setAsPlanarJointMotion(self, normal):
         validate_enum('JointDirections', normal)
         self.log.append(('joint_planar',normal))
+        self.motion_type = 5
         return True
 
     def setAsBallJointMotion(self, pitch, yaw):
@@ -708,9 +738,17 @@ class FeatureCollection:
         self.log.append(('counterbore', diameter, cb_diameter, cb_depth))
         return self.hole_input(diameter)
 
-    def add(self, inp):
+    def add(self, inp=None):
         self.log.append(('feature', self.kind))
-        if self.kind == 'extrude':
+        if self.kind == 'extrude' and getattr(inp.args[0], 'open_curve', None) is not None:
+            a, b = inp.args[0].open_curve
+            height = number(inp.extent) if isinstance(inp.extent, str) and inp.extent[0].isdigit() else 1
+            half = height/2 if inp.direction == 'sym' else 0
+            sheet = Body((a.x, a.y, -half), (b.x, b.y, height-half))
+            sheet.isSolid = False
+            self.root.bRepBodies.append(sheet)
+            self.log.append(('surface_extrude', inp.isSolid))
+        elif self.kind == 'extrude':
             profiles = inp.args[0] if isinstance(inp.args[0],Items) else [inp.args[0]]
             self.log.append(('extrude_profiles',tuple(p.name for p in profiles)))
             profile = profiles[0]
@@ -744,6 +782,7 @@ class FeatureCollection:
                     body = Body((c.x-r,c.y-r,c.z),(c.x+r,c.y+r,c.z+height))
                     body.faces = Items([f for f in body.faces if f.axis == 2])
                     body.faces.append(CylinderFace(c,r,c.z,c.z+height))
+                    body.edges.extend(Items([CircleEdge(c, r, c.z), CircleEdge(c, r, c.z+height)]))
                 if inp.args[1] == ENUMS['FeatureOperations']['NewBodyFeatureOperation']:
                     self.root.bRepBodies.append(body)
                 elif inp.args[1] == ENUMS['FeatureOperations']['JoinFeatureOperation'] and entity[0] == 'rectangle' \
@@ -761,7 +800,9 @@ class FeatureCollection:
                             self.root.bRepBodies[0].edge((x, y, floor), (x, y, z))
                 elif inp.args[1] == ENUMS['FeatureOperations']['CutFeatureOperation'] and entity[0] == 'circle':
                     self.root.bRepBodies[0].faces.append(CylinderFace(c,r,0,c.z,internal=True))
-        if self.kind in ('revolve', 'loft', 'sweep'):
+        if self.kind == 'revolve':
+            self.root.bRepBodies.append(self.revolved_body(inp))
+        elif self.kind in ('loft', 'sweep'):
             self.root.bRepBodies.append(Body())
         if self.kind == 'loft':
             self.log.append(('loft_sections', len(inp.loftSections), inp.isSolid))
@@ -770,25 +811,55 @@ class FeatureCollection:
         if self.kind in ('splitBody', 'splitFace'):
             self.log.append(('split', self.kind))
             if self.kind == 'splitBody':
-                self.root.bRepBodies.append(Body())
+                whole = inp.args[0]
+                tool = inp.args[1]
+                at = (tool.preciseBoundingBox.minPoint.x if hasattr(tool, 'preciseBoundingBox')
+                      else getattr(tool, 'pos', None))
+                low, high = whole.preciseBoundingBox.minPoint, whole.preciseBoundingBox.maxPoint
+                if at is None or not low.x < at < high.x:
+                    self.root.bRepBodies.append(Body())
+                else:
+                    self.root.bRepBodies.remove(whole)
+                    self.root.bRepBodies.append(Body((low.x, low.y, low.z), (at, high.y, high.z)))
+                    self.root.bRepBodies.append(Body((at, low.y, low.z), (high.x, high.y, high.z)))
         if self.kind == 'mirror':
             self.log.append(('mirror', len(inp.args[0])))
         if self.kind == 'hole' and self.root.bRepBodies:
             for point in inp.points:
                 c = point.sketch.sketchToModelSpace(point.geometry)
                 self.root.bRepBodies[0].faces.append(CylinderFace(c,number(inp.diameter)/2,0,c.z,internal=True))
+                self.root.bRepBodies[0].edges.append(CircleEdge(c, number(inp.diameter)/2, c.z))
         if self.kind == 'thread':
             self.log.append(('thread_options', inp.isModeled, inp.isFullLength,
                              getattr(inp,'isRightHanded',True),getattr(inp,'threadLength',None),getattr(inp,'threadOffset',None)))
         if self.kind in ('rectangularPattern','circularPattern','shell'):
             fields = ('directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle','isSymmetric','insideThickness')
             self.log.append((self.kind+'_options',)+tuple((f,getattr(inp,f)) for f in fields if hasattr(inp,f)))
+        if self.kind == 'remove':
+            self.log.append(('remove_body',))
+            self.root.bRepBodies.remove(inp)
         undo = self.chamfer_effect(inp) if self.kind == 'chamfer' else (lambda: None)
         obj = NS(name=self.kind,deleteMe=lambda: self.log.append(('delete', self.kind)) or undo() or True,jointMotion=Recorded(self.log,'motion',
                  rotationLimits=Recorded(self.log,'rotation_limit'),slideLimits=Recorded(self.log,'slide_limit')))
         if self.kind != 'jointOrigin':
             obj.healthState = ENUMS['FeatureHealthStates']['HealthyFeatureHealthState']
+        if self.kind in ('extrude', 'sweep') and self.root.bRepBodies:
+            obj.bodies = Items([self.root.bRepBodies[-1]])
+        if self.kind == 'joint':
+            obj.jointMotion.jointType = getattr(inp, 'motion_type', 0)
         return obj
+
+    @staticmethod
+    def revolved_body(inp):
+        """A rectangle on XZ revolved about Z is a tube: its end faces are planar discs the size of the outside."""
+        sketch = inp.args[0].sketch if hasattr(inp.args[0], 'sketch') else None
+        rectangles = [e for e in getattr(sketch, 'entities', []) if e[0] == 'rectangle']
+        if inp.args[1] != 'Z' or not rectangles or sketch.plane != 'XZ':
+            return Body()
+        points = [sketch.sketchToModelSpace(p) for p in rectangles[0][1:]]
+        outer = max(abs(p.x) for p in points)
+        low, high = sorted(p.z for p in points)
+        return Body((-outer, -outer, low), (outer, outer, high))
 
     @staticmethod
     def polyline_body(sketch, height):
@@ -950,6 +1021,30 @@ class CylinderFace:
         return bool(length),Point(sign*dx/(length or 1),sign*dy/(length or 1),0)
 
 
+class CircleEdge:
+    def __init__(self, centre, radius, z):
+        self.centre, self.radius, self.z = centre, radius, z
+        self.geometry = NS(curveType=ENUMS['Curve3DTypes']['Circle3DCurveType'])
+        self.startVertex = self.endVertex = None
+        self.evaluator = self
+
+    def createForAssemblyContext(self, occurrence):
+        return self
+
+    def getParameterAtPoint(self, point):
+        return True, point
+
+    def getPointAtParameter(self, point):
+        dx, dy = point.x-self.centre.x, point.y-self.centre.y
+        length = math.hypot(dx, dy) or 1
+        return True, Point(self.centre.x+dx/length*self.radius, self.centre.y+dy/length*self.radius, self.z)
+
+    def getTangent(self, point):
+        dx, dy = point.x-self.centre.x, point.y-self.centre.y
+        length = math.hypot(dx, dy) or 1
+        return True, Point(-dy/length, dx/length, 0)
+
+
 class Body:
     def __init__(self, low=(-1,-1.5,0), high=(1,1.5,1)):
         self.edges = Items()
@@ -965,6 +1060,8 @@ class Body:
         self.faces = Items([PlanarFace(list(low),list(high),axis,sign) for axis in range(3) for sign in (-1,1)])
         self.vertices = Items()
         self.appearance = None
+        self.isSolid = True
+        self.isLightBulbOn = True
         self.preciseBoundingBox = NS(minPoint=Point(*low),maxPoint=Point(*high))
 
     def edge(self,a,b):
@@ -1042,16 +1139,63 @@ def make_root(log):
         return NS(name='Plane',healthState=ENUMS['FeatureHealthStates']['HealthyFeatureHealthState'],z=getattr(inp,'z',0),
                   base=getattr(inp,'base',None),pos=getattr(inp,'pos',0))
     root.constructionPlanes = NS(createInput=lambda:PlaneInput(log),add=plane_add)
+    root.bRepBodies = BodyItems()
+    root.features.removeFeatures = FeatureCollection(log,'remove')
+    root.features.removeFeatures.root = root
+    root.features.baseFeatures = NS(add=lambda: NS(startEdit=lambda: True, finishEdit=lambda: True))
+    root.createOpenProfile = lambda curve, chain: NS(open_curve=(curve.startSketchPoint.geometry, curve.endSketchPoint.geometry))
     root.joints = FeatureCollection(log,'joint')
+    root.joints.root = root
     root.jointOrigins = FeatureCollection(log,'jointOrigin')
     root.occurrences = Items()
     def occurrence_add(matrix):
         log.append(('component',))
-        occurrence = Recorded(log,'occurrence_property',name='Occurrence',component=make_root(log))
+        component = make_root(log)
+        occurrence = Recorded(log,'occurrence_property',name='Occurrence',component=component,
+                              bRepBodies=component.bRepBodies,timelineObject=NS(isSuppressed=False))
         root.occurrences.append(occurrence)
         return occurrence
     root.occurrences.addNewComponent = occurrence_add
     return root
+
+
+class Matrix:
+    def __init__(self):
+        self.cells = [[1 if i == j else 0 for j in range(4)] for i in range(4)]
+
+    def setCell(self, row, column, value):
+        self.cells[row][column] = value
+        return True
+
+    def determinant3(self):
+        m = self.cells
+        return (m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])
+                + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]))
+
+
+class HelixWire:
+    """A right-handed helix about an axis through the start of its first turn; a reflection makes it left-handed."""
+    def __init__(self, origin, axis, start, pitch, turns):
+        self.origin, self.axis, self.start, self.pitch, self.turns = origin, axis, start, pitch, turns
+        self.mirrored = False
+        self.isSolid = False
+        self.isLightBulbOn = True
+        wire = self
+        class Evaluator:
+            def getParameterExtents(self_):
+                return True, 0.0, 1.0
+            def getPointAtParameter(self_, t):
+                # A quarter of a turn on, counter-clockwise about the axis seen from its tip when right-handed.
+                a = [self_.vec(wire.start, wire.origin)[i] for i in range(3)]
+                ax = [wire.axis.x, wire.axis.y, wire.axis.z]
+                cross = [ax[1]*a[2]-ax[2]*a[1], ax[2]*a[0]-ax[0]*a[2], ax[0]*a[1]-ax[1]*a[0]]
+                sign = -1 if wire.mirrored else 1
+                return True, Point(*[wire.origin.xyz_[i]+sign*cross[i] for i in range(3)])
+            @staticmethod
+            def vec(p, o):
+                return [p.x-o.x, p.y-o.y, p.z-o.z]
+        self.edge = NS(evaluator=Evaluator())
+        self.edges = Items([self.edge])
 
 
 class Exports:
@@ -1301,6 +1445,12 @@ def make_api():
     design = EnumProperties(rootComponent=root, unitsManager=EnumProperties(), exportManager=Exports(log),
                 appearances=NS(addByCopy=appearance_copy),
                 userParameters=NS(add=parameter_add),activateRootComponent=lambda:log.append(('activate_root',)))
+    def set_suppressed(entities, flag):
+        log.append(('suppress', len(entities), flag))
+        for entity in entities:
+            entity.timelineObject.isSuppressed = flag
+        return True
+    design.setSuppressed = set_suppressed
     def close(save):
         log.append(('close', save))
         return True
@@ -1333,10 +1483,14 @@ def make_api():
     ui = Ui(workspaces=ui.workspaces)
     app = NS(version='2.0.12345', documents=NS(add=add_doc), materialLibraries=[library], userInterface=ui)
     core = NS(Point3D=NS(create=Point), ValueInput=NS(createByString=lambda s: s, createByReal=lambda n:n),
-              Matrix3D=NS(create=lambda:NS()), Vector3D=NS(create=Point),
+              Matrix3D=NS(create=Matrix), Vector3D=NS(create=Point),
               ObjectCollection=NS(create=Items), Application=NS(get=lambda: app))
     fusion = NS(Design=NS(cast=lambda d: d),
-                JointGeometry=NS(createByPoint=lambda p:p),
+                JointGeometry=NS(createByPoint=lambda p:p, createByPlanarFace=lambda face, edge, key: face,
+                                 createByCurve=lambda edge, key: edge),
+                TemporaryBRepManager=NS(get=lambda: NS(
+                    createHelixWire=lambda origin, axis, start, pitch, turns, taper: HelixWire(origin, axis, start, pitch, turns),
+                    transform=lambda wire, matrix: setattr(wire, 'mirrored', matrix.determinant3() < 0) or True)),
                 DistanceExtentDefinition=NS(create=lambda v: v),
                 OffsetStartDefinition=NS(create=lambda v:NS(kind='offset',offset=v)),
                 FromEntityStartDefinition=NS(create=lambda e,v:NS(kind='entity',entity=e,offset=v)),

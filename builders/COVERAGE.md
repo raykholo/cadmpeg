@@ -8,7 +8,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 |---|---:|---:|---:|
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
-| Fusion | 347 | 212 | 135 |
+| Fusion | 347 | 228 | 119 |
 | Solid Edge | 172 | 120 | 52 |
 | Onshape | 106 | 16 | 90 |
 
@@ -73,13 +73,13 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | X08a | scripted | — | scripted | scripted | — |
 | X08b | scripted | — | scripted | scripted | — |
 | X09a | scripted | — | scripted | not yet: A closed, smooth interpolation spline through points has no confirmed Solid Edge call; a spline closed by repeating i… | — |
-| X10a | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10b | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10c | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10d | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10e | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10f | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10g | scripted | — | not yet: Fusion's published API reference lists coil features for reading but has no call to create one from a pitch and a num… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10a | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10b | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10c | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10d | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10e | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X10g | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
 | X11a | scripted | — | scripted | scripted | — |
 | X11b | scripted | — | scripted | scripted | — |
 | X12a | scripted | — | scripted | scripted | — |
@@ -103,10 +103,10 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E02d | scripted | — | scripted | not yet: Solid Edge has no Intersect operation for an extruded protrusion that keeps only the overlap with the existing body | — |
 | E02e | scripted | — | scripted | scripted | — |
 | E03a | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03b | scripted | — | not yet: Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other half in a second… | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03c | scripted | — | not yet: Fusion's Split Body keeps both halves; Inventor's trim split keeps one side, and deleting the other half in a second… | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03b | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03c | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
 | E03d | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | not yet: The split tool is a surface the recipe makes from a sketch; this script does not build surface bodies | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
 | S01a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S01b | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S02a | scripted | scripted | not yet: Fusion's released API has no command to make sheet-metal flanges, bends, corner rounds or a flat pattern (it is still… | scripted | not yet: sheetmetal is not scripted for Onshape yet |
@@ -158,29 +158,29 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A01b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
 | A01c | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
 | A01d | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A01e | scripted | scripted | not yet: Fusion has no way to suppress a component | scripted | not yet: assembly is not scripted for Onshape yet |
-| A02a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the mate rather th… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A02b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the mate rather th… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A03a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the flush constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A03b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the flush constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A04a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the angle constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A04b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the angle constrai… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A05a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the insert constra… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A05b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the insert constra… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A06a | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the tangent constr… | scripted | not yet: assembly is not scripted for Onshape yet |
-| A06b | scripted | scripted | not yet: Fusion has joints, not assembly constraints; a joint is a different feature and would stand in for the tangent constr… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A01e | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A02a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A02b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A03a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A03b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A05a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A05b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
+| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet |
 | A07a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
 | A07b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion has no model states (its configurations are a different feature) | scripted | not yet: assembly is not scripted for Onshape yet |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion has no model states (its configurations are a different feature) | scripted | not yet: assembly is not scripted for Onshape yet |
-| A09a | scripted | scripted | not yet: Fusion has no view representations; hiding the part would change the design itself | scripted | not yet: assembly is not scripted for Onshape yet |
-| A09b | scripted | scripted | not yet: Fusion has no view representations; hiding the part would change the design itself | scripted | not yet: assembly is not scripted for Onshape yet |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet |
+| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet |
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet |
 | D04a | scripted | scripted | scripted | scripted | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | D06a | scripted | — | scripted | scripted | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
+| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — |
 | W01a | — | scripted | — | — | — |
 | W01b | — | scripted | — | — | — |
 | W01c | — | scripted | — | — | — |
@@ -240,8 +240,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F12j | — | — | scripted | — | — |
 | F12k | — | — | scripted | — | — |
 | F12l | — | — | scripted | — | — |
-| F13a | — | — | not yet: Native Fusion coil feature/history semantics are not implemented | — | — |
-| F13b | — | — | not yet: Native Fusion coil feature/history semantics are not implemented | — | — |
+| F13a | — | — | not yet: Coil settings are not implemented | — | — |
+| F13b | — | — | not yet: Coil settings are not implemented | — | — |
 | F14a | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
 | F14b | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
 | F14c | — | — | not yet: Native Fusion primitive feature/history semantics are not implemented | — | — |
@@ -318,7 +318,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F37a | — | — | scripted | — | — |
 | F37b | — | — | scripted | — | — |
 | F37c | — | — | scripted | — | — |
-| F37d | — | — | not yet: Assembly constraints, occurrence patterns, suppression, and non-root activation are not implemented | — | — |
+| F37d | — | — | not yet: Occurrence patterns and non-root activation are not implemented | — | — |
 | F37e | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
 | F37f | — | — | not yet: Native Fusion copy_component feature/history semantics are not implemented | — | — |
 | F37g | — | — | not yet: Native Fusion combine feature/history semantics are not implemented | — | — |
