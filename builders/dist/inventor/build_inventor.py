@@ -13,7 +13,7 @@ import zipfile
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.22.4"
+BUILDER_VERSION = "2026.11.23.1"
 RECIPE_SECONDS = 240
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -378,7 +378,11 @@ class Builder:
 
     def select(self, selector):
         if int(self.app.SoftwareVersion.Major) < 22 and not self.doc.Update2(False):
-            raise RuntimeError("Inventor document update failed before selection")
+            # Inventor 2016 answers False while a profile sketch waits to be used (S09); a second plain Update decides.
+            try:
+                self.doc.Update()
+            except Exception as exc:
+                raise RuntimeError("Inventor document update failed before selection: " + str(exc))
         kind = next(key for key in ("edge", "face", "vertex") if key in selector)
         if "body" in selector:
             raise NotScripted("body-scoped B-rep selectors: native adapter not implemented")
@@ -516,10 +520,17 @@ class Builder:
             options = definition.BendOptions
             if "bend_relief" in wanted:
                 options.BendReliefShape = shapes[params["bend_relief"]]
-            if params.get("bend_relief_width", "default") != "default":
-                options.BendReliefWidth = params["bend_relief_width"]/10
             if "bend_relief_depth" in params:
                 options.BendReliefDepth = params["bend_relief_depth"]/10
+            if params.get("bend_relief_width", "default") != "default":
+                try:
+                    options.BendReliefWidth = params["bend_relief_width"]/10
+                except Exception:
+                    # Inventor 2016 refuses a width the default depth (half a thickness) cannot hold with E_INVALIDARG: deepen the relief to one thickness.
+                    if "bend_relief_depth" in params:
+                        raise
+                    options.BendReliefDepth = getattr(self, "thickness", 1.0)/10
+                    options.BendReliefWidth = params["bend_relief_width"]/10
             if "bend_transition" in params:
                 # "arc unless default then straight line": try the arc transition, fall back to a straight line.
                 try:
@@ -538,10 +549,32 @@ class Builder:
                 edge = self.select(params["edges"][0])
                 edge_set.SetOffsetdWidthExtent(edge.StartVertex, params["offset1"]/10, edge.StopVertex, params["offset2"]/10)
 
+    def free_edge(self, selector):
+        """The hem names the flange's free edge by a point on it. Inventor measures a flange's height from the far face of the
+        base (the booklet's point is one thickness higher), so when nothing sits on that point the edge one thickness lower is it."""
+        try:
+            return self.select(selector)
+        except ValueError as exc:
+            if "matched 0 " not in str(exc):
+                raise
+            query, thickness, found = selector["edge"], getattr(self, "thickness", 1.0), []
+            for axis in range(3):
+                if query.get("dir") and axis == "XYZ".index(query["dir"]):
+                    continue
+                for delta in (-thickness, thickness):
+                    through = [value + (delta if k == axis else 0) for k, value in enumerate(query["through"])]
+                    try:
+                        found.append(self.select({"edge": dict(query, through=through)}))
+                    except ValueError:
+                        pass
+            if len(found) != 1:
+                raise
+            return found[0]
+
     def hem(self, params):
         """Hem on a free flange edge; the fold side is checked on the finished body and flipped once if wrong."""
         features = self.cd.Features
-        edge = self.select(params["edge"])
+        edge = self.free_edge(params["edge"])
         direction = params["direction"]
         axis, sign = "XYZ".index(direction[-1]), (-1 if direction.startswith("-") else 1)
         coordinate = params["edge"]["edge"]["through"][axis]

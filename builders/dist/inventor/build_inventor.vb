@@ -22,7 +22,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.11.22.4"
+Private Const BuilderVersion As String = "2026.11.23.1"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -936,7 +936,14 @@ End Function
 
 Function SelectGeometry(selector As Object) As Object
     If CInt(app.SoftwareVersion.Major) < 22 Then
-        If Not cd.Document.Update2(False) Then Throw New Exception("Inventor document update failed before selection")
+        If Not cd.Document.Update2(False) Then
+            ' Inventor 2016 answers False while a profile sketch waits to be used (S09); a second plain Update decides.
+            Try
+                cd.Document.Update()
+            Catch ex As Exception
+                Throw New Exception("Inventor document update failed before selection: " & ex.Message)
+            End Try
+        End If
     End If
     Dim kind As String = ""
     For Each key As String In selector.Keys
@@ -1350,11 +1357,18 @@ Sub FlangeOverrides(definition As Object, parameters As Object)
         If parameters.ContainsKey("bend_relief") Then
             options.BendReliefShape = If(shape = "round", 27906, If(shape = "straight", 27905, If(shape = "tear", 27908, 27907)))
         End If
-        If CStr(G(parameters, "bend_relief_width", "default")) <> "default" Then
-            options.BendReliefWidth = CDbl(parameters("bend_relief_width"))/10
-        End If
         If parameters.ContainsKey("bend_relief_depth") Then
             options.BendReliefDepth = CDbl(parameters("bend_relief_depth"))/10
+        End If
+        If CStr(G(parameters, "bend_relief_width", "default")) <> "default" Then
+            Try
+                options.BendReliefWidth = CDbl(parameters("bend_relief_width"))/10
+            Catch
+                ' Inventor 2016 refuses a width the default depth (half a thickness) cannot hold with E_INVALIDARG: deepen the relief to one thickness.
+                If parameters.ContainsKey("bend_relief_depth") Then Throw
+                options.BendReliefDepth = If(smThickness > 0, smThickness, 1.0)/10
+                options.BendReliefWidth = CDbl(parameters("bend_relief_width"))/10
+            End Try
         End If
         If parameters.ContainsKey("bend_transition") Then
             ' "arc unless default then straight line": try the arc transition, fall back to a straight line.
@@ -1386,8 +1400,46 @@ Sub FlangeOverrides(definition As Object, parameters As Object)
 End Sub
 
 ' Hem on a free flange edge; the fold side is checked on the finished body and flipped once if wrong.
+' The hem names the flange's free edge by a point on it. Inventor measures a flange's height from the far face of the base
+' (the booklet's point is one thickness higher), so when nothing sits on that point the edge one thickness lower is the free edge.
+Function SelectFreeEdge(selector As Object) As Object
+    Try
+        Return SelectGeometry(selector)
+    Catch ex As Exception
+        If Not ex.Message.StartsWith("Geometric selector matched 0 ") Then Throw
+        Dim query As Object = selector("edge")
+        Dim through As Object = query("through")
+        Dim thickness As Double = If(smThickness > 0, smThickness, 1.0)
+        Dim found As Object = Nothing
+        Dim count As Integer = 0
+        For axis As Integer = 0 To 2
+            If query.ContainsKey("dir") AndAlso axis = "XYZ".IndexOf(CStr(query("dir"))) Then Continue For
+            For Each delta As Double In New Double() {-thickness, thickness}
+                Dim moved As New List(Of Object)()
+                For k As Integer = 0 To 2
+                    moved.Add(CDbl(through(k)) + If(k = axis, delta, 0))
+                Next
+                Dim shifted As New Dictionary(Of String, Object)()
+                For Each pair As KeyValuePair(Of String, Object) In query
+                    shifted(pair.Key) = pair.Value
+                Next
+                shifted("through") = moved
+                Dim retry As New Dictionary(Of String, Object)()
+                retry("edge") = shifted
+                Try
+                    found = SelectGeometry(retry)
+                    count += 1
+                Catch
+                End Try
+            Next
+        Next
+        If count <> 1 Then Throw
+        Return found
+    End Try
+End Function
+
 Function BuildHem(parameters As Object) As Object
-    Dim edge As Object = SelectGeometry(parameters("edge"))
+    Dim edge As Object = SelectFreeEdge(parameters("edge"))
     Dim direction As String = CStr(parameters("direction"))
     Dim axis As Integer = "XYZ".IndexOf(direction.Substring(direction.Length-1))
     Dim sign As Integer = If(direction.StartsWith("-"), -1, 1)
