@@ -235,6 +235,66 @@
   "scripted": false,
   "why_not": "Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) splits the block into the same two bodies as the plane tool of E03a (volume 60000, bounds 0 to 100, 12 faces, same vertices), so the recipe check that this twin must differ from E03a cannot pass"
  },
+ "F01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10a": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
+ "F10b": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
+ "F10c": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
+ "F10d": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
+ "F10e": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
+ "F10f": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
+ "F10g": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
+ "F10h": {
+  "scripted": false,
+  "why_not": "Solid Edge mapping not implemented for joint; preserve requested application semantics"
+ },
  "P01a": {
   "scripted": true,
   "why_not": ""

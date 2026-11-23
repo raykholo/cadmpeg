@@ -17,7 +17,7 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
-SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b').split()
+SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d F01a F01b F04a F04b F04c F04d F04e D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b').split()
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ('D04a','D06a')]
 DRAFTS_NOT_YET='D07a'.split()
 
@@ -43,7 +43,7 @@ class SolidEdgeTests(unittest.TestCase):
         from test_spec import booklet_rows
         expected=list(booklet_rows('solidedge'))
         self.assertEqual([(r['id'],r['rev'],list(r['variants'])) for r in self.spec['recipes']],[(rid,rev,twins) for rid,rev,_,twins in expected])
-        self.assertEqual(len(self.designs),97+86)
+        self.assertEqual(len(self.designs),97+101)
         self.assertEqual([d['id'] for d in self.designs if d['scripted']],SCRIPTED+SCRIPTED_COMMON)
         for original,d in zip(core.iter_recipes(self.spec),self.designs):
             self.assertEqual(original['scripted'],d['scripted']);self.assertEqual(original['why_not'],d['why_not'])
@@ -141,7 +141,7 @@ class SolidEdgeTests(unittest.TestCase):
                         d=copy.deepcopy(self.by_id['P03a']);h=d['ops'][-1];h.update(hole_type=hole_type,through_all=through,depth=4,tip=tip,tip_angle=118,cb_dia=9,cb_depth=3,cs_dia=10,cs_angle=90)
                         calls=self.execute_design(d).calls;data=next(c for c in calls if c[0]=='HoleDataCollection.Add')
                         self.assertEqual(data[2],.005);self.assertEqual(data[3:6],(.009,.003,.01));self.assertAlmostEqual(data[6],math.pi/2)
-                        self.assertAlmostEqual(data[7],0 if tip=='flat' else math.radians(118))
+                        self.assertAlmostEqual(data[7],0 if tip=='flat' else 118)   # degrees, measured on z87 (F04e)
                         self.assertTrue(any(c[0]=='Holes.'+('AddThroughAll' if through else 'AddFinite') for c in calls))
                         self.assertTrue(any(c[0]=='Holes2d.Add' for c in calls))
 
@@ -390,9 +390,9 @@ class SolidEdgeTests(unittest.TestCase):
     def test_common_recipes_come_from_the_emitter_table_not_from_program_lists(self):
         from builders.gen.emit_solidedge import COMMON_RECIPES,NOT_EXPRESSIBLE
         common=[d for d in self.designs if d['recipe_id'] in COMMON_RECIPES]
-        self.assertEqual(len(common),86)
-        self.assertEqual({d['recipe_id'][0]:sum(1 for x in common if x['id'][0]==d['recipe_id'][0] and x['recipe_id']==d['recipe_id']) for d in common}.keys(),{'S','X','E','D'})
-        self.assertEqual({f:sum(1 for d in common if d['id'][0]==f) for f in 'SXED'},{'S':11,'X':39,'E':16,'D':20})
+        self.assertEqual(len(common),101)
+        self.assertEqual({d['recipe_id'][0]:sum(1 for x in common if x['id'][0]==d['recipe_id'][0] and x['recipe_id']==d['recipe_id']) for d in common}.keys(),{'S','X','E','F','D'})
+        self.assertEqual({f:sum(1 for d in common if d['id'][0]==f) for f in 'SXEFD'},{'S':11,'X':39,'E':16,'F':15,'D':20})
         self.assertEqual({r['id'] for r in self.spec['recipes']}&set(COMMON_RECIPES),set())
         for d in common:
             self.assertEqual(d['app'],'solidedge');self.assertNotIn('"app": "inventor"',json.dumps(d['ops']));self.assertNotIn('"app": "fusion"',json.dumps(d['ops']))
@@ -524,6 +524,17 @@ class SolidEdgeTests(unittest.TestCase):
         for needle in ('Private Sub CompleteStepBodies(','Private Function MergeStepSolids(','.SaveBody(stem,','If nativeSuffix <> ".asm" Then CompleteStepBodies(app, doc, id, row)',
                        'STEP solids: " & CStr(solids) & " in the file, expected "'):
             self.assertIn(needle,src)
+
+    def test_fusion_model_recipes_f01_and_f04_build_with_their_hole_variants(self):
+        # measured on z87 (2026-11-23): F01a 6000, F01b 7200, F04a 5803.65, F04b 5671.704, F04c 5882.19, F04d 5803.65, F04e 5872.359
+        for rid in ('F01a','F01b','F04a','F04b','F04c','F04d','F04e'):self.assertTrue(self.by_id[rid]['scripted'],rid)
+        holes={rid:[c for c in self.by_id[rid]['plan'] if c[1]=='model.Holes'] for rid in ('F04a','F04b','F04c','F04d','F04e')}
+        self.assertEqual(holes['F04a'][0][2],'AddThroughAll');self.assertEqual(holes['F04b'][0][2],'AddThroughAll')
+        self.assertEqual(holes['F04c'][0][2],'AddFinite');self.assertEqual(holes['F04e'][0][2],'AddFinite');self.assertEqual(holes['F04d'][0][2],'AddFromTo')
+        data={rid:[c for c in self.by_id[rid]['plan'] if c[2]=='Add' and c[1]=='doc.HoleDataCollection'][0][3] for rid in ('F04b','F04c','F04e')}
+        self.assertEqual(data['F04b'][2:4],[0.009,0.003]);self.assertEqual(data['F04c'][-1],0)
+        self.assertEqual(data['F04e'][-1],118)   # degrees: 2.059 (radians) made a 2-degree tip through the bottom
+        for rid in 'F10b F10c F10d F10e F10f F10g F10h'.split():self.assertFalse(self.by_id[rid]['scripted'],rid)
 
     def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
         for rid in ('D04a','D06a'):

@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 158 | 9 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
-| Solid Edge | 183 | 175 | 8 |
+| Solid Edge | 198 | 182 | 16 |
 | Onshape | 106 | 16 | 90 |
 | Alibre Design | 97 | 46 | 51 |
 
@@ -190,19 +190,19 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | W01f | — | scripted | — | — | — | — |
 | W01g | — | scripted | — | — | — | — |
 | W01h | — | scripted | — | — | — | — |
-| F01a | — | — | scripted | — | — | — |
-| F01b | — | — | scripted | — | — | — |
+| F01a | — | — | scripted | scripted | — | — |
+| F01b | — | — | scripted | scripted | — | — |
 | F02a | — | — | scripted | — | — | — |
 | F02b | — | — | scripted | — | — | — |
 | F03a | — | — | scripted | — | — | — |
 | F03b | — | — | scripted | — | — | — |
 | F03c | — | — | scripted | — | — | — |
 | F03d | — | — | scripted | — | — | — |
-| F04a | — | — | scripted | — | — | — |
-| F04b | — | — | scripted | — | — | — |
-| F04c | — | — | scripted | — | — | — |
-| F04d | — | — | scripted | — | — | — |
-| F04e | — | — | scripted | — | — | — |
+| F04a | — | — | scripted | scripted | — | — |
+| F04b | — | — | scripted | scripted | — | — |
+| F04c | — | — | scripted | scripted | — | — |
+| F04d | — | — | scripted | scripted | — | — |
+| F04e | — | — | scripted | scripted | — | — |
 | F05a | — | — | scripted | — | — | — |
 | F05b | — | — | scripted | — | — | — |
 | F06a | — | — | scripted | — | — | — |
@@ -219,14 +219,14 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F08g | — | — | scripted | — | — | — |
 | F08h | — | — | scripted | — | — | — |
 | F09a | — | — | scripted | — | — | — |
-| F10a | — | — | scripted | — | — | — |
-| F10b | — | — | scripted | — | — | — |
-| F10c | — | — | scripted | — | — | — |
-| F10d | — | — | scripted | — | — | — |
-| F10e | — | — | scripted | — | — | — |
-| F10f | — | — | scripted | — | — | — |
-| F10g | — | — | scripted | — | — | — |
-| F10h | — | — | scripted | — | — | — |
+| F10a | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10b | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10c | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10d | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10e | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10f | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10g | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
+| F10h | — | — | scripted | not yet: Solid Edge mapping not implemented for joint; preserve requested application semantics | — | — |
 | F11a | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
 | F11b | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
 | F12a | — | — | scripted | — | — | — |

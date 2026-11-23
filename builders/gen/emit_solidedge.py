@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.6'
-LAST_PUBLISHED = '2026.11.23.5'
+BUILDER_VERSION = '2026.11.23.7'
+LAST_PUBLISHED = '2026.11.23.6'
 
 
 def next_version(last_published=None, today=None):
@@ -40,7 +40,7 @@ def check_version_date(version=None, today=None, last_published=None):
 # is emitted; a design Solid Edge cannot express exactly is listed in NOT_EXPRESSIBLE with a plain reason and is
 # reported as not scripted. The answer keys come with the definition unchanged.
 COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 E01 E02 E03 D04 D05 D06 D07'.split()] +
-                      [(r, 'fusion') for r in 'D01 D02 D03 D08 D09'.split()] +
+                      [(r, 'fusion') for r in 'F01 F04 F10 D01 D02 D03 D08 D09'.split()] +
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
 _R_SPIRAL = 'Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still builds a helix pitch x turns tall, so it makes no flat spiral; with a taper angle or taper by ratio it adds no solid at all; and HelicalCurves.AddSpiralCurve (the flat spiral curve, all three of its methods) fails with an invalid index because a new part has no reference axis to give it (RefAxes.Count is 0)'
@@ -221,7 +221,7 @@ def reason(design):
         if t=='extrude' and plane_extent and (o.get('op')!='new' or seen_before or not (('to_plane' in o))):return 'Between-plane and to-plane extents are mapped for the first extrusion of a part only'
         if t=='extrude' and o.get('op')=='new' and o.get('extent')!='distance' and not plane_extent and not seen_before:
             return 'The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later features, so this base feature cannot be made'
-        if t=='hole' and not o.get('through_all') and 'depth' not in o:
+        if t=='hole' and not o.get('through_all') and 'depth' not in o and not (o.get('extent')=='to_face' and 'to_face' in o):
             return 'Ordered hole to-face extent mapping is not implemented'
         if t == 'extrude' and o.get('distance_expression') and not any(x['type']=='app_specific' and x['op']=='parameter' for x in design['ops']):
             return 'Distance expression requires a declared native parameter'
@@ -760,11 +760,17 @@ def plan(design):
                 feature=call(fresh('feature'),'model.RevolvedProtrusions','Item',1)
             else:feature=call(fresh('feature'),'model.'+('RevolvedCutouts' if o['op']=='cut' else 'RevolvedProtrusions'),'AddFinite',p,axis,1,1 if o.get('direction')=='-' else 2,math.radians(o['angle']))
         elif t=='hole':
+            # Measured on z87 (F04e): HoleDataCollection.Add takes the drill-point angle in DEGREES; 2.059 (118 degrees in radians)
+            # made a 2-degree tip that ran through the bottom (5805.888 mm3 instead of 5872.36).
+            # The countersink angle in the same call is not used by any recipe yet and has not been measured.
             p,rp=sketch(dict(plane='XY',on_face=o['on_face'],entities=[dict(type='point',p=o['at'])]),hole=True)
-            data=call(fresh('holedata'),'doc.HoleDataCollection','Add',enum({'simple':'igRegularHole','counterbore':'igCounterboreHole','countersink':'igCountersinkHole'}[o['hole_type']]),o['dia']/1000,o.get('cb_dia',0)/1000,o.get('cb_depth',0)/1000,o.get('cs_dia',0)/1000,math.radians(o.get('cs_angle',0)),0 if o.get('tip','flat')=='flat' else math.radians(o.get('tip_angle',118)))
+            data=call(fresh('holedata'),'doc.HoleDataCollection','Add',enum({'simple':'igRegularHole','counterbore':'igCounterboreHole','countersink':'igCountersinkHole'}[o['hole_type']]),o['dia']/1000,o.get('cb_dia',0)/1000,o.get('cb_depth',0)/1000,o.get('cs_dia',0)/1000,math.radians(o.get('cs_angle',0)),0 if o.get('tip','flat')=='flat' else o.get('tip_angle',118))
             if o.get('through_all'):feature=call(fresh('hole'),'model.Holes','AddThroughAll',p,1,data)
             elif 'depth' in o:feature=call(fresh('hole'),'model.Holes','AddFinite',p,1,o['depth']/1000,data)
-            else:raise ValueError('hole to-face requires Holes.AddFromTo mapping')
+            elif o.get('extent')=='to_face':
+                # Holes.AddFromTo(profile, from face or plane, to face or plane, data): from the hole's own sketch plane to the picked face (F04d).
+                feature=call(fresh('hole'),'model.Holes','AddFromTo',p,select(o['on_face']),select(o['to_face']),data)
+            else:raise ValueError('hole extent '+str(o.get('extent')))
         elif t=='fillet':
             for g in o.get('groups',[o]):
                 edges=[select(e) for e in g['edges']]
@@ -888,7 +894,7 @@ def common_designs():
         for d in _core.iter_recipes(_core.load_spec(source)):
             found[source].setdefault(d['recipe_id'],[]).append(d)
     result=[]
-    for family in 'SXED':
+    for family in 'SXEFD':
         for recipe in sorted(r for r in COMMON_RECIPES if r[0]==family):
             source=COMMON_RECIPES[recipe]
             for d in found[source].get(recipe,[]):

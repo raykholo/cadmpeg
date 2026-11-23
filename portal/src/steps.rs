@@ -1104,9 +1104,10 @@ mod tests {
                 }
                 for id in ["S08a", "X01a", "F01a", "D01a"] {
                     // Solid Edge makes the X and E recipes too, and S08 (marked for other apps in the
-                    // booklet) because its builder does, and the drawings the booklet marks for it.
-                    let valid =
-                        key.starts_with("solidedge") && matches!(id, "X01a" | "S08a" | "D01a");
+                    // booklet) because its builder does, the F01/F04/F10 drawing models, and the
+                    // drawings the booklet marks for it.
+                    let valid = key.starts_with("solidedge")
+                        && matches!(id, "X01a" | "S08a" | "F01a" | "D01a");
                     assert_eq!(
                         is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()),
                         valid,
