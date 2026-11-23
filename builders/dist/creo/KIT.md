@@ -1,11 +1,12 @@
 # Creo Fixture Builder kit
 
-Everything needed to build the Creo fixtures, by script or by hand, in one folder:
-<https://github.com/dutchman-cad/fixtures/tree/main/builders/creo>
-(the generated files are also served as downloads:
-[build_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/build_creo.html),
+Everything needed to build the Creo fixtures, by script or by hand, from the Creo page of our Fixture Builders
+site. Download these into one folder:
+[KIT.md](https://fixtures.dutchmancad.xyz/builders/creo/KIT.md),
 [creo_fixtures.json](https://fixtures.dutchmancad.xyz/builders/creo/creo_fixtures.json),
-[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1)).
+[build_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/build_creo.html),
+[creo_recipes.creojs](https://fixtures.dutchmancad.xyz/builders/creo/creo_recipes.creojs),
+[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1).
 
 | File | What it is | Yours to edit? |
 |---|---|---|
@@ -119,20 +120,21 @@ that has one (it names it). Your files stay private unless you tell us they may 
 ## Sending work back
 
 - **Fixtures:** the zip `pack_creo.ps1` made, to **Dutchy** in a Discord direct message.
-- **Code:** a pull request to <https://github.com/dutchman-cad/fixtures> that changes only
-  `builders/creo/creo_recipes.creojs`, or the zip of that file to Dutchy. Contributions are CC0 (public domain).
-  Original code only: no PTC sample code, no `creojs.js`, no other PTC files. If the parent itself needs a change,
-  describe it in the pull request or in your thread; we change the generator so every Creo release gets it.
+- **Code:** your `creo_recipes.creojs`, zipped, to Dutchy in a Discord direct message or in your Creo thread.
+  Contributions are CC0 (public domain). Original code only: no PTC sample code, no `creojs.js`, no other PTC
+  files. We fold your functions into the published kit, so the next person with another Creo release runs the
+  same thing. If the parent itself needs a change, say what and why; we change its generator so every release
+  gets it.
 
 ## Prompts for your own agent
 
-Paste one into your coding agent, in a folder where it can read and write files. Both assume this kit's folder.
+Paste one into your coding agent, in the folder where you downloaded the kit files.
 
 **1. Script the designs in Creo.JS**
 
 ```text
-You are writing Creo.JS code for the Creo Fixture Builder. Read these first, all in
-https://github.com/dutchman-cad/fixtures/tree/main/builders/creo : KIT.md (the contract), creo_fixtures.json (every
+You are writing Creo.JS code for the Creo Fixture Builder. Read these first, in this folder (downloaded next to
+https://fixtures.dutchmancad.xyz/builders/creo/KIT.md): KIT.md (the contract), creo_fixtures.json (every
 design, its steps, its Creo tools, its expected values), creo_recipes.creojs (where your code goes) and
 build_creo.html (the parent; read it, never edit it). Work only in creo_recipes.creojs.
 Goal: as many designs as possible built with real Creo features and passing the parent's check (volume within 1e-4
@@ -144,14 +146,14 @@ give you results.json and FixtureBuilder.log; fix the failures from Creo's exact
 build must call ctx.notScripted with the Creo fact that stops it, never a vague reason. If you need a template part
 or a mapkey recorded, give me numbered click-by-click steps. Original code only: never copy PTC sample code or
 files. Never write my name, my PC name or a path into any file. When a round is done, run pack_creo.ps1 and I send
-the zip to Dutchy in a Discord direct message.
+the zip, and creo_recipes.creojs, to Dutchy in a Discord direct message.
 ```
 
 **2. Make the designs by hand, with the builder as the checker**
 
 ```text
-Help me make the Creo fixtures by hand. Read KIT.md and creo_fixtures.json in
-https://github.com/dutchman-cad/fixtures/tree/main/builders/creo . For each design in order (P first, then S,
+Help me make the Creo fixtures by hand. Read KIT.md and creo_fixtures.json in this folder
+(downloaded next to https://fixtures.dutchmancad.xyz/builders/creo/KIT.md). For each design in order (P first, then S,
 then A), give me numbered click-by-click steps for my Creo release from its "steps", the Creo tool table
 ("creo_tools") and its "template": which template, which plane, which values, the file name to save as, and for
 a twin, which one value to change from its base. Keep each design to one short list. After every few designs I

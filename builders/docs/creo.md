@@ -5,8 +5,8 @@ Downloads: [probe_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/probe
 [KIT.md](https://fixtures.dutchmancad.xyz/builders/creo/KIT.md),
 [creo_fixtures.json](https://fixtures.dutchmancad.xyz/builders/creo/creo_fixtures.json),
 [build_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/build_creo.html),
-[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1). The kit is also on GitHub, where code
-contributions go: <https://github.com/dutchman-cad/fixtures/tree/main/builders/creo>.
+[pack_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/pack_creo.ps1),
+[creo_recipes.creojs](https://fixtures.dutchmancad.xyz/builders/creo/creo_recipes.creojs) (the file your code goes in).
 
 Creo's free scripting (Creo.JS, the VB API and free J-Link, which share one API) can open, copy, change, assemble,
 measure, save and export models, but can't create a sketched feature: PTC's reference lists `CreateFeature` as not
