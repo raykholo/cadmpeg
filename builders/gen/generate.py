@@ -31,8 +31,8 @@ def generate(output_dir=None, coverage_only=False):
     destination = Path(output_dir or core.BUILDERS/'dist').resolve()
     coverage = destination/'coverage.json'
     if coverage_only:
-        core.write_coverage(specs=specs, json_path=coverage)
-        return [coverage]
+        core.write_coverage(specs=specs, json_path=coverage, capability_dir=destination)
+        return [coverage] + [destination/app/'capability.json' for app in core.APPS]
     for app, spec in specs.items():
         emitter = core.load_emitter(app)
         if emitter is None:
@@ -73,8 +73,10 @@ def generate(output_dir=None, coverage_only=False):
     guide = destination/'freecad'/'README.md'
     guide.write_bytes((core.BUILDERS/'docs'/'freecad.md').read_bytes())
     written.append(guide)
-    core.write_coverage(specs=specs, json_path=coverage)
+    core.write_coverage(specs=specs, json_path=coverage, capability_dir=destination)
     written.append(coverage)
+    written += [destination/app/'capability.json' for app in core.APPS]
+    written.append(destination/'freecad'/'capability.json')
     return written
 
 
