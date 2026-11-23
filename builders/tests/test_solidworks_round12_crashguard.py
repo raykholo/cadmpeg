@@ -178,6 +178,35 @@ class Order(Base):
         self.assertNotIn('constant-then-modify-access', names)
 
 
+class NoModifyDefinitionInProbePaths(Base):
+    """ModifyDefinition crashed SolidWorks 2026 (variable fillet, field run r119): no probe path of W01h or P04d may call it."""
+
+    def test_the_generated_macro_has_no_modify_definition_in_the_w01h_and_p04d_probe_functions(self):
+        import re
+        macro = re.sub(r'(?m)^\d+ ', '', self.artifacts['builders/dist/solidworks/FixtureBuilder.bas'])
+        for function in ('BuildVariableHelix', 'VariableFilletCandidate', 'AssignFilletRadii', 'IsVariableCandidate'):
+            start = macro.index('Function %s(' % function) if ('Function %s(' % function) in macro else macro.index('Sub %s(' % function)
+            end = min(i for i in (macro.find('\nEnd Function', start), macro.find('\nEnd Sub', start)) if i >= 0)
+            self.assertNotIn('ModifyDefinition', macro[start:end], function)
+        for name in ('modify-definition-revolution', 'modify-definition-height', 'constant-then-modify', 'ModifiedHelix'):
+            self.assertNotIn(name, macro)
+
+    def test_the_python_twin_has_no_modify_definition_path_for_them(self):
+        import re
+        source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
+        for method in ('helix_spiral', 'variable_fillet_candidate', 'assign_fillet_radii'):
+            start = source.index('    def %s(' % method)
+            end = re.search(r'\n    def ', source[start + 10:]).start() + start + 10
+            self.assertNotIn('ModifyDefinition', source[start:end], method)
+        self.assertNotIn('def modified_helix', source)
+        self.assertFalse(hasattr(self.scope['Builder'], 'modified_helix'))
+
+    def test_a_probe_run_of_w01h_and_p04d_makes_no_modify_definition_call(self):
+        for design_id in ('W01h', 'P04d'):
+            rows, app, entries = self.build([design_id], '34.4.0')
+            self.assertEqual([c for c in app.calls if c[0] == 'ModifyDefinition'], [], design_id)
+
+
 class Macro(Base):
     def test_the_vba_twin_has_the_guard_and_obeys_the_lint_rules(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']

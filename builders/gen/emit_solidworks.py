@@ -228,10 +228,10 @@ CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-
 PLANE_CANDIDATES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
                     'edge-end-vertex', 'origin-on-curve']
 PLANE_BASES = ('edge-start-vertex', 'edge-end-vertex', 'curve-start-vertex', 'origin-on-curve', '3d-sketch-point')
-# Round 11: the variable-pitch helix as a constant helix edited through IHelixFeatureData (VariablePitch, region parameters, ModifyDefinition)
-# first, then the two InsertVariablePitchHelix sequences that made no feature on SolidWorks 2026 (kept as controls).
-VARIABLE_HELIX_CANDIDATES = ['modify-definition-revolution', 'modify-definition-height', 'height-pitch-cumulative-height',
-                             'revolution-pitch-revolutions']
+# Round 11/12: the two InsertVariablePitchHelix sequences (the first made no feature on SolidWorks 2026; the second is kept as a control).
+VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']
+# modify-definition-revolution / -height (a constant helix edited with IFeature.ModifyDefinition) were removed: ModifyDefinition crashed
+# SolidWorks 2026 for the variable fillet (field run r119), and no candidate may risk that call again.
 # Round 11 (P04d/e): every variable-fillet route of the rounds 3-8 ended at ISimpleFilletFeatureData2.AccessSelections ("the object invoked has
 # disconnected from its client") on SolidWorks 2026. The first candidate is that old route sequence (the control); the others avoid it:
 # FeatureFillet3 without the UniformRadius flag, the newer IFeatureManager.FeatureFillet, a constant fillet edited into a variable one
@@ -1817,10 +1817,7 @@ class Builder:
         doc.ClearSelection2(True)
         self.select_feature(check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built'), False, 0, 'helix sketch')
         before_name = self.feature_name()
-        if plan['regions'] and probe_candidate.startswith('modify-definition'):
-            # Outside a probe run the round 10 sequence stays the default; every candidate runs in a probe run.
-            feature = self.modified_helix(plan, probe_candidate, before_name)
-        elif plan['regions']:
+        if plan['regions']:
             regions = plan['regions']
             # Round 10: the first route (PitchAndRevolution, each region's Height argument its revolutions, sketch selected by Select2) made
             # no feature on SolidWorks 2026. Candidates: HeightAndPitch with each region's cumulative height (steady pitch change: the
@@ -1853,55 +1850,6 @@ class Builder:
         self.helix_readback(feature, plan, label)
         self.curves.add(p['name'])
         self.refs[p['name']] = feature
-        return feature
-
-    def modified_helix(self, plan, candidate, before_name):
-        """Round 11: a constant helix (InsertHelix, which works), then IHelixFeatureData.VariablePitch = True and the regions set by
-        SetRegionParameterAtIndex (Revolution, Pitch, Diameter; the -height candidate sets Height, the cumulative height, instead of Revolution),
-        with InsertRecord / AddLastRecord for a missing record, and IFeature.ModifyDefinition. The read-back decides."""
-        doc = self.doc
-        regions = plan['regions']
-        total_revolutions = regions[-1][0]
-        doc.InsertHelix(plan['reverse'], plan['clockwise'], False, False, swHelixDefinedBy_PitchAndRevolution, regions[0][1]*total_revolutions,
-                        regions[0][1], total_revolutions, 0.0, plan['start'])
-        feature = self.new_feature_after(before_name, 'InsertHelix', 'helix|spiral')
-        data = check(feature.GetDefinition(), 'the helix definition is unavailable (IFeature.GetDefinition returned nothing)')
-        data.VariablePitch = True
-        by_height = candidate.endswith('-height')
-        heights, total = [0.0], 0.0
-        for (r0, p0, _d0), (r1, p1, _d1) in zip(regions, regions[1:]):
-            total += (p0 + p1) / 2 * (r1 - r0)
-            heights.append(total)
-        notes = ['PitchCount after VariablePitch=True is %s' % data.PitchCount]
-        for index, (revolutions, pitch, diameter) in enumerate(regions):
-            if index >= int(data.PitchCount):
-                added = data.InsertRecord(index)
-                if not added:
-                    added = data.AddLastRecord((revolutions, pitch, heights[index], diameter))
-                    notes.append('record %d added by AddLastRecord: %s' % (index, bool(added)))
-                else:
-                    notes.append('record %d added by InsertRecord' % index)
-            if by_height:
-                setting = ((swVariablePitchHelixRegionParameter_Height, heights[index]),)
-            else:
-                setting = ((swVariablePitchHelixRegionParameter_Revolution, revolutions),)
-            for parameter, value in setting + ((swVariablePitchHelixRegionParameter_Pitch, pitch), (swVariablePitchHelixRegionParameter_Diameter, diameter)):
-                status = data.SetRegionParameterAtIndex(index, parameter, value)
-                if status:
-                    notes.append('SetRegionParameterAtIndex(%d, %d) returned %s' % (index, parameter, status))
-        returned = feature.ModifyDefinition(data, doc, None)
-        notes.append('ModifyDefinition returned %s' % bool(returned))
-        self.probe_note = '%s: %s' % (candidate, '; '.join(notes))
-        self.log('helix', candidate + ': ' + '; '.join(notes))
-        shown = check(feature.GetDefinition(), 'the helix definition is unavailable after ModifyDefinition')
-        for index in range(int(shown.PitchCount)):
-            try:
-                self.log('helix region', 'region %d: revolution %.9g, pitch %.9g mm, height %.9g mm, diameter %.9g mm' % (
-                    (index,) + tuple(float(shown.GetRegionParameterAtIndex(index, parameter)) * (1.0 if parameter == swVariablePitchHelixRegionParameter_Revolution else 1000.0)
-                                     for parameter in (swVariablePitchHelixRegionParameter_Revolution, swVariablePitchHelixRegionParameter_Pitch,
-                                                       swVariablePitchHelixRegionParameter_Height, swVariablePitchHelixRegionParameter_Diameter))))
-            except Exception as exc:
-                self.log('helix region', 'region %d is unreadable (%s)' % (index, safe_error(exc)))
         return feature
 
     def false_call(self, name, returned):
@@ -7145,10 +7093,6 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     Dim beforeName As String, candidate As Object, made As Object, i As Long, chosen As String, defined As Long, byHeight As Boolean
     Dim total As Double, argument As Double
     chosen = probeCandidate
-    If Left$(chosen, 17) = "modify-definition" Then
-        Set BuildVariableHelix = ModifiedHelix(sketchFeature, reverse, clockwise, startAngle, regions, label, chosen)
-        Exit Function
-    End If
     If Not IsVariableCandidate(chosen) Then chosen = "height-pitch-cumulative-height"
     byHeight = (Left$(chosen, 12) = "height-pitch")
     If byHeight Then defined = swHelixDefinedBy_HeightAndPitch Else defined = swHelixDefinedBy_PitchAndRevolution
@@ -7169,72 +7113,9 @@ Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse
     Set BuildVariableHelix = made
 End Function
 
-Private Function ModifiedHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String, ByVal chosen As String) As Object
-    ' Round 11: a constant helix (InsertHelix), then IHelixFeatureData.VariablePitch = True and the regions set by SetRegionParameterAtIndex
-    ' (Revolution, Pitch, Diameter; the -height candidate sets Height, the cumulative height, instead of Revolution), InsertRecord /
-    ' AddLastRecord for a missing record, IFeature.ModifyDefinition. regions = Array(revolutions, pitch, diameter, ...) per region, metres.
-    Dim beforeName As String, made As Object, helixData As Object, shown As Object, i As Long, count As Long, regionCount As Long, byHeight As Boolean
-    Dim total As Double, notes As String, status As Long, added As Boolean, modified As Boolean, heights() As Double, lastRevolutions As Double
-    regionCount = (UBound(regions) + 1) \ 3
-    lastRevolutions = regions(3 * (regionCount - 1))
-    byHeight = (Right$(chosen, 7) = "-height")
-    ReDim heights(regionCount - 1)
-    For i = 1 To regionCount - 1
-        total = total + (regions(3 * (i - 1) + 1) + regions(3 * i + 1)) / 2# * (regions(3 * i) - regions(3 * (i - 1)))
-        heights(i) = total
-    Next i
-    doc.ClearSelection2 True
-    SelectFeature sketchFeature, False, 0, "Helix sketch", ""
-    beforeName = NewestName()
-    doc.InsertHelix reverse, clockwise, False, False, swHelixDefinedBy_PitchAndRevolution, regions(1) * lastRevolutions, regions(1), lastRevolutions, 0#, startAngle
-    Set made = NewFeatureAfter(beforeName, "InsertHelix", "helix|spiral", Nothing, "")
-    Set helixData = made.GetDefinition()
-    Require helixData, "The helix definition is unavailable (IFeature.GetDefinition returned nothing)"
-    helixData.VariablePitch = True
-    notes = "PitchCount after VariablePitch=True is " & CStr(helixData.PitchCount)
-    For i = 0 To regionCount - 1
-        If i >= helixData.PitchCount Then
-            added = helixData.InsertRecord(i)
-            If added Then
-                notes = notes & "; record " & CStr(i) & " added by InsertRecord"
-            Else
-                added = helixData.AddLastRecord(Array(regions(3 * i), regions(3 * i + 1), heights(i), regions(3 * i + 2)))
-                notes = notes & "; record " & CStr(i) & " added by AddLastRecord: " & YesNo(added)
-            End If
-        End If
-        If byHeight Then
-            status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Height, heights(i))
-        Else
-            status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Revolution, regions(3 * i))
-        End If
-        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", region parameter) returned " & CStr(status)
-        status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Pitch, regions(3 * i + 1))
-        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", pitch) returned " & CStr(status)
-        status = helixData.SetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Diameter, regions(3 * i + 2))
-        If status <> 0 Then notes = notes & "; SetRegionParameterAtIndex(" & CStr(i) & ", diameter) returned " & CStr(status)
-    Next i
-    modified = made.ModifyDefinition(helixData, doc, Nothing)
-    notes = notes & "; ModifyDefinition returned " & YesNo(modified)
-    probeNote = chosen & ": " & notes
-    AppendLog currentFolder, currentIdentity, "helix", 0, 0, chosen & ": " & notes
-    Set shown = made.GetDefinition()
-    Require shown, "The helix definition is unavailable after ModifyDefinition"
-    count = shown.PitchCount
-    On Error Resume Next
-    For i = 0 To count - 1
-        AppendLog currentFolder, currentIdentity, "helix region", 0, 0, "region " & CStr(i) & ": revolution " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Revolution))) & _
-            ", pitch " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Pitch) * 1000#)) & " mm, height " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Height) * 1000#)) & _
-            " mm, diameter " & NumberList(Array(shown.GetRegionParameterAtIndex(i, swVariablePitchHelixRegionParameter_Diameter) * 1000#)) & " mm"
-        Err.Clear
-    Next i
-    On Error GoTo 0
-    HelixReadBack made, Array(-1#, -1#, -1#), label, True, regionCount
-    Set ModifiedHelix = made
-End Function
-
 Private Function IsVariableCandidate(ByVal name As String) As Boolean
     ' The probe candidates of the variable-pitch helix (the plane candidates share a recipe with it, W01h).
-    IsVariableCandidate = (name = "modify-definition-revolution" Or name = "modify-definition-height" Or name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions")
+    IsVariableCandidate = (name = "height-pitch-cumulative-height" Or name = "revolution-pitch-revolutions")
 End Function
 
 Private Sub CurveStart(ByVal curveFeature As Object)

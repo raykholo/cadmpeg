@@ -20,7 +20,7 @@ from builders.tests.test_solidworks_vba_lint import bare_references
 # InsertVariablePitchHelix sequences that made no feature on SolidWorks 2026 follow the two modify-definition candidates.
 PLANE_NAMES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex',
                'edge-end-vertex', 'origin-on-curve']
-VARIABLE_NAMES = ['modify-definition-revolution', 'modify-definition-height', 'height-pitch-cumulative-height', 'revolution-pitch-revolutions']
+VARIABLE_NAMES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']  # round 12 removed the two ModifyDefinition candidates
 PLANE_IDS = ['W01' + v for v in 'abcdefg']
 OLD_START = (0.01, 0.0, 0.0)
 
@@ -137,12 +137,12 @@ class PlaneAtTheCurveStart(Round10Base):
 
 
 class VariablePitch(Round10Base):
-    def test_all_four_candidates_are_probed_and_the_height_route_is_kept(self):
+    def test_both_candidates_are_probed_and_the_height_route_is_kept(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
         self.assertEqual(row['status'], 'ok', row.get('error'))
         self.assertEqual(row['probe_kept'], VARIABLE_NAMES[0])
         self.assertEqual([(p['name'], p['ok']) for p in row['probes']],
-                         [(n, n.startswith(('height-pitch', 'modify-definition'))) for n in VARIABLE_NAMES])
+                         [(n, n.startswith('height-pitch')) for n in VARIABLE_NAMES])
 
     def test_the_height_candidate_passes_cumulative_heights_and_helixdef_2(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
@@ -152,7 +152,7 @@ class VariablePitch(Round10Base):
         self.assertEqual(calls[2][0], 'AddVariablePitchHelixSegment')
         self.assertAlmostEqual(calls[2][1], 0.026)  # (5 + 8) / 2 mm x 4 revolutions
         self.assertEqual(calls[2][2:], (0.02, 0.008))
-        self.assertIn('Height=26 mm', self.log(entries, 'helix read-back')[2])  # the third candidate; the modify-definition ones read 20 mm
+        self.assertIn('Height=26 mm', self.log(entries, 'helix read-back')[0])  # the first candidate
 
     def test_the_revolution_candidate_passes_revolutions_and_helixdef_0(self):
         row, app, entries = self.build_one('W01h')
@@ -163,8 +163,8 @@ class VariablePitch(Round10Base):
     def test_the_note_says_which_helixdef_and_argument_was_used(self):
         row, app, entries = self.build_one('W01h', variable_helix_needs_defined=2)
         notes = {p['name']: p.get('note', '') for p in row['probes']}
-        self.assertEqual(notes[VARIABLE_NAMES[2]], 'height-pitch-cumulative-height: Helixdef 2, region argument cumulative height')
-        self.assertEqual(notes[VARIABLE_NAMES[3]], '')  # it failed, and a failed probe records no note
+        self.assertEqual(notes[VARIABLE_NAMES[0]], 'height-pitch-cumulative-height: Helixdef 2, region argument cumulative height')
+        self.assertEqual(notes[VARIABLE_NAMES[1]], '')  # it failed, and a failed probe records no note
 
 
 class MacroTwin(Round10Base):

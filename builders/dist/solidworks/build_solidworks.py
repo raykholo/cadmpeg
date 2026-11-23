@@ -96,7 +96,7 @@ HEM_CANDIDATES = ['reverse-false', 'reverse-true', 'edge-other-face-reverse-fals
 CORNER_CANDIDATES = ['length-less-thickness', 'profile-less-thickness', 'offset-less-thickness', 'unchanged-length']
 PLANE_CANDIDATES = ['edge-start-vertex', 'edge-start-vertex+path-segments', 'edge-start-vertex+path-by-name', 'curve-start-vertex', 'edge-end-vertex', 'origin-on-curve']
 PLANE_BASES = ('edge-start-vertex', 'edge-end-vertex', 'curve-start-vertex', 'origin-on-curve', '3d-sketch-point')
-VARIABLE_HELIX_CANDIDATES = ['modify-definition-revolution', 'modify-definition-height', 'height-pitch-cumulative-height', 'revolution-pitch-revolutions']
+VARIABLE_HELIX_CANDIDATES = ['height-pitch-cumulative-height', 'revolution-pitch-revolutions']
 VARIABLE_FILLET_CANDIDATES = ['legacy-routes', 'fillet3-no-uniform-flag', 'featurefillet-newer-api', 'featuredata-no-access']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
@@ -1602,9 +1602,7 @@ class Builder:
         doc.ClearSelection2(True)
         self.select_feature(check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built'), False, 0, 'helix sketch')
         before_name = self.feature_name()
-        if plan['regions'] and probe_candidate.startswith('modify-definition'):
-            feature = self.modified_helix(plan, probe_candidate, before_name)
-        elif plan['regions']:
+        if plan['regions']:
             regions = plan['regions']
             candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else 'height-pitch-cumulative-height'
             by_height = candidate.startswith('height-pitch')
@@ -1642,63 +1640,6 @@ class Builder:
         self.helix_readback(feature, plan, label)
         self.curves.add(p['name'])
         self.refs[p['name']] = feature
-        return feature
-
-    def modified_helix(self, plan, candidate, before_name):
-        """Round 11: a constant helix (InsertHelix, which works), then IHelixFeatureData.VariablePitch = True and the regions set by
-        SetRegionParameterAtIndex (Revolution, Pitch, Diameter; the -height candidate sets Height, the cumulative height, instead of Revolution),
-        with InsertRecord / AddLastRecord for a missing record, and IFeature.ModifyDefinition. The read-back decides."""
-        doc = self.doc
-        regions = plan['regions']
-        total_revolutions = regions[-1][0]
-        set_step('InsertHelix')
-        doc.InsertHelix(plan['reverse'], plan['clockwise'], False, False, swHelixDefinedBy_PitchAndRevolution, regions[0][1] * total_revolutions, regions[0][1], total_revolutions, 0.0, plan['start'])
-        feature = self.new_feature_after(before_name, 'InsertHelix', 'helix|spiral')
-        set_step('GetDefinition')
-        data = check(feature.GetDefinition(), 'the helix definition is unavailable (IFeature.GetDefinition returned nothing)')
-        set_step('VariablePitch')
-        data.VariablePitch = True
-        by_height = candidate.endswith('-height')
-        heights, total = ([0.0], 0.0)
-        for (r0, p0, _d0), (r1, p1, _d1) in zip(regions, regions[1:]):
-            total += (p0 + p1) / 2 * (r1 - r0)
-            heights.append(total)
-        set_step('PitchCount')
-        notes = ['PitchCount after VariablePitch=True is %s' % data.PitchCount]
-        for index, (revolutions, pitch, diameter) in enumerate(regions):
-            set_step('PitchCount')
-            if index >= int(data.PitchCount):
-                set_step('InsertRecord')
-                added = data.InsertRecord(index)
-                if not added:
-                    set_step('AddLastRecord')
-                    added = data.AddLastRecord((revolutions, pitch, heights[index], diameter))
-                    notes.append('record %d added by AddLastRecord: %s' % (index, bool(added)))
-                else:
-                    notes.append('record %d added by InsertRecord' % index)
-            if by_height:
-                setting = ((swVariablePitchHelixRegionParameter_Height, heights[index]),)
-            else:
-                setting = ((swVariablePitchHelixRegionParameter_Revolution, revolutions),)
-            for parameter, value in setting + ((swVariablePitchHelixRegionParameter_Pitch, pitch), (swVariablePitchHelixRegionParameter_Diameter, diameter)):
-                set_step('SetRegionParameterAtIndex')
-                status = data.SetRegionParameterAtIndex(index, parameter, value)
-                if status:
-                    notes.append('SetRegionParameterAtIndex(%d, %d) returned %s' % (index, parameter, status))
-        set_step('ModifyDefinition')
-        returned = feature.ModifyDefinition(data, doc, None)
-        notes.append('ModifyDefinition returned %s' % bool(returned))
-        self.probe_note = '%s: %s' % (candidate, '; '.join(notes))
-        self.log('helix', candidate + ': ' + '; '.join(notes))
-        set_step('GetDefinition')
-        shown = check(feature.GetDefinition(), 'the helix definition is unavailable after ModifyDefinition')
-        set_step('PitchCount')
-        for index in range(int(shown.PitchCount)):
-            try:
-                set_step('GetRegionParameterAtIndex')
-                self.log('helix region', 'region %d: revolution %.9g, pitch %.9g mm, height %.9g mm, diameter %.9g mm' % ((index,) + tuple((float(shown.GetRegionParameterAtIndex(index, parameter)) * (1.0 if parameter == swVariablePitchHelixRegionParameter_Revolution else 1000.0) for parameter in (swVariablePitchHelixRegionParameter_Revolution, swVariablePitchHelixRegionParameter_Pitch, swVariablePitchHelixRegionParameter_Height, swVariablePitchHelixRegionParameter_Diameter)))))
-            except Exception as exc:
-                self.log('helix region', 'region %d is unreadable (%s)' % (index, safe_error(exc)))
         return feature
 
     def false_call(self, name, returned):
