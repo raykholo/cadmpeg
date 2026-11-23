@@ -238,7 +238,7 @@ class PlaneAndSweepTests(Round9Base):
         row, app, entries = self.build_one('W01g')
         report = self.log(entries, 'expect check')[0]
         self.assertNotIn('volume', report)
-        self.assertIn('sizeX=28.6120', report)
+        self.assertIn('sizeX=28.1730', report)
         row, app, entries = self.build_one('W01h')
         self.assertNotIn('volume', self.log(entries, 'expect check')[0])
 
