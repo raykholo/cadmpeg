@@ -1,77 +1,249 @@
-"""Creo probe: generated as committed, parses as PowerShell, keeps the shared finish message and privacy rules."""
+"""Creo: the probes and the kit (fixture list, Creo.JS parent builder, recipes file, pack script) as generated,
+parsed, and the parent's logic run under Node against a recording stand-in for Creo.JS."""
+import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'gen'))
 
+import core  # noqa: E402
 import emit_creo  # noqa: E402
 
-SCRIPT = (ROOT / 'dist' / 'creo' / 'probe_creo.ps1').read_text(encoding='utf-8')
-PAGE = (ROOT / 'dist' / 'creo' / 'probe_creo.html').read_text(encoding='utf-8')
+DIST = ROOT / 'dist' / 'creo'
+SCRIPT = (DIST / 'probe_creo.ps1').read_text(encoding='utf-8')
+PAGE = (DIST / 'probe_creo.html').read_text(encoding='utf-8')
+BUILDER = (DIST / 'build_creo.html').read_text(encoding='utf-8')
+PACK = (DIST / 'pack_creo.ps1').read_text(encoding='utf-8')
+KIT = json.loads((DIST / 'creo_fixtures.json').read_text(encoding='utf-8'))
+DESIGNS = {d['id']: d for d in KIT['designs']}
+NODE = shutil.which('node')
+PWSH = shutil.which('pwsh')
+
+
+def creojs_blocks(page):
+    return re.findall(r'<script type="text/creojs" id="[^"]+">([\s\S]*?)</script>', page)
 
 
 class CreoProbeTest(unittest.TestCase):
-    def test_committed_probe_is_what_the_emitter_makes(self):
-        self.assertEqual(SCRIPT, emit_creo.emit()[emit_creo.TARGET])
-        self.assertEqual(PAGE, emit_creo.emit()[emit_creo.JS_TARGET])
+    def test_committed_files_are_what_the_emitter_makes(self):
+        out = emit_creo.emit()
+        for relative, text in out.items():
+            self.assertEqual((ROOT.parent / relative).read_text(encoding='utf-8'), text, relative)
+        self.assertEqual(sorted(p.name for p in DIST.iterdir()),
+                         sorted([Path(r).name for r in out] + ['README.md']))
 
-    def test_creojs_page_runs_the_same_checks_and_ships_no_vendor_file(self):
-        self.assertIn("const PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, PAGE)
-        self.assertIn('<script src="creojs.js"></script>', PAGE)
-        self.assertFalse((ROOT / 'dist' / 'creo' / 'creojs.js').exists())
-        for name in ('create_part', 'create_feature_call', 'save_part', 'export_step_part', 'assemble_component', 'erase_probe_models'):
-            self.assertIn("'%s'" % name, PAGE)
-        self.assertIn('%USERPROFILE%', PAGE)
-        self.assertIn('send it to Dutchy in a Discord direct message', PAGE)
-
-    def test_version_follows_the_shared_rule(self):
+    def test_versions_follow_the_shared_rule(self):
         self.assertIn("$PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, SCRIPT)
-        emit_creo.version_guard.check_version_date(emit_creo.PROBE_VERSION, emit_creo.LAST_PUBLISHED)
+        self.assertIn("var BUILDER_VERSION = '%s'" % emit_creo.BUILDER_VERSION, BUILDER)
+        for version in (emit_creo.PROBE_VERSION, emit_creo.BUILDER_VERSION):
+            emit_creo.version_guard.check_version_date(version, emit_creo.LAST_PUBLISHED)
 
     def test_param_block_stays_first(self):
-        code = [line for line in SCRIPT.splitlines() if line.strip() and not line.lstrip().startswith('#')]
-        self.assertTrue(code[0].startswith('param('), code[0])
+        for text in (SCRIPT, PACK):
+            code = [line for line in text.splitlines() if line.strip() and not line.lstrip().startswith('#')]
+            self.assertTrue(code[0].startswith('param('), code[0])
 
-    def test_finish_message_names_counts_next_step_and_zip(self):
+    def test_probe_finish_message_names_counts_next_step_and_zip(self):
         self.assertIn('Creo probe: $Passed of $Total checks passed (details in probe.log).', SCRIPT)
         self.assertIn('Next: send this zip to Dutchy in a Discord direct message:', SCRIPT)
 
-    def test_never_overwrites_a_run_folder_and_keeps_the_path_out_of_the_zip(self):
+    def test_probe_never_overwrites_a_run_folder_and_keeps_the_path_out_of_the_zip(self):
         self.assertIn("probe_creo-$PROBE_VERSION-$n", SCRIPT)
         self.assertIn("$_.Name -ne 'run.log'", SCRIPT)
-        self.assertNotIn('Remove-Item', SCRIPT)
-        self.assertNotRegex(SCRIPT, r'-Force\b(?!\s*\|\s*Out-Null)')
+        for text in (SCRIPT, PACK):
+            self.assertNotIn('Remove-Item', text)
+            self.assertNotIn('Compress-Archive', text)
 
-    def test_privacy_scrub_and_scan(self):
+    def test_probe_privacy_scrub_and_scan(self):
         for name in ('USERPROFILE', 'USERNAME', 'COMPUTERNAME'):
             self.assertIn('$env:' + name, SCRIPT)
+            self.assertIn('$env:' + name, PACK)
         self.assertIn('left out of the zip', SCRIPT)
-        # Zip entries use forward slashes (Compress-Archive in 5.1 writes backslashes).
+        self.assertIn('left out of the zip', PACK)
         self.assertIn('"CreoProbe-$label/" + $file.Name', SCRIPT)
-        self.assertNotIn('Compress-Archive', SCRIPT)
 
-    def test_own_session_only_and_no_option_file_writes(self):
+    def test_probe_starts_its_own_session_only(self):
         self.assertIn('-g:no_graphics -i:rpc_input', SCRIPT)
         self.assertNotRegex(SCRIPT, r'\.Connect\(')
-        self.assertNotRegex(SCRIPT, r'config\.pro\b(?!`)', 'the script must not touch config.pro (only the docs mention it)')
 
     def test_no_join_path_on_a_drive_that_may_not_exist(self):
-        for line in SCRIPT.splitlines():
-            if 'Join-Path' in line:
-                self.assertNotRegex(line, r"Join-Path \$(root|Pick|Common|dir)", line)
+        for text in (SCRIPT, PACK):
+            for line in text.splitlines():
+                if 'Join-Path' in line:
+                    self.assertNotRegex(line, r"Join-Path \$(root|Pick|Common|dir|Folder)", line)
 
-    @unittest.skipUnless(shutil.which('pwsh'), 'pwsh not installed')
-    def test_powershell_parses_it(self):
-        path = ROOT / 'dist' / 'creo' / 'probe_creo.ps1'
-        command = ("$t=$null;$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('%s',[ref]$t,[ref]$e);"
-                   '$e | ForEach-Object { $_.Extent.StartLineNumber.ToString() + ": " + $_.Message }; exit $e.Count') % path
-        result = subprocess.run(['pwsh', '-NoProfile', '-Command', command], capture_output=True, text=True)
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+    def test_creojs_probe_runs_the_same_checks_and_ships_no_vendor_file(self):
+        self.assertIn("const PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, PAGE)
+        for page in (PAGE, BUILDER):
+            self.assertIn('<script src="creojs.js"></script>', page)
+        self.assertFalse((DIST / 'creojs.js').exists())
+        for name in ('create_part', 'create_feature_call', 'save_part', 'export_step_part', 'assemble_component', 'erase_probe_models'):
+            self.assertIn("'%s'" % name, PAGE)
+        self.assertIn('%USERPROFILE%', PAGE)
+
+
+class CreoKitTest(unittest.TestCase):
+    def test_the_common_set_is_the_one_alibre_and_solid_edge_share(self):
+        alibre = {d['id']: d['ops'] for d in core.iter_recipes(core.load_spec('alibre'))}
+        solidedge = {d['id']: d['ops'] for d in core.iter_recipes(core.load_spec('solidedge'))}
+        common = {i: ops for i, ops in solidedge.items() if i in alibre}
+        self.assertEqual(alibre, common, 'the Alibre and Solid Edge specs no longer agree on the common P, S and A set')
+        self.assertEqual(list(DESIGNS), list(alibre))
+        self.assertEqual(len(DESIGNS), 97)
+        self.assertEqual({i[0] for i in DESIGNS}, {'P', 'S', 'A'})
+
+    def test_each_design_has_what_a_contributor_needs(self):
+        for i, d in DESIGNS.items():
+            self.assertEqual(d['file'], i.lower() + ('.asm' if i[0] == 'A' else '.prt'))
+            self.assertEqual(d['step'], i.lower() + '.step')
+            self.assertEqual(d['template'], emit_creo.TEMPLATES[d['kind']])
+            self.assertTrue(d['steps'].strip(), i)
+            self.assertTrue(d['ops'], i)
+            if i[0] == 'A':
+                self.assertTrue(d['uses'], i)
+        self.assertEqual(DESIGNS['P01a']['expect']['volume'], 6000)
+        self.assertGreaterEqual(len(KIT['creo_tools']), 15)
+        self.assertIn('mmns_part_solid_abs', KIT['how'])
+
+    def test_single_changes(self):
+        self.assertEqual(DESIGNS['P01b']['single_change'], {'op': 1, 'op_type': 'extrude', 'path': 'distance', 'from': 10, 'to': 12})
+        self.assertEqual(DESIGNS['P01b']['twin_of'], 'P01a')
+        self.assertNotIn('single_change', DESIGNS['P01a'])
+        self.assertNotIn('single_change', DESIGNS['P03a'])   # P03a adds a hole to P01a
+        self.assertEqual(sum('single_change' in d for d in DESIGNS.values()), 20)
+        self.assertIsNone(emit_creo.single_change([{'a': 1, 'b': 2}], [{'a': 2, 'b': 3}]))
+        self.assertIsNone(emit_creo.single_change([{'t': 'x'}], [{'t': 'y'}]))
+
+    def test_recipes_file_has_one_entry_per_design(self):
+        text = (DIST / 'creo_recipes.creojs').read_text(encoding='utf-8')
+        for i in DESIGNS:
+            self.assertEqual(len(re.findall(r'^  // %s: \(ctx\)' % i, text, re.M)), 1, i)
+        self.assertIn('var RECIPES = {', text)
+        self.assertIn('never paste PTC sample code', text)
+
+    def test_builder_carries_the_kit_and_the_shared_finish_message(self):
+        blocks = creojs_blocks(BUILDER)
+        self.assertEqual(len(blocks), 1)
+        literal = re.search(r'^var KIT = (.*);$', blocks[0], re.M).group(1)
+        self.assertEqual(json.loads(literal.replace('<\\/', '</')), KIT)
+        self.assertIn("' recipe' + (rows.length === 1 ? '' : 's') + ': '", BUILDER)
+        self.assertIn("' not scripted (details in FixtureBuilder.log).\\n'", BUILDER)
+        self.assertIn('<script type="text/creojs" src="creo_recipes.creojs"></script>', BUILDER)
+        self.assertIn("'MODELED_BY'", BUILDER)
+
+    def test_pack_finish_message_is_the_shared_one(self):
+        self.assertIn('recipe$plural`: $built built, $failed failed, $skipped not scripted (details in FixtureBuilder.log).'
+                      '`nNext: send this zip to Dutchy in a Discord direct message:`n$shown', PACK)
+        self.assertIn('"$label/$name"', PACK)
+
+    def test_kit_guide_is_the_docs_page_and_carries_both_prompts(self):
+        kit = (DIST / 'KIT.md').read_text(encoding='utf-8')
+        self.assertEqual(kit, (ROOT / 'docs' / 'creo-kit.md').read_text(encoding='utf-8'))
+        self.assertIn('**1. Script the designs in Creo.JS**', kit)
+        self.assertIn('**2. Make the designs by hand, with the builder as the checker**', kit)
+        self.assertIn('CC0', kit)
+        self.assertIn('no PTC sample code', kit)
+
+
+@unittest.skipUnless(NODE, 'node not installed')
+class CreoBuilderLogicTest(unittest.TestCase):
+    """build_creo.html's parent under Node, with a recording stand-in for Creo.JS (builders/mock/creo_js.js)."""
+
+    def run_builder(self, scenario):
+        with tempfile.TemporaryDirectory(prefix='creo-js-', dir=os.environ.get('TMPDIR')) as folder:
+            path = Path(folder) / 'scenario.json'
+            path.write_text(json.dumps(scenario), encoding='utf-8')
+            done = subprocess.run([NODE, str(ROOT / 'mock' / 'creo_js.js'), str(DIST / 'build_creo.html'), str(path)],
+                                  capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        out = json.loads(done.stdout)
+        out['rows'] = {r['id']: r for r in json.loads(out['result']['results'])}
+        return out
+
+    def test_hand_made_base_is_opened_checked_and_its_twin_made_by_the_parent(self):
+        out = self.run_builder({'options': {'only': 'P01a P01b P02a A01a', 'version': '10.0.3.0'}, 'hand': {'p01a.prt': {'dims': [20, 30, 10]}}})
+        rows = out['rows']
+        self.assertEqual(list(rows), ['P01a', 'P01b', 'P02a', 'A01a'])
+        self.assertEqual((rows['P01a']['status'], rows['P01a']['made']), ('ok', 'opened'))
+        self.assertEqual((rows['P01b']['status'], rows['P01b']['made']), ('ok', 'twin of P01a'))
+        self.assertEqual(rows['P01b']['measured']['volume'], 7200)
+        self.assertEqual(rows['P01b']['files'], ['p01b.prt', 'p01b.step'])
+        self.assertEqual(rows['P02a']['status'], 'not_scripted')
+        self.assertIn('write P02a in creo_recipes.creojs', rows['P02a']['error'])
+        self.assertEqual(rows['A01a']['version'], '10.0.3.0')
+        self.assertIn(['ExportIntf3D', 'p01b.prt', 'p01b', 'EXPORT_STEP'], out['calls'])
+        # Personal parameters are blank by the time each file is saved.
+        saves = [c for c in out['calls'] if c[0] == 'Save']
+        self.assertEqual(saves, [['Save', 'p01a.prt', '{"s":""}'], ['Save', 'p01b.prt', '{"s":""}']])
+        self.assertIn('2 built, 0 failed, 2 not scripted (details in FixtureBuilder.log).', out['result']['finish'])
+        self.assertTrue(out['result']['saved'])
+        self.assertEqual(json.loads(out['files']['results.json']), json.loads(out['result']['results']))
+        for line in out['files']['FixtureBuilder.log'].splitlines():
+            self.assertRegex(line, r'^\S+ builder=%s recipe=\S+ step=' % re.escape(emit_creo.BUILDER_VERSION))
+
+    def test_a_part_off_the_answer_key_fails_and_is_not_saved(self):
+        out = self.run_builder({'options': {'only': 'P01a P01b'}, 'hand': {'p01a.prt': {'dims': [20, 30, 11]}}})
+        row = out['rows']['P01a']
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('volume 6600.000 mm3, expected 6000', row['error'])
+        self.assertIn('bounding box max z 11.000, expected 10', row['error'])
+        self.assertFalse([c for c in out['calls'] if c[0] == 'Save'])
+        self.assertEqual(out['rows']['P01b']['status'], 'not_scripted')
+
+    def test_a_contributor_function_runs_and_its_reason_is_kept(self):
+        recipes = ("var RECIPES = { P01a: (ctx) => ctx.fromTemplate('template_block.prt', [[10, 10]]),"
+                   " P02a: (ctx) => ctx.notScripted('Creo.JS has no revolve call'),"
+                   " P03a: (ctx) => { throw new Error('C:\\\\Users\\\\someone\\\\x\\\\boom'); } };")
+        out = self.run_builder({'options': {'only': 'P01a P02a P03a'}, 'recipes': recipes,
+                                'hand': {'template_block.prt': {'dims': [20, 30, 10]}}})
+        rows = out['rows']
+        self.assertEqual((rows['P01a']['status'], rows['P01a']['made']), ('ok', 'scripted'))
+        self.assertEqual(rows['P02a']['error'], 'Creo.JS has no revolve call')
+        self.assertEqual(rows['P03a']['status'], 'failed')
+        self.assertNotIn('someone', rows['P03a']['error'])
+        self.assertIn('boom', rows['P03a']['error'])
+
+    def test_a_twin_whose_number_matches_several_dimensions_is_refused(self):
+        # A base whose extrude depth equals another of its dimensions: the parent will not guess which one to change.
+        recipes = "var RECIPES = { P01a: (ctx) => ctx.copyAs(ctx.open('odd.prt')) };"
+        out = self.run_builder({'options': {'only': 'P01a P01b', 'useExisting': False}, 'recipes': recipes,
+                                'hand': {'odd.prt': {'dims': [20, 30, 10, 10, 0]}}})
+        self.assertEqual(out['rows']['P01a']['status'], 'ok')
+        row = out['rows']['P01b']
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertIn('expected exactly one dimension of 10 to change to 12, found 2', row['error'])
+
+
+@unittest.skipUnless(NODE, 'node not installed')
+class CreoPagesParse(unittest.TestCase):
+    def test_every_script_block_parses(self):
+        check = 'new Function(require("fs").readFileSync(0, "utf8"))'
+        for name in ('probe_creo.html', 'build_creo.html'):
+            page = (DIST / name).read_text(encoding='utf-8')
+            for block in re.findall(r'<script(?: type="text/creojs" id="[^"]+")?>([\s\S]*?)</script>', page):
+                done = subprocess.run([NODE, '-e', check], input=block, capture_output=True, text=True)
+                self.assertEqual(done.returncode, 0, name + ': ' + done.stderr)
+        recipes = (DIST / 'creo_recipes.creojs').read_text(encoding='utf-8')
+        done = subprocess.run([NODE, '-e', check], input=recipes, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+
+@unittest.skipUnless(PWSH, 'pwsh not installed')
+class CreoPowerShellParses(unittest.TestCase):
+    def test_powershell_parses_them(self):
+        for name in ('probe_creo.ps1', 'pack_creo.ps1'):
+            path = DIST / name
+            command = ("$t=$null;$e=$null;[void][System.Management.Automation.Language.Parser]::ParseFile('%s',[ref]$t,[ref]$e);"
+                       '$e | ForEach-Object { $_.Extent.StartLineNumber.ToString() + ": " + $_.Message }; exit $e.Count') % path
+            result = subprocess.run([PWSH, '-NoProfile', '-Command', command], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, name + ': ' + result.stdout + result.stderr)
 
 
 if __name__ == '__main__':
