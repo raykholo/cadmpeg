@@ -3829,8 +3829,10 @@ fn row_ids(cell: &str) -> Vec<String> {
 }
 
 /// Fusion and Onshape make the common recipes (P, S, A, X, E) through a tool table, not Inventor's How.
+/// Fusion also makes the D04 and D06 parts that way.
 fn uses_common_table(kind: Kind, r: &crate::booklet::Recipe) -> bool {
-    matches!(kind, Kind::Fusion | Kind::Onshape) && matches!(r.group, 'P' | 'S' | 'A' | 'X' | 'E')
+    (matches!(kind, Kind::Fusion | Kind::Onshape) && matches!(r.group, 'P' | 'S' | 'A' | 'X' | 'E'))
+        || (kind == Kind::Fusion && matches!(r.id.as_str(), "D04" | "D06"))
 }
 
 /// For SolidWorks, Creo, CATIA, NX, Solid Edge, or Alibre Design: the booklet's tool-mapping rows that this recipe needs.
