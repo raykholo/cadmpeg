@@ -79,7 +79,7 @@ jobs:
     runs-on: dutchman-node
     container:
       image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim@sha256:8ab06772f296ed5f541350334f15d9e2ce84ad4b3ce70c90f2e43db2752c30f6
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       TMPDIR: /tmp/fixture-builders-ci
       BUILDERS_CI_CACHE: ${{ github.workspace }}/.cache/builders-compile
