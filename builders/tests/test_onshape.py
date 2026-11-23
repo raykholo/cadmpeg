@@ -68,6 +68,7 @@ class RevolveTest(unittest.TestCase):
         p = params(revolve)
         self.assertEqual(revolve['featureType'], 'revolve')
         self.assertEqual(p['revolveType']['value'], 'FULL')
+        self.assertNotIn('revolveAngle', p)
         self.assertNotIn('angle', p)
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
         # sketch, axis evaluation, revolve, measurement; the first Part Studio comes with the document.
@@ -78,7 +79,10 @@ class RevolveTest(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row['error'])
         p = params(client.features[1])
         self.assertEqual(p['revolveType']['value'], 'ONE_DIRECTION')
-        self.assertEqual(p['angle']['expression'], '270.0 deg')
+        # std revolve.fs reads the sweep as definition.revolveAngle; a parameter named 'angle' is ignored and gives a full turn.
+        self.assertEqual(p['revolveAngle']['expression'], '270.0 deg')
+        self.assertEqual(p['revolveAngle']['btType'], 'BTMParameterQuantity-147')
+        self.assertNotIn('angle', p)
 
     def test_a_null_bound_is_free_and_a_stated_bound_is_checked(self):
         runtime.check_expect({'bbox': [[None, None, 0], [None, None, 40]]},

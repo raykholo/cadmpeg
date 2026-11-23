@@ -433,7 +433,7 @@ class Builder:
         if angle == 360:
             params.append(enum("revolveType", "RevolveType", "FULL"))
         else:
-            params += [enum("revolveType", "RevolveType", "ONE_DIRECTION"), qty("angle", "%r deg" % angle)]
+            params += [enum("revolveType", "RevolveType", "ONE_DIRECTION"), qty("revolveAngle", "%r deg" % angle)]
         if kind != "NEW":
             params.append(boolean("defaultScope", True))
         return self.add(feature("revolve", self.name(op, "Revolve"), params))
