@@ -1205,6 +1205,8 @@ pub struct CoverageUpload {
     pub volunteer_id: i64,
     pub step: String,
     pub checked: bool,
+    /// Checked by hand as not needed: the booklet skips this recipe in this program.
+    pub not_needed: bool,
 }
 
 /// Shared source for the coverage panel and bot scoreboard. Uploads are oldest first,
@@ -1220,7 +1222,7 @@ pub fn coverage_rows(c: &Connection) -> Res<(VolRows, Vec<CoverageUpload>)> {
         .map_err(e)?;
     let uploads = c
         .prepare(
-            "SELECT u.volunteer_id, u.step, (u.verdict = 'match' OR u.kept = 1)
+            "SELECT u.volunteer_id, u.step, (u.verdict = 'match' OR u.kept = 1), (u.verdict = 'not_needed')
              FROM uploads u JOIN volunteers v ON v.id = u.volunteer_id
              WHERE instr(',' || ?1 || ',', ',' || v.handle || ',') = 0 AND NOT (u.step GLOB 'fusion:M*' AND (lower(u.stored_path) GLOB '*.nc' OR lower(u.stored_path) GLOB '*.tap' OR lower(u.stored_path) GLOB '*.txt' OR lower(u.stored_path) GLOB '*.tools')) ORDER BY u.id",
         )
@@ -1230,6 +1232,7 @@ pub fn coverage_rows(c: &Connection) -> Res<(VolRows, Vec<CoverageUpload>)> {
                     volunteer_id: r.get(0)?,
                     step: r.get(1)?,
                     checked: r.get(2)?,
+                    not_needed: r.get(3)?,
                 })
             })?
             .collect()

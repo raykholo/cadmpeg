@@ -379,7 +379,7 @@ async fn bot_uploads(State(st): St, Query(q): Query<UploadsQuery>) -> R {
                     "file_name": r.get::<_, String>(5)?,
                     "size": r.get::<_, i64>(6)?,
                     "check": match verdict.as_str() {
-                        "match" | "mismatch" => verdict.as_str(),
+                        "match" | "mismatch" | "not_needed" => verdict.as_str(),
                         _ => "pending",
                     },
                     "checked_on": null,
@@ -1631,6 +1631,8 @@ enum Status {
     Unchecked,
     Attention,
     Skipped,
+    /// A person checked by hand that the booklet skips this recipe in this program.
+    NotNeeded,
     /// Starts from a file that isn't done yet.
     Locked,
     /// The team asked for this file again.
@@ -1788,12 +1790,20 @@ impl Progress {
     }
 
     fn finished(&self, s: &Step) -> bool {
-        matches!(self.of(s), Status::Done | Status::Unchecked)
+        matches!(
+            self.of(s),
+            Status::Done | Status::Unchecked | Status::NotNeeded
+        )
     }
 
     /// One small label beside the step page's title.
     fn label(&self, s: &Step) -> String {
-        let label = if self.finished(s) {
+        let label = if self.of(s) == Status::NotNeeded {
+            return format!(
+                r#"<span class="step-label">Not needed in {}</span>"#,
+                esc(&s.app.label())
+            );
+        } else if self.finished(s) {
             "Done"
         } else {
             match self.priority(s) {
@@ -1932,7 +1942,12 @@ impl Progress {
             .get(&s.key())
             .map(|d| {
                 d.iter()
-                    .filter(|x| !matches!(self.of(x), Status::Done | Status::Unchecked))
+                    .filter(|x| {
+                        !matches!(
+                            self.of(x),
+                            Status::Done | Status::Unchecked | Status::NotNeeded
+                        )
+                    })
                     .collect()
             })
             .unwrap_or_default()
@@ -1950,14 +1965,24 @@ impl Progress {
     fn done_count(&self) -> usize {
         self.steps
             .iter()
-            .filter(|s| matches!(self.of(s), Status::Done | Status::Unchecked))
+            .filter(|s| {
+                matches!(
+                    self.of(s),
+                    Status::Done | Status::Unchecked | Status::NotNeeded
+                )
+            })
             .count()
     }
 
     fn app_done(&self, app: App) -> usize {
         self.app_wanted(app)
             .into_iter()
-            .filter(|s| matches!(self.of(s), Status::Done | Status::Unchecked))
+            .filter(|s| {
+                matches!(
+                    self.of(s),
+                    Status::Done | Status::Unchecked | Status::NotNeeded
+                )
+            })
             .count()
     }
 }
@@ -1999,6 +2024,7 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     for (k, u) in &latest {
         let st = match u.verdict.as_str() {
             "match" => Status::Done,
+            "not_needed" => Status::NotNeeded,
             "mismatch" if u.kept => Status::Done,
             "mismatch" => Status::Attention,
             _ => Status::Unchecked,
@@ -2025,9 +2051,12 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
     for s in &steps {
         let d = steps::deps(&content.booklet, s);
         let has_upload = latest.contains_key(&s.key());
-        let blocked = d
-            .iter()
-            .any(|x| !matches!(status.get(&x.key()), Some(Status::Done | Status::Unchecked)));
+        let blocked = d.iter().any(|x| {
+            !matches!(
+                status.get(&x.key()),
+                Some(Status::Done | Status::Unchecked | Status::NotNeeded)
+            )
+        });
         if blocked && !has_upload {
             status.insert(s.key(), Status::Locked);
         }
@@ -2048,7 +2077,10 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         .filter(|(k, _)| {
             !baseline.contains(*k)
                 && others.get(*k).copied().unwrap_or(0) == 0
-                && !matches!(status.get(*k), Some(Status::Done | Status::Unchecked))
+                && !matches!(
+                    status.get(*k),
+                    Some(Status::Done | Status::Unchecked | Status::NotNeeded)
+                )
         })
         .flat_map(|(_, d)| d.iter().map(|b| b.key()))
         .collect();
@@ -2057,7 +2089,10 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         .filter(|s| {
             !baseline.contains(&s.key())
                 && others.get(&s.key()).copied().unwrap_or(0) == 0
-                && !matches!(status.get(&s.key()), Some(Status::Done | Status::Unchecked))
+                && !matches!(
+                    status.get(&s.key()),
+                    Some(Status::Done | Status::Unchecked | Status::NotNeeded)
+                )
         })
         .map(|s| s.group())
         .collect();
@@ -2087,6 +2122,7 @@ fn chip_class(s: Status) -> &'static str {
         Status::Unchecked => "unchecked",
         Status::Attention => "attn",
         Status::Skipped => "skip",
+        Status::NotNeeded => "notneeded",
         Status::Locked => "locked",
         Status::Redo => "redo",
     }
@@ -2180,7 +2216,11 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
                 .app_steps(app)
                 .into_iter()
                 .filter(|s| {
-                    s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked)
+                    s.recipe == r.id
+                        && !matches!(
+                            p.of(s),
+                            Status::Done | Status::Unchecked | Status::NotNeeded
+                        )
                 })
                 .collect();
             if let Some(first) = left.first() {
@@ -2339,7 +2379,12 @@ fn plan_panel(p: &Progress, v: &Volunteer) -> Option<String> {
             let want = p.app_wanted(*a);
             let left = want
                 .iter()
-                .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
+                .filter(|s| {
+                    !matches!(
+                        p.of(s),
+                        Status::Done | Status::Unchecked | Status::NotNeeded
+                    )
+                })
                 .count();
             rows.push_str(&format!(
                 r#"<div class="planrow"><b>{}</b> {} <span class="muted">{}</span></div>"#,
@@ -2393,7 +2438,12 @@ fn priority_panel(p: &Progress, v: &Volunteer) -> String {
                 .collect();
             let left = files
                 .iter()
-                .filter(|s| !matches!(p.of(s), Status::Done | Status::Unchecked))
+                .filter(|s| {
+                    !matches!(
+                        p.of(s),
+                        Status::Done | Status::Unchecked | Status::NotNeeded
+                    )
+                })
                 .count();
             let state = if left == 0 {
                 "done"
@@ -2459,7 +2509,13 @@ fn set_rows<'a>(
         let left: Vec<&Step> = p
             .steps
             .iter()
-            .filter(|s| s.recipe == r.id && !matches!(p.of(s), Status::Done | Status::Unchecked))
+            .filter(|s| {
+                s.recipe == r.id
+                    && !matches!(
+                        p.of(s),
+                        Status::Done | Status::Unchecked | Status::NotNeeded
+                    )
+            })
             .collect();
         let Some(first) = left.first() else { continue };
         let ready = left.iter().find(|s| p.blockers(s).is_empty());
@@ -2809,7 +2865,10 @@ fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
     let mut latest = HashMap::new();
     for u in uploads {
         if let Some(s) = Step::parse(&u.step) {
-            latest.insert(u.step.clone(), u.checked);
+            latest.insert(u.step.clone(), (u.checked, u.not_needed));
+            if u.not_needed {
+                continue;
+            }
             if seen.insert((u.volunteer_id, u.step)) {
                 let list = sets.entry(s.app).or_default();
                 match list.iter_mut().find(|(v, _)| *v == u.volunteer_id) {
@@ -2852,10 +2911,15 @@ fn coverage_data(c: &Connection, b: &Booklet) -> db::Res<CoverageData> {
                     .group;
                 let series_counts = series.entry(group).or_default();
                 let received = latest.get(&step.key());
+                // Not needed in this program: like a booklet skip, it is not asked for at all.
+                if received.is_some_and(|r| r.1) {
+                    continue;
+                }
+                let received = received.map(|r| r.0);
                 for n in [&mut counts, series_counts] {
                     n.total += 1;
                     n.received += usize::from(received.is_some());
-                    n.checked += usize::from(received == Some(&true));
+                    n.checked += usize::from(received == Some(true));
                 }
                 // Fusion's flow holds the common files too, but its core requirement stays what it
                 // was before they were added: a Fusion volunteer's F files never read as "missing".
@@ -4007,6 +4071,12 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, content: &Cont
         Verdict::Mismatch => ("bad", "Not quite yet"),
         Verdict::Unchecked => ("ok", "Received"),
         Verdict::Unreadable => ("note", "Received; our reader couldn't open it"),
+        Verdict::NotNeeded => ("neutral", ""),
+    };
+    let head = if o.verdict == Verdict::NotNeeded {
+        format!("Not needed in {}", s.app.label())
+    } else {
+        head.to_string()
     };
     let rev = made_rev(content, s, u);
     let newer = crate::changes::after(&content.revisions, &s.recipe, rev);
@@ -6989,6 +7059,27 @@ async fn recheck_solidworks(State(st): St, Path(id): Path<i64>) -> R {
     let json = serde_json::to_string(&o).map_err(|e| format!("outcome: {e}"))?;
     db::set_outcome(&*st.conn()?, id, &name, &json)?;
     Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// The word a person gives `fixture-portal verdict UPLOAD <word> NOTE`.
+pub fn hand_verdict_word(word: Option<&str>) -> Result<&'static str, String> {
+    match word {
+        Some("match") => Ok("match"),
+        Some("mismatch") => Ok("mismatch"),
+        Some("not_needed") => Ok("not_needed"),
+        _ => Err("say match, mismatch or not_needed".into()),
+    }
+}
+
+/// The sentence a hand verdict puts in the upload's outcome.
+pub fn hand_verdict_summary(verdict: &str) -> &'static str {
+    match verdict {
+        "match" => "Checked by hand: it matches the recipe.",
+        "not_needed" => {
+            "Checked by hand: not needed in this program (the booklet skips this recipe here)."
+        }
+        _ => "Checked by hand: it doesn't match the recipe yet.",
+    }
 }
 
 /// Whether a person recorded this upload's verdict by hand (`fixture-portal verdict`). A hand
@@ -19824,6 +19915,112 @@ esac
         assert_eq!(after.outcome, o, "outcome kept byte for byte");
         let s = Step::parse(&after.step).unwrap();
         assert!(!needs_redecode(&after, &s));
+    }
+
+    #[test]
+    fn hand_verdict_words_include_not_needed_and_reject_the_rest() {
+        for w in ["match", "mismatch", "not_needed"] {
+            assert_eq!(hand_verdict_word(Some(w)).unwrap(), w);
+        }
+        for w in [
+            Some("needed"),
+            Some("not-needed"),
+            Some("Match"),
+            Some(""),
+            None,
+        ] {
+            assert!(hand_verdict_word(w).is_err(), "{w:?}");
+        }
+        assert!(hand_verdict_summary("not_needed").contains("not needed in this program"));
+    }
+
+    #[test]
+    fn a_not_needed_upload_is_neither_a_mismatch_nor_asked_for_again() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "skipper", &"7".repeat(64)).unwrap();
+        let v = db::volunteer_by_handle(&c, "skipper").unwrap().unwrap();
+        db::set_apps(&c, v.id, "inventor-2025").unwrap();
+        let o = serde_json::json!({
+            "verdict": "not_needed",
+            "summary": hand_verdict_summary("not_needed"),
+            "notes": ["The booklet skips this recipe here"],
+            "measured": null,
+            "internal": "",
+            "checked_by_hand": 1795000000
+        })
+        .to_string();
+        let u = db::NewUpload {
+            volunteer_id: v.id,
+            step: "inventor-2025:P04c",
+            original_name: "P04c.ipt",
+            stored_path: "x",
+            sha256: "x",
+            size: 1,
+            verdict: "not_needed",
+            outcome: &o,
+            note: None,
+            booklet: "1.2",
+            app_version: None,
+            rev: crate::changes::rev_at(&content.revisions, "P04", "1.2"),
+        };
+        let id = db::insert_upload(&c, &u).unwrap();
+        // Requeue and recheck leave it alone.
+        assert!(recheck(&c, &content, None).unwrap().is_empty());
+        let after = db::upload(&c, id).unwrap().unwrap();
+        assert_eq!(after.verdict, "not_needed");
+        assert_eq!(after.outcome, o);
+        let s = Step::parse(&after.step).unwrap();
+        assert!(!needs_redecode(&after, &s));
+        // The volunteer's progress: its own state, finished, never an attention item.
+        let p = progress(&c, &content, &v).unwrap();
+        assert_eq!(p.of(&s), Status::NotNeeded);
+        assert!(p.finished(&s));
+        assert!(!p.steps.iter().any(|x| p.of(x) == Status::Attention));
+        assert!(
+            p.label(&s).contains("Not needed in Inventor 2025"),
+            "{}",
+            p.label(&s)
+        );
+        assert_eq!(chip_class(Status::NotNeeded), "notneeded");
+        // The step page badge reads "Not needed in <program>" and offers no fix or keep form.
+        let out: Outcome = serde_json::from_str(&after.outcome).unwrap();
+        assert_eq!(out.verdict, Verdict::NotNeeded);
+        let html = outcome_html(&after, &out, &v, &s, &content);
+        assert!(html.contains("Not needed in Inventor 2025"), "{html}");
+        assert!(html.contains("result neutral"), "{html}");
+        assert!(
+            !html.contains("Keep it") && !html.contains("Not quite yet"),
+            "{html}"
+        );
+        // The coverage counts skip it, like a booklet skip, instead of counting it received.
+        fake_upload(&c, v.id, "inventor-2025:P01a");
+        let counts = |c: &Connection| {
+            let d = coverage_data(c, &content.booklet).unwrap();
+            let v = d
+                .scoreboard
+                .programs
+                .into_iter()
+                .flat_map(|p| p.versions)
+                .find(|v| v.label == "Inventor 2025")
+                .unwrap();
+            (v.counts.total, v.counts.received, v.counts.checked)
+        };
+        let (total, received, checked) = counts(&c);
+        c.execute(
+            "UPDATE uploads SET verdict = 'mismatch' WHERE id = ?1",
+            [id],
+        )
+        .unwrap();
+        let (total_m, received_m, checked_m) = counts(&c);
+        assert_eq!(
+            (total + 1, received + 1, checked),
+            (total_m, received_m, checked_m)
+        );
     }
 
     #[test]

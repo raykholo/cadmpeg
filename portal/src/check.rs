@@ -63,6 +63,8 @@ pub enum Verdict {
     Unchecked,
     /// We couldn't read it. Usually our decoder's gap, not the volunteer's mistake.
     Unreadable,
+    /// Set by hand only: the booklet skips this recipe in this program, so no file is needed.
+    NotNeeded,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
