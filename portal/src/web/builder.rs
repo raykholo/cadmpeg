@@ -1649,14 +1649,19 @@ fn portal_receipt(
         .collect::<Result<_, _>>()
         .map_err(internal)?;
     let app = App::from_key(&flow);
-    let mut q = c
-        .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL ORDER BY recipe")
-        .map_err(internal)?;
-    let unstored: Vec<String> = q
-        .query_map([batch], |r| r.get(0))
-        .map_err(internal)?
-        .collect::<Result<_, _>>()
-        .map_err(internal)?;
+    let unstored: Vec<String> = {
+        let mut q = c
+            .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL ORDER BY recipe")
+            .map_err(internal)?;
+        let ids = q
+            .query_map([batch], |r| r.get(0))
+            .map_err(internal)?
+            .collect::<Result<_, _>>()
+            .map_err(internal)?;
+        ids
+    };
+    // The reasons read the batch's files and the database again: give the connection back first.
+    drop(c);
     let not_stored: Vec<serde_json::Value> = unstored
         .iter()
         .map(|id| {
@@ -1788,7 +1793,7 @@ async fn bot_builder_receipts(
         };
         drop(c);
         let app = App::from_key(&flow);
-        let not_stored: Vec<serde_json::Value> = {
+        let ids: Vec<String> = {
             let c = st.conn()?;
             let mut q = c
                 .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL ORDER BY recipe")
@@ -1798,16 +1803,18 @@ async fn bot_builder_receipts(
                 .map_err(|e| e.to_string())?
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(|e| e.to_string())?;
-            ids.iter()
-                .map(|rid| {
-                    let why = app.map_or_else(
-                        || format!("{rid}: no upload row of its own."),
-                        |a| not_stored_why(&st, a, rid, *batch),
-                    );
-                    serde_json::json!({"recipe": rid, "why": why})
-                })
-                .collect()
+            ids
         };
+        let not_stored: Vec<serde_json::Value> = ids
+            .iter()
+            .map(|rid| {
+                let why = app.map_or_else(
+                    || format!("{rid}: no upload row of its own."),
+                    |a| not_stored_why(&st, a, rid, *batch),
+                );
+                serde_json::json!({"recipe": rid, "why": why})
+            })
+            .collect();
         receipts.push(serde_json::json!({
             "id": id,
             "discord_user_id": discord,

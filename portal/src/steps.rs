@@ -1079,8 +1079,9 @@ mod tests {
                     );
                 }
                 for id in ["S08a", "X01a", "F01a", "D01a"] {
-                    // Solid Edge makes the X and E recipes too.
-                    let valid = key.starts_with("solidedge") && id == "X01a";
+                    // Solid Edge makes the X and E recipes too, and S08 (marked for other apps in the
+                    // booklet) because its builder does; its flow has no drawings.
+                    let valid = key.starts_with("solidedge") && matches!(id, "X01a" | "S08a");
                     assert_eq!(
                         is_valid(&b, &Step::parse(&format!("{key}:{id}")).unwrap()),
                         valid,
