@@ -105,7 +105,7 @@ ENUMS = {
     'swThinWallType_e': {'swThinWallOneDirection': 0},
     # Round 4 (sheet metal). Values read from SolidWorks.Interop.swconst 25.5.0 and
     # 32.1.0 assembly metadata (identical); names from the 2024 swconst enum pages.
-    'swFeatureNameID_e': {'swFmFillet': 1, 'swFmSweep': 17, 'swFmSheetMetal': 30, 'swFmBaseFlange': 34, 'swFmEdgeFlange': 37,
+    'swFeatureNameID_e': {'swFmFillet': 1, 'swFmVarFillet': 23, 'swFmSweep': 17, 'swFmSheetMetal': 30, 'swFmBaseFlange': 34, 'swFmEdgeFlange': 37,
                           'swFmFlatPattern': 38, 'swFmBreakCorner': 70, 'swFmCornerRelief': 120},
     # Round 5: read from the swconst 32.1.0 interop (ICornerReliefFeatureData is 2022+).
     'swCornerReliefType_e': {'swCornerCircularRelief': 0, 'swCornerSquareRelief': 1, 'swCornerBendWaistRelief': 2,
@@ -522,6 +522,36 @@ class SimpleFilletFeatureData2:
 
     def GetRadius(self, item):
         return self.radii.get(id(item), 0.0)
+
+
+class VariableFilletFeatureData2:
+    """Round 15: CreateDefinition(swFmVarFillet) is IVariableFilletFeatureData2: vertex radii, no Edges setter."""
+    def __init__(self, app):
+        self.app = app
+        self.settings = {}
+        self.radii = {}
+        self.radii_items = []
+        self.edge_count = sum(1 for e, m in getattr(app, 'selections', []) if e.kind == 'Edge' and m == 1)
+
+    @property
+    def FilletEdgeCount(self):
+        return self.edge_count
+
+    def SetRadius(self, item, radius):
+        self.app.record('SetRadius', item.kind, radius)
+        self.radii[id(item)] = radius
+        self.radii_items.append(item)
+
+    def GetRadius(self, item):
+        return self.radii.get(id(item), 0.0)
+
+    @property
+    def DefaultRadius(self):
+        return self.settings.get('DefaultRadius')
+
+    @DefaultRadius.setter
+    def DefaultRadius(self, value):
+        self.settings['DefaultRadius'] = value
 
 
 for _name in ('Edges', 'DefaultRadius', 'IsMultipleRadius'):
@@ -1144,28 +1174,29 @@ class FeatureManager:
     def FeatureFillet(self, options, r1, typ, overflow, radii, setbacks, points):
         # Round 11: the newer IFeatureManager.FeatureFillet(Options, R1, Ftyp, OverflowType, Radii, SetBackDistances, PointRadiusArray).
         feature = self.feature('FeatureFillet', (options, r1, typ, overflow, radii, setbacks, points), 7)
-        return self._variable_fillet_result(feature, options, typ)
+        unwrap = lambda v: v.value if isinstance(v, Variant) else v
+        return self._variable_fillet_result(feature, options, typ, (None, None, unwrap(setbacks), unwrap(points), None, None), legacy=True)
 
-    def variable_fillet_wanted(self, options, arrays):
-        """Round 14 failure injection (app.variable_fillet_wants): the one FeatureFillet3 shape this kernel accepts for a variable radius.
-        'edge-var-flag': the edge alone and the VarRadiusType bit 4; 'zero-arrays': the edge alone, every unused array a real array and no
-        UniformRadius bit; 'control-points': the edge at mark 1 and its two end vertices at mark 256 with PointRadiusArray given;
-        'createfeature': no FeatureFillet3 call works (only CreateFeature of feature data with the vertex radii set)."""
+    def variable_fillet_wanted(self, options, arrays, legacy=False):
+        """Round 15 failure injection (app.variable_fillet_wants): the one call shape this kernel accepts for a variable radius.
+        'help-arrays': FeatureFillet3 with the edge alone at mark 1, VarRadiusType bit 4, and real two-element Dist2/Rho/SetBack arrays;
+        'control-point': FeatureFillet3 with the edge at mark 1 and ONE control point at mark 256 with a one-element PointRadiusArray;
+        'legacy-control-point': the older FeatureFillet with that selection; 'varfillet-data': no fillet call works (only CreateFeature of
+        CreateDefinition(swFmVarFillet) data with the two end vertex radii set)."""
         wants = getattr(self.app, 'variable_fillet_wants', None)
         if wants is None:
             return True
         selected = getattr(self.app, 'selections', [])
         edges = [(e, m) for e, m in selected if e.kind == 'Edge']
-        vertices = [(e, m) for e, m in selected if e.kind == 'Vertex']
-        if len(edges) != 1 or edges[0][1] != 1:
+        controls = [(e, m) for e, m in selected if e.kind == 'ControlPoint']
+        if len(edges) != 1 or edges[0][1] != 1 or len(edges) + len(controls) != len(selected) or not options & 4 or options & 2:
             return False
-        if wants == 'edge-var-flag':
-            return not vertices and bool(options & 4)
-        if wants == 'zero-arrays':
-            return not vertices and not options & 2 and all(a is not None for a in arrays)
-        if wants == 'control-points':
-            return (len(vertices) == 2 and all(m == 256 for _e, m in vertices) and arrays[3] is not None
-                    and {tuple(e.point) for e, _m in vertices} == {tuple(v.point) for v in edges[0][0].vertices})
+        sized = lambda a, n: a is not None and len(a) == n
+        if wants == 'help-arrays':
+            return not legacy and not controls and all(sized(arrays[i], 2) for i in range(3))
+        if wants in ('control-point', 'legacy-control-point'):
+            return (legacy == (wants == 'legacy-control-point') and len(controls) == 1 and controls[0][1] == 256
+                    and sized(arrays[3], 1))
         return False
 
     def variable_fillet_gate(self, typ):
@@ -1181,7 +1212,7 @@ class FeatureManager:
         wanted = {tuple(v.point) for v in edges[0].vertices}
         return wanted == {tuple(e.point) for e, m in selected if e.kind == 'Vertex' and m in marks} and len(selected) == 3
 
-    def _variable_fillet_result(self, feature, options, typ, arrays=()):
+    def _variable_fillet_result(self, feature, options, typ, arrays=(), legacy=False):
         # Round 11 field defect (34.4.0 / SolidWorks 2026, P04d/e): every variable-radius call returned no feature; with
         # app.variable_fillet_call_needs_no_uniform only the ones without the UniformRadius flag (2) do; with
         # app.variable_fillet_calls_return_nothing none does.
@@ -1192,7 +1223,7 @@ class FeatureManager:
                 return None
             if getattr(self.app, 'variable_fillet_call_needs_no_uniform', False) and options & 2:
                 return None
-            if arrays and not self.variable_fillet_wanted(options, tuple(a.value if isinstance(a, Variant) else a for a in arrays)):
+            if arrays and not self.variable_fillet_wanted(options, tuple(a.value if isinstance(a, Variant) else a for a in arrays), legacy):
                 return None
         elif typ == 0 and options & 2:
             # A constant fillet keeps the edges it was made from in its feature data (IFeature.GetDefinition).
@@ -1297,7 +1328,7 @@ class FeatureManager:
 
     def CreateDefinition(self, kind):
         self.app.record('CreateDefinition', kind)
-        return {37: EdgeFlangeFeatureData, 34: BaseFlangeFeatureData, 1: SimpleFilletFeatureData2,
+        return {37: EdgeFlangeFeatureData, 34: BaseFlangeFeatureData, 1: SimpleFilletFeatureData2, 23: VariableFilletFeatureData2,
                 120: CornerReliefFeatureData, 17: SweepFeatureData}.get(kind, lambda app: None)(self.app)
 
     def CreateFeature(self, data):
@@ -1316,11 +1347,21 @@ class FeatureManager:
                 return None
             return self._build_base_flange(data.settings['Thickness'], data.settings.get('BendRadius'), data.allowance,
                                            data.settings.get('ReverseThickness'), False, data)
+        if isinstance(data, VariableFilletFeatureData2):
+            # Round 15: the edge is the selection (mark 1); the two end vertices carry the radii.
+            wants = getattr(self.app, 'variable_fillet_wants', None)
+            edges = [e for e, m in getattr(self.app, 'selections', []) if e.kind == 'Edge' and m == 1]
+            if getattr(self.app, 'fillet_featuredata_nothing', False) or (wants is not None and wants != 'varfillet-data'):
+                return None
+            if len(edges) != 1 or sorted(i.kind for i in data.radii_items) != ['Vertex', 'Vertex']:
+                return None
+            feature = Feature(self.app, 'VarFillet')
+            self.app.currentdoc.latest = feature
+            return feature
         if isinstance(data, SimpleFilletFeatureData2):
             if getattr(self.app, 'fillet_featuredata_nothing', False) or data.fillet_type != 1:
                 return None
-            wants = getattr(self.app, 'variable_fillet_wants', None)
-            if wants is not None and (wants != 'createfeature' or sorted(i.kind for i in data.radii_items) != ['Vertex', 'Vertex']):
+            if getattr(self.app, 'variable_fillet_wants', None) is not None:
                 return None
             feature = Feature(self.app, 'VarFillet')
             self.app.currentdoc.latest = feature
@@ -1408,6 +1449,32 @@ class Properties:
         return self.app.property_error
 
 
+ACCURATE_VOLUME_DELTA_MM3 = 0.00004  # the accurate route reads a hair more than the faceted body sum: visible in the 6-decimal log line, invisible at the 4 decimals of an expect report
+
+
+class MassProperty2:
+    def __init__(self, app):
+        self.app = app
+        self.AccuracyLevel = 1  # the document default is not the maximum
+        self.UseSystemUnits = False
+        self.IncludeHiddenBodiesOrComponents = False
+
+    def Recalculate(self):
+        self.app.record('MassProperty2.Recalculate', self.AccuracyLevel)
+        if getattr(self.app, 'mass_property2', None) == 'recalculate-error':
+            raise RuntimeError('Recalculate failed')
+        return True
+
+    @property
+    def Volume(self):
+        self.app.record('MassProperty2.Volume', self.AccuracyLevel, self.UseSystemUnits)
+        if getattr(self.app, 'mass_property2', None) == 'zero':
+            return 0.0
+        volume = sum(body.volume_m3() for body in self.app.bodies) * 1e9
+        extra = ACCURATE_VOLUME_DELTA_MM3 if self.AccuracyLevel == 2 else 0.0
+        return (volume + extra) * (1e-9 if self.UseSystemUnits else 1.0)
+
+
 class Extension:
     def __init__(self, app):
         self.app = app
@@ -1423,6 +1490,14 @@ class Extension:
         validate_call('IModelDocExtension', 'CustomPropertyManager', (config,), 'get')
         self.app.dispatch_calls.append(('IModelDocExtension', 'CustomPropertyManager', (config,), 'get'))
         return Properties(self.app, config)
+
+    def CreateMassProperty2(self):
+        # Round 15: IMassProperty2 for the part. app.mass_property2 = 'error' raises, 'none' returns Nothing, 'zero' reads a zero volume.
+        self.app.record('CreateMassProperty2')
+        mode = getattr(self.app, 'mass_property2', None)
+        if mode == 'error':
+            raise RuntimeError('CreateMassProperty2 is not available')
+        return None if mode == 'none' else MassProperty2(self.app)
 
     def SelectByRay(self, x, y, z, dx, dy, dz, radius, typ, append, mark, options):
         self.app.record('SelectByRay', x, y, z, dx, dy, dz, radius, typ, append, mark, options)
@@ -1451,6 +1526,12 @@ class Extension:
             point.coordinates = (x, y, z)
             # Round 11 field defect: a VERTEX picked by coordinates where two vertices stand over each other gives the far one.
             point.far_end = typ == 'VERTEX' and self.app.vertex_by_coordinates_picks_far_end
+            self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(point, mark)]
+            return not self.app.select_by_id2_returns_false
+        if typ == 'EDGE' and mark == 256:
+            # Round 15: a control point reference picked on the selected edge.
+            point = Feature(self.app, 'ControlPoint')
+            point.coordinates = (x, y, z)
             self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(point, mark)]
             return not self.app.select_by_id2_returns_false
         if typ == 'SKETCH':
@@ -2085,12 +2166,16 @@ class Body:
         source = getattr(self.app, 'geometry', None)
         return (source() if source else None) or DEFAULT_GEOMETRY
 
-    def GetMassProperties(self, density):
-        self.app.record('GetMassProperties', density)
+    def volume_m3(self):
         volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)
                   + self.app.candidate_volume_extra.get(self.app.current_candidate(), 0.0)) * 1e-9
         if self.app.current_identity() in self.app.hem_recipes and getattr(self.app.currentdoc, 'hem', None) is None:
             volume -= HEM_ADDED_MM3 * 1e-9  # the geometry's volume is the finished part's: the hem is not in it yet
+        return volume
+
+    def GetMassProperties(self, density):
+        self.app.record('GetMassProperties', density)
+        volume = self.volume_m3()
         com = self.centre_of_mass(volume * 1e9)
         return tuple(c * 1e-3 for c in com) + (volume, 0.0, volume*density) + (0.0,)*6
 
@@ -2738,7 +2823,7 @@ def _install_dispatch(cls, interfaces):
 for _class, _owners in (
     (Application, ('ISldWorks',)), (Document, ('IModelDoc2',)),
     (Extension, ('IModelDocExtension',)), (SketchManager, ('ISketchManager',)),
-    (FeatureManager, ('IFeatureManager',)),
+    (FeatureManager, ('IFeatureManager',)), (MassProperty2, ('IMassProperty2',)),
     (Sketch, ('ISketch',)), (Feature, ('IFeature',)), (Face, ('IFace2', 'IEntity')),
     (Edge, ('IEdge', 'IEntity')), (Body, ('IBody2',)), (Vertex, ('IVertex',)),
     (MathUtility, ('IMathUtility',)), (MathPoint, ('IMathPoint',)),
@@ -2802,7 +2887,7 @@ def _install_properties(cls, interfaces):
 for _class, _owners in (
     (Application, ('ISldWorks',)), (Document, ('IModelDoc2',)),
     (Extension, ('IModelDocExtension',)), (SketchManager, ('ISketchManager',)),
-    (FeatureManager, ('IFeatureManager',)),
+    (FeatureManager, ('IFeatureManager',)), (MassProperty2, ('IMassProperty2',)),
     (Sketch, ('ISketch',)), (Feature, ('IFeature',)), (Face, ('IFace2', 'IEntity')),
     (Edge, ('IEdge', 'IEntity')), (Vertex, ('IVertex', 'IEntity')),
     (MathPoint, ('IMathPoint',)), (MathTransform, ('IMathTransform',)),

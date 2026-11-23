@@ -69,8 +69,8 @@ class ScopeTests(Round9Base):
 
     def test_the_version_is_the_one_being_published(self):
         import builders.gen.emit_solidworks as emitter
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.4')
-        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.4')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.5')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.23.5')
 
     def test_every_variant_builds_on_2026_and_on_the_2018_floor(self):
         for revision in ('34.4.0', '26.5.0'):
@@ -238,7 +238,7 @@ class PlaneAndSweepTests(Round9Base):
         row, app, entries = self.build_one('W01g')
         report = self.log(entries, 'expect check')[0]
         self.assertNotIn('volume', report)
-        self.assertIn('sizeX=28.6120', report)
+        self.assertIn('sizeX=28.1730', report)
         row, app, entries = self.build_one('W01h')
         self.assertNotIn('volume', self.log(entries, 'expect check')[0])
 

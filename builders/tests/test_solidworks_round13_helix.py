@@ -197,3 +197,17 @@ class MacroTwin(Round10Base):
         for step in ('helix length', 'circle centre', 'end faces'):
             self.assertIn('"%s"' % step, self.macro())
             self.assertIn("'%s'" % step, python)
+
+
+class SolidWorksSize(Round10Base):
+    """W01f/W01g: SolidWorks starts the helix and spiral at (0,0,10) (booklet v1.74), so X and Z swap; expect.json's
+    'solidworks_size' replaces 'size' for SolidWorks only."""
+    def test_solidworks_size_replaces_size(self):
+        import json
+        from pathlib import Path
+        from builders.gen.emit_solidworks import _checked_expect
+        files = json.loads((Path(__file__).resolve().parents[2] / 'expect.json').read_text())['files']
+        self.assertEqual(_checked_expect(files['W01f'])['size'], [57.023, 2, 59.512])
+        self.assertEqual(_checked_expect(files['W01g'])['size'], [28.173, 21.995, 28.612])
+        self.assertNotIn('solidworks_size', _checked_expect(files['W01f']))
+        self.assertEqual(_checked_expect(files['W01a']).get('size'), files['W01a'].get('size'))

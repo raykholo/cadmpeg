@@ -17,7 +17,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 from builders.tests.test_solidworks_round4 import Round4Base
 from builders.tests.test_solidworks_vba_lint import bare_references
 
-FIRST, SECOND = 'fillet3-edge-only-var-flag', 'fillet3-edge-zero-arrays'  # round 14 candidates
+FIRST, SECOND = 'fillet3-help-sized-arrays', 'fillet3-edge-plus-control-point'  # round 15 candidates
 
 
 class Base(Round4Base):
@@ -173,7 +173,7 @@ class WholeRecipeCrash(Base):
 class Order(Base):
     def test_the_clean_route_is_first_and_the_crashing_edits_are_gone(self):
         names = self.scope['VARIABLE_FILLET_CANDIDATES']
-        self.assertEqual(names[0], 'fillet3-edge-only-var-flag')
+        self.assertEqual(names[0], 'fillet3-help-sized-arrays')
         self.assertNotIn('legacy-routes', names)  # its AccessSelections route is only the fallback of a run without probing
         self.assertNotIn('constant-then-modify', names)
         self.assertNotIn('constant-then-modify-access', names)

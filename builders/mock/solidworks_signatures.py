@@ -98,6 +98,8 @@ METHODS = {
               'GetFirstDisplayDimension5': '', 'GetNextView': ''},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I',
+                           # Round 15: CreateMassProperty2() -> IMassProperty2 (interop 32.1.0: IModelDocExtension.CreateMassProperty2).
+                           'CreateMassProperty2': '',
                            # Round 7: SelectByID2(Name, Type, X, Y, Z, Append, Mark, Callout, SelectOption) -> Boolean;
                            # a drawing view is selected with Type "DRAWINGVIEW" and its name.
                            'SelectByID2': 'SSDDDBIOI'},
@@ -155,6 +157,7 @@ METHODS = {
     'IComponent2': {'Select4': 'BOB', 'GetModelDoc2': '', 'GetCorrespondingEntity': 'O',
                     'SetSuppression2': 'I', 'GetBox': 'BB', 'IsSuppressed': '', 'SetVisibility': 'IIO'},
     'IEntity': {'Select4': 'BO'},
+    'IMassProperty2': {'Recalculate': ''},  # Round 15
     'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO'},
     'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
@@ -165,6 +168,8 @@ METHODS = {
     # ISimpleFilletFeatureData2.Initialize(FilletType) -> Boolean; GetFilletItemAtIndex(Index);
     # SetRadius(FilletItem, Radius) is a Sub.
     'ISimpleFilletFeatureData2': {'AccessSelections': 'OO', 'ReleaseSelectionAccess': '', 'Initialize': 'I', 'GetFilletItemAtIndex': 'I', 'SetRadius': 'OD', 'GetRadius': 'O'},
+    # Round 15: CreateDefinition(swFmVarFillet) is IVariableFilletFeatureData2 (interop 32.1.0): SetRadius(Object FilletItem, Double) Sub, GetRadius(Object).
+    'IVariableFilletFeatureData2': {'SetRadius': 'OD', 'GetRadius': 'O'},
     # ICornerReliefFeatureData (2022+): Initialize(CornerType) -> Boolean;
     # CollectAllCorners(ReliefType, ByRef Corners) -> swCornerReliefError_e;
     # GetCornerAtIndex(CornerIndex, ByRef Corner) -> swCornerReliefError_e.
@@ -217,6 +222,10 @@ PROPERTIES = {
         ('DefinedBy', 'I'), ('Height', 'D'), ('Pitch', 'D'), ('Revolution', 'D'), ('StartingAngle', 'D'),
         ('ReverseDirection', 'B'), ('Clockwise', 'B'), ('Taper', 'B'), ('TaperAngle', 'D'), ('TaperOutward', 'B'),
         ('VariablePitch', 'B'), ('PitchCount', 'I'))},
+    # Round 15: IMassProperty2 (interop 32.1.0): AccuracyLevel Int32 (swMassPropertyAccuracyLevel_e Lower 0, Medium 1, Higher 2),
+    # UseSystemUnits and IncludeHiddenBodiesOrComponents Boolean, Volume Double (m3 with system units); Recalculate() -> Boolean.
+    'IMassProperty2': {'AccuracyLevel': ('', 'I'), 'UseSystemUnits': ('', 'B'), 'IncludeHiddenBodiesOrComponents': ('', 'B'),
+                       'Volume': ('', None)},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
     'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
                                'KFactor': ('', 'D')},
@@ -225,6 +234,7 @@ PROPERTIES = {
     # Variable-radius fillet through ISimpleFilletFeatureData2 (Type is read-only; Initialize sets it).
     'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None),
                                   'IsMultipleRadius': ('', 'B'), 'Type': ('', None)},
+    'IVariableFilletFeatureData2': {'FilletEdgeCount': ('', None), 'DefaultRadius': ('', 'D')},
     # ISMCornerReliefData members (returned by CollectAllCorners / GetCornerAtIndex).
     'ISMCornerReliefData': {'ReliefType': ('', 'I'), 'SlotLength': ('', 'D'), 'SlotWidth': ('', 'D'),
                             'RatioToThickness': ('', 'B')},
@@ -246,7 +256,7 @@ VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDo
     ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
     ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'), ('IBaseFlangeFeatureData', 'ReleaseSelectionAccess'),
-    ('ISimpleFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility')}
+    ('ISimpleFilletFeatureData2', 'SetRadius'), ('IVariableFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility')}
 
 
 def validate_call(interface, member, args, access='method'):
