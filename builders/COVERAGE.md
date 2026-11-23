@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
-| Solid Edge | 183 | 126 | 57 |
+| Solid Edge | 183 | 156 | 27 |
 | Onshape | 106 | 16 | 90 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape |
@@ -54,37 +54,37 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P16a | scripted | scripted | scripted | scripted | scripted |
 | X01a | scripted | — | scripted | scripted | — |
 | X01b | scripted | — | scripted | scripted | — |
-| X01c | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X01c | scripted | — | scripted | scripted | — |
 | X02a | scripted | — | scripted | scripted | — |
-| X02b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X02c | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X03a | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X03b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X03c | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X04a | scripted | — | scripted | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
-| X04b | scripted | — | scripted | not yet: The profile has to be closed by a projected (associative) edge of the model; Solid Edge would need an included edge i… | — |
-| X05a | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
-| X05b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X02b | scripted | — | scripted | scripted | — |
+| X02c | scripted | — | scripted | scripted | — |
+| X03a | scripted | — | scripted | scripted | — |
+| X03b | scripted | — | scripted | scripted | — |
+| X03c | scripted | — | scripted | scripted | — |
+| X04a | scripted | — | scripted | scripted | — |
+| X04b | scripted | — | scripted | scripted | — |
+| X05a | scripted | — | scripted | scripted | — |
+| X05b | scripted | — | scripted | scripted | — |
 | X06a | scripted | — | scripted | scripted | — |
 | X06b | scripted | — | scripted | scripted | — |
 | X06c | scripted | — | scripted | scripted | — |
 | X07a | scripted | — | scripted | scripted | — |
-| X07b | scripted | — | scripted | not yet: Solid Edge extrudes every closed region of the profile it is given and has no call to pick some regions of one sketch… | — |
+| X07b | scripted | — | scripted | scripted | — |
 | X08a | scripted | — | scripted | scripted | — |
 | X08b | scripted | — | scripted | scripted | — |
-| X09a | scripted | — | scripted | not yet: A closed, smooth interpolation spline through points has no confirmed Solid Edge call; a spline closed by repeating i… | — |
-| X10a | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10b | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10c | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10d | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10e | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
-| X10g | scripted | — | scripted | not yet: Solid Edge has no Coil feature with pitch/revolution/height sizing, taper and spiral types from one circle; its helic… | — |
+| X09a | scripted | — | scripted | scripted | — |
+| X10a | scripted | — | scripted | scripted | — |
+| X10b | scripted | — | scripted | scripted | — |
+| X10c | scripted | — | scripted | scripted | — |
+| X10d | scripted | — | scripted | scripted | — |
+| X10e | scripted | — | scripted | scripted | — |
+| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still bui… | — |
+| X10g | scripted | — | scripted | scripted | — |
 | X11a | scripted | — | scripted | scripted | — |
 | X11b | scripted | — | scripted | scripted | — |
 | X12a | scripted | — | scripted | scripted | — |
-| X12b | scripted | — | scripted | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
-| X12c | scripted | — | scripted | not yet: Solid Edge takes a pattern direction from the reference plane axes and has no confirmed way to flip one direction on… | — |
+| X12b | scripted | — | scripted | scripted | — |
+| X12c | scripted | — | scripted | scripted | — |
 | X13a | scripted | — | scripted | scripted | — |
 | X13b | scripted | — | scripted | scripted | — |
 | X14a | scripted | — | scripted | scripted | — |
@@ -93,20 +93,20 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | X15b | scripted | — | scripted | scripted | — |
 | E01a | scripted | — | scripted | scripted | — |
 | E01b | scripted | — | scripted | scripted | — |
-| E01c | scripted | — | scripted | not yet: The finite extrusion call takes one distance and a side or a symmetric pair; two independent distances (10 up, 4 down… | — |
-| E01d | scripted | — | scripted | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
-| E01e | scripted | — | scripted | not yet: The first feature of a part has to be a finite extrusion; between-plane and to-plane extents exist only for later fea… | — |
-| E01f | scripted | — | scripted | not yet: The finite extrusion call has no draft angle, so the tapered extent cannot be set | — |
-| E02a | scripted | — | scripted | not yet: An ordered Solid Edge part joins an overlapping protrusion into its one body, so a second separate solid body is not… | — |
+| E01c | scripted | — | scripted | scripted | — |
+| E01d | scripted | — | scripted | scripted | — |
+| E01e | scripted | — | scripted | scripted | — |
+| E01f | scripted | — | scripted | scripted | — |
+| E02a | scripted | — | scripted | scripted | — |
 | E02b | scripted | — | scripted | scripted | — |
 | E02c | scripted | — | scripted | scripted | — |
-| E02d | scripted | — | scripted | not yet: Solid Edge has no Intersect operation for an extruded protrusion that keeps only the overlap with the existing body | — |
+| E02d | scripted | — | scripted | scripted | — |
 | E02e | scripted | — | scripted | scripted | — |
-| E03a | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03b | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03c | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03d | scripted | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
-| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | scripted | not yet: Solid Edge has no confirmed scripting call that splits one ordered solid into two bodies, trims it, or splits its fac… | — |
+| E03a | scripted | — | scripted | scripted | — |
+| E03b | scripted | — | scripted | scripted | — |
+| E03c | scripted | — | scripted | scripted | — |
+| E03d | scripted | — | scripted | scripted | — |
+| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | scripted | not yet: Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) spl… | — |
 | S01a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S01b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |
 | S02a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet |

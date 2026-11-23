@@ -14,10 +14,10 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from builders.gen import core
 from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
-from builders.mock.solidedge_com import Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
+from builders.mock.solidedge_com import measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
-SCRIPTED_COMMON=('S08a S08b S11a S14a S15a S15b X01a X01b X02a X06a X06b X06c X07a X08a X08b X11a X11b X12a X13a X13b X14a X14b X15a X15b E01a E01b E02b E02c E02e D04a D06a').split()
+SCRIPTED_COMMON=('S08a S08b S11a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d D04a D06a').split()
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -314,7 +314,7 @@ class SolidEdgeTests(unittest.TestCase):
         d=copy.deepcopy(self.by_id['P14a']);next(c for c in d['plan'] if c[2]=='Path3D')[3][1]=[0,0,0,1,0,0]
         with self.assertRaises(TypeError):execute(d['plan'],Node(Application(),'Document'),['',0])
         source=module_source(self.spec)
-        for text in ('igEdgeBasedCrossSection','igDCComposite','ComputePhysicalProperties(1.0, 1.0','volume += ExactVolume(body)'):
+        for text in ('igEdgeBasedCrossSection','igDCComposite','ComputePhysicalProperties(1.0, 1.0','ExactVolume(body)'):
             self.assertIn(text,source)
 
     def test_saved_native_and_step_are_reopened_and_compared(self):
@@ -403,16 +403,41 @@ class SolidEdgeTests(unittest.TestCase):
 
     def test_construction_lines_and_several_loops_use_the_closed_profile_check(self):
         calls=self.execute_design(self.by_id['X07a']).calls
-        self.assertEqual(len([c for c in calls if c==('Line.Construction',True)]),2)
-        for rid in ('X01a','X01b','X02a','X07a'):
-            ends=[c for c in self.by_id[rid]['plan'] if c[2]=='End'];self.assertEqual([e[3] for e in ends],[[1]],rid)
+        # Measured on z87: a 2D line has no Construction member; the profile's ToggleConstruction makes it one.
+        self.assertEqual(len([c for c in calls if c[0]=='Profile.ToggleConstruction']),2)
+        self.assertFalse(any(c[0]=='Line.Construction' for c in calls))
+        # Measured on z87: the closed check returns -113 for a ring (a loop inside a loop); closed + allow-nested (8193) returns 0.
+        for rid,want in (('X01a',1),('X01b',1),('X02a',8193),('X07a',1)):
+            ends=[c for c in self.by_id[rid]['plan'] if c[2]=='End'];self.assertEqual([e[3] for e in ends],[[want]],rid)
         self.assertEqual([c[3] for c in self.by_id['X06a']['plan'] if c[2]=='End'],[[12]])
         self.assertTrue(any(c[2]=='AddCircularDiameter' for c in self.by_id['X02a']['plan']))
 
-    def test_region_picks_that_cannot_be_made_are_not_scripted_and_whole_picks_are(self):
-        for rid in ('X01c','X02b','X02c','X03a','X03b','X03c','X05a','X05b','X07b'):self.assertFalse(self.by_id[rid]['scripted'],rid);self.assertIn('region',self.by_id[rid]['why_not'])
+    def test_region_picks_are_drawn_as_profiles_of_their_own_and_match_the_answer_keys(self):
+        # Solid Edge extrudes every closed region of a profile, so a pick draws only the picked regions. The mock
+        # extrudes straight loops and one circle exactly, so the recipes' own answer keys are checked here.
+        for rid in ('X01c','X02b','X02c','X03a','X03b','X03c','X05a','X05b','X07b'):
+            d=self.by_id[rid];self.assertTrue(d['scripted'],rid);self.assertTrue(d['expect'],rid)
+            app=Application();doc=Node(app,'Document');doc.set('ModelingMode',2)
+            execute(d['plan'],doc,['',0])
+            self.assertEqual(compare_expected(measure_part(doc),d['expect']),[],rid)
         for rid in ('X01a','X01b','X02a'):self.assertTrue(self.by_id[rid]['scripted'])
         self.assertEqual(self.by_id['X01a']['plan'],self.by_id['X01b']['plan'])
+        # one profile per picked region group, the whole sketch is never drawn
+        x03c=[c for c in self.by_id['X03c']['plan'] if c[2]=='AddFiniteExtrudedProtrusion'][0]
+        self.assertEqual(x03c[3][0],1);self.assertEqual(len(x03c[3][1]['items']),1)
+        # both triangles of X07b join into the whole rectangle, one profile of four sides
+        x07b=[c for c in self.by_id['X07b']['plan'] if c[2]=='AddFiniteExtrudedProtrusion'][0]
+        self.assertEqual(x07b[3][0],1);self.assertEqual(len([c for c in self.by_id['X07b']['plan'] if c[2]=='AddBy2Points']),4)
+        # a second New Solid that touches nothing is joined with the first extrusion collection call (measured on z87)
+        for rid in ('X05a','X05b'):
+            self.assertEqual([c[2] for c in self.by_id[rid]['plan'] if c[2] in ('AddFiniteExtrudedProtrusion','AddFinite')],['AddFiniteExtrudedProtrusion','AddFinite'],rid)
+        from builders.gen.se_regions import region_profiles
+        rect=lambda x1,y1,x2,y2:dict(type='rect_2pt',p1=[x1,y1,0],p2=[x2,y2,0])
+        with self.assertRaisesRegex(ValueError,'not inside any closed region'):region_profiles([rect(0,0,10,10)],{'pick':[50,50,0]})
+        with self.assertRaisesRegex(ValueError,'touch at a corner'):region_profiles([rect(0,0,10,10),rect(10,10,20,20)],[{'pick':[5,5,0]},{'pick':[15,15,0]}])
+        with self.assertRaisesRegex(ValueError,'cross each other'):region_profiles([rect(0,0,10,10),dict(type='circle',c=[10,10,0],r=3)],{'pick':[1,1,0]})
+        with self.assertRaisesRegex(ValueError,'lies on a sketch line'):region_profiles([rect(0,0,10,10),dict(type='line',a=[0,0,0],b=[10,10,0])],{'pick':[5,5,0]})
+        with self.assertRaisesRegex(ValueError,'straight chords only'):region_profiles([dict(type='arc',c=[0,0,0],a=[1,0,0],b=[0,1,0])],{'pick':[0,0,0]})
 
     def test_revolve_direction_and_to_face_post_and_pattern_and_mirror_dispatch(self):
         sides={rid:next(c for c in self.execute_design(self.by_id[rid]).calls if c[0]=='Models.AddFiniteRevolvedProtrusion')[4] for rid in ('X13a','X13b')}
@@ -433,7 +458,19 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(next(c for c in self.execute_design(self.by_id['E01b']).calls if c[0]=='Models.AddFiniteExtrudedProtrusion')[3],3)
         for rid,member in (('E02b','ExtrudedProtrusions.AddFinite'),('E02c','ExtrudedCutouts.AddFinite'),('E02e','ExtrudedCutouts.AddThroughAll')):
             self.assertTrue(any(c[0]==member for c in self.execute_design(self.by_id[rid]).calls),rid)
-        for rid in ('E01c','E01d','E01e','E01f','E02a','E02d','E03a','E03b','E03c','E03d','E03e'):self.assertFalse(self.by_id[rid]['scripted'],rid)
+        for rid in ('E03e',):self.assertFalse(self.by_id[rid]['scripted'],rid);self.assertIn('differ',self.by_id[rid]['why_not'])
+        self.assertFalse(self.by_id['X10f']['scripted']);self.assertIn('AddSpiralCurve',self.by_id['X10f']['why_not'])
+        # measured on z87: two-sided, between and to-plane extents, a draft, a second body, intersect, splits and trims
+        for rid,member in (('E01c','ExtrudeTwoSided'),('E01f','TaperExtrusion'),('E02a','NewBody'),('E02d','IntersectBodies'),('E03a','SplitBody'),('E03b','TrimBody'),('E03d','SplitFaceBy'),('X04a','ProjectEdge'),('X12b','CheckHolePattern')):
+            self.assertTrue(any(c[2]==member for c in self.by_id[rid]['plan']),rid)
+        self.assertEqual([c[3][-1] for c in self.by_id['E03b']['plan'] if c[2]=='TrimBody'],[5]);self.assertEqual([c[3][-1] for c in self.by_id['E03c']['plan'] if c[2]=='TrimBody'],[4])
+        self.assertEqual([c[3][-1] for c in self.by_id['X12b']['plan'] if c[2]=='AddByRectangular'],[5]);self.assertEqual([c[3][-1] for c in self.by_id['X12c']['plan'] if c[2]=='AddByRectangular'],[2])
+        for rid in ('E01d','E01e'):self.assertEqual([len(c[3]) for c in self.by_id[rid]['plan'] if c[2]=='AddFiniteExtrudedProtrusion'],[8],rid)
+        for rid,start in (('X10a','igStart'),('X10b','igEnd')):self.assertEqual([c[3][1] for c in self.by_id[rid]['plan'] if c[2]=='AddFiniteBaseHelix'],[{'enum':['FeaturePropertyConstants',start]}],rid)
+        self.assertEqual([c[3][-1] for c in self.by_id['X10c']['plan'] if c[2]=='AddFiniteBaseHelix'],[{'enum':['FeaturePropertyConstants','igLeft']}])
+        self.assertEqual([c[3][-1] for c in self.by_id['X10a']['plan'] if c[2]=='AddFiniteBaseHelix'],[{'enum':['FeaturePropertyConstants','igRight']}])
+        for rid,want in (('X02a',8193),('X07a',1)):self.assertEqual([c[3] for c in self.by_id[rid]['plan'] if c[2]=='End'][-1],[want])
+        self.assertTrue(any(c[2]=='ToggleConstruction' for c in self.by_id['X07a']['plan']))
 
     def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
         for rid in ('D04a','D06a'):
