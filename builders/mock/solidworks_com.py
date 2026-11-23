@@ -1408,6 +1408,32 @@ class Properties:
         return self.app.property_error
 
 
+ACCURATE_VOLUME_DELTA_MM3 = 0.00004  # the accurate route reads a hair more than the faceted body sum: visible in the 6-decimal log line, invisible at the 4 decimals of an expect report
+
+
+class MassProperty2:
+    def __init__(self, app):
+        self.app = app
+        self.AccuracyLevel = 1  # the document default is not the maximum
+        self.UseSystemUnits = False
+        self.IncludeHiddenBodiesOrComponents = False
+
+    def Recalculate(self):
+        self.app.record('MassProperty2.Recalculate', self.AccuracyLevel)
+        if getattr(self.app, 'mass_property2', None) == 'recalculate-error':
+            raise RuntimeError('Recalculate failed')
+        return True
+
+    @property
+    def Volume(self):
+        self.app.record('MassProperty2.Volume', self.AccuracyLevel, self.UseSystemUnits)
+        if getattr(self.app, 'mass_property2', None) == 'zero':
+            return 0.0
+        volume = sum(body.volume_m3() for body in self.app.bodies) * 1e9
+        extra = ACCURATE_VOLUME_DELTA_MM3 if self.AccuracyLevel == 2 else 0.0
+        return (volume + extra) * (1e-9 if self.UseSystemUnits else 1.0)
+
+
 class Extension:
     def __init__(self, app):
         self.app = app
@@ -1423,6 +1449,14 @@ class Extension:
         validate_call('IModelDocExtension', 'CustomPropertyManager', (config,), 'get')
         self.app.dispatch_calls.append(('IModelDocExtension', 'CustomPropertyManager', (config,), 'get'))
         return Properties(self.app, config)
+
+    def CreateMassProperty2(self):
+        # Round 15: IMassProperty2 for the part. app.mass_property2 = 'error' raises, 'none' returns Nothing, 'zero' reads a zero volume.
+        self.app.record('CreateMassProperty2')
+        mode = getattr(self.app, 'mass_property2', None)
+        if mode == 'error':
+            raise RuntimeError('CreateMassProperty2 is not available')
+        return None if mode == 'none' else MassProperty2(self.app)
 
     def SelectByRay(self, x, y, z, dx, dy, dz, radius, typ, append, mark, options):
         self.app.record('SelectByRay', x, y, z, dx, dy, dz, radius, typ, append, mark, options)
@@ -2085,12 +2119,16 @@ class Body:
         source = getattr(self.app, 'geometry', None)
         return (source() if source else None) or DEFAULT_GEOMETRY
 
-    def GetMassProperties(self, density):
-        self.app.record('GetMassProperties', density)
+    def volume_m3(self):
         volume = (self.geometry()['volume'] + getattr(self.app.currentdoc, 'volume_extra', 0.0)
                   + self.app.candidate_volume_extra.get(self.app.current_candidate(), 0.0)) * 1e-9
         if self.app.current_identity() in self.app.hem_recipes and getattr(self.app.currentdoc, 'hem', None) is None:
             volume -= HEM_ADDED_MM3 * 1e-9  # the geometry's volume is the finished part's: the hem is not in it yet
+        return volume
+
+    def GetMassProperties(self, density):
+        self.app.record('GetMassProperties', density)
+        volume = self.volume_m3()
         com = self.centre_of_mass(volume * 1e9)
         return tuple(c * 1e-3 for c in com) + (volume, 0.0, volume*density) + (0.0,)*6
 
@@ -2738,7 +2776,7 @@ def _install_dispatch(cls, interfaces):
 for _class, _owners in (
     (Application, ('ISldWorks',)), (Document, ('IModelDoc2',)),
     (Extension, ('IModelDocExtension',)), (SketchManager, ('ISketchManager',)),
-    (FeatureManager, ('IFeatureManager',)),
+    (FeatureManager, ('IFeatureManager',)), (MassProperty2, ('IMassProperty2',)),
     (Sketch, ('ISketch',)), (Feature, ('IFeature',)), (Face, ('IFace2', 'IEntity')),
     (Edge, ('IEdge', 'IEntity')), (Body, ('IBody2',)), (Vertex, ('IVertex',)),
     (MathUtility, ('IMathUtility',)), (MathPoint, ('IMathPoint',)),
@@ -2802,7 +2840,7 @@ def _install_properties(cls, interfaces):
 for _class, _owners in (
     (Application, ('ISldWorks',)), (Document, ('IModelDoc2',)),
     (Extension, ('IModelDocExtension',)), (SketchManager, ('ISketchManager',)),
-    (FeatureManager, ('IFeatureManager',)),
+    (FeatureManager, ('IFeatureManager',)), (MassProperty2, ('IMassProperty2',)),
     (Sketch, ('ISketch',)), (Feature, ('IFeature',)), (Face, ('IFace2', 'IEntity')),
     (Edge, ('IEdge', 'IEntity')), (Vertex, ('IVertex', 'IEntity')),
     (MathPoint, ('IMathPoint',)), (MathTransform, ('IMathTransform',)),

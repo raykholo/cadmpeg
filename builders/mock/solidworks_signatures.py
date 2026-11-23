@@ -98,6 +98,8 @@ METHODS = {
               'GetFirstDisplayDimension5': '', 'GetNextView': ''},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I',
+                           # Round 15: CreateMassProperty2() -> IMassProperty2 (interop 32.1.0: IModelDocExtension.CreateMassProperty2).
+                           'CreateMassProperty2': '',
                            # Round 7: SelectByID2(Name, Type, X, Y, Z, Append, Mark, Callout, SelectOption) -> Boolean;
                            # a drawing view is selected with Type "DRAWINGVIEW" and its name.
                            'SelectByID2': 'SSDDDBIOI'},
@@ -155,6 +157,7 @@ METHODS = {
     'IComponent2': {'Select4': 'BOB', 'GetModelDoc2': '', 'GetCorrespondingEntity': 'O',
                     'SetSuppression2': 'I', 'GetBox': 'BB', 'IsSuppressed': '', 'SetVisibility': 'IIO'},
     'IEntity': {'Select4': 'BO'},
+    'IMassProperty2': {'Recalculate': ''},  # Round 15
     'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO'},
     'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
@@ -217,6 +220,10 @@ PROPERTIES = {
         ('DefinedBy', 'I'), ('Height', 'D'), ('Pitch', 'D'), ('Revolution', 'D'), ('StartingAngle', 'D'),
         ('ReverseDirection', 'B'), ('Clockwise', 'B'), ('Taper', 'B'), ('TaperAngle', 'D'), ('TaperOutward', 'B'),
         ('VariablePitch', 'B'), ('PitchCount', 'I'))},
+    # Round 15: IMassProperty2 (interop 32.1.0): AccuracyLevel Int32 (swMassPropertyAccuracyLevel_e Lower 0, Medium 1, Higher 2),
+    # UseSystemUnits and IncludeHiddenBodiesOrComponents Boolean, Volume Double (m3 with system units); Recalculate() -> Boolean.
+    'IMassProperty2': {'AccuracyLevel': ('', 'I'), 'UseSystemUnits': ('', 'B'), 'IncludeHiddenBodiesOrComponents': ('', 'B'),
+                       'Volume': ('', None)},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
     'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
                                'KFactor': ('', 'D')},

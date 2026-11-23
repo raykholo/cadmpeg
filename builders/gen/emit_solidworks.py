@@ -831,9 +831,48 @@ def solid_bodies(doc):
     return bodies
 
 
+LAST_VOLUME = {}
+
+
+def accurate_volume(doc):
+    """mm3, or 0.0 when the route gave nothing. Round 15: IModelDocExtension.CreateMassProperty2() -> IMassProperty2 with AccuracyLevel
+    set to the maximum (swMassPropertyAccuracyLevel_Higher = 2; Lower 0, Medium 1) and UseSystemUnits True (Volume in m3). Never fatal.
+    https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IMassProperty2.html"""
+    try:
+        properties = doc.Extension.CreateMassProperty2()
+        if properties is None:
+            return 0.0
+        properties.UseSystemUnits = True
+        properties.AccuracyLevel = 2
+        try:
+            properties.IncludeHiddenBodiesOrComponents = True  # the body sum counts hidden solid bodies too
+        except Exception:
+            pass
+        properties.Recalculate()
+        volume = float(properties.Volume) * 1e9
+        return volume if volume > 0 else 0.0
+    except Exception as exc:
+        LAST_VOLUME['failure'] = safe_error(exc)
+        return 0.0
+
+
 def measured_volume(doc):
-    """mm3. IBody2.GetMassProperties: index 3 is the volume (m3) of a solid body."""
-    return sum(float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc)) * 1e9
+    """mm3. The most accurate route first: IMassProperty2 at the highest accuracy level; failing that, IBody2.GetMassProperties
+    (index 3 is the volume, m3, of a solid body) summed over the solid bodies. The route and both values go to LAST_VOLUME."""
+    body_sum = sum(float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc)) * 1e9
+    LAST_VOLUME.clear()
+    accurate = accurate_volume(doc)
+    route = 'IMassProperty2.AccuracyLevel=2' if accurate > 0 else 'body-sum'
+    LAST_VOLUME.update(route=route, value=accurate if accurate > 0 else body_sum, body_sum=body_sum)
+    return LAST_VOLUME['value']
+
+
+def volume_log_text():
+    """The run-log line of the last volume measurement."""
+    if not LAST_VOLUME:
+        return None
+    text = 'volume route=%s value=%.6f body-sum=%.6f' % (LAST_VOLUME['route'], LAST_VOLUME['value'], LAST_VOLUME['body_sum'])
+    return text + (' (accurate route failed: %s)' % LAST_VOLUME['failure'] if LAST_VOLUME.get('failure') else '')
 
 
 def measured_center(doc):
@@ -4111,7 +4150,12 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         builder.verify_equations()
                         if not is_assembly and not is_drawing and design.get('expect'):
                             set_step('expect check')
-                            log_line(folder, 'expect check', verify_expect(doc, design['expect']))
+                            try:
+                                report = verify_expect(doc, design['expect'])
+                            finally:
+                                if volume_log_text():
+                                    log_line(folder, 'volume', volume_log_text())
+                            log_line(folder, 'expect check', report)
                         if not probing or row['probe_kept'] is None:
                             native = design['id'] + ('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt')
                             step_file = design['id'] + ('.dxf' if is_drawing else '.step')
@@ -4266,6 +4310,10 @@ Private sketchPlane As String
 Private matrixLogged As Boolean
 Private checkFailures As String
 Private checkReport As String
+Private volumeRoute As String
+Private volumeValue As Double
+Private volumeBodySum As Double
+Private volumeFailure As String
 Private lastDimension As Object
 Private widthDimension As Object
 Private drivenDimensions(15) As Object
@@ -6142,15 +6190,48 @@ Private Function SolidBodies() As Variant
     If IsEmpty(SolidBodies) Then Err.Raise 5, , "No solid body to check"
 End Function
 
+Private Function AccurateVolume(ByRef failure As String) As Double
+    ' Round 15, mm3 or 0 when the route gave nothing, never fatal. IModelDocExtension.CreateMassProperty2() -> IMassProperty2 with
+    ' AccuracyLevel at the maximum (swMassPropertyAccuracyLevel_Higher = 2; Lower 0, Medium 1) and UseSystemUnits True (Volume in m3).
+    Dim massProperty As Object, value As Double
+    On Error Resume Next
+    Set massProperty = doc.Extension.CreateMassProperty2()
+    If massProperty Is Nothing Or Err.Number <> 0 Then GoTo Finish
+    massProperty.UseSystemUnits = True
+    If Err.Number <> 0 Then GoTo Finish
+    massProperty.AccuracyLevel = 2
+    If Err.Number <> 0 Then GoTo Finish
+    massProperty.IncludeHiddenBodiesOrComponents = True
+    Err.Clear
+    massProperty.Recalculate
+    If Err.Number <> 0 Then GoTo Finish
+    value = CDbl(massProperty.Volume) * 1000000000#
+    If Err.Number <> 0 Then GoTo Finish
+    If value > 0 Then AccurateVolume = value
+Finish:
+    If Err.Number <> 0 Then failure = CleanError(Err.Description)
+    Err.Clear
+End Function
+
 Private Function MeasuredVolume() As Double
-    ' mm3. IBody2.GetMassProperties: index 3 is a solid body's volume (m3).
-    Dim bodies As Variant, body As Variant, properties As Variant, total As Double
+    ' mm3. The most accurate route first (AccurateVolume); failing that IBody2.GetMassProperties: index 3 is a solid body's volume (m3).
+    Dim bodies As Variant, body As Variant, properties As Variant, total As Double, accurate As Double, failure As String
     bodies = SolidBodies()
     For Each body In bodies
         properties = body.GetMassProperties(1#)
         total = total + CDbl(properties(LBound(properties) + 3))
     Next body
-    MeasuredVolume = total * 1000000000#
+    volumeBodySum = total * 1000000000#
+    accurate = AccurateVolume(failure)
+    volumeFailure = failure
+    If accurate > 0 Then
+        volumeRoute = "IMassProperty2.AccuracyLevel=2"
+        MeasuredVolume = accurate
+    Else
+        volumeRoute = "body-sum"
+        MeasuredVolume = volumeBodySum
+    End If
+    volumeValue = MeasuredVolume
 End Function
 
 Private Function MeasuredCenter() As Variant
@@ -6192,6 +6273,7 @@ Private Sub ExpectVolume(ByVal expected As Double)
     measured = MeasuredVolume()
     tolerance = 0.0001 * Abs(expected)
     If tolerance < 0.05 Then tolerance = 0.05
+    AppendLog currentFolder, currentIdentity, "volume", 0, 0, "volume route=" & volumeRoute & " value=" & NumberList(Array(volumeValue)) & " body-sum=" & NumberList(Array(volumeBodySum)) & IIf(Len(volumeFailure) > 0, " (accurate route failed: " & volumeFailure & ")", "")
     checkReport = checkReport & " volume=" & NumberList(Array(measured))
     If Abs(measured - expected) > tolerance Then checkFailures = checkFailures & "; volume " & NumberList(Array(measured)) & " mm3, expected " & NumberList(Array(expected)) & " (tolerance " & NumberList(Array(tolerance)) & ")"
 End Sub
