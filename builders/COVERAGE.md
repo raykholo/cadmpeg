@@ -6,7 +6,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Inventor | 167 | 157 | 10 |
+| Inventor | 167 | 158 | 9 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
 | Solid Edge | 183 | 168 | 15 |
@@ -107,7 +107,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | E03b | scripted | — | scripted | scripted | — | — |
 | E03c | scripted | — | scripted | scripted | — | — |
 | E03d | scripted | — | scripted | scripted | — | — |
-| E03e | not yet: extrude surface: surface profiles and WorkSurface split-tool resolution are not implemented | — | scripted | not yet: Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) spl… | — | — |
+| E03e | scripted | — | scripted | not yet: Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) spl… | — | — |
 | S01a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S01b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S02a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
@@ -179,9 +179,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The hole centre dimension: Dimensions.AddDistanceBetweenObjects from the left edge to the hole circle centre in the p… | — | — |
+| D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The hole centre dimension: Dimensions.AddDistanceBetweenObjects from the left edge to the hole circle centre in the p… | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radial and angular dimensions: a Dimensions call raised the TabletPC inking error (Solid Edge 2026 raised "Tablet… | — | — |
+| D07a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radial and angular dimensions: a Dimensions call raised the TabletPC inking error (Solid Edge 2026 raised "Tablet… | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
 | W01c | — | scripted | — | — | — | — |

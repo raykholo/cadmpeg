@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.3'
+BUILDER_VERSION = '2026.11.23.4'
 LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -100,6 +100,14 @@ def emit(spec):
             namespace["check"](design)
         except Gap as exc:
             design.update(scripted=False, why_not=str(exc))
+    for design in designs:
+        # Inventor 2016-2021: a dimension on every line of an open path leaves the document refusing the sheet metal style edit
+        # and the contour flange itself (E_FAIL, measured on 2016 for S08 and S09); the path is positioned by its points.
+        ops = design["ops"]
+        marked = [index for index in range(len(ops) - 1)
+                  if ops[index]["type"] == "sketch" and ops[index + 1]["type"] == "sheetmetal" and ops[index + 1].get("action") == "contour_flange"]
+        if marked:
+            design["open_path_sketches"] = marked
     payload = json.dumps(designs, ensure_ascii=True, separators=(",", ":"))
     python = _PY.replace("__PREFLIGHT__", _PREFLIGHT).replace("__DESIGNS__", repr(payload)).replace("@@BUILDER_VERSION@@", BUILDER_VERSION)
     chunks = [payload[i:i+900] for i in range(0, len(payload), 900)]
@@ -119,7 +127,6 @@ SHEET_GAPS = {
     "contour_edge": "a contour flange attached to an edge needs a straight edge that touches the sketch plane",
     "flange_override": "this flange override is not implemented",
     "bend_position": "FlangeDefinition has no bend-position member (HeightDatumType is the only placement option the Inventor API exposes)",
-    "surface": "surface profiles and WorkSurface split-tool resolution are not implemented",
 }
 HEM_TYPES = {"single", "double", "teardrop", "rolled"}
 RELIEF_SHAPES = {"default", "round", "straight", "tear"}
@@ -144,10 +151,11 @@ def items(collection):
 def check(design):
     if not design.get("scripted", True):
         raise NotScripted(design.get("why_not") or "Recipe marked not scripted")
+    surfaces = set()
     for op in design["ops"]:
         kind = op["type"]
         if kind == "drawing":
-            raise NotScripted("drawing views, associative dimensions and IDW export are not implemented")
+            raise NotScripted("drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file")
         if kind not in SUPPORTED:
             raise NotScripted(kind + ": native adapter not implemented")
         if kind == "app_specific":
@@ -164,8 +172,8 @@ def check(design):
                     raise NotScripted("appearance target: only the part, one face or one component are scripted")
             if op["op"] == "model_state" and not (isinstance(op["params"].get("suppress"), list) and op["params"].get("active") in ("master", op["params"].get("name"))):
                 raise NotScripted("model_state needs a name, a suppress list and active master or the new state")
-            if op["op"] == "split" and (not isinstance(op["params"].get("tool"), dict) or op["params"].get("method") not in {"solid", "trim", "face"}):
-                raise NotScripted("split requires a work-plane tool and solid, trim or face mode; surface-tool construction is not scripted")
+            if op["op"] == "split" and (not (isinstance(op["params"].get("tool"), dict) or (isinstance(op["params"].get("tool"), str) and op["params"]["tool"] in surfaces)) or op["params"].get("method") not in {"solid", "trim", "face"}):
+                raise NotScripted("split requires a work-plane tool or a surface made by an earlier extrude, and solid, trim or face mode")
             if op["op"] == "sketch3d":
                 for entity in op["params"]["entities"]:
                     if entity.get("type") != "line":
@@ -234,7 +242,9 @@ def check(design):
             if len({p.get("sketch") for p in picks}) != 1:
                 raise NotScripted("profile region picks across several sketches: one sketch per feature")
         if kind == "extrude" and op.get("surface"):
-            raise NotScripted("extrude surface: " + SHEET_GAPS["surface"])
+            if op.get("extent", "distance") != "distance" or op.get("profile", "last") != "last" or not op.get("name"):
+                raise NotScripted("extrude surface: only a named surface from the last sketch with a distance is scripted")
+            surfaces.add(op["name"])
         if kind == "extrude" and op.get("direction") == "two_sides" and "distance2" not in op:
             raise NotScripted("extrude two_sides needs distance2")
         if kind == "extrude" and "distance2" in op and op.get("direction") != "two_sides":
@@ -297,6 +307,8 @@ class Builder:
         self.profile = None
         self.sketch = None
         self.index = 0
+        self.open_path_sketches = []
+        self.surfaces = set()
         self.planes = {}
         self.joints = []
         self.projected = []
@@ -438,10 +450,12 @@ class Builder:
         finally:
             self.sketch = previous
 
-    def get_profile(self, ref):
+    def get_profile(self, ref, surface=False):
         if isinstance(ref, (dict, list)):
             return self.region_profile(ref)
         value = self.profile if ref in (None, "last") else self.ref(ref)
+        if surface and hasattr(value, "Profiles"):
+            return value.Profiles.AddForSurface()  # an open path becomes a surface profile
         return value.Profiles.AddForSolid() if hasattr(value, "Profiles") else value
 
     def sketch_fillet(self, sketch, corner):
@@ -878,7 +892,8 @@ class Builder:
             if op["op"] == "work_plane":
                 value = self.plane({"base": params["plane"], "offset": params["offset"]})
             elif op["op"] == "split":
-                tool = self.plane(params["tool"])
+                # a named surface: its WorkSurface is the last one in the part
+                tool = self.cd.WorkSurfaces.Item(self.cd.WorkSurfaces.Count) if isinstance(params["tool"], str) and params["tool"] in self.surfaces else self.plane(params["tool"])
                 method = params["method"]
                 if method == "face":
                     value = self.cd.Features.SplitFeatures.SplitFaces(tool, False, self.objects([self.select(s) for s in params["faces"]]))
@@ -1008,7 +1023,7 @@ class Builder:
                     self.remember_points(line.StartSketchPoint, line.EndSketchPoint)
                     self.lines.append(line)
                     line.Construction = data.get("construction", False)
-                    if op.get("dims", True):
+                    if op.get("dims", True) and not (self.legacy() and self.index in self.open_path_sketches):
                         try:
                             sketch.DimensionConstraints.AddTwoPointDistance(line.StartSketchPoint, line.EndSketchPoint, 19203, self.p2(data["a"]))
                             if not op.get("project"):
@@ -1053,8 +1068,8 @@ class Builder:
                 normal = self.sketch.PlanarEntityGeometry.Normal
                 if [normal.X, normal.Y, normal.Z]["XYZ".index(op["axis"])] < 0:
                     direction = 20994 if direction == 20993 else 20993
-            profile = self.get_profile(op.get("profile", "last"))
-            definition = f.ExtrudeFeatures.CreateExtrudeDefinition(profile, operation)
+            profile = self.get_profile(op.get("profile", "last"), bool(op.get("surface")))
+            definition = f.ExtrudeFeatures.CreateExtrudeDefinition(profile, 20484 if op.get("surface") else operation)  # 20484 = kSurfaceOperation
             extent = op.get("extent", "distance")
             if extent == "through_all":
                 definition.SetThroughAllExtent(direction)
@@ -1429,6 +1444,8 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             if is_assembly:
                 activate_master_lod(doc, major)
             builder = Builder(app, doc, root)
+            builder.open_path_sketches = design.get("open_path_sketches", [])
+            builder.surfaces = {op["name"] for op in design["ops"] if op["type"] == "extrude" and op.get("surface")}
             for position, op in enumerate(design["ops"], 1):
                 try:
                     builder.run(op)
@@ -1515,6 +1532,8 @@ Private last As Object
 Private lastProfile As Object
 Private refs As Dictionary(Of String, Object)
 Private opIndex As Integer
+Private surfaceNames As New List(Of String)()
+Private openPathSketches As New List(Of Integer)()
 Private smThickness As Double = 0
 Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
@@ -1643,6 +1662,7 @@ Sub RunRecipes(major As Integer, output As String)
             If Not CBool(G(design, "scripted", True)) Then
                 Throw New NotSupportedException(CStr(G(design, "why_not", "Recipe marked not scripted")))
             End If
+            surfaceNames = New List(Of String)()
             For Each operation As Object In design("ops")
                 Preflight(operation)
             Next
@@ -1670,6 +1690,12 @@ Sub RunRecipes(major As Integer, output As String)
             lastProfile = Nothing
             sk = Nothing
             opIndex = 0
+            openPathSketches = New List(Of Integer)()
+            If design.ContainsKey("open_path_sketches") Then
+                For Each pathIndex As Object In design("open_path_sketches")
+                    openPathSketches.Add(CInt(pathIndex))
+                Next
+            End If
             planes = New Dictionary(Of String, Object)()
             joints = New List(Of Object)()
             projected = New List(Of Object)()
@@ -1944,8 +1970,8 @@ Sub Preflight(o As Object)
     End If
     If CStr(o("type")) = "app_specific" AndAlso CStr(o("op")) = "split" Then
         Dim p As Object = o("params")
-        If Not TypeOf p("tool") Is Dictionary(Of String, Object) OrElse Not "|solid|trim|face|".Contains("|" & CStr(p("method")) & "|") Then
-            Throw New NotSupportedException("split requires a work-plane tool and solid, trim or face mode; surface-tool construction is not scripted")
+        If Not (TypeOf p("tool") Is Dictionary(Of String, Object) OrElse (TypeOf p("tool") Is String AndAlso surfaceNames.Contains(CStr(p("tool"))))) OrElse Not "|solid|trim|face|".Contains("|" & CStr(p("method")) & "|") Then
+            Throw New NotSupportedException("split requires a work-plane tool or a surface made by an earlier extrude, and solid, trim or face mode")
         End If
     End If
     If CStr(o("type")) = "fillet_variable" Then
@@ -2051,7 +2077,10 @@ Sub Preflight(o As Object)
     End If
     If CStr(o("type")) = "extrude" Then
         If CBool(G(o, "surface", False)) Then
-            Throw New NotSupportedException("extrude surface: surface output is not scripted")
+            If CStr(G(o, "extent", "distance")) <> "distance" OrElse CStr(G(o, "profile", "last")) <> "last" OrElse Not o.ContainsKey("name") Then
+                Throw New NotSupportedException("extrude surface: only a named surface from the last sketch with a distance is scripted")
+            End If
+            surfaceNames.Add(CStr(o("name")))
         End If
         If CStr(G(o, "direction", "+")) = "two_sides" AndAlso Not o.ContainsKey("distance2") Then
             Throw New NotSupportedException("extrude two_sides needs distance2")
@@ -3270,7 +3299,8 @@ Sub BuildOp(o As Object)
                 Case "work_plane"
                     result = Plane(New Dictionary(Of String, Object) From {{"base", app_specific_parameters("plane")}, {"offset", app_specific_parameters("offset")}})
                 Case "split"
-                    Dim splitTool As Object = Plane(app_specific_parameters("tool"))
+                    ' a named surface: its WorkSurface is the last one in the part
+                    Dim splitTool As Object = If(TypeOf app_specific_parameters("tool") Is String AndAlso surfaceNames.Contains(CStr(app_specific_parameters("tool"))), cd.WorkSurfaces.Item(cd.WorkSurfaces.Count), Plane(app_specific_parameters("tool")))
                     If CStr(app_specific_parameters("method")) = "face" Then
                         Dim faces As New List(Of Object)()
                         For Each selector As Object In app_specific_parameters("faces")
@@ -3450,7 +3480,7 @@ Sub BuildOp(o As Object)
                         RememberPoints(sketch_line.StartSketchPoint, sketch_line.EndSketchPoint, Nothing)
                         filletLines.Add(sketch_line)
                         sketch_line.Construction = CBool(G(sketch_entity, "construction", False))
-                        If CBool(G(o, "dims", True)) Then
+                        If CBool(G(o, "dims", True)) AndAlso Not (Legacy() AndAlso openPathSketches.Contains(opIndex)) Then
                             Try
                                 sk.DimensionConstraints.AddTwoPointDistance(sketch_line.StartSketchPoint, sketch_line.EndSketchPoint, 19203, P2(sketch_entity("a")))
                                 If Not o.ContainsKey("project") Then
@@ -3508,7 +3538,9 @@ Sub BuildOp(o As Object)
             End If
             For extrude_try As Integer = 1 To 2
             Try
-            Dim extrude_definition As Object = f.ExtrudeFeatures.CreateExtrudeDefinition(Profile(G(o, "profile", "last")), operation)
+            Dim extrude_surface As Boolean = CBool(G(o, "surface", False))
+            ' 20484 = kSurfaceOperation: the open path of the last sketch becomes a surface profile
+            Dim extrude_definition As Object = f.ExtrudeFeatures.CreateExtrudeDefinition(If(extrude_surface, lastProfile.Profiles.AddForSurface(), Profile(G(o, "profile", "last"))), If(extrude_surface, 20484, operation))
             If CStr(G(o, "extent", "distance")) = "through_all" Then
                 extrude_definition.SetThroughAllExtent(direction)
             ElseIf CStr(G(o, "extent", "distance")) = "to_face" Then
