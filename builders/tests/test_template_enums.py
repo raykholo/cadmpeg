@@ -55,6 +55,7 @@ class TemplateTests(unittest.TestCase):
                   # Round 5
                   'swFmFillet': ('swFeatureNameID_e', 'swFmFillet'), 'swFmBaseFlange': ('swFeatureNameID_e', 'swFmBaseFlange'),
                   'swFmCornerRelief': ('swFeatureNameID_e', 'swFmCornerRelief'), 'swFmSweep': ('swFeatureNameID_e', 'swFmSweep'),  # round 13
+                  'swFmVarFillet': ('swFeatureNameID_e', 'swFmVarFillet'),  # round 15
                   'swFeatureFilletType_VariableRadius': ('swFeatureFilletType_e', 'swFeatureFilletType_VariableRadius'),
                   'swCornerReliefBendType_TwoBend': ('swCornerReliefBendType_e', 'swCornerReliefBendType_TwoBend'),
                   'swCornerCircularRelief': ('swCornerReliefType_e', 'swCornerCircularRelief'),
