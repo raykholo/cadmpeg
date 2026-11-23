@@ -13,6 +13,7 @@ pub use builder::{refile_pairs, rerecord_batch, RefileArgs};
 mod bulk;
 mod remeasure;
 pub use remeasure::remeasure;
+mod recipes;
 mod scoreboard;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
@@ -621,6 +622,9 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/scoreboard", get(scoreboard::index))
         .route("/scoreboard/", get(scoreboard::index))
         .route("/scoreboard/{*path}", get(scoreboard::file))
+        .route("/recipes", get(recipes::index))
+        .route("/recipes/", get(recipes::index))
+        .route("/recipes/{id}", get(recipes::recipe))
         .route("/booklet.pdf", get(booklet_pdf))
         .route("/cam-recipes.json", get(bulk::recipes))
         .route("/agents.txt", get(bulk::guide))
@@ -1747,13 +1751,13 @@ async fn root(State(st): St) -> Html<String> {
     Html(crate::html::fixture_page(
         "CAD Fixture Recipes",
         &format!("{}{BUILDER_STYLES}", preview_tags()),
-        r##"<a href="/builders/">Fixture Builders</a><a href="/scoreboard">Progress scoreboard</a>"##,
+        r##"<a href="/recipes">Recipes</a><a href="/builders/">Fixture Builders</a><a href="/scoreboard">Progress scoreboard</a>"##,
         &format!(
             r##"<main class="builder-home">
 <section class="builder-hero" aria-labelledby="intro"><p class="eyebrow">CAD Fixture Recipes</p><h1 id="intro">Your CAD.<br>Our test parts.<br>One script.</h1><p class="lede">Run a Fixture Builder script in your own CAD. It builds our standard test parts for you.</p><p>Download, run, then upload the zip. No coding needed.</p><a class="btn" href="#programs">Choose your program ↓</a></section>
 <section id="programs" aria-labelledby="program-heading"><h2 id="program-heading">Choose your program</h2><p>Please use a licensed copy.</p><p>Save and close your own work first. Leave your CAD alone while the script runs. The builders save native files, STEP copies and a zip. Partial batches help too.</p>{cards}</section>
 <section id="next" aria-labelledby="next-heading"><p class="eyebrow">From your machine to the test collection</p><h2 id="next-heading">What happens next</h2><ol class="next-steps"><li><h3>Upload your files</h3><p>Join <a href="https://discord.gg/yTcseBEdeu">Discord</a> and type <b>/volunteer</b> for your private contributor link. Send the builder's zip to <b>Dutchy</b> in a direct message and say you used the Fixture Builder; Dutchy reads your program version from the zip. Prefer not to use Discord? Post the zip yourself to your private link's <b>/builder</b> address (multipart field <b>bundle</b>, optional <b>consent</b> private or cc0); it answers with a JSON receipt. (Your private page's <b>bulk upload</b> address is only for CAM design files.)</p></li><li><h3>Privacy comes first</h3><p>Before a Fusion file is released as CC0 it is checked for names, paths and email addresses. A file that does not pass is kept, but stays private.</p></li><li><h3>You choose what becomes public</h3><p>Choose <b>CC0</b> consent to make your files public. Without it, files stay private for testing. Public files appear on the <a href="/scoreboard">progress scoreboard</a>.</p></li></ol></section>
-<section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/scoreboard">See the progress scoreboard →</a></p></section>
+<section aria-labelledby="why"><h2 id="why">Why it matters</h2><p>Open CAD readers need small files with known shapes to test against. These standard parts help cadmpeg and SolidCraft read native CAD files correctly, one feature at a time. Each program and version adds a useful test.</p>{progress}<p><a href="/recipes">Browse every recipe, its numbers and its status in each program →</a> · <a href="/scoreboard">See the progress scoreboard →</a></p></section>
 <aside class="manual"><h2>No script for your program or version?</h2><p>You can still make files by hand. <a href="/booklet.pdf">Follow the recipe booklet (PDF)</a>, then upload through your private contributor link.</p></aside>
 <footer class="builder-footer"><a href="https://fixtures.dutchmancad.xyz">fixtures.dutchmancad.xyz</a><p class="muted">Already helping and lost your link? Ask in <a href="https://discord.gg/yTcseBEdeu">Discord</a> for a new one.</p></footer></main>"##,
             cards = builder_cards()
