@@ -1969,7 +1969,13 @@ fn progress(c: &Connection, content: &Content, v: &Volunteer) -> Result<Progress
         .enumerate()
         .map(|(i, r)| (r.id.as_str(), i))
         .collect();
-    steps.sort_by_key(|s| (pos.get(s.recipe.as_str()).copied(), s.variant));
+    steps.sort_by_key(|s| {
+        (
+            s.app.kind.flow_rank(s.recipe.chars().next().unwrap_or('?')),
+            pos.get(s.recipe.as_str()).copied(),
+            s.variant,
+        )
+    });
     let mut latest: HashMap<String, Upload> = HashMap::new();
     for u in db::uploads_for(c, v.id)? {
         if u.step.starts_with("fusion:M")
@@ -16375,7 +16381,14 @@ esac
             .scoreboard
             .wanted
             .iter()
-            .any(|w| w.label == "Inventor 2027" || w.label == "Fusion"));
+            .any(|w| w.label == "Inventor 2027"));
+        // Fusion's flow holds the core P, S and A files now, so a Fusion with only an F file sent
+        // is still missing its core.
+        assert!(data
+            .scoreboard
+            .wanted
+            .iter()
+            .any(|w| w.label == "Fusion" && w.why == "core files missing"));
         assert_eq!(data.scoreboard.programs[0].versions[0].counts.checked, 9);
         // Explicitly accepted files count; an unchecked receipt alone does not.
         c.execute(
@@ -17044,7 +17057,7 @@ esac
     /// A Fusion Fixture Builder zip as the builder makes it: one folder named for the app version and
     /// build, `results.json` and `FixtureBuilder.log` inside it, designs named by recipe id.
     fn fusion_zip(builder_in_rows: bool, log: Option<&str>) -> Vec<u8> {
-        let ids = ["M01a", "P01a", "P03a", "X01a", "E01a"];
+        let ids = ["M01a", "P01a", "P03a", "X01a", "E01a", "S10a"];
         let rows: Vec<serde_json::Value> = ids
             .iter()
             .map(|id| {
@@ -17106,33 +17119,30 @@ esac
             assert_eq!(j["builder"], want, "{handle}");
             assert_eq!(j["flow"], "fusion");
             assert_eq!(j["app_version"], "2706.1.17 build 17");
-            assert_eq!(j["counts"]["built"], 5);
-            // Fusion's flow holds the F, D and M recipes: M01a is the one upload row, and the
-            // receipt says in plain words why the other four have none.
-            let uploads: Vec<&str> = j["uploads"]
+            assert_eq!(j["counts"]["built"], 6);
+            // Fusion's flow holds the common P, X, E, S and A recipes with its F, D and M ones, so
+            // five of the six built recipes are upload rows; S10a is marked Inventor only and stays
+            // with the batch, and the receipt says in plain words why it has no row.
+            let mut uploads: Vec<&str> = j["uploads"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(|u| u["recipe"].as_str().unwrap())
                 .collect();
-            assert_eq!(uploads, ["M01a"], "{handle}");
+            uploads.sort_unstable();
+            assert_eq!(uploads, ["E01a", "M01a", "P01a", "P03a", "X01a"], "{handle}");
             let not_stored = j["not_stored"].as_array().unwrap();
             let names: Vec<&str> = not_stored
                 .iter()
                 .map(|n| n["recipe"].as_str().unwrap())
                 .collect();
-            assert_eq!(names, ["E01a", "P01a", "P03a", "X01a"], "{handle}");
+            assert_eq!(names, ["S10a"], "{handle}");
             let why = not_stored[0]["why"].as_str().unwrap();
             assert!(why.contains("kept with this batch's files"), "{why}");
-            assert!(
-                why.contains(
-                    "the Fusion list on the portal holds only the F, D and M recipes for now"
-                ),
-                "{why}"
-            );
+            assert!(why.contains("the Fusion list on the portal has no step for S10a"), "{why}");
             assert_eq!(
                 j["not_stored_note"],
-                "5 recipes built: 1 stored as uploads, 4 kept with the batch's files without an upload row (see not_stored)."
+                "6 recipes built: 5 stored as uploads, 1 kept with the batch's files without an upload row (see not_stored)."
             );
             let c = st.conn().unwrap();
             let stored_builder: String = c
@@ -19870,6 +19880,58 @@ esac
             last = pos(&k);
             fake_upload(&c, v.id, &k);
         }
+    }
+
+    #[test]
+    fn fusion_flow_runs_f_then_the_common_families_then_d_then_m_and_done_ids_stay() {
+        let content = load_content(
+            std::path::Path::new("../recipes.html"),
+            std::path::Path::new("../expect.json"),
+        )
+        .unwrap();
+        let c = db::open(std::path::Path::new(":memory:")).unwrap();
+        db::create_volunteer(&c, "fc", &"3".repeat(64)).unwrap();
+        let mut v = db::volunteer_by_handle(&c, "fc").unwrap().unwrap();
+        db::set_apps(&c, v.id, "fusion").unwrap();
+        v.apps = "fusion".into();
+        let fusion = App::from_key("fusion").unwrap();
+        // An existing volunteer: some F, D and M files done before the common families were added.
+        let done = ["fusion:F01a", "fusion:F01b", "fusion:D01a", "fusion:M01a"];
+        for k in done {
+            fake_upload(&c, v.id, k);
+        }
+        let p = progress(&c, &content, &v).unwrap();
+        let keys: Vec<String> = p.app_steps(fusion).iter().map(|s| s.key()).collect();
+        let first = |g: char| {
+            keys.iter()
+                .position(|k| k.starts_with(&format!("fusion:{g}")))
+                .unwrap()
+        };
+        let last = |g: char| {
+            keys.iter()
+                .rposition(|k| k.starts_with(&format!("fusion:{g}")))
+                .unwrap()
+        };
+        for w in ['F', 'P', 'X', 'E', 'S', 'A', 'D', 'M'].windows(2) {
+            assert!(last(w[0]) < first(w[1]), "{} before {}", w[0], w[1]);
+        }
+        // S10 is marked Inventor only; the common ones Fusion applies to are in.
+        for k in ["fusion:P01a", "fusion:X01a", "fusion:E01a", "fusion:S01a", "fusion:A01a"] {
+            assert!(keys.iter().any(|x| x == k), "{k}");
+        }
+        assert!(!keys.iter().any(|k| k == "fusion:S10a"));
+        // Nothing done moves or changes id.
+        for k in done {
+            assert_eq!(p.of(&Step::parse(k).unwrap()), Status::Done, "{k}");
+        }
+        // Their next file is still the next F file; the common families come after F.
+        assert_eq!(
+            p.next_after(fusion, None).map(|s| s.key()).as_deref(),
+            Some("fusion:F03a")
+        );
+        // Common recipes carry Fusion's tool table, never Inventor's tool text.
+        let r = content.booklet.recipe("P03").unwrap();
+        assert!(uses_common_table(Kind::Fusion, r));
     }
 
     #[test]

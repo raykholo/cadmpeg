@@ -108,6 +108,25 @@ impl Kind {
         )
     }
 
+    /// Where a recipe group sits in this app's flow, before the booklet's own order. Fusion keeps its
+    /// F recipes first (a volunteer's progress started there), then the common families in booklet
+    /// order, then D, then M last. Every other app follows the booklet order (rank 0 throughout).
+    pub fn flow_rank(self, group: char) -> usize {
+        if self != Kind::Fusion {
+            return 0;
+        }
+        match group {
+            'F' => 0,
+            'P' => 1,
+            'X' => 2,
+            'E' => 3,
+            'S' => 4,
+            'A' => 5,
+            'D' => 6,
+            _ => 7,
+        }
+    }
+
     fn groups(self) -> &'static [char] {
         match self {
             Kind::Inventor => &['P', 'X', 'E', 'S', 'A', 'D'],
@@ -115,9 +134,10 @@ impl Kind {
             Kind::SolidEdge => &['P', 'S', 'A', 'X', 'E'],
             Kind::Creo | Kind::Catia | Kind::Nx | Kind::Alibre => &['P', 'S', 'A'],
             // The booklet gives Fusion and Onshape tool tables for the common P, S, A, X, E recipes
-            // (`Booklet::mapping`), but their portal flows stay their own F/D/M and O recipes until
-            // the ordering and scoreboard rules for the added files are decided.
-            Kind::Fusion => &['F', 'D', 'M'],
+            // (`Booklet::mapping`). Fusion's flow holds them too, so a volunteer's builder results
+            // for them have a step to attach to; Onshape's stays its own O recipes for now.
+            // The order a Fusion flow is shown in is `Kind::flow_rank`, not this list.
+            Kind::Fusion => &['F', 'P', 'X', 'E', 'S', 'A', 'D', 'M'],
             Kind::Onshape => &['O'],
         }
     }

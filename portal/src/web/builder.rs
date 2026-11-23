@@ -649,7 +649,7 @@ fn previous_batch(st: &AppState, volunteer: i64, flow: &str, batch: i64) -> serd
 
 /// Why a recipe the builder made ("ok") has no upload row of its own, in plain words. A recipe
 /// the flow lists but did not store was missing a file that goes with it, or was too large; a
-/// recipe the flow does not list (Fusion's flow holds only its F, D and M recipes for now) stays
+/// recipe the flow does not list stays
 /// with the batch's files.
 fn not_stored_why(st: &AppState, app: App, id: &str) -> String {
     let listed = steps::steps_for(&st.content().booklet, &[app])
@@ -660,13 +660,8 @@ fn not_stored_why(st: &AppState, app: App, id: &str) -> String {
             "{id}: built, but not stored as an upload: a file that goes with it (its STEP, say) was missing, or it was too large."
         );
     }
-    let groups: Vec<String> = app.groups().iter().map(|g| g.to_string()).collect();
-    let groups = match groups.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-        _ => groups.join(""),
-    };
     format!(
-        "{id}: kept with this batch's files, but no upload row of its own: the {} list on the portal holds only the {groups} recipes for now, so it doesn't list {id}.",
+        "{id}: kept with this batch's files, but no upload row of its own: the {} list on the portal has no step for {id} (a recipe marked for another app only, say).",
         app.label()
     )
 }
