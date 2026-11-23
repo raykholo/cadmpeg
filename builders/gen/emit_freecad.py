@@ -15,9 +15,10 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.11.23.1'
+BUILDER_VERSION = '2026.11.23.2'
 LAST_PUBLISHED = '2026.11.22.1'
-FAMILIES = 'PSAXED'
+FAMILIES = 'PSAXEDN'
+N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
 RUNTIME = Path(__file__).with_name('freecad_runtime.py')
 
 # Sheet metal (family S) is built through the free SheetMetal add-on (LGPL, github.com/shaise/FreeCAD_SheetMetal),
@@ -42,6 +43,8 @@ APP_OPS = {
     'work_plane': None, 'parameter': None, 'sketch3d': None, 'interpolation_spline_sketch': None,
     'mirror': None, 'appearance': None, 'coil': None,
     'split': None,
+    # the FreeCAD-specific N family (Sketcher constraint types, PartDesign containers, links): spec/recipes/freecad-n.json
+    'n_sketch_pad': None, 'n_structure': None,
     'model_state': ('FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the '
                     'master to switch between (App::SuppressibleExtension suppresses one object for the whole document, and '
                     'Assembly has no configuration or state list)'),
@@ -147,6 +150,8 @@ def _designs(specs):
                     # The Fusion spec's scripted flag and reason describe Fusion's API, not FreeCAD's.
                     design['scripted'], design['why_not'] = True, ''
                 seen[design['id']] = design
+    for design in json.loads(N_SPEC.read_text(encoding='utf-8'))['recipes']:
+        seen[design['id']] = design
     return [seen[k] for k in sorted(seen, key=lambda i: (FAMILIES.index(i[0]), i))]
 
 
@@ -202,7 +207,7 @@ def emit(specs):
         row = dict(id=design['id'], scripted=not why, why_not=why)
         if not why:
             kind = 'assembly' if design['id'][0] == 'A' else 'part'
-            row.update(kind=kind, ops=design['ops'], expect={k: v for k, v in design.get('expect', {}).items() if k in ('volume', 'bbox', 'flat')})
+            row.update(kind=kind, ops=design['ops'], expect={k: v for k, v in design.get('expect', {}).items() if k in ('volume', 'bbox', 'flat', 'volume_by')})
             if any(op.get('type') == 'drawing' for op in design['ops']):
                 row.update(kind='drawing', models=_models(design, lookup), expect={})
         rows.append(row)
