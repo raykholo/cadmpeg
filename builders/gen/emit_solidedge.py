@@ -2,6 +2,7 @@
 import datetime
 import json
 import math
+from pathlib import Path
 try:
     from .core import iter_recipes
 except ImportError:
@@ -12,14 +13,16 @@ except ImportError:
     import version_guard
 try:
     from .se_regions import region_profiles
+    from . import solidedge_draft
 except ImportError:
     from se_regions import region_profiles
+    import solidedge_draft
 
 # Builder version YYYY.MM.DD.N (Ray, 2026-11-21): date = max(today UTC, last published date), never in the future,
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.2'
+BUILDER_VERSION = '2026.11.23.3'
 LAST_PUBLISHED = '2026.11.22.1'
 
 
@@ -44,7 +47,8 @@ _R_SPIRAL = 'Measured on Solid Edge 2026 (z87): the helix protrusion call (Model
 _R_FLIP = 'The reference index that puts the original hole at the far end of a direction was measured on a 3 x 2 pattern with one direction flipped; other counts and both directions flipped are not mapped'
 _R_SPLITSAME = 'Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) splits the block into the same two bodies as the plane tool of E03a (volume 60000, bounds 0 to 100, 12 faces, same vertices), so the recipe check that this twin must differ from E03a cannot pass'
 _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, trim, split face) and an extruded surface tool (split solid)'
-_R_DRAFT = 'Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checked against an installed Solid Edge, and the Fusion-only drawings also need model recipes (F01a, F04a, F10a) that this program does not have'
+# Drawings (Draft documents): the part or assembly a drawing shows is a model recipe of another program (Fusion F01a,
+# F04a, F10a) or of the Inventor list (D04a, D06a), or is given inside the drawing recipe (D09). They are built first, beside the drawing.
 
 _R_BEND2FACES = ('Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, '
                  'and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); '
@@ -65,6 +69,69 @@ WHOLE_PROFILE_PICKS = frozenset('X01a X01b X02a'.split())
 
 
 SUPPORTED_OPS = frozenset(('sketch extrude revolve hole fillet fillet_variable chamfer pattern_rect pattern_circ shell sweep loft').split())
+
+
+_MODEL_LOOKUP = {}
+
+
+def model_lookup():
+    """Every design of the Fusion and Inventor specs by id: the models the common drawing recipes show."""
+    if not _MODEL_LOOKUP:
+        try:
+            from . import core as _core
+        except ImportError:
+            import core as _core
+        for source in ('fusion', 'inventor'):
+            for d in _core.iter_recipes(_core.load_spec(source)):
+                _MODEL_LOOKUP.setdefault(d['id'], d)
+    return _MODEL_LOOKUP
+
+
+def draft_data(design):
+    """The drawing data of a drawing design (see solidedge_draft.normalize)."""
+    return solidedge_draft.normalize(design, model_lookup())
+
+
+def draft_reason(design):
+    try:
+        data = draft_data(design)
+    except ValueError as ex:
+        return str(ex)
+    for sheet in data['sheets']:
+        why = solidedge_draft.supported(sheet)
+        if why:return why
+    if design['id'] in DRAFT_NOT_SCRIPTED:return DRAFT_NOT_SCRIPTED[design['id']]
+    for model in data['models']:
+        for part in model['parts']:
+            why = reason(dict(id=part['id'], ops=part['ops']))
+            if why:return 'The part the drawing shows (' + part['id'] + ') cannot be built: ' + why
+    return ''
+
+
+def model_designs(ds):
+    """The part designs the drawings show (not themselves recipes of this run), in first-use order."""
+    seen = {d['id'] for d in ds};result = []
+    for d in ds:
+        if 'draft' not in d or not d['scripted']:continue
+        for model in d['draft']['models']:
+            for part in model['parts']:
+                if part['id'] not in seen:
+                    seen.add(part['id'])
+                    result.append(dict(id=part['id'], ops=part['ops'], scripted=True, why_not='', expect={}))
+    return result
+
+
+# Drawing recipes this builder does not make, with the reason found on an installed Solid Edge 2026 (z87, 2026-11-22/23).
+# The calls for them are in solidedge_draft.vb; a recipe moves out of this table when a probe reads it back right.
+_R_INK = 'Solid Edge 2026 raised "TabletPC inking error code. Initialization failure" (HRESULT 0x80040223) on the test machine'
+DRAFT_NOT_SCRIPTED = {
+    'D01g': 'The note needs a leader to the top edge: Leaders.Add and Leaders.AddByConnect leave the Draft document unsaveable (' + _R_INK + '), and a callout balloon has not read back right yet',
+    'D03b': 'Dimensioning across the hole in the section view: Dimensions.AddDistanceBetweenObjects on the two hole wall edges read 10 mm, not 5, so the dimension is not made',
+    'D03c': 'Dimensioning across the hole in the section view reads 10 mm, not 5, and no centerline call has been checked',
+    'D05a': 'The hole centre dimension: Dimensions.AddDistanceBetweenObjects from the left edge to the hole circle centre in the projected view read 15 mm, not 25',
+    'D07a': 'The radial and angular dimensions: a Dimensions call raised the TabletPC inking error (' + _R_INK + ') before the sheet was saved',
+    'D09b': 'Editing the part after the drawing: ExtrudedProtrusion has no Length member; the Depth member has not been read back after the update yet',
+}
 
 
 def array(kind, items):
@@ -89,7 +156,7 @@ def reason(design):
     # Eligibility comes from the actual operation semantics, not stale lane flags.
     if design.get('id') in NOT_EXPRESSIBLE:return NOT_EXPRESSIBLE[design['id']]
     seen_extrude=False;seen_before=False
-    if any(o['type']=='drawing' for o in design['ops']):return _R_DRAFT
+    if any(o['type']=='drawing' for o in design['ops']):return draft_reason(design)
     for index,o in enumerate(ops_of(design)):
         t = o['type']
         if t == 'assembly':
@@ -358,6 +425,7 @@ def plan(design):
     """
     if reason(design):
         return []
+    if any(o['type']=='drawing' for o in design['ops']):return []
     if design['ops'] and design['ops'][0]['type']=='assembly':return assembly_plan(design)
     if any(o['type']=='app_specific' and o['op']=='parameter' for o in design['ops']):
         parameter,sketch_op,extrude_op=design['ops']
@@ -829,9 +897,14 @@ def common_designs():
 
 
 def designs(spec):
-    return [dict(d, why_not=reason(d), scripted=not bool(reason(d)), plan=plan(d),
-                 progid='SolidEdge.AssemblyDocument' if any(o['type']=='assembly' for o in d['ops']) else 'SolidEdge.SheetMetalDocument' if any(o['type']=='sheetmetal' for o in d['ops']) else 'SolidEdge.PartDocument',
-                 suffix='.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par') for d in list(iter_recipes(spec))+common_designs()]
+    result=[]
+    for d in list(iter_recipes(spec))+common_designs():
+        draft=draft_data(d) if any(o['type']=='drawing' for o in d['ops']) else None
+        extra={'draft':draft} if draft else {}
+        result.append(dict(d, why_not=reason(d), scripted=not bool(reason(d)), plan=plan(d),
+                 progid='SolidEdge.DraftDocument' if draft else 'SolidEdge.AssemblyDocument' if any(o['type']=='assembly' for o in d['ops']) else 'SolidEdge.SheetMetalDocument' if any(o['type']=='sheetmetal' for o in d['ops']) else 'SolidEdge.PartDocument',
+                 suffix='.dft' if draft else '.asm' if any(o['type']=='assembly' for o in d['ops']) else '.psm' if any(o['type']=='sheetmetal' for o in d['ops']) else '.par',**extra))
+    return result
 
 
 # Calls made through the installed interface by reflection (optional arguments left out are passed as Missing; enum
@@ -856,7 +929,8 @@ def vb_literal(value):
 
 def module_source(spec):
     cases=[];locals_=set();array_locals=set()
-    for d in designs(spec):
+    ds=designs(spec)
+    for d in ds+[dict(m,plan=plan(m)) for m in model_designs(ds)]:
         if not d['scripted']:continue
         lines=['            Case '+vb_literal(d['id'])]
         for dest,receiver,member,args,action in d['plan']:
@@ -883,7 +957,7 @@ def module_source(spec):
             lines.append('                '+statement)
             if action=='validate':lines.append('                If CInt('+dest+') <> 0 Then Throw New Exception("Profile.End returned " & CStr('+dest+'))')
         cases.extend(lines)
-    raw=_VB.replace('__BUILDER_VERSION__',BUILDER_VERSION).replace('__CASES__','\n'.join(cases)).replace('__LOCALS__',', '.join(sorted(locals_))).replace('__ARRAY_LOCALS__', ', '.join(sorted(array_locals)))
+    raw=_VB.replace('__DRAFT_VB__',(Path(__file__).with_name('solidedge_draft.vb')).read_text(encoding='utf-8')).replace('__BUILDER_VERSION__',BUILDER_VERSION).replace('__CASES__','\n'.join(cases)).replace('__LOCALS__',', '.join(sorted(locals_))).replace('__ARRAY_LOCALS__', ', '.join(sorted(array_locals)))
     # Every generated statement and host operation has a source label for Erl().
     numbered=[];in_cases=False
     for number,line in enumerate(raw.splitlines(),1):
@@ -899,7 +973,7 @@ def module_source(spec):
 def emit(spec):
     check_version_date()
     ds=designs(spec)
-    payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix','expect')} for d in ds],separators=(',',':'))
+    payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix','expect','draft') if k in d and (k!='draft' or d['scripted'])} for d in ds],separators=(',',':'))
     source=module_source(spec)
     diagnostic=_PS[:_PS.index('$designs =')].replace('__VB__',source)
     flange=diagnostic+'[SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)\n'
@@ -2487,6 +2561,7 @@ Public Module SolidEdgeFixtureBuilder
         Return misses
     End Function
 
+__DRAFT_VB__
     Public Sub Run(ByVal output As String, ByVal payload As String)
         Dim app As Object = System.Runtime.InteropServices.Marshal.GetActiveObject("SolidEdge.Application")
         Dim oldAlerts As Boolean = CBool(app.DisplayAlerts)
@@ -2519,7 +2594,11 @@ Public Module SolidEdgeFixtureBuilder
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
                 Dim doc As Object = Nothing
                 Try
-                    If CBool(design("scripted")) Then
+                    If CBool(design("scripted")) AndAlso design.ContainsKey("draft") Then
+                        DDraftRun(app, id, CType(design("draft"), Dictionary(Of String, Object)), row)
+                        row("status") = "ok"
+                        row("error") = ""
+                    ElseIf CBool(design("scripted")) Then
                         stepName = "Documents.Add"
                         doc = app.Documents.Add(CStr(design("progid")))
                         stepName = "ModelingMode"
@@ -2584,7 +2663,7 @@ Public Module SolidEdgeFixtureBuilder
                             row("error") = If(CStr(row("error")) = "", errorText, CStr(row("error")) & "; " & errorText)
                         End Try
                     End If
-                    If CStr(row("status")) = "ok" Then
+                    If CStr(row("status")) = "ok" AndAlso nativeSuffix <> ".dft" Then
                         Try
                             Readback(app, id, nativeSuffix, row)
                         Catch ex As Exception
@@ -2598,7 +2677,7 @@ Public Module SolidEdgeFixtureBuilder
                     End If
                     If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" Then
                         ' Close first: Windows may lock a partially saved document.
-                        For Each suffix As String In New String() {nativeSuffix, ".step"}
+                        For Each suffix As String In New String() {nativeSuffix, ".step", ".pdf", ".dxf", ".zip"}
                             Try
                                 File.Delete(Path.Combine(RunFolder, id & suffix))
                             Catch ex As Exception

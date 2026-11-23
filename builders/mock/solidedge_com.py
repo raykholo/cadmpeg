@@ -931,6 +931,66 @@ def readback(app,d,row,folder,doc):
     row['readback']=report
 
 
+def draft_dimension_values(d):
+    """The values the real builder reads back from each drawing dimension (mm, or degrees for an angle)."""
+    values=[]
+    for sheet in d['draft']['sheets']:
+        for dim in sheet['dimensions']:
+            values.append(135.0 if dim['type']=='angle' else float(dim['value']))
+    return values
+
+
+def draft_run(d, app, folder, row):
+    """Recording oracle for the drawing path of the emitted builder: models, sheets, views, dimensions, saves and the reopen."""
+    data=d['draft'];notes=[];files=[]
+    for model in data['models']:
+        for part in model['parts']:
+            path=folder/(part['id']+'.par')
+            if not path.exists():
+                app.record('Documents.Add','SolidEdge.PartDocument');path.write_bytes(b'par '+part['id'].encode());app.record('SaveAs',str(path))
+        if model['kind']=='assembly':
+            app.record('Documents.Add','SolidEdge.AssemblyDocument');(folder/model['file']).write_bytes(b'asm');app.record('SaveAs',str(folder/model['file']))
+    app.record('Documents.Add','SolidEdge.DraftDocument')
+    for n,sheet in enumerate(data['sheets'],1):
+        app.record('Sheets.Add' if n>1 else 'Sheets.ActiveSheet',n)
+        app.record('SheetSetup.SheetSizeOption',sheet['size'],sheet['orientation'])
+        for view in sheet['views']:
+            app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView'}[view['type']],n,view.get('scale'))
+        for dim in sheet['dimensions']:app.record('Dimensions.'+dim['type'],n,dim.get('value'))
+        if sheet.get('note'):app.record('Balloons.AddByTerminator',n,sheet['note']['text'])
+        if sheet.get('parts_list'):app.record('PartsLists.Add',n,len(sheet.get('balloons') or []))
+    tb=data['title_block']
+    app.record('SummaryInfo','Fixture Builder','Fixture Builder',tb if isinstance(tb,dict) else None)
+    if data.get('edit'):
+        app.record('ExtrudedProtrusion.Depth',data['edit']['distance']);app.record('DraftDocument.UpdateAll',True)
+    (folder/(d['id']+'.dft')).write_bytes(b'dft '+json.dumps(data['sheets']).encode());files.append(d['id']+'.dft')
+    (folder/(d['id']+'.pdf')).write_bytes(b'%PDF-1.4 '+b'x'*700);files.append(d['id']+'.pdf')
+    app.record('SaveAs',str(folder/(d['id']+'.pdf')))
+    if data.get('export'):
+        if len(data['sheets'])>1:
+            with zipfile.ZipFile(folder/(d['id']+'.zip'),'w') as z:
+                for n in range(1,len(data['sheets'])+1):z.writestr(f"{d['id']}-sheet{n}.dxf",'0\nSECTION')
+            files.append(d['id']+'.zip')
+        else:
+            (folder/(d['id']+'.dxf')).write_text('0\nSECTION');files.append(d['id']+'.dxf')
+    app.record('Documents.Open',str(folder/(d['id']+'.dft')))
+    reread=app.readback_override.get('draft',lambda m:m)(dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d)))
+    problems=[]
+    if reread['sheets']!=len(data['sheets']):problems.append(f"sheets: read back {reread['sheets']}, expected {len(data['sheets'])}")
+    for n,s in enumerate(data['sheets']):
+        if reread['views'][n]!=len(s['views']):problems.append(f"sheet {n+1} views: read back {reread['views'][n]}, expected {len(s['views'])}")
+    if reread['dimensions']!=draft_dimension_values(d):problems.append(f"dimension values: read back {reread['dimensions']}, expected {draft_dimension_values(d)}")
+    row['measured']=dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d),pdf_bytes=(folder/(d['id']+'.pdf')).stat().st_size)
+    row['observations']=notes
+    if problems:
+        row['status']='fail';row['mismatches']=problems
+        raise RuntimeError('; '.join(problems))
+    for model in data['models']:
+        files.extend(p['id']+'.par' for p in model['parts'])
+        if model['kind']=='assembly':files.append(model['file'])
+    row['files']=files
+
+
 def run(designs, app, output):
     """Lifecycle oracle for the PS/VB host; plan calls are shared with generation."""
     old = app.alerts
@@ -952,7 +1012,11 @@ def run(designs, app, output):
                        status='not_scripted', error=d['why_not'], files=[], seconds=0)
             doc, trace = None, ['Documents.Add', 1]
             try:
-                if d['scripted']:
+                if d['scripted'] and 'draft' in d:
+                    trace[:]=['draft',1]
+                    draft_run(d,app,folder,row)
+                    row.update(status='ok',error='')
+                elif d['scripted']:
                     doc = app.child('Documents').call('Add', d.get('progid','SolidEdge.PartDocument'))
                     trace[:] = ['ModelingMode', 2]
                     if d.get('suffix')!='.asm':doc.set('ModelingMode', 2)
@@ -994,7 +1058,7 @@ def run(designs, app, output):
                             log.write(error+'\n')
                         app.record('log', d['id'])
                         row.update(status='failed', error=error)
-                if row['status']=='ok':
+                if row['status']=='ok' and 'draft' not in d:
                     try:
                         trace[:]=['readback',6]
                         readback(app,d,row,folder,doc)
@@ -1005,7 +1069,7 @@ def run(designs, app, output):
                         row.update(status='failed',error=error)
                 if row['status'] in ('failed','fail'):
                     row['files'] = []
-                    for suffix in (d.get('suffix','.par'), '.step'):
+                    for suffix in (d.get('suffix','.par'), '.step', '.pdf', '.dxf', '.zip'):
                         (folder/(d['id']+suffix)).unlink(missing_ok=True)
                 row['seconds'] = time.monotonic()-start
                 rows.append(row)

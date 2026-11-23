@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 167 | 157 | 10 |
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
-| Solid Edge | 183 | 156 | 27 |
+| Solid Edge | 183 | 168 | 15 |
 | Onshape | 106 | 16 | 90 |
 | Alibre Design | 97 | 44 | 53 |
 
@@ -179,9 +179,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
-| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D05a | not yet: drawing views, associative dimensions and IDW export are not implemented | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The hole centre dimension: Dimensions.AddDistanceBetweenObjects from the left edge to the hole circle centre in the p… | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
-| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D07a | not yet: drawing views, associative dimensions and IDW export are not implemented | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radial and angular dimensions: a Dimensions call raised the TabletPC inking error (Solid Edge 2026 raised "Tablet… | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
 | W01c | — | scripted | — | — | — | — |
@@ -329,22 +329,22 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F39b | — | — | scripted | — | — | — |
 | F40a | — | — | scripted | — | — | — |
 | F41a | — | — | scripted | — | — | — |
-| D01a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D01b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D01c | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D01d | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D01e | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D01f | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D01h | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D02a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D03a | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D03b | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D03c | — | — | not yet: Fusion's API has no section-view call | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D08a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
-| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Drawings (Solid Edge Draft documents) are not built yet: the sheet, view and saved-drawing calls have not been checke… | — | — |
+| D01a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01c | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01d | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01e | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01f | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: The note needs a leader to the top edge: Leaders.Add and Leaders.AddByConnect leave the Draft document unsaveable (So… | — | — |
+| D01h | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D02a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D03a | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
+| D03b | — | — | not yet: Fusion's API has no section-view call | not yet: Dimensioning across the hole in the section view: Dimensions.AddDistanceBetweenObjects on the two hole wall edges rea… | — | — |
+| D03c | — | — | not yet: Fusion's API has no section-view call | not yet: Dimensioning across the hole in the section view reads 10 mm, not 5, and no centerline call has been checked | — | — |
+| D08a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: Editing the part after the drawing: ExtrudedProtrusion has no Length member; the Depth member has not been read back… | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |
 | M01c | — | — | scripted | — | — | — |

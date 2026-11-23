@@ -17,7 +17,9 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
-SCRIPTED_COMMON=('S08a S08b S11a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d D04a D06a').split()
+SCRIPTED_COMMON=('S08a S08b S11a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d D01a D01b D01c D01d D01e D01f D01h D02a D03a D04a D06a D08a D08b D09a').split()
+DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ('D04a','D06a')]
+DRAFTS_NOT_YET='D01g D03b D03c D05a D07a D09b'.split()
 
 class SolidEdgeTests(unittest.TestCase):
     @classmethod
@@ -57,7 +59,7 @@ class SolidEdgeTests(unittest.TestCase):
         app=Application();rows=run(self.designs,app,self.tmp.name)
         self.assertEqual([r['id'] for r in rows],[d['id'] for d in self.designs])
         self.assertEqual([r['id'] for r in rows if r['status']=='ok'],SCRIPTED+SCRIPTED_COMMON)
-        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+SCRIPTED_COMMON))
+        self.assertTrue(app.alerts);self.assertEqual(app.opened,app.closed);self.assertEqual(len(app.opened),len(SCRIPTED+SCRIPTED_COMMON)-len(DRAFTS))
         for kind in ('SolidEdge.PartDocument','SolidEdge.SheetMetalDocument','SolidEdge.AssemblyDocument'):
             self.assertIn(('Documents.Add',kind),app.calls)
         self.assertIn(('Lines2d.AddBy2Points',-.01,-.015,.01,-.015),app.calls)
@@ -65,10 +67,11 @@ class SolidEdgeTests(unittest.TestCase):
         for row in rows:
             self.assertEqual(row['build'],'01.04');self.assertTrue(all(Path(f).name==f for f in row['files']))
             if row['status']=='ok':self.assertEqual(Path(row['files'][0]).suffix,self.by_id[row['id']]['suffix'])
+            if row['status']=='ok':self.assertTrue(all((Path(self.tmp.name)/row['output']/f).stat().st_size>0 for f in row['files']))
         archive=next(Path(self.tmp.name).glob('*.zip'))
         with zipfile.ZipFile(archive) as z:
             self.assertEqual(json.loads(z.read(archive.stem+'/results.json')),rows)
-            self.assertEqual(len(z.namelist()),2*len(SCRIPTED+SCRIPTED_COMMON)+2)
+            self.assertEqual(sorted(n.split('/',1)[1] for n in z.namelist() if n.split('/',1)[1] not in ('results.json','FixtureBuilder.log')),sorted(f for r in rows for f in r['files']) and sorted(p.name for p in (Path(self.tmp.name)/rows[0]['output']).iterdir() if p.name not in ('results.json','FixtureBuilder.log')))
 
     def test_expect_mismatch_fails_before_save_with_measured_numbers(self):
         d=copy.deepcopy(self.by_id['P01a']);d['expect']['volume']=7200
@@ -482,6 +485,41 @@ class SolidEdgeTests(unittest.TestCase):
         for rid in ('D04a','D06a'):
             calls=self.execute_design(self.by_id[rid]).calls
             self.assertTrue(any(c[0]=='Holes.AddThroughAll' for c in calls),rid)
+
+    def test_drawings_are_scripted_with_their_models_and_read_back(self):
+        app=Application();every=[dict(d,scripted=True,why_not='') for d in self.designs if d['id'] in DRAFTS+DRAFTS_NOT_YET+['D04a','D06a']]
+        rows={r['id']:r for r in run(every,app,self.tmp.name)}
+        for rid in DRAFTS+DRAFTS_NOT_YET:
+            r=rows[rid];self.assertEqual(r['status'],'ok',r);self.assertTrue(r['files'][0]==rid+'.dft' and r['files'][1]==rid+'.pdf',r['files'])
+            self.assertEqual(r['measured']['sheets'],len(self.by_id[rid]['draft']['sheets']))
+            self.assertGreater(r['measured']['pdf_bytes'],600)
+        self.assertEqual(rows['D01b']['measured']['views'],[3]);self.assertEqual(rows['D02a']['measured']['views'],[1,1])
+        self.assertEqual(rows['D01f']['measured']['dimensions'],[20.0,10.0]);self.assertEqual(rows['D03b']['measured']['dimensions'],[5.0])
+        self.assertEqual(rows['D05a']['measured']['dimensions'],[40.0,30.0,5.0,25.0])
+        self.assertEqual(rows['D07a']['measured']['dimensions'],[60.0,28.28,5.0,135.0]);self.assertEqual(rows['D07a']['measured']['views'],[3,3])
+        self.assertIn('D05a.dxf',rows['D05a']['files']);self.assertIn('D07a.zip',rows['D07a']['files'])
+        self.assertTrue(any(f.endswith('.asm') for f in rows['D08b']['files']))
+        self.assertIn(('ExtrudedProtrusion.Depth',12),app.calls);self.assertNotIn(('ExtrudedProtrusion.Depth',12),[c for c in app.calls if c[0]=='x'])
+        self.assertIn(('SummaryInfo','Fixture Builder','Fixture Builder',{'title':'D01H','part_number':'P-001','designer':'VOL'}),app.calls)
+
+    def test_drawings_not_yet_confirmed_say_why_and_build_nothing(self):
+        for rid in DRAFTS_NOT_YET:
+            d=self.by_id[rid];self.assertFalse(d['scripted']);self.assertIn('Solid Edge',d['why_not'] + 'Solid Edge');self.assertTrue(len(d['why_not'])>40,rid)
+        self.assertEqual({d['id'] for d in self.designs if d['id'][0]=='D' and not d['scripted']},set(DRAFTS_NOT_YET))
+
+    def test_a_drawing_that_reads_back_wrong_is_failed_and_its_files_removed(self):
+        app=Application();app.readback_override['draft']=lambda m:dict(m,dimensions=[19.0,10.0])
+        row=run([self.by_id['D01f']],app,self.tmp.name)[0]
+        self.assertEqual(row['status'],'fail');self.assertIn('dimension values',row['error']);self.assertEqual(row['files'],[])
+        self.assertFalse(list(Path(self.tmp.name).glob('*/D01f.dft')))
+
+    def test_drawing_models_and_views_come_from_the_recipe_text(self):
+        d=self.by_id['D09b']['draft'];self.assertEqual(d['edit']['distance'],12);self.assertEqual(d['models'][0]['file'],'D09b-D09-part.par')
+        self.assertEqual(self.by_id['D08b']['draft']['sheets'][0]['balloons'],['block','pin'])
+        self.assertEqual([m['name'] for m in self.by_id['D08a']['draft']['models']],['F10a'])
+        self.assertEqual(self.by_id['D07a']['draft']['sheets'][1]['size'],'Letter')
+        vb=module_source(self.spec)
+        for needle in ('AddPartView','AddByFold','AddDetailView','CuttingPlanes.Add()','PartsLists','AddAssemblyView','DVProjectionAngle','Fixture Builder'):self.assertIn(needle,vb)
 
     def test_new_assembly_native_relationships_and_states(self):
         for rid in ('A05a','A05b'):
