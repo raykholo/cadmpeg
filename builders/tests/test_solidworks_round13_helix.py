@@ -1,4 +1,4 @@
-"""Round 13: W01a-g, the sweep that came out short on SolidWorks 2026 (builder 2026.11.23.3, run r1232).
+"""Round 13: W01a-g, the sweep that came out short on SolidWorks 2026 (builder 2026.11.23.4, run r1232).
 
 Field evidence: the profile plane was right everywhere (0 rad off the tangent, the helix start at the sketch origin), yet every clockwise
 sweep was short (W01a/d/e 681-683 mm3 of 792.06, bbox max Y 18.48-18.61 of 21.0; W01g 18.56; W01f 1285 of 1580.5; W01b 98 mm3, half a turn

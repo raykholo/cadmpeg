@@ -472,6 +472,7 @@ class SimpleFilletFeatureData2:
         self.settings = {}
         self.fillet_type = None
         self.radii = {}
+        self.radii_items = []
 
     def Initialize(self, fillet_type):
         self.app.record('InitializeFillet', fillet_type)
@@ -517,6 +518,7 @@ class SimpleFilletFeatureData2:
     def SetRadius(self, item, radius):
         self.app.record('SetRadius', item.kind, radius)
         self.radii[id(item)] = radius
+        self.radii_items.append(item)
 
     def GetRadius(self, item):
         return self.radii.get(id(item), 0.0)
@@ -1128,7 +1130,7 @@ class FeatureManager:
         # unused arrays returned no feature.
         if getattr(self.app, 'variable_fillet_rejects_empty', False) and typ == 1 and distances is None:
             return None
-        return self._variable_fillet_result(feature, options, typ)
+        return self._variable_fillet_result(feature, options, typ, (distances, rhos, setbacks, points, point_distances, point_rhos))
 
     @staticmethod
     def _edge_of(entity):
@@ -1144,6 +1146,28 @@ class FeatureManager:
         feature = self.feature('FeatureFillet', (options, r1, typ, overflow, radii, setbacks, points), 7)
         return self._variable_fillet_result(feature, options, typ)
 
+    def variable_fillet_wanted(self, options, arrays):
+        """Round 14 failure injection (app.variable_fillet_wants): the one FeatureFillet3 shape this kernel accepts for a variable radius.
+        'edge-var-flag': the edge alone and the VarRadiusType bit 4; 'zero-arrays': the edge alone, every unused array a real array and no
+        UniformRadius bit; 'control-points': the edge at mark 1 and its two end vertices at mark 256 with PointRadiusArray given;
+        'createfeature': no FeatureFillet3 call works (only CreateFeature of feature data with the vertex radii set)."""
+        wants = getattr(self.app, 'variable_fillet_wants', None)
+        if wants is None:
+            return True
+        selected = getattr(self.app, 'selections', [])
+        edges = [(e, m) for e, m in selected if e.kind == 'Edge']
+        vertices = [(e, m) for e, m in selected if e.kind == 'Vertex']
+        if len(edges) != 1 or edges[0][1] != 1:
+            return False
+        if wants == 'edge-var-flag':
+            return not vertices and bool(options & 4)
+        if wants == 'zero-arrays':
+            return not vertices and not options & 2 and all(a is not None for a in arrays)
+        if wants == 'control-points':
+            return (len(vertices) == 2 and all(m == 256 for _e, m in vertices) and arrays[3] is not None
+                    and {tuple(e.point) for e, _m in vertices} == {tuple(v.point) for v in edges[0][0].vertices})
+        return False
+
     def variable_fillet_gate(self, typ):
         """Round 13 failure injection (app.variable_fillet_needs_vertices): a variable-radius fillet is made only when the selection holds ONE edge
         and exactly its two end vertices, each at a mark in app.variable_fillet_vertex_marks (default {1}); the edge alone made no feature in the field."""
@@ -1157,7 +1181,7 @@ class FeatureManager:
         wanted = {tuple(v.point) for v in edges[0].vertices}
         return wanted == {tuple(e.point) for e, m in selected if e.kind == 'Vertex' and m in marks} and len(selected) == 3
 
-    def _variable_fillet_result(self, feature, options, typ):
+    def _variable_fillet_result(self, feature, options, typ, arrays=()):
         # Round 11 field defect (34.4.0 / SolidWorks 2026, P04d/e): every variable-radius call returned no feature; with
         # app.variable_fillet_call_needs_no_uniform only the ones without the UniformRadius flag (2) do; with
         # app.variable_fillet_calls_return_nothing none does.
@@ -1167,6 +1191,8 @@ class FeatureManager:
             if getattr(self.app, 'variable_fillet_calls_return_nothing', False):
                 return None
             if getattr(self.app, 'variable_fillet_call_needs_no_uniform', False) and options & 2:
+                return None
+            if arrays and not self.variable_fillet_wanted(options, tuple(a.value if isinstance(a, Variant) else a for a in arrays)):
                 return None
         elif typ == 0 and options & 2:
             # A constant fillet keeps the edges it was made from in its feature data (IFeature.GetDefinition).
@@ -1292,6 +1318,9 @@ class FeatureManager:
                                            data.settings.get('ReverseThickness'), False, data)
         if isinstance(data, SimpleFilletFeatureData2):
             if getattr(self.app, 'fillet_featuredata_nothing', False) or data.fillet_type != 1:
+                return None
+            wants = getattr(self.app, 'variable_fillet_wants', None)
+            if wants is not None and (wants != 'createfeature' or sorted(i.kind for i in data.radii_items) != ['Vertex', 'Vertex']):
                 return None
             feature = Feature(self.app, 'VarFillet')
             self.app.currentdoc.latest = feature
@@ -2425,6 +2454,8 @@ class Application:
         # Round 13 failure injection (P04d/e): a variable fillet needs the edge AND its two end vertices selected (see variable_fillet_gate).
         self.variable_fillet_needs_vertices = False
         self.variable_fillet_vertex_marks = {1}
+        # Round 14 failure injection (P04d/e): the one variable fillet route this kernel accepts (see variable_fillet_wanted); None = any.
+        self.variable_fillet_wants = None
         # Round 13 (W01h): the variable-pitch sequence makes a feature only for this call order: None (any), 'segments-only' (the first region as a
         # plain segment), 'first-before-insert', or 'height-revolution-rebuild' (Helixdef HeightAndRevolution and a rebuild before End).
         self.variable_helix_needs_sequence = None

@@ -85,7 +85,7 @@ SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
 LAST_ZIP = []
-BUILDER_VERSION = '2026.11.23.3'
+BUILDER_VERSION = '2026.11.23.4'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -106,7 +106,7 @@ def plane_probe(name):
     base, _, rest = str(name).partition('+')
     return (name in PLANE_CANDIDATES, base, frozenset(rest.split('+')) if rest else frozenset())
 VARIABLE_HELIX_CANDIDATES = ['segments-only-height-pitch', 'first-pitch-before-insert', 'height-revolution-rebuild']
-VARIABLE_FILLET_CANDIDATES = ['fillet3-edge-vertices-mark1', 'featurefillet-edge-vertices-mark1', 'fillet3-edge-vertices-mark0', 'modeldoc-fillet3-edge-vertices-mark1']
+VARIABLE_FILLET_CANDIDATES = ['fillet3-edge-only-var-flag', 'fillet3-edge-zero-arrays', 'fillet3-control-points-mark256', 'createfeature-vertex-radii']
 MATE_CANDIDATES = ['edge-distance-align1', 'edge-distance-align2', 'face-distance-align1', 'face-distance-align2', 'face-distance-flip']
 
 def probe_entry(name, ok, error='', note=''):
@@ -2337,40 +2337,50 @@ class Builder:
         return feature
 
     def variable_fillet_candidate(self, name, edge, radii, op):
-        """Round 13 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES): the edge and its two end vertices selected, then one of four calls."""
+        """Round 14 probe candidates for P04d/e (see VARIABLE_FILLET_CANDIDATES). The first three are FeatureFillet3 calls that vary what rounds 11-13
+        never did (the VarRadiusType option bit, real placeholder arrays instead of Nothing, control-point marks); the fourth builds the feature
+        from feature data with CreateFeature (it never edits existing feature data or reads fillet selections). Every call is guarded and every return is noted."""
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
         set_step('FeatureManager')
         doc, fm = (self.doc, self.doc.FeatureManager)
         values = tuple((float(v) for v in radii.value))
-        straight = 4 if op.get('transition') == 'straight' else 0
-        options = 1 | 64 | 128 | straight
-        vertex_mark = 0 if name == 'fillet3-edge-vertices-mark0' else 1
+        options = 1 | 4 | 64 | 128
+        if name == 'fillet3-edge-zero-arrays':
+            options = 1 | 64 | 128 | (4 if op.get('transition') == 'straight' else 0)
         call_inputs = 'candidate=%s radii(m) start,end=%s options=%d' % (name, values, options)
         self.probe_note = ''
         set_step('GetStartVertex')
         vertices = (edge.GetStartVertex(), edge.GetEndVertex())
         self.probe_add('%s v0=%s v1=%s' % (name, vertex_text(vertices[0]), vertex_text(vertices[1])))
-        if name == VARIABLE_FILLET_CANDIDATES[0]:
-            self.probe_add(self.fillet_data_counts(edge))
-        select(doc, edge, False, 1)
-        self.probe_add('after edge ' + selection_detail(doc))
-        for vertex in vertices:
-            select(doc, vertex, True, vertex_mark)
-        self.probe_add('before call ' + selection_detail(doc))
         before = self.feature_name()
-        if name == 'fillet3-edge-vertices-mark1' or name == 'fillet3-edge-vertices-mark0':
+        if name == 'createfeature-vertex-radii':
+            return self.variable_fillet_createfeature(edge, vertices, values)
+        set_step('ClearSelection2')
+        doc.ClearSelection2(True)
+        select(doc, edge, False, 1)
+        if name == 'fillet3-control-points-mark256':
+            for vertex in vertices:
+                select(doc, vertex, True, 256)
+        self.probe_add('before call ' + selection_detail(doc))
+        zero = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, (0.0,))
+        if name == 'fillet3-edge-only-var-flag':
             set_step('FeatureFillet3')
-            returned = fm.FeatureFillet3(options, values[0], 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
-        elif name == 'featurefillet-edge-vertices-mark1':
-            set_step('FeatureFillet')
-            returned = fm.FeatureFillet(options, values[0], 1, 0, radii, None, None)
-        elif name == 'modeldoc-fillet3-edge-vertices-mark1':
+            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, None, None, None, None, None, None)
+        elif name == 'fillet3-edge-zero-arrays':
             set_step('FeatureFillet3')
-            returned = doc.FeatureFillet3(values[0], True, 1, straight != 0, 0, 2, radii, False, False)
+            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, zero, zero, zero, zero, zero, zero)
+        elif name == 'fillet3-control-points-mark256':
+            set_step('FeatureFillet3')
+            returned = fm.FeatureFillet3(options, values[0], values[0], 0, 1, 0, 0, radii, zero, zero, zero, radii, zero, zero)
         else:
             raise RuntimeError('unknown variable fillet candidate ' + name)
+        return self.fillet_probe_result(returned, before)
+
+    def fillet_probe_result(self, returned, before):
+        """The feature of a fillet call: its return, else the newest feature when that is a new fillet; the return is noted."""
+        doc = self.doc
         feature = returned if hasattr(returned, 'GetTypeName2') else None
         self.probe_add('ret=%s' % ('feature' if feature is not None else 'none' if returned is None else returned))
         if feature is None:
@@ -2381,6 +2391,56 @@ class Builder:
                 self.probe_add('newest=' + newest.Name)
                 feature = newest
         return feature
+
+    def variable_fillet_createfeature(self, edge, vertices, values):
+        """Candidate 4: CreateDefinition(swFmFillet), Initialize(VariableRadius), Edges, SetRadius on the two END VERTICES (ISimpleFilletFeatureData2.
+        SetRadius takes any fillet item, and IVariableFilletFeatureData2.SetRadius takes a vertex), then IFeatureManager.CreateFeature. Never fatal."""
+        import pythoncom
+        from win32com.client import VARIANT
+        set_step('FeatureManager')
+        doc, fm = (self.doc, self.doc.FeatureManager)
+        before = self.feature_name()
+        steps = []
+
+        def step(label, call):
+            try:
+                value = call()
+                steps.append('%s=%s' % (label, 'ok' if value is None else 'T' if value is True else 'F' if value is False else value))
+            except Exception as exc:
+                steps.append('%s=ERR(%s)' % (label, type(exc).__name__))
+        set_step('ClearSelection2')
+        doc.ClearSelection2(True)
+        data = None
+        try:
+            set_step('CreateDefinition')
+            data = fm.CreateDefinition(swFmFillet)
+        except Exception as exc:
+            steps.append('def=ERR(%s)' % type(exc).__name__)
+        if data is None:
+            self.probe_add(' '.join(steps) or 'def=none')
+            return None
+        set_step('Initialize')
+        step('init', lambda: data.Initialize(swFeatureFilletType_VariableRadius))
+        step('mr', lambda: setattr(data, 'IsMultipleRadius', True))
+        step('dr', lambda: setattr(data, 'DefaultRadius', values[0]))
+        step('edges', lambda: setattr(data, 'Edges', VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))))
+        set_step('FilletItemsCount')
+        step('n', lambda: data.FilletItemsCount)
+        set_step('SetRadius')
+        step('r0', lambda: data.SetRadius(vertices[0], values[0]))
+        set_step('SetRadius')
+        step('r1', lambda: data.SetRadius(vertices[1], values[1]))
+        set_step('GetRadius')
+        step('rb', lambda: '%g/%g' % (data.GetRadius(vertices[0]) * 1000, data.GetRadius(vertices[1]) * 1000))
+        self.probe_add(' '.join(steps))
+        returned = None
+        try:
+            set_step('CreateFeature')
+            returned = fm.CreateFeature(data)
+        except Exception as exc:
+            self.probe_add('cf=ERR(%s)' % type(exc).__name__)
+            return None
+        return self.fillet_probe_result(returned, before)
 
     def fillet_data_counts(self, edge):
         """FilletItemsCount of throw-away variable-fillet feature data after each step (the data is never used to build anything)."""
