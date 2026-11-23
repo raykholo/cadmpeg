@@ -6663,7 +6663,7 @@ Public Module SolidEdgeFixtureBuilder
 6657: stepName = "helpers.BodyVolume"
 6658: volume9 = BodyVolume(doc)
 6659: stepName = "doc.Models.AddBaseContourFlange"
-6660: model = InvokeTyped(doc.Models, "Models", "AddBaseContourFlange", New Object() {profile3, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igFinite"), PlaneSide(plane1, 1, 2), 0.04, 0.001, 0.44, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+6660: model = InvokeTyped(doc.Models, "Models", "AddBaseContourFlange", New Object() {profile3, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igFinite"), ApiConstant("FeaturePropertyConstants", "igLeft"), 0.04, 0.001, 0.44, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 6661: stepName = "helpers.CheckFeature"
 6662: CheckFeature(doc, model, volume9, "add", "doc.Models.AddBaseContourFlange", True)
 6663: stepName = "doc.Models.Item"
@@ -6707,7 +6707,7 @@ Public Module SolidEdgeFixtureBuilder
 6701: stepName = "helpers.BodyVolume"
 6702: volume9 = BodyVolume(doc)
 6703: stepName = "doc.Models.AddBaseContourFlange"
-6704: model = InvokeTyped(doc.Models, "Models", "AddBaseContourFlange", New Object() {profile3, System.Reflection.Missing.Value, ApiConstant("FeaturePropertyConstants", "igFinite"), PlaneSide(plane1, 1, 2), 0.05, 0.001, 0.44, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
+6704: model = InvokeTyped(doc.Models, "Models", "AddBaseContourFlange", New Object() {profile3, ApiConstant("FeaturePropertyConstants", "igLeft"), ApiConstant("FeaturePropertyConstants", "igFinite"), ApiConstant("FeaturePropertyConstants", "igLeft"), 0.05, 0.001, 0.44, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value, System.Reflection.Missing.Value})
 6705: stepName = "helpers.CheckFeature"
 6706: CheckFeature(doc, model, volume9, "add", "doc.Models.AddBaseContourFlange", True)
 6707: stepName = "doc.Models.Item"

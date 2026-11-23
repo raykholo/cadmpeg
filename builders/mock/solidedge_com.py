@@ -514,6 +514,7 @@ class Node:
         if self.kind=='Models' and name=='AddBaseContourFlange':
             profile,thickness_side,extent,side,width,radius,neutral=args[:7]
             if profile.values.get('ended')!=12:raise RuntimeError('contour flange needs the open profile checked with End(12)')
+            if thickness_side is None:raise TypeError('thickness side is required by the installed call')
             if extent!=13 or side not in (1,2) or width<=0:raise TypeError('contour flange needs a finite extent, a side and a positive width')
             if any(v is not None for v in args[7:]):raise TypeError('mitre arguments are left out')
             points=profile.values['world_points'];t=self.parent.values['seSheetMetalGlobalMaterialThickness']

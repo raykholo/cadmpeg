@@ -433,9 +433,8 @@ def plan(design):
                 call('model','doc.Models','AddBaseTab',names[a.get('profile','last')],{'side':[profile_planes[names[a.get('profile','last')]],profile_axes[names[a.get('profile','last')]],2]})
             elif o['action']=='contour_flange' and 'edge' not in a:
                 # Contour Flange as the first feature: the open profile plus a finite width along the sketch plane's
-                # normal. Measured on a real Solid Edge 2026 (z87, 2026-11-22): with the thickness side left out the
-                # sheet goes to one side of the L, and the width runs along +Y when the projection side is the one
-                # against the XZ plane normal (PlaneSide resolves it). CheckContourBase checks the volume and the
+                # normal. Measured on a real Solid Edge 2026 (z87, 2026-11-22): the thickness side cannot be left out (the call
+                # needs it); left puts the sheet inside the corner (x 0..50, z 0..30), and projection left runs the width along +Y. CheckContourBase checks the volume and the
                 # bounds against the independent cross-section of an L with the requested radius.
                 sheet_settings=a
                 for key,value in [('seSheetMetalGlobalMaterialThickness',a['thickness']/1000),('seSheetMetalGlobalBendRadius',a['bend_radius']/1000),('seSheetMetalGlobalNeutralFactor',a['k_factor'])]:
@@ -443,7 +442,7 @@ def plan(design):
                 cp=names[a.get('profile','last')];missing={'missing':True}
                 ents=sketch_entities[cp]
                 legs=[math.dist(e['a'],e['b'])/1000 for e in ents]
-                call('model','doc.Models','AddBaseContourFlange',cp,missing,enum('igFinite'),{'side':[profile_planes[cp],'XYZ'.index(a['axis']),2]},a['width']/1000,a['bend_radius']/1000,a['k_factor'],*([missing]*11))
+                call('model','doc.Models','AddBaseContourFlange',cp,enum('igLeft'),enum('igFinite'),enum('igLeft'),a['width']/1000,a['bend_radius']/1000,a['k_factor'],*([missing]*11))
                 call('model','doc.Models','Item',1)
                 call('','helpers','CheckContourBase','@doc','@model',legs[0],legs[1],a['width']/1000,a['thickness']/1000,a['bend_radius']/1000)
             elif o['action']=='unfold':
