@@ -15474,7 +15474,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.76"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.77"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);
@@ -16778,8 +16778,10 @@ esac
         let c = st.conn().unwrap();
         let p = progress(&c, &content, &v).unwrap();
         let app = App::from_key("onshape").unwrap();
+        // The flow lists the P files its builder makes and its nine O recipes; the first step offered
+        // is still O01a, because the starting set (`baseline_for`) is Onshape's own recipes.
         assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:O01a");
-        assert_eq!(p.app_wanted(app).len(), 9);
+        assert_eq!(p.app_wanted(app).len(), 14 + 9);
         let step = Step::parse("onshape:O09a").unwrap();
         let (goal, items) = step_items(&p, &step, "fixtures");
         let text = items.join(" ");
@@ -17497,8 +17499,12 @@ esac
         };
         assert_eq!(ext("S08a"), Some("psm"));
         assert_eq!(ext("D04a"), Some("par"));
-        // Drawings are not part of this flow.
-        assert!(!ids.iter().any(|i| i == "D01a"));
+        // The drawings the booklet marks for Solid Edge are Draft documents; D07 is not marked for it.
+        assert_eq!(ext("D01a"), Some("dft"));
+        for id in ["D01a", "D02a", "D03a", "D05a", "D08a", "D09a"] {
+            assert!(ids.iter().any(|i| i == id), "{id} has no Solid Edge step");
+        }
+        assert!(!ids.iter().any(|i| i == "D07a"));
         let spec: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string("../builders/spec/recipes/solidedge.json").unwrap(),
         )
@@ -19529,9 +19535,11 @@ esac
                 }
             }
             if kind == Kind::Onshape {
-                // Its nine independent document recipes have no twins or bases.
-                assert_eq!((twins, derived), (0, 0), "{}", app.key());
-                assert_eq!(p.app_steps(app).len(), 9);
+                // Its nine O recipes are independent documents with no twins or bases; the P twins its
+                // builder makes (P01b, P02b, P03b, P04b and c, P05b to d) get the same copy guidance as
+                // everywhere, and three P recipes derive from an earlier file.
+                assert_eq!((twins, derived), (8, 3), "{}", app.key());
+                assert_eq!(p.app_steps(app).len(), 14 + 9);
             } else {
                 assert!(twins > 0, "{}", app.key());
                 assert!(derived > 0, "{}", app.key());
