@@ -316,10 +316,17 @@ pub(crate) fn read_run(
             // The rows are the canonical source ("2026 build 4-0"); the setup line's revision
             // ("34.4.0") stands in when the rows have no build.
             let build = value_text(&first.build);
-            match (&year, build) {
+            // Solid Edge's row version is its own number ("226.00.01.04") and its build repeats
+            // the end of it, so it is stored as the year with that number: "2026 (226.00.01.04)".
+            let solid_edge = match (app.kind, app.year, &year) {
+                (Kind::SolidEdge, Some(a), Some(y)) => plain(&format!("{a} ({y})")),
+                _ => None,
+            };
+            solid_edge
+            .or_else(|| match (&year, build) {
                 (Some(y), Some(b)) => plain(&format!("{y} build {b}")),
                 _ => None,
-            }
+            })
             .or_else(|| log_revision(log))
             .or_else(|| year.as_deref().and_then(plain))
             .unwrap_or_else(|| "unknown".into())

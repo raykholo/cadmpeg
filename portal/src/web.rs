@@ -17397,6 +17397,8 @@ esac
         let j = pair_json(r).await;
         assert_eq!(j["flow"], "solidedge-2026");
         assert_eq!(j["builder"], "2026.11.22.4");
+        // The year and the application's number, not the number and a build that repeats it.
+        assert_eq!(j["app_version"], "2026 (226.00.01.04)");
         assert_eq!(j["counts"]["built"], 1);
         assert_eq!(j["counts"]["failed"], 1);
         assert_eq!(j["uploads"][0]["recipe"], "P01a");
