@@ -12,8 +12,8 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.5'
-LAST_PUBLISHED = '2026.11.23.4'
+BUILDER_VERSION = '2026.11.23.6'
+LAST_PUBLISHED = '2026.11.23.5'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.ps1')
 MARKER = "\n$DESIGNS = '__DESIGNS__' | ConvertFrom-Json\n"

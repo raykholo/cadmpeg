@@ -362,10 +362,14 @@ function BuildAssembly($d, $asm, $state) {
             $path = $state.built[$i.recipe]
             if (-not $path) { throw ('component ' + $i.recipe + ' was not built in this run') }
             $at = $i.at
-            if ($at -is [string]) { $t = $gf.CreateTranslationTransformByXYZ(0.06, 0.0, 0.0) }   # "off to the side": 60 mm along +X
+            if ($at -is [string]) { $t = $gf.CreateTranslationTransformByXYZ((MM 60), 0.0, 0.0) }   # "off to the side": 60 mm along +X
             else { $t = $gf.CreateTranslationTransformByXYZ((MM $at[0]), (MM $at[1]), (MM $at[2])) }
             $p = $path
             $o = $asm.RootOccurrence.Occurrences.Add([ref]$p, $t)
+            # read the placement back in mm: the translation the component got must be the one asked for
+            $want = if ($at -is [string]) { @(60.0, 0.0, 0.0) } else { @([double]$at[0], [double]$at[1], [double]$at[2]) }
+            $wm = WorldM $o
+            for ($k = 0; $k -lt 3; $k++) { Expect ([math]::Abs($wm[12 + $k] * $MMPerUnit - $want[$k]) -lt 1e-6) ('component placed at ' + (($wm[12..14] | ForEach-Object { [math]::Round($_ * $MMPerUnit, 3) }) -join ',') + ' mm, not ' + ($want -join ',')) }
             $name = if (Has $i 'name') { $i.name } else { $i.recipe }
             $occ[$name] = $o
             if (Has $i 'grounded') { $o.IsAnchored = [bool]$i.grounded }
