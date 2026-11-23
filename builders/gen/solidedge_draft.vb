@@ -44,6 +44,10 @@
             BuildDesign(doc, partId)
             BlankProperties(doc)
             doc.SaveAs(target)
+            ' The STEP copy is the reference a reader's result is compared with, as for every other recipe.
+            stepName = "draft model STEP " & partId
+            BlankProperties(doc)
+            doc.SaveAs(Path.ChangeExtension(target, ".step"))
         Finally
             currentRecipe = ""
             If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
@@ -72,6 +76,9 @@
             Next
             BlankProperties(doc)
             doc.SaveAs(target)
+            stepName = "draft assembly STEP " & CStr(model("name"))
+            BlankProperties(doc)
+            doc.SaveAs(Path.ChangeExtension(target, ".step"))
         Finally
             If doc IsNot Nothing Then doc.Close(False, System.Reflection.Missing.Value, False)
         End Try
@@ -506,6 +513,9 @@
                     End Try
                     BlankProperties(partDoc)
                     partDoc.Save()
+                    ' The part's STEP copy follows the edit, so it stays the reference for the saved part.
+                    BlankProperties(partDoc)
+                    partDoc.SaveAs(Path.ChangeExtension(partFile, ".step"))
                 Finally
                     partDoc.Close(False, System.Reflection.Missing.Value, False)
                 End Try
@@ -561,8 +571,12 @@
             Dim md As Dictionary(Of String, Object) = DDict(m)
             For Each part As Object In DList(md("parts"))
                 files.Add(CStr(DDict(part)("id")) & ".par")
+                If File.Exists(Path.Combine(RunFolder, CStr(DDict(part)("id")) & ".step")) Then files.Add(CStr(DDict(part)("id")) & ".step")
             Next
-            If CStr(md("kind")) = "assembly" Then files.Add(CStr(md("file")))
+            If CStr(md("kind")) = "assembly" Then
+                files.Add(CStr(md("file")))
+                If File.Exists(Path.Combine(RunFolder, Path.ChangeExtension(CStr(md("file")), ".step"))) Then files.Add(Path.ChangeExtension(CStr(md("file")), ".step"))
+            End If
         Next
         row("files") = files.ToArray()
     End Sub

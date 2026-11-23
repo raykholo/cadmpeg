@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.4'
-LAST_PUBLISHED = '2026.11.22.1'
+BUILDER_VERSION = '2026.11.23.5'
+LAST_PUBLISHED = '2026.11.23.4'
 
 
 def next_version(last_published=None, today=None):
@@ -124,7 +124,7 @@ def model_designs(ds):
 # The calls for them are in solidedge_draft.vb; a recipe moves out of this table when a probe reads it back right.
 _R_INK = 'Solid Edge 2026 raised "TabletPC inking error code. Initialization failure" (HRESULT 0x80040223) on the test machine'
 DRAFT_NOT_SCRIPTED = {
-    'D07a': 'The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (' + _R_INK + ', also after Activate on the document and the sheet); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the centre is a linear dimension, not a radius',
+    'D07a': 'The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (' + _R_INK + ', also after Activate on the document and the sheet, and also with the Solid Edge window visible: re-measured on z87 on 2026-11-23 hidden and visible, same error); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the centre is a linear dimension, not a radius',
 }
 
 
@@ -2501,6 +2501,120 @@ Public Module SolidEdgeFixtureBuilder
         Next
         Return False
     End Function
+    Private Function StepSolidCount(ByVal stepPath As String) As Integer
+        Return System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(stepPath), "=\s*MANIFOLD_SOLID_BREP\s*\(").Count
+    End Function
+    ' Measured on z87 (Solid Edge 2026): the STEP export of a part split into two bodies writes only one of them (E03a holds
+    ' 42000 + 18000 mm3; its STEP held one 18000 solid; the Parasolid export holds both; hiding, activating, renaming or
+    ' recomputing a body changes nothing). When the STEP holds fewer solids than the part has bodies, every body is exported
+    ' on its own (Model.SaveBody to Parasolid, re-entered through the metric part template, saved as STEP by Solid Edge) and
+    ' those solids are joined into one shape representation of one STEP file.
+    Private Sub CompleteStepBodies(ByVal app As Object, ByVal doc As Object, ByVal id As String, ByVal row As Dictionary(Of String, Object))
+        ' The bodies are the models MeasurePart counts: a model whose body has no readable range (the tool body an
+        ' intersect consumed, E02d) is not a body of the part.
+        Dim models As New List(Of Object)()
+        For i As Integer = 1 To CInt(doc.Models.Count)
+            Try
+                Dim probe(2), probe2(2) As Double
+                doc.Models.Item(i).Body.GetExactRange(probe, probe2)
+                models.Add(doc.Models.Item(i))
+            Catch unreadable As System.Runtime.InteropServices.COMException
+            End Try
+        Next
+        Dim bodies As Integer = models.Count
+        Dim stepPath As String = Path.Combine(RunFolder, id & ".step")
+        If bodies <= 1 OrElse StepSolidCount(stepPath) >= bodies Then Return
+        stepName = "STEP/each body"
+        Dim written As Integer = StepSolidCount(stepPath)
+        Dim template As String = ImportTemplate("*metric part.par")
+        If template Is Nothing Then Throw New Exception("the STEP holds " & CStr(written) & " of " & CStr(bodies) & " bodies, and no installed metric part template can re-enter one body")
+        Dim pieces As New List(Of String)()
+        Dim scratch As New List(Of String)()
+        Try
+            For i As Integer = 1 To bodies
+                Dim stem As String = Path.Combine(RunFolder, id & "-body" & CStr(i))
+                models(i - 1).SaveBody(stem, System.Reflection.Missing.Value, System.Reflection.Missing.Value)
+                Dim xt As String = stem & ".x_t"
+                If Not File.Exists(xt) Then xt = stem
+                If Not File.Exists(xt) Then Throw New Exception("Model.SaveBody wrote no Parasolid file for body " & CStr(i))
+                scratch.Add(xt)
+                scratch.Add(stem & ".log")
+                scratch.Add(stem & ".step")
+                Dim one As Object = app.Documents.OpenWithTemplate(xt, template, False)
+                Try
+                    BlankProperties(one)
+                    one.SaveAs(stem & ".step")
+                Finally
+                    one.Close(False, System.Reflection.Missing.Value, False)
+                End Try
+                If StepSolidCount(stem & ".step") <> 1 Then Throw New Exception("the STEP of body " & CStr(i) & " alone holds " & CStr(StepSolidCount(stem & ".step")) & " solids")
+                pieces.Add(File.ReadAllText(stem & ".step"))
+            Next
+            File.WriteAllText(stepPath, MergeStepSolids(pieces), New System.Text.UTF8Encoding(False))
+        Finally
+            For Each f As String In scratch
+                Try
+                    If File.Exists(f) Then File.Delete(f)
+                Catch
+                End Try
+            Next
+        End Try
+        If StepSolidCount(stepPath) <> bodies Then Throw New Exception("the joined STEP holds " & CStr(StepSolidCount(stepPath)) & " solids, expected " & CStr(bodies))
+        row("step_note") = "Solid Edge's STEP export wrote " & CStr(written) & " of the " & CStr(bodies) & " bodies; the STEP joins each body's own Solid Edge STEP"
+        LogMessage(id & ": " & CStr(row("step_note")))
+    End Sub
+    ' Joins the solids of several STEP files written by Solid Edge into the first file: every entity reachable from each
+    ' further MANIFOLD_SOLID_BREP is renumbered past the first file's numbers and appended, and the solids are added to the
+    ' first file's ADVANCED_BREP_SHAPE_REPRESENTATION. Units and context are the first file's (every piece is a metric part).
+    Private Function MergeStepSolids(ByVal texts As List(Of String)) As String
+        Dim entityPattern As New System.Text.RegularExpressions.Regex("#(\d+)\s*=\s*(.*?);\s*(?=#\d+\s*=|ENDSEC\s*;)", System.Text.RegularExpressions.RegexOptions.Singleline)
+        Dim refPattern As New System.Text.RegularExpressions.Regex("#(\d+)")
+        Dim baseText As String = texts(0)
+        Dim maxId As Integer = 0
+        For Each m As System.Text.RegularExpressions.Match In entityPattern.Matches(baseText)
+            maxId = Math.Max(maxId, CInt(m.Groups(1).Value))
+        Next
+        Dim added As New System.Text.StringBuilder()
+        Dim newSolids As New List(Of String)()
+        For t As Integer = 1 To texts.Count - 1
+            Dim entities As New Dictionary(Of Integer, String)()
+            For Each m As System.Text.RegularExpressions.Match In entityPattern.Matches(texts(t))
+                entities(CInt(m.Groups(1).Value)) = m.Groups(2).Value
+            Next
+            Dim keep As New SortedSet(Of Integer)()
+            Dim todo As New Stack(Of Integer)()
+            For Each kv As KeyValuePair(Of Integer, String) In entities
+                If System.Text.RegularExpressions.Regex.IsMatch(kv.Value, "^MANIFOLD_SOLID_BREP\s*\(") Then
+                    todo.Push(kv.Key)
+                    newSolids.Add("#" & CStr(kv.Key + maxId))
+                End If
+            Next
+            If todo.Count = 0 Then Throw New Exception("a body's STEP holds no MANIFOLD_SOLID_BREP")
+            While todo.Count > 0
+                Dim n As Integer = todo.Pop()
+                If keep.Contains(n) Then Continue While
+                If Not entities.ContainsKey(n) Then Throw New Exception("a body's STEP refers to #" & CStr(n) & ", which it does not define")
+                keep.Add(n)
+                For Each r As System.Text.RegularExpressions.Match In refPattern.Matches(entities(n))
+                    todo.Push(CInt(r.Groups(1).Value))
+                Next
+            End While
+            Dim offset As Integer = maxId
+            For Each n As Integer In keep
+                Dim body As String = refPattern.Replace(entities(n), Function(r As System.Text.RegularExpressions.Match) "#" & CStr(CInt(r.Groups(1).Value) + offset))
+                added.Append("#" & CStr(n + offset) & "=" & body & ";" & vbLf)
+            Next
+            For Each kv As KeyValuePair(Of Integer, String) In entities
+                maxId = Math.Max(maxId, offset + kv.Key)
+            Next
+        Next
+        Dim shape As New System.Text.RegularExpressions.Regex("(=\s*ADVANCED_BREP_SHAPE_REPRESENTATION\s*\(\s*'[^']*'\s*,\s*\()([^)]*)(\))")
+        If shape.Matches(baseText).Count <> 1 Then Throw New Exception("the first body's STEP has " & CStr(shape.Matches(baseText).Count) & " ADVANCED_BREP_SHAPE_REPRESENTATION entities, expected 1")
+        Dim merged As String = shape.Replace(baseText, Function(m As System.Text.RegularExpressions.Match) m.Groups(1).Value & m.Groups(2).Value & "," & String.Join(",", newSolids.ToArray()) & m.Groups(3).Value)
+        Dim dataEnd As Integer = merged.LastIndexOf("ENDSEC;")
+        If dataEnd < 0 Then Throw New Exception("the first body's STEP has no ENDSEC")
+        Return merged.Substring(0, dataEnd) & added.ToString() & merged.Substring(dataEnd)
+    End Function
     Private Sub Readback(ByVal app As Object, ByVal id As String, ByVal nativeSuffix As String, ByVal row As Dictionary(Of String, Object))
         ' Reopen what was just saved (native, then the STEP translated back in) and compare with the pre-save measurement.
         Dim measured As Dictionary(Of String, Object) = CType(row("measured"), Dictionary(Of String, Object))
@@ -2537,11 +2651,13 @@ Public Module SolidEdgeFixtureBuilder
                 Else
                     Dim got As Dictionary(Of String, Object) = MeasurePart(doc)
                     If suffix = ".step" AndAlso CInt(measured("bodies")) > 1 Then
-                        ' Measured on z87: a STEP of two bodies comes back as one body (overlapping bodies joined into their union,
-                        ' split bodies as the first one), so the STEP of a several-body part is only required to re-open as a
-                        ' solid no bigger than the part; the native file carries the full comparison.
+                        ' Measured on z87: Solid Edge re-enters a STEP of several bodies as one body (Import Boolean Solids joins them), so the
+                        ' reopened STEP only has to be a solid no bigger than the part; the file itself must hold one solid per body.
+                        Dim solids As Integer = StepSolidCount(target)
+                        If solids <> CInt(measured("bodies")) Then misses.Add(id & " STEP solids: " & CStr(solids) & " in the file, expected " & CStr(measured("bodies")))
                         If CDbl(got("volume")) <= 0 OrElse CDbl(got("volume")) > CDbl(measured("volume")) * 1.0001 Then misses.Add(id & " STEP volume: measured " & CStr(got("volume")) & ", expected a solid of at most " & CStr(measured("volume")))
-                        report(kind) = New Dictionary(Of String, Object) From {{"volume", got("volume")}, {"bbox", got("bbox")}, {"faces", got("faces")}, {"note", "several-body part: the STEP re-enters as one body, so only a size bound is checked"}}
+                        report(kind) = New Dictionary(Of String, Object) From {{"volume", got("volume")}, {"bbox", got("bbox")}, {"faces", got("faces")}, {"solids", solids}, {"note", "several-body part: the file holds one solid per body; Solid Edge re-enters it as one body, so only a size bound is checked on the reopened STEP"}}
+                        If misses.Count > 0 Then Throw New Exception("saved " & kind & " readback differs: " & String.Join("; ", misses.ToArray()))
                         Continue For
                     End If
                     CompareNumber(misses, id & " " & kind & " volume", got("volume"), measured("volume"), Math.Abs(CDbl(measured("volume"))) * 0.0001)
@@ -2672,6 +2788,7 @@ __DRAFT_VB__
                         BlankProperties(doc)
                         stepName = "SaveAs/STEP"
                         doc.SaveAs(Path.Combine(RunFolder, id & ".step"))
+                        If nativeSuffix <> ".asm" Then CompleteStepBodies(app, doc, id, row)
                         For Each suffix As String In New String() {nativeSuffix, ".step"}
                             Dim saved As New FileInfo(Path.Combine(RunFolder, id & suffix))
                             If Not saved.Exists OrElse saved.Length = 0 Then Throw New Exception("Save did not produce " & id & suffix)

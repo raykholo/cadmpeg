@@ -14,7 +14,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
 from builders.gen import core
 from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
-from builders.mock.solidedge_com import measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
+from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b').split()
 SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b').split()
@@ -492,6 +492,39 @@ class SolidEdgeTests(unittest.TestCase):
         for rid,want in (('X02a',8193),('X07a',1)):self.assertEqual([c[3] for c in self.by_id[rid]['plan'] if c[2]=='End'][-1],[want])
         self.assertTrue(any(c[2]=='ToggleConstruction' for c in self.by_id['X07a']['plan']))
 
+    def test_a_split_part_whose_step_drops_a_body_gets_each_body_joined_into_its_step(self):
+        # measured on z87 (Solid Edge 2026): E03a holds 42000 + 18000 mm3 but its STEP export holds only the 18000 solid
+        app=Application();app.step_writes_one_body=True
+        row=run([dict(self.by_id['E03a'])],app,self.tmp.name)[0]
+        self.assertEqual(row['status'],'ok',row);self.assertEqual(row['measured']['bodies'],2)
+        self.assertIn('wrote 1 of the 2 bodies',row['step_note'])
+        self.assertEqual([c[1] for c in app.calls if c[0]=='Model.SaveBody'],[1,2])
+        step=next(Path(self.tmp.name).glob('*/E03a.step')).read_text()
+        self.assertEqual(step_solid_count(step),2);self.assertEqual(row['readback']['STEP']['solids'],2)
+        self.assertFalse(list(Path(self.tmp.name).glob('*/E03a-body*')))
+        # a part whose STEP already holds every body is left as Solid Edge wrote it
+        app=Application();row=run([dict(self.by_id['E02a'])],app,self.tmp.name)[0]
+        self.assertEqual(row['status'],'ok',row);self.assertNotIn('step_note',row);self.assertFalse([c for c in app.calls if c[0]=='Model.SaveBody'])
+
+    def test_step_solids_are_joined_with_their_whole_reference_graph_renumbered(self):
+        a,b=step_text(1),step_text(1)
+        merged=merge_step_solids([a,b,step_text(1)])
+        self.assertEqual(step_solid_count(merged),3)
+        ids=[int(m) for m in re.findall(r'^#(\d+)=',merged,re.M)];self.assertEqual(len(ids),len(set(ids)))
+        defined=set(ids)
+        for r in re.findall(r'#(\d+)',merged):self.assertIn(int(r),defined)
+        shape=re.search(r"ADVANCED_BREP_SHAPE_REPRESENTATION\('',\(([^)]*)\)",merged).group(1).split(',')
+        self.assertEqual(len(shape),3)
+        self.assertLess(merged.index('CARTESIAN_POINT'),merged.rindex('ENDSEC;'))
+        with self.assertRaises(RuntimeError):merge_step_solids([a,'DATA;\n#1=CARTESIAN_POINT(\'\',(0.,0.,0.));\nENDSEC;'])
+        with self.assertRaises(RuntimeError):merge_step_solids([a,"DATA;\n#1=MANIFOLD_SOLID_BREP('',#9);\nENDSEC;"])
+
+    def test_the_emitted_step_join_matches_the_mock_twin(self):
+        src=(ROOT/'builders/dist/solidedge/build_solidedge.ps1').read_text()
+        for needle in ('Private Sub CompleteStepBodies(','Private Function MergeStepSolids(','.SaveBody(stem,','If nativeSuffix <> ".asm" Then CompleteStepBodies(app, doc, id, row)',
+                       'STEP solids: " & CStr(solids) & " in the file, expected "'):
+            self.assertIn(needle,src)
+
     def test_l_bracket_and_sloped_plate_parts_for_the_drawing_recipes(self):
         for rid in ('D04a','D06a'):
             calls=self.execute_design(self.by_id[rid]).calls
@@ -510,6 +543,11 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(rows['D07a']['measured']['dimensions'],[60.0,28.28,5.0,135.0]);self.assertEqual(rows['D07a']['measured']['views'],[3,3])
         self.assertIn('D05a.dxf',rows['D05a']['files']);self.assertIn('D07a.zip',rows['D07a']['files'])
         self.assertTrue(any(f.endswith('.asm') for f in rows['D08b']['files']))
+        # every model a drawing shows gets its STEP reference beside the native file (F01a, F04a, F10a and its parts, the D09 parts)
+        for rid in DRAFTS+DRAFTS_NOT_YET:
+            for f in rows[rid]['files']:
+                if f.endswith(('.par','.asm')):self.assertIn(f.rsplit('.',1)[0]+'.step',rows[rid]['files'],(rid,f))
+        self.assertIn(('SaveAs',str(Path(self.tmp.name).glob('*/D09b-D09-part.step').__next__())),app.calls)
         self.assertIn(('ExtrudedProtrusion.Depth',12),app.calls);self.assertNotIn(('ExtrudedProtrusion.Depth',12),[c for c in app.calls if c[0]=='x'])
         self.assertIn(('SummaryInfo','Fixture Builder','Fixture Builder',{'title':'D01H','part_number':'P-001','designer':'VOL'}),app.calls)
 
@@ -923,7 +961,7 @@ class SolidEdgeTests(unittest.TestCase):
         e.check_version_date('2026.11.30.2',today=d(2026,11,21),last_published='2026.11.30.1')
         with self.assertRaisesRegex(ValueError,'backwards'):e.check_version_date('2026.11.21.1',today=d(2026,11,21),last_published='2026.11.21.2')
         # next_version(None) continues from LAST_PUBLISHED (the shared guard's rule).
-        self.assertEqual(e.next_version(None,d(2026,11,21)),'2026.11.22.2')
+        self.assertEqual(e.next_version(None,d(2026,11,21)),e.next_version(e.LAST_PUBLISHED,d(2026,11,21)))
         self.assertEqual(e.next_version('2026.11.21.1',d(2026,11,21)),'2026.11.21.2')
         self.assertEqual(e.next_version('2026.11.21.2',d(2026,11,22)),'2026.11.22.1')
         self.assertEqual(e.next_version('2026.11.22.2',d(2026,11,21)),'2026.11.22.3')
