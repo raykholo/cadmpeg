@@ -75,7 +75,7 @@ SIGNATURES['ContourFlanges']={'Add':(22,'ContourFlange',())}
 SIGNATURES['Unbends']={'Add':(2,'Unbend',())}
 SIGNATURES['Rebends']={'Add':(1,'Rebend',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
-SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'FlatBendFace':(2,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,())})
+SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'FlatBendFace':(2,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,()),'ComponentFile':(2,'String',()),'FusionJoint':(5,None,()),'DriveJoint':(4,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})
@@ -543,6 +543,21 @@ class Node:
             doc.values['progid']=args[0]
             self.app.opened.append(doc)
             return doc
+        if self.kind == 'helpers' and name == 'ComponentFile':
+            # The emitted helper builds the component part (DBuildPart, with its STEP) beside the assembly.
+            filename=self.app.folder/(args[1]+'.par')
+            if not filename.exists():
+                filename.write_text('recording fixture');filename.with_suffix('.step').write_text(step_text(1))
+            return str(filename)
+        if self.kind == 'helpers' and name == 'FusionJoint':
+            doc,block,pin,kind,offset=args
+            if kind not in ('rigid','revolute','slider'):raise TypeError('joint kind '+str(kind))
+            doc.values.setdefault('relations',[]).extend([kind]*{'rigid':3,'revolute':2,'slider':2}[kind])
+            for _ in range({'rigid':3,'revolute':2,'slider':2}[kind]):self.app.record('Joint.measured',kind,self.app.joint_status,self.app.joint_detailed_status,self.app.joint_references)
+            return None
+        if self.kind == 'helpers' and name == 'DriveJoint':
+            if args[1] not in ('slider','revolute'):raise TypeError('only a slider or a revolute is driven')
+            return None
         if self.kind == 'helpers' and name == 'Dependency':
             filename=self.app.folder/(args[0]+'.par')
             if not filename.is_file():raise RuntimeError('Missing successful native dependency '+args[0])
