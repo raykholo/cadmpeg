@@ -48,6 +48,9 @@ pub(crate) struct ResultRow {
     pub seconds: Option<f64>,
     #[serde(default)]
     pub builder: Option<String>,
+    /// The builder's run folder name ("build_solidedge-SolidEdge-2026.11.22.4"), when it writes one.
+    #[serde(default)]
+    pub output: Option<String>,
     /// For skipped_built: the folder name it was built in earlier (a plain name).
     #[serde(default)]
     pub built_in: Option<String>,
@@ -172,15 +175,27 @@ fn row_app(app: &str, version: Option<&str>) -> Option<App> {
     if kind.years().is_empty() {
         return Some(App { kind, year: None });
     }
-    let year: u16 = version?
-        .trim()
-        .trim_start_matches(['r', 'R', 'V', 'v'])
-        .parse()
-        .ok()?;
+    let version = version?.trim().trim_start_matches(['r', 'R', 'V', 'v']);
+    // Solid Edge rows carry the application's own number ("226.00.01.04" is Solid Edge 2026):
+    // 200 + the last two digits of the year, then the update.
+    let year: u16 = match version.split_once('.') {
+        Some((major, _)) if kind == Kind::SolidEdge => 1800 + major.parse::<u16>().ok()?,
+        _ => version.parse().ok()?,
+    };
     kind.years().contains(&year).then_some(App {
         kind,
         year: Some(year),
     })
+}
+
+/// The builder version in a run folder name: the dotted digits after its last "-"
+/// ("build_solidedge-SolidEdge-2026.11.22.4" is 2026.11.22.4; "-2" suffixes of a repeat run are ignored).
+fn output_version(output: &str) -> Option<String> {
+    output
+        .rsplit(['-', '\\', '/'])
+        .find(|t| t.split('.').count() >= 3)
+        .filter(|t| t.split('.').all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit())))
+        .and_then(plain)
 }
 
 /// The text after `marker` up to the next space, from the first log line that has it.
@@ -283,6 +298,7 @@ pub(crate) fn read_run(
         None => rows
             .iter()
             .find_map(|r| r.builder.as_deref().and_then(plain))
+            .or_else(|| rows.iter().find_map(|r| output_version(r.output.as_deref()?)))
             .or_else(|| log_value(log, "builder="))
             .or_else(|| log_value(log, "Fixture Builder "))
             .unwrap_or_else(|| "unknown".into()),
