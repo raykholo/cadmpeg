@@ -15,7 +15,7 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.11.22.3'
+BUILDER_VERSION = '2026.11.23.1'
 LAST_PUBLISHED = '2026.11.22.1'
 FAMILIES = 'PSAXED'
 RUNTIME = Path(__file__).with_name('freecad_runtime.py')
@@ -26,10 +26,10 @@ SHEETMETAL_COMMIT = 'c505f5ea60f5e627bc3930ad846f7ba5a1edbb27'
 SHEETMETAL_VERSION = '0.8.27'
 SHEETMETAL_ACTIONS = frozenset(('base_flange', 'flange', 'hem', 'corner_round', 'cut', 'flat_pattern', 'unfold',
                                 'refold', 'contour_flange'))
-SHEETMETAL_GAPS = {
-    'face': 'the SheetMetal add-on has no Bend feature that joins two separate faces (Inventor Face + Bend)',
-    'bend': 'the SheetMetal add-on has no Bend feature that joins two separate faces (Inventor Face + Bend)',
-}
+_FACE_BEND = ('the SheetMetal add-on has no feature that joins two separate faces with a bend (Inventor Face + Bend): its Bend '
+              '(SheetMetalBend) only rounds the sharp edge of one existing sheet solid with an inner and an outer fillet, Junction cuts '
+              'a gap, and Flange and Extend start from an edge of the same sheet, so a second sheet face 5 mm away cannot be bridged')
+SHEETMETAL_GAPS = {'face': _FACE_BEND, 'bend': _FACE_BEND}
 
 # Capability table. Operation types the runtime builds; anything else is not scripted with the reason.
 SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fillet_variable', 'chamfer',
@@ -41,9 +41,13 @@ UNSUPPORTED_OPS = {
 APP_OPS = {
     'work_plane': None, 'parameter': None, 'sketch3d': None, 'interpolation_spline_sketch': None,
     'mirror': None, 'appearance': None, 'coil': None,
-    'split': 'PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)',
-    'model_state': 'FreeCAD assemblies have no model states',
-    'view_representation': 'FreeCAD assemblies have no view representations',
+    'split': None,
+    'model_state': ('FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the '
+                    'master to switch between (App::SuppressibleExtension suppresses one object for the whole document, and '
+                    'Assembly has no configuration or state list)'),
+    'view_representation': ('FreeCAD 1.1.4 has no view representations: a link\'s Visibility is a single flag in the document, '
+                            'and no feature stores a named set of visibility flags to activate (checked the Assembly, Part and '
+                            'Spreadsheet modules)'),
 }
 
 
@@ -78,16 +82,10 @@ def _sheet_op_why(op, seen_unfold):
         return SHEETMETAL_GAPS[action]
     if action not in SHEETMETAL_ACTIONS:
         return 'sheet metal operation ' + str(action) + ' is not in the FreeCAD capability table'
-    if action == 'cut' and seen_unfold:
-        return ('the SheetMetal add-on cannot edit the flat state of a part and refold it: a cut made while unfolded '
-                'would have to wrap around the bend, and the add-on only unfolds a finished shape')
     if action == 'flange':
         if a.get('bend_transition'):
-            return 'the SheetMetal add-on has no bend transition option (arc or straight line) on a flange'
-        if a.get('corner_relief') == 'tear':
-            return 'the SheetMetal add-on has no tear corner relief (it makes circle, square and weld reliefs only)'
-    if action == 'hem' and a.get('hem_type') == 'double':
-        return 'the SheetMetal add-on has no double hem (it makes flat, open, teardrop and rolled hems)'
+            return ('the SheetMetal add-on has no bend transition option on a flange: its wall feature (SMBendWall) has no property for an arc or '
+                    'straight line transition, so the option the recipe sets cannot be stored, and the flange alone is the S02a result')
     if action == 'flat_pattern' and a.get('save_state', 'folded') != 'folded':
         return 'the SheetMetal add-on cannot save a part in its flat state'
     return ''
@@ -122,12 +120,9 @@ def _design_why(design):
             reason = APP_OPS.get(op.get('op'), 'app specific operation ' + str(op.get('op')) + ' is not in the capability table')
             if reason:
                 return reason
-            if op['op'] == 'appearance' and op['params'].get('target') not in ('part',) and design['id'][0] != 'A':
-                return 'appearance target ' + str(op['params'].get('target'))
-        if t == 'assembly' and op.get('suppressed'):
-            return 'FreeCAD assemblies cannot suppress a component'
-        if t == 'extrude' and op.get('surface'):
-            return 'surface bodies are not made by PartDesign Pad'
+            target = op['params'].get('target') if op['op'] == 'appearance' else 'part'
+            if target != 'part' and not (isinstance(target, dict) and 'face' in target) and design['id'][0] != 'A':
+                return 'appearance target ' + str(target)
     return ''
 
 

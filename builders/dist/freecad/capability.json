@@ -16,8 +16,8 @@
   "why_not": ""
  },
  "A01e": {
-  "scripted": false,
-  "why_not": "FreeCAD assemblies cannot suppress a component"
+  "scripted": true,
+  "why_not": ""
  },
  "A02a": {
   "scripted": true,
@@ -69,19 +69,19 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "FreeCAD assemblies have no model states"
+  "why_not": "FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the master to switch between (App::SuppressibleExtension suppresses one object for the whole document, and Assembly has no configuration or state list)"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "FreeCAD assemblies have no model states"
+  "why_not": "FreeCAD 1.1.4 has no model states: nothing stores a second named set of suppressed components next to the master to switch between (App::SuppressibleExtension suppresses one object for the whole document, and Assembly has no configuration or state list)"
  },
  "A09a": {
   "scripted": false,
-  "why_not": "FreeCAD assemblies have no view representations"
+  "why_not": "FreeCAD 1.1.4 has no view representations: a link's Visibility is a single flag in the document, and no feature stores a named set of visibility flags to activate (checked the Assembly, Part and Spreadsheet modules)"
  },
  "A09b": {
   "scripted": false,
-  "why_not": "FreeCAD assemblies have no view representations"
+  "why_not": "FreeCAD 1.1.4 has no view representations: a link's Visibility is a single flag in the document, and no feature stores a named set of visibility flags to activate (checked the Assembly, Part and Spreadsheet modules)"
  },
  "A10a": {
   "scripted": true,
@@ -216,24 +216,24 @@
   "why_not": ""
  },
  "E03a": {
-  "scripted": false,
-  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+  "scripted": true,
+  "why_not": ""
  },
  "E03b": {
-  "scripted": false,
-  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+  "scripted": true,
+  "why_not": ""
  },
  "E03c": {
-  "scripted": false,
-  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+  "scripted": true,
+  "why_not": ""
  },
  "E03d": {
-  "scripted": false,
-  "why_not": "PartDesign has no Split Solid feature (no body split by a plane that keeps both bodies)"
+  "scripted": true,
+  "why_not": ""
  },
  "E03e": {
-  "scripted": false,
-  "why_not": "surface bodies are not made by PartDesign Pad"
+  "scripted": true,
+  "why_not": ""
  },
  "P01a": {
   "scripted": true,
@@ -380,8 +380,8 @@
   "why_not": ""
  },
  "P15b": {
-  "scripted": false,
-  "why_not": "appearance target {'face': {'contains': [0, 0, 10], 'normal': '+Z'}}"
+  "scripted": true,
+  "why_not": ""
  },
  "P16a": {
   "scripted": true,
@@ -429,7 +429,7 @@
  },
  "S02i": {
   "scripted": false,
-  "why_not": "the SheetMetal add-on has no bend transition option (arc or straight line) on a flange"
+  "why_not": "the SheetMetal add-on has no bend transition option on a flange: its wall feature (SMBendWall) has no property for an arc or straight line transition, so the option the recipe sets cannot be stored, and the flange alone is the S02a result"
  },
  "S03a": {
   "scripted": true,
@@ -440,8 +440,8 @@
   "why_not": ""
  },
  "S03c": {
-  "scripted": false,
-  "why_not": "the SheetMetal add-on has no tear corner relief (it makes circle, square and weld reliefs only)"
+  "scripted": true,
+  "why_not": ""
  },
  "S03d": {
   "scripted": true,
@@ -464,8 +464,8 @@
   "why_not": ""
  },
  "S04c": {
-  "scripted": false,
-  "why_not": "the SheetMetal add-on has no double hem (it makes flat, open, teardrop and rolled hems)"
+  "scripted": true,
+  "why_not": ""
  },
  "S04d": {
   "scripted": true,
@@ -533,7 +533,7 @@
  },
  "S10a": {
   "scripted": false,
-  "why_not": "the SheetMetal add-on has no Bend feature that joins two separate faces (Inventor Face + Bend)"
+  "why_not": "the SheetMetal add-on has no feature that joins two separate faces with a bend (Inventor Face + Bend): its Bend (SheetMetalBend) only rounds the sharp edge of one existing sheet solid with an inner and an outer fillet, Junction cuts a gap, and Flange and Extend start from an edge of the same sheet, so a second sheet face 5 mm away cannot be bridged"
  },
  "S11a": {
   "scripted": true,
@@ -544,8 +544,8 @@
   "why_not": ""
  },
  "S12a": {
-  "scripted": false,
-  "why_not": "the SheetMetal add-on cannot edit the flat state of a part and refold it: a cut made while unfolded would have to wrap around the bend, and the add-on only unfolds a finished shape"
+  "scripted": true,
+  "why_not": ""
  },
  "S13a": {
   "scripted": true,

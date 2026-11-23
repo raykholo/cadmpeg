@@ -45,10 +45,19 @@ class EmitterTests(unittest.TestCase):
     def test_sheet_metal_is_scripted_except_what_the_addon_cannot_do(self):
         s_rows = {rid: row for rid, row in self.cap.items() if rid[0] == 'S'}
         self.assertEqual(sorted(rid for rid, row in s_rows.items() if not row['scripted']),
-                         ['S02i', 'S03c', 'S04c', 'S10a', 'S12a'])
+                         ['S02i', 'S10a'])
         for rid, row in s_rows.items():
             if not row['scripted']:
                 self.assertIn('SheetMetal add-on', row['why_not'], rid)
+
+    def test_the_split_surface_suppress_spiral_and_face_colour_recipes_are_scripted(self):
+        for rid in ('E03a', 'E03b', 'E03c', 'E03d', 'E03e', 'P15b', 'X10f', 'A01e', 'S03c', 'S04c', 'S12a'):
+            self.assertTrue(self.cap[rid]['scripted'], rid)
+
+    def test_model_states_and_view_representations_say_what_freecad_lacks(self):
+        for rid in ('A08a', 'A08b', 'A09a', 'A09b'):
+            self.assertFalse(self.cap[rid]['scripted'], rid)
+            self.assertIn('FreeCAD 1.1.4 has no', self.cap[rid]['why_not'], rid)
 
     def test_sheet_metal_rows_carry_the_flat_size_and_the_pinned_addon(self):
         text = self.out['builders/dist/freecad/build_freecad.py']
@@ -76,7 +85,7 @@ class EmitterTests(unittest.TestCase):
 
     def test_parts_are_scripted(self):
         for rid, row in self.cap.items():
-            if rid[0] in 'PX' and rid != 'P15b':
+            if rid[0] in 'PX' and True:
                 self.assertTrue(row['scripted'], rid)
 
     def test_generated_script_compiles_and_has_no_placeholders(self):
@@ -114,12 +123,26 @@ class RuntimeHelperTests(unittest.TestCase):
         self.assertTrue(flat({'flat': [116.95, 76.95]}, None))
         self.assertEqual(flat({}, None), [])
 
+    def test_face_colours_round_trip_through_the_material_list(self):
+        data = self.rt['material_list_bytes']([(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)])
+        self.assertEqual(self.rt['read_material_list'](data), [(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)])
+
+    def test_face_colours_are_written_into_the_gui_document(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            path = pathlib.Path(d) / 'x.FCStd'
+            with zipfile.ZipFile(path, 'w') as z:
+                z.writestr('Document.xml', '<Document/>')
+            back = self.rt['write_face_colours'](path, {'Body': [(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)]})
+            self.assertEqual(back, {'Body': [(1.0, 0.0, 0.0), (0.0, 0.0, 1.0)]})
+            with zipfile.ZipFile(path) as z:
+                self.assertEqual(sorted(z.namelist()), ['Document.xml', 'GuiDocument.xml', 'ShapeAppearance1'])
+
     def test_missing_addon_is_not_scripted_with_the_pinned_version(self):
         class Fc:
             @staticmethod
             def getUserAppDataDir():
                 return '/nonexistent/'
-        names = ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd', 'SheetMetalUnfoldCmd')
+        names = ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd', 'SheetMetalUnfoldCmd', 'SheetMetalFoldCmd')
         with mock.patch.dict(sys.modules, {n: None for n in names}), \
                 mock.patch.dict(os.environ, {'FIXTURE_SHEETMETAL': '/nonexistent/x'}):
             with self.assertRaises(self.rt['NotScripted']) as ctx:
@@ -131,7 +154,7 @@ class RuntimeHelperTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
             (pathlib.Path(d) / 'package.xml').write_text('<package><version>9.9.9</version></package>')
             fakes = {}
-            for n in ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd', 'SheetMetalUnfoldCmd'):
+            for n in ('SheetMetalCmd', 'SheetMetalBaseCmd', 'SheetMetalHem', 'SheetMetalCornerReliefCmd', 'SheetMetalUnfoldCmd', 'SheetMetalFoldCmd'):
                 fakes[n] = mock.MagicMock(__file__=str(pathlib.Path(d) / (n + '.py')))
             with mock.patch.dict(sys.modules, fakes):
                 mods, version = self.rt['load_sheetmetal'](FakeFreeCAD)
