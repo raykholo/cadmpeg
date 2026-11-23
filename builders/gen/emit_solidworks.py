@@ -8000,6 +8000,13 @@ def _vb_checks(expect):
             checks.append('ExpectSheet %s, %s' % (_vb(key), _vb(float(value))))
     return checks
 
+def min_versions(spec):
+    """{design id: SolidWorks release year} for the designs version_gate refuses on an older SolidWorks
+    (the revision major is the year minus 1992: 30 is 2022)."""
+    scope = {'SUPPORTED_NAMES': sorted(SUPPORTED_OPS), '__name__': 'solidworks_gates', **SW_CONSTANTS}
+    exec(PY_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION), scope)
+    return {d['id']: 1992 + gate[0] for d in _designs(spec) for gate in [scope['version_gate'](d)] if gate}
+
 
 def emit(spec):
     """Return generated artifact text only; the shared CLI owns writing dist."""

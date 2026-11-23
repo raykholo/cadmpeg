@@ -1,0 +1,734 @@
+{
+ "A01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A09b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01h": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D07a": {
+  "scripted": false,
+  "why_not": "The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (Solid Edge 2026 raised \"TabletPC inking error code. Initialization failure\" (HRESULT 0x80040223) on the test machine, also after Activate on the document and the sheet); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the centre is a linear dimension, not a radius"
+ },
+ "D08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D09b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03e": {
+  "scripted": false,
+  "why_not": "Built and measured on Solid Edge 2026 (z87): Splits.Add with the extruded surface as tool (its construction body) splits the block into the same two bodies as the plane tool of E03a (volume 60000, bounds 0 to 100, 12 faces, same vertices), so the recipe check that this twin must differ from E03a cannot pass"
+ },
+ "P01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P09b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02h": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet (the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected"
+ },
+ "S03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+ },
+ "S04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S07c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S09a": {
+  "scripted": false,
+  "why_not": "Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on Solid Edge 2026 (2026-11-23) with the open profile starting on the plate edge, every extent (to end of edge, finite), both projection sides, bend relief none/rectangular/fillet/rip and corner relief none/closed: with the edge as an Object[] the server raises a fault (RPC_E_SERVERFAULT), with a typed Edge[], the single edge or no edge the call returns E_FAIL; AddSync and AddSyncEx fault the same way, AddEx and Add3 need the key-point arguments and were not accepted, so no working call is confirmed; the base contour flange (Models.AddBaseContourFlange) is confirmed and used for S08"
+ },
+ "S09b": {
+  "scripted": false,
+  "why_not": "Contour flange on an existing edge: ContourFlanges.Add (22 arguments, the last is the chained edge set) was probed on Solid Edge 2026 (2026-11-23) with the open profile starting on the plate edge, every extent (to end of edge, finite), both projection sides, bend relief none/rectangular/fillet/rip and corner relief none/closed: with the edge as an Object[] the server raises a fault (RPC_E_SERVERFAULT), with a typed Edge[], the single edge or no edge the call returns E_FAIL; AddSync and AddSyncEx fault the same way, AddEx and Add3 need the key-point arguments and were not accepted, so no working call is confirmed; the base contour flange (Models.AddBaseContourFlange) is confirmed and used for S08"
+ },
+ "S10a": {
+  "scripted": false,
+  "why_not": "Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a moving side and a direction, and folds that one sheet about the line (a 100 x 60 plate with a line at y 30 folded 90 degrees gave bounds y 28.477 to 60, z 0 to 31.523); Tabs has only AddTab (one more flat face), and no member of Bends, Tabs, Flanges, ContourFlanges or Unbends takes two separate faces and joins them with a bend"
+ },
+ "S11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S13c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S13d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10f": {
+  "scripted": false,
+  "why_not": "Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still builds a helix pitch x turns tall, so it makes no flat spiral; with a taper angle or taper by ratio it adds no solid at all; and HelicalCurves.AddSpiralCurve (the flat spiral curve, all three of its methods) fails with an invalid index because a new part has no reference axis to give it (RefAxes.Count is 0)"
+ },
+ "X10g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15b": {
+  "scripted": true,
+  "why_not": ""
+ }
+}

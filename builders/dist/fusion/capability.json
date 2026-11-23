@@ -1,0 +1,1390 @@
+{
+ "A01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A04a": {
+  "scripted": false,
+  "why_not": "Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not set the angle between the planes of two faces"
+ },
+ "A04b": {
+  "scripted": false,
+  "why_not": "Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not set the angle between the planes of two faces"
+ },
+ "A05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A06a": {
+  "scripted": false,
+  "why_not": "Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a planar face, and the API has no tangent relationship"
+ },
+ "A06b": {
+  "scripted": false,
+  "why_not": "Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a planar face, and the API has no tangent relationship"
+ },
+ "A07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A08a": {
+  "scripted": false,
+  "why_not": "Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"
+ },
+ "A08b": {
+  "scripted": false,
+  "why_not": "Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"
+ },
+ "A09a": {
+  "scripted": false,
+  "why_not": "Fusion has no view representations; its configurations could hide the part, but creating one is refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"
+ },
+ "A09b": {
+  "scripted": false,
+  "why_not": "Fusion has no view representations; its configurations could hide the part, but creating one is refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"
+ },
+ "A10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D01a": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D01b": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D01c": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D01d": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D01e": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D01f": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D01g": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D01h": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D02a": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D03a": {
+  "scripted": false,
+  "why_not": "Fusion's API has no section-view call"
+ },
+ "D03b": {
+  "scripted": false,
+  "why_not": "Fusion's API has no section-view call"
+ },
+ "D03c": {
+  "scripted": false,
+  "why_not": "Fusion's API has no section-view call"
+ },
+ "D04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D05a": {
+  "scripted": false,
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
+ },
+ "D06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D07a": {
+  "scripted": false,
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
+ },
+ "D08a": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D08b": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D09a": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D09b": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "E01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F03d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F07c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F08h": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10h": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F11a": {
+  "scripted": false,
+  "why_not": "Face selection requires an unscoped point and axial local normal"
+ },
+ "F11b": {
+  "scripted": false,
+  "why_not": "Face selection requires an unscoped point and axial local normal"
+ },
+ "F12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12h": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12i": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12j": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12k": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F12l": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F13a": {
+  "scripted": false,
+  "why_not": "Coil settings are not implemented"
+ },
+ "F13b": {
+  "scripted": false,
+  "why_not": "Coil settings are not implemented"
+ },
+ "F14a": {
+  "scripted": false,
+  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+ },
+ "F14b": {
+  "scripted": false,
+  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+ },
+ "F14c": {
+  "scripted": false,
+  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+ },
+ "F14d": {
+  "scripted": false,
+  "why_not": "Native Fusion primitive feature/history semantics are not implemented"
+ },
+ "F15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F15c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F15d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F15e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F15f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F16b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F16c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F16d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F16e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F16f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F16g": {
+  "scripted": false,
+  "why_not": "Construction plane method/settings not implemented: three_points"
+ },
+ "F16h": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F17c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F17d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F17e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F17f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F17g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F18b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F18c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F18d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F18e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F18f": {
+  "scripted": false,
+  "why_not": "Joint-origin between-face or custom orientation semantics are not implemented"
+ },
+ "F19a": {
+  "scripted": false,
+  "why_not": "Native Fusion base_feature feature/history semantics are not implemented"
+ },
+ "F19b": {
+  "scripted": false,
+  "why_not": "Native Fusion base_feature feature/history semantics are not implemented"
+ },
+ "F20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F20b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F20c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F20d": {
+  "scripted": false,
+  "why_not": "Unsupported extrude settings: thickness, thin, wall_location"
+ },
+ "F21a": {
+  "scripted": false,
+  "why_not": "Native Fusion emboss feature/history semantics are not implemented"
+ },
+ "F21b": {
+  "scripted": false,
+  "why_not": "Native Fusion emboss feature/history semantics are not implemented"
+ },
+ "F21c": {
+  "scripted": false,
+  "why_not": "Unsupported sketch settings: text"
+ },
+ "F22a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F22b": {
+  "scripted": false,
+  "why_not": "Native Fusion align feature/history semantics are not implemented"
+ },
+ "F22c": {
+  "scripted": false,
+  "why_not": "Native Fusion move_body feature/history semantics are not implemented"
+ },
+ "F23a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F24a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F25a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F25b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F25c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F25d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F26a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F27a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F27b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F27c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F28a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F28b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F28c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F29a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F29b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F29c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F29d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F30a": {
+  "scripted": false,
+  "why_not": "Native Fusion external_design feature/history semantics are not implemented"
+ },
+ "F30b": {
+  "scripted": false,
+  "why_not": "Native Fusion external_design feature/history semantics are not implemented"
+ },
+ "F32a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F32b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F32c": {
+  "scripted": false,
+  "why_not": "Unsupported chamfer settings: edges"
+ },
+ "F33a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F33b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F34a": {
+  "scripted": false,
+  "why_not": "Two-sided or symmetric non-distance extrudes are not implemented"
+ },
+ "F35a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F35b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F35c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F36a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F36b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F37a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F37b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F37c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F37d": {
+  "scripted": false,
+  "why_not": "Occurrence patterns and non-root activation are not implemented"
+ },
+ "F37e": {
+  "scripted": false,
+  "why_not": "Native Fusion copy_component feature/history semantics are not implemented"
+ },
+ "F37f": {
+  "scripted": false,
+  "why_not": "Native Fusion copy_component feature/history semantics are not implemented"
+ },
+ "F37g": {
+  "scripted": false,
+  "why_not": "Native Fusion combine feature/history semantics are not implemented"
+ },
+ "F38a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F38b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F39a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F39b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F40a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F41a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M01f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M09b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "M11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P09b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02h": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belongs only to CornerClosureFeatureInput)"
+ },
+ "S03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part identical to the same flanges with the default relief (S03f and S03a both 17300.05 mm3); Fusion cuts a bend relief only at the free end of a bend, and the corner has its own relief"
+ },
+ "S04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S04g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S06d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S07c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S08a": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S08b": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S09a": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S09b": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S10a": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S11a": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S11b": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S12a": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S13c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S13d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S14a": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "S15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S15b": {
+  "scripted": false,
+  "why_not": "Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder maps only the base flange, edge flange, hem, corner round and flat pattern"
+ },
+ "X01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10f": {
+  "scripted": false,
+  "why_not": "Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the other coils are swept along cannot be flat"
+ },
+ "X10g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15b": {
+  "scripted": true,
+  "why_not": ""
+ }
+}

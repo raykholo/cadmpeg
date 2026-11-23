@@ -1053,7 +1053,7 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(
         app.as_str(),
-        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape" | "freecad"
+        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape" | "freecad" | "alibre"
     ) || file.is_empty()
         || file.len() > 120
         || file.starts_with('.')
@@ -15470,7 +15470,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.75"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.76"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);
@@ -19045,6 +19045,41 @@ esac
                 format!("attachment; filename=\"{file}\"")
             );
         }
+    }
+
+    #[tokio::test]
+    async fn every_builder_serves_its_capability_list() {
+        // The idle alarm reads /builders/<program>/capability.json for each program, Alibre included.
+        let mut st = pair_state();
+        let state = Arc::get_mut(&mut st).unwrap();
+        state.booklet_path = state.data_dir.join("recipes.html");
+        let root = st.data_dir.join("builders");
+        let list = r#"{"P01a":{"scripted":true,"why_not":""},"A08a":{"scripted":false,"why_not":"needs 2022","min_version":2022}}"#;
+        for app in [
+            "inventor",
+            "solidworks",
+            "fusion",
+            "solidedge",
+            "onshape",
+            "alibre",
+            "freecad",
+        ] {
+            std::fs::create_dir_all(root.join(app)).unwrap();
+            std::fs::write(root.join(app).join("capability.json"), list).unwrap();
+            let response = owner_call(&st, &format!("/builders/{app}/capability.json"), None).await;
+            assert_eq!(response.status(), StatusCode::OK, "{app}");
+            assert_eq!(
+                response.headers()[header::CONTENT_TYPE],
+                "application/json",
+                "{app}"
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 100_000)
+                .await
+                .unwrap();
+            assert_eq!(bytes.as_ref(), list.as_bytes(), "{app}");
+        }
+        let response = owner_call(&st, "/builders/other/capability.json", None).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 
     #[tokio::test]

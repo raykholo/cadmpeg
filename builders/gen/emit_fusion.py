@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.2'
+BUILDER_VERSION = '2026.11.23.3'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1775,7 +1775,7 @@ def build_cam(doc, design, cam_features, selectors, adsk, out, recipe_id):
                     if len(posted) != 1 or posted[0].stat().st_size < 20:
                         raise RuntimeError(label + ': posting wrote no NC file')
                     target = recipe_id + '__' + p['post'] + '.nc'
-                    posted[0].replace(out / target)
+                    shutil.move(str(posted[0]), str(out / target))   # the neutral folder may be on another filesystem (/tmp)
                     files.append(target)
                     record.append({'nc_file': target, 'bytes': (out / target).stat().st_size})
                 finally:

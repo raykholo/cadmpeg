@@ -88,6 +88,23 @@ def _designs(spec):
     return designs
 
 
+# Inventor release years: the major version is the year minus 1996 (20 is 2016, 26 is 2022, 29 is 2025).
+def min_versions(spec):
+    """{design id: Inventor release year} for the designs the generated runtime refuses on an older Inventor."""
+    def needs(value):
+        if isinstance(value, dict):
+            year = 0
+            if value.get("op") == "model_state":
+                year = 2022
+            if value.get("width_type") in ("width", "offset"):
+                year = 2025
+            return max([year] + [needs(v) for v in value.values()])
+        if isinstance(value, list):
+            return max([0] + [needs(v) for v in value])
+        return 0
+    return {d["id"]: needs(d["ops"]) for d in _designs(spec) if needs(d["ops"])}
+
+
 def emit(spec):
     version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
     designs = _designs(spec)

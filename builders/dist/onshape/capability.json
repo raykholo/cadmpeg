@@ -1,0 +1,426 @@
+{
+ "A01a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A01b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A01c": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A01d": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A01e": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A02a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A02b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A03a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A03b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A04a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A04b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A05a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A05b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A06a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A06b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A07a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A07b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A08a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A08b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A09a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A09b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A10a": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "A10b": {
+  "scripted": false,
+  "why_not": "assembly is not scripted for Onshape yet"
+ },
+ "O01a": {
+  "scripted": false,
+  "why_not": "The spline through four points has no sketch entity in the recipe vocabulary."
+ },
+ "O02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "O03a": {
+  "scripted": false,
+  "why_not": "The final Up to next cut has no extent in the recipe vocabulary."
+ },
+ "O04a": {
+  "scripted": false,
+  "why_not": "construction sketch entities are not scripted for Onshape yet"
+ },
+ "O05a": {
+  "scripted": false,
+  "why_not": "The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not state."
+ },
+ "O06a": {
+  "scripted": false,
+  "why_not": "The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state."
+ },
+ "O07a": {
+  "scripted": false,
+  "why_not": "Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary."
+ },
+ "O08a": {
+  "scripted": false,
+  "why_not": "shell is not scripted for Onshape yet"
+ },
+ "O09a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P04d": {
+  "scripted": false,
+  "why_not": "fillet_variable is not scripted for Onshape yet"
+ },
+ "P04e": {
+  "scripted": false,
+  "why_not": "fillet_variable is not scripted for Onshape yet"
+ },
+ "P05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "P05e": {
+  "scripted": false,
+  "why_not": "distance-angle chamfer reference face is not scripted for Onshape yet"
+ },
+ "P05f": {
+  "scripted": false,
+  "why_not": "distance-angle chamfer reference face is not scripted for Onshape yet"
+ },
+ "P06a": {
+  "scripted": false,
+  "why_not": "shell is not scripted for Onshape yet"
+ },
+ "P06b": {
+  "scripted": false,
+  "why_not": "shell is not scripted for Onshape yet"
+ },
+ "P07a": {
+  "scripted": false,
+  "why_not": "pattern_rect is not scripted for Onshape yet"
+ },
+ "P07b": {
+  "scripted": false,
+  "why_not": "pattern_rect is not scripted for Onshape yet"
+ },
+ "P08a": {
+  "scripted": false,
+  "why_not": "pattern_circ is not scripted for Onshape yet"
+ },
+ "P08b": {
+  "scripted": false,
+  "why_not": "pattern_circ is not scripted for Onshape yet"
+ },
+ "P09a": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P09b": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P10a": {
+  "scripted": false,
+  "why_not": "sketch entity arc is not scripted for Onshape yet"
+ },
+ "P10b": {
+  "scripted": false,
+  "why_not": "sketch entity arc is not scripted for Onshape yet"
+ },
+ "P11a": {
+  "scripted": false,
+  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 30} needs a construction plane feature"
+ },
+ "P11b": {
+  "scripted": false,
+  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 40} needs a construction plane feature"
+ },
+ "P12a": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P12b": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P13a": {
+  "scripted": false,
+  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 15} needs a construction plane feature"
+ },
+ "P13b": {
+  "scripted": false,
+  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 20} needs a construction plane feature"
+ },
+ "P14a": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P14b": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P15a": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P15b": {
+  "scripted": false,
+  "why_not": "app_specific is not scripted for Onshape yet"
+ },
+ "P16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "S01a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S01b": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02b": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02c": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02d": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02e": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02f": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02g": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02h": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S02i": {
+  "scripted": false,
+  "why_not": "Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)"
+ },
+ "S03a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S03b": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S03c": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S03d": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S03e": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S03f": {
+  "scripted": false,
+  "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
+ },
+ "S04a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S04b": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S04c": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S04d": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S04e": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S04f": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S04g": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S05a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S06a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S06b": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S06c": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S06d": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S07a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S07b": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S07c": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S13a": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S13b": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S13c": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ },
+ "S13d": {
+  "scripted": false,
+  "why_not": "sheetmetal is not scripted for Onshape yet"
+ }
+}
