@@ -16,6 +16,9 @@ SPEC = core.load_spec('alibre')
 SCRIPT = (ROOT / 'dist' / 'alibre' / 'build_alibre.ps1').read_text(encoding='utf-8')
 DESIGNS = {d['id']: d for d in emit_alibre.designs(SPEC)}
 SCRIPTED = [i for i, d in DESIGNS.items() if 'not_scripted' not in d]
+PARTS = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P04d', 'P04e', 'P05a', 'P05b', 'P05c', 'P05d', 'P05e', 'P05f',
+         'P10a', 'P10b', 'P11a', 'P11b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P16a']
+ASSEMBLIES = ['A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A04a', 'A04b', 'A05a', 'A05b', 'A06a', 'A06b', 'A10a', 'A10b']
 
 
 class AlibreBuilderTest(unittest.TestCase):
@@ -27,8 +30,7 @@ class AlibreBuilderTest(unittest.TestCase):
         for i, d in DESIGNS.items():
             if 'not_scripted' in d:
                 self.assertGreater(len(d['not_scripted']), 40, i)
-        self.assertEqual(SCRIPTED, ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P04a', 'P04b', 'P04c', 'P05a', 'P05b', 'P05c',
-                                    'P13a', 'P13b', 'P16a'])
+        self.assertEqual(SCRIPTED, PARTS + ASSEMBLIES)
 
     def test_a09_is_left_out_with_the_booklets_reason_and_no_inventor_only_recipes(self):
         self.assertIn('no plain equivalent to a named view representation', DESIGNS['A09a']['not_scripted'])
@@ -37,7 +39,7 @@ class AlibreBuilderTest(unittest.TestCase):
     def test_every_call_in_the_script_has_the_real_signature(self):
         counts = alibre_com.argument_counts(SCRIPT)
         for name, n in alibre_com.SIGNATURES.items():
-            self.assertEqual(counts.get(name), {n}, name)
+            self.assertEqual(counts.get(name), set(n if isinstance(n, tuple) else (n,)), name)
 
     def test_every_scripted_plan_uses_known_members_that_the_script_calls(self):
         for i in SCRIPTED:
@@ -49,6 +51,27 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertEqual(DESIGNS['P01a']['expect']['volume'], 6000)
         self.assertEqual(DESIGNS['P02a']['expect']['bbox'], [[-30, -30, 0], [30, 30, 40]])
 
+    def test_not_scripted_groups_name_the_api_fact(self):
+        groups = {}
+        for i, d in DESIGNS.items():
+            if 'not_scripted' in d:
+                groups.setdefault(d['not_scripted'], []).append(i)
+        by_prefix = {k[:30]: v for k, v in groups.items()}
+        self.assertEqual(sum(len(v) for v in groups.values()), len(DESIGNS) - len(SCRIPTED))
+        for i in ('S01a', 'S04g'):
+            self.assertIn('IsSheetMetalFeature false', DESIGNS[i]['not_scripted'])
+        self.assertIn('100 times', DESIGNS['P12a']['not_scripted'])
+        self.assertIn('read-only', DESIGNS['P15b']['not_scripted'])
+        self.assertIn('component-pattern', DESIGNS['A07a']['not_scripted'])
+        self.assertIn('per configuration', DESIGNS['A08a']['not_scripted'])
+        self.assertIn('no mirror-feature call', DESIGNS['P09a']['not_scripted'])
+        self.assertTrue(by_prefix)
+
+    def test_assemblies_check_their_placements_and_parts_come_first(self):
+        self.assertLess(max(SCRIPTED.index(i) for i in PARTS), min(SCRIPTED.index(i) for i in ASSEMBLIES))
+        for check in ('placement check failed', 'IsAnchored', 'mate gap is not', 'flush offset is not', 'the pin axis is'):
+            self.assertIn(check, SCRIPT)
+
     def test_script_never_attaches_to_a_running_alibre(self):
         for forbidden in ('GetActiveObject', 'Stop-Process', 'CloseMainWindow', 'taskkill', '.Quit('):
             self.assertNotIn(forbidden, SCRIPT)
@@ -57,6 +80,7 @@ class AlibreBuilderTest(unittest.TestCase):
 
     def test_only_documents_it_made_are_closed(self):
         self.assertEqual(SCRIPT.count('.Close($false)'), 1)
+        self.assertIn('$Root.CreateEmptyAssembly', SCRIPT)
         self.assertIn('$ses = $Root.CreateEmptyPart', SCRIPT)
 
     def test_no_personal_data_is_written(self):

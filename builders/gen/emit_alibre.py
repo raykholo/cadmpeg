@@ -12,7 +12,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.1'
+BUILDER_VERSION = '2026.11.23.2'
 LAST_PUBLISHED = '2026.11.22.1'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.ps1')
@@ -32,35 +32,69 @@ R_PATTERN = ('Alibre has linear and circular feature patterns in its user interf
              'call to create one: it lists extrude, revolve, sweep, loft, hole, fillet, chamfer, shell, draft, scale and offset-face '
              'features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree')
 R_MIRROR = 'IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API)'
-R_FILLET_VAR = 'IADPartFeatures has only AddConstantRadiusFilletFeature and AddVariableRadiusFilletFeature with arrays of radii by edge; the varying-radius fillet along one edge was not probed on a real install'
-R_SM = ('Alibre has sheet-metal features in its API (CreateEmptyPartEx takes the sheet-metal flag; IADSMFlangeFeature, IADSMTabFeature, IADSMUnbendFeature ...) '
-        'but none of their calls has been probed on a real install yet, so no sheet-metal recipe is scripted')
-R_ASM = ('Alibre has assemblies in its API (CreateEmptyAssembly, IADAssemblyConstraints with mate, align, angle, tangent and fastener constraints) '
-         'but their calls have not been probed on a real install yet, so no assembly recipe is scripted')
+R_PARAM = ('Probed on Alibre Design 28.1.1: IADParameter.Equation works (a user parameter, a sketch dimension and an extrude depth can all carry an equation such as plate_w/2), '
+           'but the geometry that follows an equation is 100 times the equation value with every unit label (an equation worth 20 mm gave a 2000 mm rectangle side and a 1000 mm extrude, '
+           'a regenerate does not change it); only a plain Value assignment is right, so a parameter-driven model cannot be built correctly')
+R_FACE_COLOR = ('IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPartFeature.FaceColor) can be coloured, '
+                'so a colour on one face of a feature cannot be set')
+R_SM = ('Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, '
+        'edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal '
+        'part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal')
+R_ASM_PATTERN = ('IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular component pattern cannot be created')
+R_ASM_STATE = ('Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, '
+               'IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, so a model state with a component suppressed cannot be made')
 R_SHELL = ('Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature with a null multi-thickness collector fails with "Object no longer exists in server"; '
            'with the face also listed in the multi-thickness collector it creates a feature with VALUE_NEGATIVE or a wrong volume (3487.5 mm3 against 2098.5), so no working call for an inward shell with one thickness is confirmed')
 
-SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'chamfer'))
-SKETCH_ENTITIES = frozenset(('rect_center', 'rect_2pt', 'circle'))
+SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fillet_variable', 'chamfer', 'sweep', 'loft'))
+SKETCH_ENTITIES = frozenset(('rect_center', 'rect_2pt', 'circle', 'line', 'arc'))
+ASM_CONSTRAINTS = frozenset(('mate', 'flush', 'angle', 'insert', 'tangent'))
+COLORS = frozenset(('red', 'green', 'blue'))
 
 
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside."""
     sketched = False
+    for op in design['ops']:   # an API fact that stops the whole recipe is named before any limit of this builder
+        if op['type'] == 'app_specific' and op.get('op') == 'mirror':
+            return R_MIRROR
+        if op['type'] in ('pattern_rect', 'pattern_circ'):
+            return R_PATTERN
     for op in design['ops']:
         t = op['type']
         if t == 'pattern_rect' or t == 'pattern_circ':
             return R_PATTERN
-        if t == 'fillet_variable':
-            return R_FILLET_VAR
         if t == 'app_specific':
-            if op.get('op') == 'mirror':
+            kind = op.get('op')
+            p = op.get('params') or {}
+            if kind == 'mirror':
                 return R_MIRROR
-            return 'the %s step has no scripted Alibre call yet (the API has parameters, colours and 3D sketches, not probed on a real install)' % op.get('op')
+            if kind == 'parameter':
+                return R_PARAM
+            if kind == 'model_state':
+                return R_ASM_STATE
+            if kind == 'sketch3d':
+                if any(e['type'] != 'line' for e in p.get('entities', [])):
+                    return '3D sketch entity %s is not scripted for Alibre Design' % json.dumps(p['entities'])
+                continue
+            if kind == 'appearance':
+                target = p.get('target')
+                if isinstance(target, dict) and 'face' in target:
+                    return R_FACE_COLOR
+                if p.get('color') not in COLORS:
+                    return 'the colour %s is not one of red, green or blue, the three the builder defines' % json.dumps(p.get('color'))
+                if target != 'part' and not (isinstance(target, dict) and 'component' in target):
+                    return 'an appearance target %s is not scripted for Alibre Design' % json.dumps(target)
+                continue
+            return 'the %s step has no scripted Alibre call' % kind
         if t == 'sheetmetal':
             return R_SM
         if t == 'assembly':
-            return R_ASM
+            if 'pattern' in op:
+                return R_ASM_PATTERN
+            if 'constraint' in op and op['constraint']['type'] not in ASM_CONSTRAINTS:
+                return 'assembly constraint %s is not scripted for Alibre Design' % op['constraint']['type']
+            continue
         if t == 'shell':
             return R_SHELL
         if t not in SUPPORTED_OPS:
@@ -71,7 +105,10 @@ def reason(design):
                 if any(e['type'] != 'circle' for e in op['entities']):
                     return 'only a circle is placed on a face by the Alibre builder'
             elif isinstance(plane, dict):
-                if plane.get('base') != 'XY' or 'offset' not in plane:
+                if 'normal' in plane:
+                    if plane['normal'] not in ('X', 'Y', 'Z') or any(plane.get('origin', [0, 0, 0])):
+                        return 'sketch plane %s is not scripted for Alibre Design' % json.dumps(plane)
+                elif plane.get('base') != 'XY' or 'offset' not in plane:
                     return 'sketch plane %s is not scripted for Alibre Design' % json.dumps(plane)
             elif plane not in ('XY', 'XZ', 'YZ'):
                 return 'sketch plane %s is not scripted for Alibre Design' % json.dumps(plane)
@@ -90,10 +127,19 @@ def reason(design):
                 return 'revolve about %s is not scripted for Alibre Design yet' % json.dumps(op.get('axis'))
             sketched = False
         if t == 'hole':
-            if op.get('hole_type') != 'simple' or not op.get('through_all'):
-                return 'only a plain through-all hole is scripted for Alibre Design (counterbore holes need the counterbored-hole call, not probed)'
-        if t == 'chamfer' and not (op['mode'] == 'distance' or (op['mode'] == 'two_distances' and not op.get('flip'))):
-            return 'chamfer %s%s is not scripted for Alibre Design yet' % (op['mode'], ' flipped' if op.get('flip') else '')
+            if op.get('hole_type') not in ('simple', 'counterbore') or not op.get('through_all'):
+                return 'only a through-all simple or counterbore hole is scripted for Alibre Design'
+        if t == 'fillet_variable':
+            if op.get('intermediate_points') or op.get('transition') not in (None, 'default'):
+                return 'a variable fillet with intermediate points or a transition is not scripted for Alibre Design'
+        if t == 'chamfer':
+            mode = op['mode']
+            if mode == 'distance_angle':
+                e = op['edge']['edge']
+                if (op.get('ref_face') or {}).get('face', {}).get('normal') != '+Z' or e.get('dir') != 'X' or e['through'][1] <= 0:
+                    return 'a distance-angle chamfer is scripted only for an X edge on the +Y side of a +Z reference face'
+            elif mode not in ('distance', 'two_distances'):
+                return 'chamfer %s is not scripted for Alibre Design yet' % mode
     return ''
 
 
