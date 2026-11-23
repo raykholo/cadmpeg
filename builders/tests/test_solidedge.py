@@ -915,7 +915,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertRegex(source,r'array\d+ = TypedArray\("Profile", New Object\(\) \{profile\d+\}\)')
         self.assertRegex(source,r'AddFiniteExtrudedProtrusion\(1, array\d+, PlaneSide\(plane\d+, 2, 2\), 0.01\)')
         self.assertIn(' As Array\n',source)
-        self.assertIn('CreateFromDirectory',ps);self.assertIn('-Language VisualBasic',ps)
+        self.assertNotIn('ZipFile]::CreateFromDirectory(',ps);self.assertLess(ps.index('Add-Type -AssemblyName System.IO.Compression\n'),ps.index('[IO.Compression.ZipArchiveMode]::Create'));self.assertIn('ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + \'/\' + $rel)',ps);self.assertIn(".Replace('\\', '/')",ps);self.assertIn('-Language VisualBasic',ps)
         self.assertEqual(emit(self.spec),emit(copy.deepcopy(self.spec)))
         self.assertEqual(ps,(ROOT/'builders/dist/solidedge/build_solidedge.ps1').read_text())
 
