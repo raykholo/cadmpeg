@@ -12,8 +12,8 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.3'
-LAST_PUBLISHED = '2026.11.23.2'
+BUILDER_VERSION = '2026.11.23.4'
+LAST_PUBLISHED = '2026.11.23.3'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.ps1')
 MARKER = "\n$DESIGNS = '__DESIGNS__' | ConvertFrom-Json\n"
@@ -41,7 +41,7 @@ R_SM = ('Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(n
         'part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal.' + R_PUBLIC_ONLY)
 R_ASM_PATTERN = ('IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular component pattern cannot be created; AlibreScript 6.1\'s Assembly class has no pattern call either')
 R_ASM_STATE = ('Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, '
-               'IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, so a model state with a component suppressed cannot be made')
+               'IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made')
 R_SHELL = ('Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed face in the first collector, another face with the same thickness in the multi-thickness collector: 2728.5 mm3, exactly an outward 1.5 mm shell open at the top), but every inward form fails in the engine: VALUE_NEGATIVE for a positive thickness, LOP_OFF_BAD_OFFSET for a negative one, and an empty multi-thickness list is refused (Array sizes not matching), so the inward shell of the recipe cannot be built')
 
 SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fillet_variable', 'chamfer', 'sweep', 'loft'))

@@ -549,10 +549,22 @@ $results | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $OutputFolder 
 $pidsAfter = @(Get-Process -Name 'Alibre Design' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 Say ('done: ' + (@($results | Where-Object { $_.status -eq 'ok' }).Count) + ' ok, ' + (@($results | Where-Object { $_.status -eq 'failed' }).Count) + ' failed, ' + (@($results | Where-Object { $_.status -eq 'not_scripted' }).Count) + ' not scripted; Alibre windows before/after: ' + $pidsBefore.Count + '/' + $pidsAfter.Count)
 # The run folder goes into one zip next to it, to send as it is.
+# Entries are written one by one with '/' separators: ZipFile.CreateFromDirectory on .NET Framework writes '\', which the zip
+# format does not allow (unzip on Linux and macOS then sees one flat file name).
+Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $run = (Resolve-Path $OutputFolder).Path.TrimEnd('\')
 $zip = $run + '.zip'
-if (-not (Test-Path $zip)) { [IO.Compression.ZipFile]::CreateFromDirectory($run, $zip, [IO.Compression.CompressionLevel]::Optimal, $true) }
+if (-not (Test-Path $zip)) {
+    $top = Split-Path $run -Leaf
+    $za = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($f in (Get-ChildItem $run -File -Recurse)) {
+            $rel = $f.FullName.Substring($run.Length + 1).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + '/' + $rel), [IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally { $za.Dispose() }
+}
 $okN = @($results | Where-Object { $_.status -eq 'ok' }).Count; $nsN = @($results | Where-Object { $_.status -eq 'not_scripted' }).Count
 Write-Output ('Output folder: ' + $run)
 Write-Output ([string]$results.Count + ' recipes: ' + $okN + ' built, ' + ($results.Count - $okN - $nsN) + ' failed, ' + $nsN + ' not scripted (details in FixtureBuilder.log).')

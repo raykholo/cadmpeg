@@ -69,11 +69,11 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, so a model state with a component suppressed cannot be made"
+  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, so a model state with a component suppressed cannot be made"
+  "why_not": "Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made"
  },
  "A09a": {
   "scripted": false,

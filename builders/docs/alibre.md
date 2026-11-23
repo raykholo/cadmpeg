@@ -54,7 +54,7 @@ Every other design appears in `results.json` as `not_scripted` with its reason, 
 - P15b: a face colour cannot be set (`IADFace.Color` is read-only); only the part and a whole feature can be coloured.
 - S01a to S13d, all 36 sheet-metal recipes: Alibre can create a sheet-metal part (`CreateEmptyPartEx(name, true, ...)`, saved as `.AD_SMP`) but the API has no call that makes a base flange, edge flange, hem, corner relief or flat pattern, and an extrude in a sheet-metal part is a plain extrusion with no thickness or K-factor.
 - A07a, A07b: no component-pattern call.
-- A08a, A08b: configurations exist, but a component's suppression is not stored per configuration.
+- A08a, A08b: configurations exist, but a component's suppression is not stored per configuration, whichever of the 12 configuration locks (`IADConfiguration.Locks`) is set on either configuration.
 - A09a, A09b: the booklet leaves A09 out for Alibre Design.
 
 ## Privacy
