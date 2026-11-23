@@ -4634,7 +4634,7 @@
         },
         "e": {
           "volume": 60000,
-          "differs_from": "a"
+          "manual": "Splitting with a surface gives the same two solids as the work plane (the surface is removed afterwards), so it looks the same as E03a and we check the method in the file by hand."
         }
       },
       "scripted": true
