@@ -1,4 +1,6 @@
 """Onshape Fixture Builder: a Python script that builds the recipes over the Onshape REST API."""
+import functools
+import importlib.util
 import json
 from pathlib import Path
 try:
@@ -16,10 +18,17 @@ BUILDER_VERSION = '2026.11.23.1'
 LAST_PUBLISHED = '2026.11.22.1'
 SCRIPT_NAME = 'build_onshape'
 
-SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'chamfer'))
-PLANE_NORMALS = {'XY': 'Z', 'XZ': 'Y', 'YZ': 'X'}
-SKETCH_ENTITIES = frozenset(('rect_center', 'rect_2pt', 'circle', 'line', 'point'))
+SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'chamfer', 'shell', 'loft', 'sweep', 'app_specific'))
 RUNTIME = Path(__file__).with_name('onshape_runtime.py')
+
+
+@functools.lru_cache(maxsize=None)
+def _runtime():
+    """The runtime module: the generator and the generated script share one analysis of what is scripted."""
+    spec = importlib.util.spec_from_file_location('onshape_runtime', RUNTIME)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def next_version(last_published=None, today=None):
@@ -32,50 +41,7 @@ def check_version_date(version=None, today=None, last_published=None):
 
 def reason(design):
     """Why a design is outside what the runtime builds, or '' when it is inside."""
-    sketched = False
-    sketch_plane = None
-    for op in design['ops']:
-        t = op['type']
-        if t not in SUPPORTED_OPS:
-            return '%s is not scripted for Onshape yet' % t
-        if t == 'sketch':
-            plane = op.get('plane')
-            if 'on_face' not in op and plane not in ('XY', 'XZ', 'YZ'):
-                return 'sketch plane %s needs a construction plane feature' % json.dumps(plane)
-            for e in op['entities']:
-                if e.get('construction'):
-                    return 'construction sketch entities are not scripted for Onshape yet'
-                if e['type'] not in SKETCH_ENTITIES:
-                    return 'sketch entity %s is not scripted for Onshape yet' % e['type']
-            sketched = 'face' if (plane == 'XY' or 'on_face' in op) else 'plane'
-            sketch_plane = None if 'on_face' in op else plane
-        if t == 'extrude':
-            if op.get('profile') != 'last' or not sketched:
-                return 'extrude profile %s is not scripted for Onshape yet' % json.dumps(op.get('profile'))
-            if op['extent'] not in ('distance', 'through_all') or op['direction'] not in ('+', '-', 'sym') or (
-                    op['direction'] == 'sym' and op['extent'] != 'distance'):
-                return 'extrude %s %s is not scripted for Onshape yet' % (op['extent'], op['direction'])
-            if sketched == 'plane' and op['direction'] != 'sym':
-                return 'a one-sided extrude from the XZ or YZ plane needs its world direction stated'
-            sketched = False
-        if t == 'revolve':
-            axis = op.get('axis')
-            if op.get('profile') != 'last' or not sketched:
-                return 'revolve profile %s is not scripted for Onshape yet' % json.dumps(op.get('profile'))
-            if not isinstance(axis, str) or axis.lstrip('+-') not in ('X', 'Y', 'Z') or sketch_plane is None:
-                return 'revolve axis %s is not scripted for Onshape yet' % json.dumps(axis)
-            if PLANE_NORMALS[sketch_plane] == axis.lstrip('+-'):
-                return 'revolve axis %s does not lie in the sketch plane' % axis
-            if not 0 < op['angle'] <= 360:
-                return 'revolve angle %s is not scripted for Onshape yet' % op['angle']
-            sketched = False
-        if t == 'hole' and (op.get('tip') not in (None, 'default', 'angle') or op.get('tip_angle') not in (None, 'default')):
-            return 'hole tip options are not scripted for Onshape yet'
-        if t == 'fillet' and (op.get('groups') or not op.get('edges')):
-            return 'fillet groups are not scripted for Onshape yet'
-        if t == 'chamfer' and op['mode'] == 'distance_angle':
-            return 'distance-angle chamfer reference face is not scripted for Onshape yet'
-    return ''
+    return _runtime().static_reason(design['ops'])
 
 
 def designs(spec):

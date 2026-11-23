@@ -39,6 +39,11 @@ class Application:
         self.log = []
         self.ids = 0
         self.holes = [op for op in self.design.get("ops", []) if op.get("type") == "hole"]
+        # Normals of the planes a selector or feature named: the Top and Front ids the runtime hard-codes, then
+        # whatever a plane selector or a construction plane returned.
+        self.plane_normals = {"JDC": (0.0, 0.0, 1.0), "JCC": (0.0, -1.0, 0.0)}
+        self.plane_names = {"Top": (0.0, 0.0, 1.0), "Front": (0.0, -1.0, 0.0), "Right": (1.0, 0.0, 0.0)}
+        self.cplanes = {}
 
     def next_id(self, prefix):
         self.ids += 1
@@ -55,10 +60,19 @@ class Application:
             return 200, {"id": self.next_id("E")}
         if path.endswith("/features") and method == "POST":
             feat = dict(body["feature"], featureId=self.next_id("F"))
+            if feat.get("featureType") == "cPlane":
+                self.record_cplane(feat)
             return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
         if path.endswith("/featurescript"):
             return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+
+    def record_cplane(self, feat):
+        """The plane a posted offset construction plane makes: its base normal, moved by the offset (flipped when opposite)."""
+        p = {x["parameterId"]: x for x in feat["parameters"]}
+        base = self.plane_normals[p["entities"]["queries"][0]["deterministicIds"][0]]
+        offset = float(p["offset"]["expression"].split()[0]) * (-1 if p["oppositeDirection"]["value"] else 1)
+        self.cplanes[feat["featureId"]] = {"origin": [c * offset for c in base], "x": perpendicular(base), "normal": list(base)}
 
     def evaluate(self, script):
         if "evVolume" in script:
@@ -67,9 +81,14 @@ class Application:
             return {"volume": expect.get("volume", 0), "min": lo, "max": hi}
         rows = []
         for block in script.split("\n  ")[1:]:
-            if not block.startswith(("{ var ids", "{ const v", "out = append(out, {'ids'")):
+            if not block.startswith(("{ var ids", "{ const v", "{ const f", "out = append(out, {'ids'")):
                 continue
             row = {"ids": [self.next_id("J")]}
+            named = re.search(r'makeId\("(\w+)"\)', block)
+            if block.startswith("{ const f"):
+                row["plane"] = self.cplanes[named[1]]
+            elif named and named[1] in self.plane_names:
+                self.plane_normals[row["ids"][0]] = self.plane_names[named[1]]
             if block.startswith("{ const v"):
                 hole = self.holes[0]
                 points = hole["at"] if isinstance(hole["at"][0], list) else [hole["at"]]

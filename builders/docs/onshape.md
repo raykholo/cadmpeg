@@ -2,7 +2,7 @@
 
 Generated script: [build_onshape.py](https://fixtures.dutchmancad.xyz/builders/onshape/build_onshape.py).
 
-The generated Python 3 script builds the recipes as native Onshape Part Studio features (sketch, extrude, revolve, hole, fillet, chamfer) through the Onshape REST API, with your own API keys. The source is `builders/gen/emit_onshape.py` and `builders/gen/onshape_runtime.py`; regenerate with `python3 builders/gen/generate.py`. Do not edit the distribution script.
+The generated Python 3 script builds the recipes as native Onshape Part Studio features (sketch, extrude, revolve, hole, fillet, chamfer, shell, loft, sweep, offset construction plane) through the Onshape REST API, with your own API keys. The source is `builders/gen/emit_onshape.py` and `builders/gen/onshape_runtime.py`; regenerate with `python3 builders/gen/generate.py`. Do not edit the distribution script.
 
 ```sh
 export ONSHAPE_ACCESS_KEY=...   # Onshape: My account, Developer, API keys
@@ -17,6 +17,10 @@ Every run writes to a new folder `build_onshape-Onshape-<builder version>` insid
 API calls are counted per year on every Onshape plan (2,500 on Free and Standard). The builder counts its own calls, records `build_calls` on each `results.json` row, and stops at `--max-calls` (default 60). A design costs one call to create its Part Studio (none for the first), one per feature, one FeatureScript evaluation before each feature that selects existing geometry (faces, edges, sketch points, bodies), and one measurement.
 
 A revolve about a world axis turns the profile about a construction line that the profile sketch draws on that axis, as a UI user draws a centreline; Onshape has no default axes to select.
+
+Sketch planes of the form `{base, offset}` (or a normal with a non-zero origin) first get an Offset `cPlane` feature (`cplaneType`, `entities`, `offset`, `oppositeDirection`, `size`); the sketch frame is read back from the created plane. Sketch arcs are stored as counter-clockwise circle segments with coincident constraints at shared ends. A recipe construction line becomes an `isConstruction` entity, and a revolve reuses one that lies on its axis. `shell` posts `entities`, `thickness` and `oppositeDirection`; `loft` posts a `profileSubqueries` array; `sweep` posts `profiles` and `path`. An extrude states `endBound` (BLIND, THROUGH_ALL, UP_TO_SURFACE with `endBoundEntityFace`), `symmetric` or a second direction (`hasSecondDirection`, `secondDirectionBound`, `secondDirectionDepth`). A partial revolve sends `revolveType` ONE_DIRECTION with `revolveAngle`.
+
+Not scripted, each with its reason in `results.json`: feature patterns and mirrors (the seed-feature list parameter), variable fillets, distance-angle chamfers (Onshape's chamfer takes no reference face), Variable features, appearances, 3D sketches, sheet metal, and assemblies (an Assembly element with its own endpoints).
 
 Selections are found by geometry, as the recipe selectors state them (a point on the edge or face, and its direction or normal), and are posted as deterministic IDs, the form the Onshape UI stores. A selector that matches zero or several entities fails the design.
 

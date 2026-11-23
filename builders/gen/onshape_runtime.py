@@ -27,6 +27,9 @@ TOL_MM = 1e-4  # selector point tolerance from the recipe schema
 VOLUME_ABS = 0.05  # mm^3: answer keys round volumes to two decimals
 VOLUME_REL = 1e-4
 BBOX_ABS = 1e-3  # mm
+EPS_ANGLE = 1e-9  # rad: an arc sweep below this is degenerate
+EPS_COLLINEAR = 1e-6  # mm: distance of a construction line from the axis it stands for
+PLANE_SIZE = "100 mm"  # edge of the square a construction plane is drawn with
 
 
 class NotScripted(Exception):
@@ -135,6 +138,79 @@ def circle(eid, c, r):
 
 def point(eid, p):
     return {"btType": "BTMSketchPoint-158", "entityId": eid, "x": p[0] / 1000.0, "y": p[1] / 1000.0}
+
+
+def circumcenter(a, b, c):
+    d = 2 * (a[0] * (b[1] - c[1]) + b[0] * (c[1] - a[1]) + c[0] * (a[1] - b[1]))
+    if abs(d) <= 1e-12:
+        raise ValueError("arc points are collinear")
+    ux = ((a[0] ** 2 + a[1] ** 2) * (b[1] - c[1]) + (b[0] ** 2 + b[1] ** 2) * (c[1] - a[1]) + (c[0] ** 2 + c[1] ** 2) * (a[1] - b[1])) / d
+    uy = ((a[0] ** 2 + a[1] ** 2) * (c[0] - b[0]) + (b[0] ** 2 + b[1] ** 2) * (a[0] - c[0]) + (c[0] ** 2 + c[1] ** 2) * (b[0] - a[0])) / d
+    return (ux, uy)
+
+
+def cross2(a, b):
+    return a[0] * b[1] - a[1] * b[0]
+
+
+def arc_ends(e, frame):
+    """(start, end, centre) in sketch mm of the counter-clockwise arc a recipe arc entity states.
+
+    A recipe arc is a, b and either a point it passes through or its centre c (the minor arc then). Onshape
+    stores an arc counter-clockwise about its centre, so a clockwise recipe arc swaps its ends."""
+    a, b = frame.local(e["a"]), frame.local(e["b"])
+    if "through" in e:
+        t = frame.local(e["through"])
+        c = circumcenter(a, t, b)
+        ccw = cross2((t[0] - a[0], t[1] - a[1]), (b[0] - t[0], b[1] - t[1])) > 0
+    else:
+        c = frame.local(e["c"])
+        if "r" in e and abs(math.hypot(a[0] - c[0], a[1] - c[1]) - e["r"]) > TOL_MM:
+            raise ValueError("arc radius %s does not reach its start point" % e["r"])
+        ccw = cross2((a[0] - c[0], a[1] - c[1]), (b[0] - c[0], b[1] - c[1])) > 0
+    if abs(math.hypot(b[0] - c[0], b[1] - c[1]) - math.hypot(a[0] - c[0], a[1] - c[1])) > TOL_MM:
+        raise ValueError("arc ends are not on one circle about the centre")
+    return (a, b, c) if ccw else (b, a, c)
+
+
+def arc(eid, start, end, center):
+    """A counter-clockwise arc segment; startParam and endParam are angles in radians from the +x direction."""
+    r = math.hypot(start[0] - center[0], start[1] - center[1])
+    a0 = math.atan2(start[1] - center[1], start[0] - center[0]) % (2 * math.pi)
+    sweep = (math.atan2(end[1] - center[1], end[0] - center[0]) - a0) % (2 * math.pi)
+    if r <= TOL_MM or sweep <= EPS_ANGLE:
+        raise ValueError("degenerate sketch arc " + eid)
+    return {"btType": "BTMSketchCurveSegment-155", "entityId": eid, "centerId": eid + ".center",
+            "startPointId": eid + ".start", "endPointId": eid + ".end", "startParam": a0, "endParam": a0 + sweep,
+            "geometry": {"btType": "BTCurveGeometryCircle-115", "radius": r / 1000.0, "xCenter": center[0] / 1000.0,
+                         "yCenter": center[1] / 1000.0, "xDir": 1.0, "yDir": 0.0, "clockwise": False}}
+
+
+def rounded_rectangle(prefix, corners, radii, cons):
+    """A rectangle (corners counter-clockwise) with an arc of radius radii[i] at corner i where radii[i] > 0."""
+    names = ["bottom", "right", "top", "left"]
+    unit = []
+    for i in range(4):
+        a, b = corners[i], corners[(i + 1) % 4]
+        length = math.hypot(b[0] - a[0], b[1] - a[1])
+        unit.append(((b[0] - a[0]) / length, (b[1] - a[1]) / length))
+    ents = []
+    for i in range(4):
+        a, b, j = corners[i], corners[(i + 1) % 4], (i + 1) % 4
+        s = (a[0] + unit[i][0] * radii[i], a[1] + unit[i][1] * radii[i])
+        t = (b[0] - unit[i][0] * radii[j], b[1] - unit[i][1] * radii[j])
+        ents.append(line("%s.%s" % (prefix, names[i]), s, t))
+    for i in range(4):
+        if radii[i] > 0:
+            c, d = corners[i], unit[i - 1]
+            p = (c[0] - d[0] * radii[i], c[1] - d[1] * radii[i])
+            q = (c[0] + unit[i][0] * radii[i], c[1] + unit[i][1] * radii[i])
+            ents.append(arc("%s.corner%d" % (prefix, i), p, q, (p[0] + unit[i][0] * radii[i], p[1] + unit[i][1] * radii[i])))
+            cons.coincident("%s.corner%d.end" % (prefix, i), "%s.%s.start" % (prefix, names[i]))
+            cons.coincident("%s.%s.end" % (prefix, names[i - 1]), "%s.corner%d.start" % (prefix, i))
+        else:
+            cons.coincident("%s.%s.end" % (prefix, names[i - 1]), "%s.%s.start" % (prefix, names[i]))
+    return ents
 
 
 class Constraints:
@@ -272,6 +348,15 @@ def selector_script(selectors):
         elif kind == "plane":
             lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qCreatedBy(makeId(%s), EntityType.FACE)))});"
                          % json.dumps(sel))
+        elif kind == "cplane":
+            lines.append("  { const f = qCreatedBy(makeId(%s), EntityType.FACE); const pl = try silent(evPlane(context, {'face': f})); "
+                         "out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, f)), "
+                         "'plane': pl == undefined ? undefined : {'origin': pl.origin / millimeter, 'x': pl.x, 'normal': pl.normal}}); }"
+                         % json.dumps(sel))
+        elif kind == "region":
+            fid, at = sel
+            lines.append("  { var ids = []; for (var r in evaluateQuery(context, qContainsPoint(qSketchRegion(makeId(%s)), %s * millimeter))) "
+                         "ids = append(ids, transientQueriesToStrings(r)); out = append(out, {'ids': ids}); }" % (json.dumps(fid), fs_vec(at)))
         elif kind == "bodies":
             lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qAllModifiableSolidBodies()))});")
         elif kind == "sketch_edge":
@@ -304,11 +389,193 @@ def plain(value):
     return value.get("value")
 
 
+# ---------- recipe analysis: what the builder scripts, shared by the generator and the run ----------
+SKETCH_ENTITIES = frozenset(("rect_center", "rect_2pt", "circle", "line", "point", "arc"))
+BASE_AXIS = {"XY": "Z", "XZ": "Y", "YZ": "X"}  # the world axis a recipe measures a plane offset along
+AXIS_BASE = {"X": "YZ", "Y": "XZ", "Z": "XY"}
+PLANE_AXIS = BASE_AXIS  # the normal axis of a default plane
+NO_APP_OP = {
+    "parameter": "Onshape Variable features (assignVariable) and the #name expressions that reference them in sketch "
+                 "dimensions and extrude depths: their parameter ids and expression wire form are not grounded",
+    "sketch3d": "Onshape has no 3D sketch; a 3D path would need a composite-curve or 3D-spline feature whose parameters are not grounded",
+    "appearance": "Onshape appearance assignment (colour on a part or face) has no feature whose parameters are grounded",
+    "mirror": "mirror of features (mirrorType FEATURE) needs the seed-feature list parameter, whose wire form is not grounded",
+    "coil": "Onshape has no coil feature; a Helix curve plus Sweep needs helix parameters that are not grounded",
+    "interpolation_spline_sketch": "a spline sketch entity (interpolated-spline geometry with its through points) is not grounded",
+    "split": "Split part (splitPart tool, keep-tool and trim options) has parameters that are not grounded",
+}
+NO_SHEET = {
+    "base_flange": "sheet metal conversion of the rectangle (sheetMetalStart: thickness, K factor, bend radius, relief rule) has parameters that are not grounded",
+    "flange": "sheet metal Flange (edge query of the sheet-metal body, height, angle, bend position) has parameters that are not grounded",
+    "hem": "sheet metal Hem (free-edge query, hem type, gap and length) has parameters that are not grounded",
+    "corner_round": "sheet metal corner rounding (corner break on the named corners) has parameters that are not grounded",
+    "flat_pattern": "Flat pattern is a table action on the sheet-metal model, not a Part Studio feature with parameters",
+}
+
+
+def parse_plane(plane):
+    """(base plane, signed offset along the world axis the recipe measures it) of a recipe sketch plane."""
+    if isinstance(plane, str) and plane in DEFAULT_PLANES:
+        return plane, 0.0
+    if isinstance(plane, dict) and plane.get("base") in DEFAULT_PLANES and isinstance(plane.get("offset"), (int, float)):
+        return plane["base"], float(plane["offset"])
+    if isinstance(plane, dict) and plane.get("normal") in AXIS_BASE and isinstance(plane.get("origin"), list):
+        axis = plane["normal"]
+        return AXIS_BASE[axis], float(plane["origin"]["XYZ".index(axis)])
+    raise NotScripted("sketch plane %s is not scripted for Onshape yet" % json.dumps(plane))
+
+
+def sketch_checks(op):
+    if "project" in op:
+        raise NotScripted("sketch projection of an existing edge (the Use entity) has a wire form that is not grounded")
+    entities = op["entities"]
+    if op.get("fillets") and any(e["type"] not in ("rect_center", "rect_2pt") for e in entities):
+        raise NotScripted("sketch fillets are scripted for rectangle corners only")
+    for e in entities:
+        if e["type"] not in SKETCH_ENTITIES:
+            raise NotScripted("sketch entity %s is not scripted for Onshape yet" % e["type"])
+        if e["type"] == "arc" and not ("through" in e or "c" in e):
+            raise NotScripted("sketch arc states neither a through point nor a centre")
+        if e.get("construction") and e["type"] in ("rect_center", "rect_2pt", "point"):
+            raise NotScripted("construction %s is not scripted for Onshape yet" % e["type"])
+
+
+def extrude_checks(op, base):
+    """`base` is the base plane of the profile sketch: None for a sketch on a face."""
+    if op.get("surface"):
+        raise NotScripted("surface extrude is not scripted for Onshape yet")
+    if op.get("taper"):
+        raise NotScripted("extrude taper: the sign of Onshape's draftAngle against the pull direction is not grounded")
+    extent, direction = op["extent"], op["direction"]
+    if extent == "between":
+        raise NotScripted("extrude between two planes needs Onshape's start-bound parameters, which are not grounded")
+    if extent not in ("distance", "through_all", "to_face") or direction not in ("+", "-", "sym", "two_sides") or (
+            direction == "sym" and extent != "distance") or (direction == "two_sides" and (
+                extent != "distance" or not isinstance(op.get("distance2"), (int, float)))) or (
+            extent == "to_face" and direction not in ("+", "-")):
+        raise NotScripted("extrude %s %s is not scripted for Onshape yet" % (extent, direction))
+    if extent == "to_face" and not (isinstance(op.get("to_plane"), dict) or (op.get("to_face") or {}).get("face")):
+        raise NotScripted("extrude to a face states neither a plane nor a face")
+    if direction in ("+", "-") and "axis" not in op and base not in (None, "XY"):
+        raise NotScripted("a one-sided extrude from the XZ or YZ plane needs its world direction stated")
+
+
+def profile_list(op):
+    """The profile references of an extrude: [(sketch name or None, pick or None)]."""
+    p = op.get("profile")
+    items = p if isinstance(p, list) else [p]
+    out = []
+    for item in items:
+        if item == "last":
+            out.append((None, None))
+        elif isinstance(item, dict) and "pick" in item and set(item) <= {"pick", "sketch"}:
+            out.append((item.get("sketch"), item["pick"]))
+        else:
+            raise NotScripted("extrude profile %s is not scripted for Onshape yet" % json.dumps(p))
+    return out
+
+
+def analyse(ops):
+    """Raise NotScripted for the first operation the builder does not script. Mirrors Builder."""
+    sketches, named = [], {}
+    for op in ops:
+        t = op["type"]
+        if t == "sketch":
+            sketch_checks(op)
+            if "on_face" in op:
+                sk = {"base": None, "plane": None}
+            else:
+                sk = {"base": parse_plane(op.get("plane"))[0], "plane": op["plane"] if isinstance(op["plane"], str) else None}
+            sk["edges"] = [e for e in op["entities"] if e["type"] in ("line", "arc")]
+            sketches.append(sk)
+            if op.get("name"):
+                named[op["name"]] = sk
+        elif t == "extrude":
+            items = profile_list(op)
+            for name, _pick in items:
+                if (name is not None and name not in named) or (name is None and not sketches):
+                    raise NotScripted("extrude profile %s is not scripted for Onshape yet" % json.dumps(op.get("profile")))
+            sk = named[items[0][0]] if items[0][0] is not None else sketches[-1]
+            extrude_checks(op, sk["base"])
+        elif t == "revolve":
+            axis = op.get("axis")
+            if op.get("profile") != "last" or not sketches:
+                raise NotScripted("revolve profile %s is not scripted for Onshape yet" % json.dumps(op.get("profile")))
+            plane = sketches[-1]["plane"]
+            if not isinstance(axis, str) or axis.lstrip("+-") not in ("X", "Y", "Z") or plane is None:
+                raise NotScripted("revolve axis %s is not scripted for Onshape yet" % json.dumps(axis))
+            if PLANE_AXIS[plane] == axis.lstrip("+-"):
+                raise NotScripted("revolve axis %s does not lie in the sketch plane" % axis)
+            if not 0 < op["angle"] <= 360:
+                raise NotScripted("revolve angle %s is not scripted for Onshape yet" % op["angle"])
+            if op.get("direction") not in (None, "+", "-"):
+                raise NotScripted("revolve direction %s is not scripted for Onshape yet" % op.get("direction"))
+        elif t == "hole":
+            if op.get("tip") not in (None, "default", "angle") or op.get("tip_angle") not in (None, "default"):
+                raise NotScripted("hole tip options are not scripted for Onshape yet")
+        elif t == "fillet":
+            if op.get("groups") or not op.get("edges"):
+                raise NotScripted("fillet groups are not scripted for Onshape yet")
+        elif t == "fillet_variable":
+            raise NotScripted("variable-radius fillet (isVariable with a per-vertex radius array) has a wire form that is not grounded")
+        elif t == "chamfer":
+            if op["mode"] == "distance_angle":
+                raise NotScripted("distance-angle chamfer: Onshape's OFFSET_ANGLE chamfer takes no reference face, so the face "
+                                  "that carries the distance cannot be fixed offline")
+        elif t == "shell":
+            if op.get("direction") not in ("inside", "outside") or not op.get("remove_faces"):
+                raise NotScripted("shell without removed faces or a direction is not scripted for Onshape yet")
+        elif t == "loft":
+            names = op.get("profiles") or []
+            if len(names) < 2 or any(n not in named for n in names):
+                raise NotScripted("loft profiles %s are not scripted for Onshape yet" % json.dumps(names))
+        elif t == "sweep":
+            if op.get("profile") not in named or op.get("path") not in named or not named[op["path"]]["edges"]:
+                raise NotScripted("sweep profile and path are not scripted for Onshape yet")
+        elif t in ("pattern_rect", "pattern_circ"):
+            raise NotScripted("%s: a feature pattern (patternType FEATURE) needs the seed-feature list parameter, whose wire "
+                              "form is not grounded" % t)
+        elif t == "app_specific":
+            if op.get("op") == "work_plane":
+                if parse_plane({"base": op["params"]["plane"], "offset": op["params"]["offset"]})[1] == 0:
+                    raise NotScripted("a work plane at offset 0 is the default plane itself")
+            else:
+                raise NotScripted("%s: %s" % (op.get("op"), NO_APP_OP.get(op.get("op"), "not scripted for Onshape yet")))
+        elif t == "sheetmetal":
+            raise NotScripted("sheetmetal %s: %s" % (op.get("action"), NO_SHEET.get(op.get("action"), "not scripted for Onshape yet")))
+        elif t == "assembly":
+            kinds = "/".join(k for k in ("insert", "constraint", "pattern", "component") if k in op)
+            raise NotScripted("assembly %s: an Onshape assembly is an Assembly element with its own instance and mate endpoints, "
+                              "which this Part Studio builder does not drive and whose mate-connector queries are not grounded" % kinds)
+        else:
+            raise NotScripted("%s is not scripted for Onshape yet" % t)
+
+
+def static_reason(ops):
+    """Why a design's operations are outside what the runtime builds, or '' when they are inside."""
+    try:
+        analyse(ops)
+    except NotScripted as exc:
+        return str(exc)
+    return ""
+
+
+class Sketch:
+    """A sketch the builder has added: its feature id, frame, base plane and the edges a sweep can follow."""
+
+    def __init__(self, fid, frame, base, plane, points, axis, edges):
+        self.fid, self.frame, self.base, self.plane = fid, frame, base, plane
+        self.points, self.axis, self.edges = points, axis, edges
+
+
 # ---------- the builder ----------
 class Builder:
     def __init__(self, client, did, wid, eid, log):
         self.client, self.did, self.wid, self.eid, self.log = client, did, wid, eid, log
-        self.sketches = []  # feature ids of sketches, in order
+        self.sketches = []  # Sketch, in order
+        self.named = {}  # recipe sketch name -> Sketch
+        self.planes = {}  # (base, offset) -> (feature id, ids, plane) of a construction plane
+        self.plane_ids = {}  # default plane base -> deterministic ids
         self.next_op = None  # the op after the one running; a sketch draws a revolve's axis line
         self.features = 0
 
@@ -330,7 +597,7 @@ class Builder:
             raise RuntimeError("selector evaluation returned %r" % (rows,))
         for (kind, sel), row in zip(selectors, rows):
             ids = row.get("ids") or []
-            if kind in ("edge", "face", "plane", "sketch_points", "sketch_edge") and len(ids) != 1:
+            if kind in ("edge", "face", "plane", "cplane", "region", "sketch_points", "sketch_edge") and len(ids) != 1:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
 
@@ -349,9 +616,41 @@ class Builder:
     def name(self, op, default):
         return op.get("name") or "%s %d" % (default, self.features + 1)
 
+    # --- planes ---
+    def default_plane_ids(self, base):
+        if base not in self.plane_ids:
+            self.plane_ids[base] = self.resolve([("plane", DEFAULT_PLANES[base][0])])[0]["ids"] if base == "YZ" else {
+                "XY": ["JDC"], "XZ": ["JCC"]}[base]
+        return self.plane_ids[base]
+
+    def construction_plane(self, base, offset, name=None):
+        """The plane `offset` mm from a default plane along the world axis the recipe measures it, as a cPlane feature."""
+        key = (base, float(offset))
+        if key not in self.planes:
+            normal = DEFAULT_PLANES[base][3]
+            signed = dot(normal, AXES[BASE_AXIS[base]]) * offset  # the offset along the plane's own normal
+            params = [enum("cplaneType", "CPlaneType", "OFFSET"), qlist("entities", [ids_query(self.default_plane_ids(base))]),
+                      qty("offset", mm(abs(signed))), boolean("oppositeDirection", signed < 0), qty("size", PLANE_SIZE)]
+            fid = self.add(feature("cPlane", name or "Plane %d" % (self.features + 1), params))
+            row = self.resolve([("cplane", fid)])[0]
+            if not row.get("plane"):
+                raise RuntimeError("construction plane %s is not planar" % fid)
+            self.planes[key] = (fid, row["ids"], row["plane"])
+        return self.planes[key]
+
+    def app_specific(self, op):
+        if op.get("op") != "work_plane":
+            raise NotScripted("%s: %s" % (op.get("op"), NO_APP_OP.get(op.get("op"), "not scripted for Onshape yet")))
+        base, offset = parse_plane({"base": op["params"]["plane"], "offset": op["params"]["offset"]})
+        if offset == 0:
+            raise NotScripted("a work plane at offset 0 is the default plane itself")
+        return self.construction_plane(base, offset, op.get("name"))[0]
+
     # --- operations ---
     def sketch(self, op):
+        sketch_checks(op)
         cons = Constraints()
+        base = plane_key = None
         if "on_face" in op:
             row = self.resolve([("face", op["on_face"]["face"])])[0]
             plane = row.get("plane")
@@ -360,61 +659,158 @@ class Builder:
             frame = Frame(plane["origin"], plane["x"], plane["normal"])
             plane_query = ids_query(row["ids"])
         else:
-            key = op.get("plane")
-            if not isinstance(key, str) or key not in DEFAULT_PLANES:
-                raise NotScripted("sketch plane %s needs a construction plane feature" % json.dumps(key))
-            name, origin, x, normal = DEFAULT_PLANES[key]
-            frame = Frame(origin, x, normal)
-            plane_query = ids_query(self.resolve([("plane", name)])[0]["ids"]) if key == "YZ" else ids_query(
-                {"XY": ["JDC"], "XZ": ["JCC"]}[key])
-        ents, points = [], []
+            base, offset = parse_plane(op.get("plane"))
+            plane_key = op["plane"] if isinstance(op["plane"], str) else None
+            if offset == 0:
+                _, origin, x, normal = DEFAULT_PLANES[base]
+                frame = Frame(origin, x, normal)
+                plane_query = ids_query(self.default_plane_ids(base))
+            else:
+                _, ids, plane = self.construction_plane(base, offset)
+                frame = Frame(plane["origin"], plane["x"], plane["normal"])
+                plane_query = ids_query(ids)
+        ents, points, edges = [], [], []
         for i, e in enumerate(op["entities"]):
             t, pre = e["type"], "e%d" % (i + 1)
-            if e.get("construction"):
-                raise NotScripted("construction sketch entities are not scripted yet")
-            if t == "rect_center":
-                cx, cy = frame.local(e["c"])
-                w, h = e["w"], e["h"]
-                ents += rectangle(pre, cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, cons, op.get("dims"))
-            elif t == "rect_2pt":
-                (x0, y0), (x1, y1) = frame.local(e["p1"]), frame.local(e["p2"])
-                ents += rectangle(pre, min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1), cons, op.get("dims"))
+            first = len(ents)
+            if t in ("rect_center", "rect_2pt"):
+                if t == "rect_center":
+                    cx, cy = frame.local(e["c"])
+                    x0, y0, x1, y1 = cx - e["w"] / 2, cy - e["h"] / 2, cx + e["w"] / 2, cy + e["h"] / 2
+                else:
+                    (xa, ya), (xb, yb) = frame.local(e["p1"]), frame.local(e["p2"])
+                    x0, y0, x1, y1 = min(xa, xb), min(ya, yb), max(xa, xb), max(ya, yb)
+                corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+                radii = [0.0] * 4
+                for f in op.get("fillets") or []:
+                    at = frame.local(f["at"])
+                    hit = [k for k, c in enumerate(corners) if math.hypot(c[0] - at[0], c[1] - at[1]) <= TOL_MM]
+                    if len(hit) == 1:
+                        radii[hit[0]] = float(f["r"])
+                if any(radii):
+                    ents += rounded_rectangle(pre, corners, radii, cons)
+                else:
+                    ents += rectangle(pre, x0, y0, x1, y1, cons, op.get("dims"))
             elif t == "circle":
                 ents.append(circle(pre, frame.local(e["c"]), e["r"]))
                 if op.get("dims"):
                     cons.diameter(pre, 2 * e["r"])
             elif t == "line":
                 ents.append(line(pre, frame.local(e["a"]), frame.local(e["b"])))
+                edges.append(pre)
+            elif t == "arc":
+                ents.append(arc(pre, *arc_ends(e, frame)))
+                edges.append(pre)
             elif t == "point":
                 ents.append(point(pre, frame.local(e["p"] if "p" in e else e["c"])))
                 points.append(pre)
-            else:
-                raise NotScripted("sketch entity %s is not scripted yet" % t)
+            if e.get("construction"):
+                for made in ents[first:]:
+                    made["isConstruction"] = True
+        if any(e["type"] == "arc" for e in op["entities"]):
+            self.join_ends(ents, cons)
+        axis = None
         nxt = self.next_op or {}
         if nxt.get("type") == "revolve":
-            ents.append(axis_line(frame, nxt.get("axis"), op["entities"]))
+            axis = self.axis_for(frame, nxt.get("axis"), op["entities"], ents)
         feat = {"btType": "BTMSketch-151", "featureType": "newSketch", "name": self.name(op, "Sketch"),
                 "parameters": [qlist("sketchPlane", [plane_query])], "entities": ents, "constraints": cons.rows}
         fid = self.add(feat)
-        self.sketches.append((fid, frame, points))
+        sk = Sketch(fid, frame, base, plane_key, points, axis, edges)
+        self.sketches.append(sk)
+        if op.get("name"):
+            self.named[op["name"]] = sk
         return fid
 
+    @staticmethod
+    def join_ends(ents, cons):
+        """Coincident constraints between the ends of lines and arcs that meet, so a chain is one connected wire."""
+        ends = []
+        for e in ents:
+            g = e.get("geometry", {})
+            if e["btType"] != "BTMSketchCurveSegment-155" or e.get("isConstruction"):
+                continue
+            if g["btType"] == "BTCurveGeometryLine-117":
+                a = (g["pntX"] * 1000.0, g["pntY"] * 1000.0)
+                b = (a[0] + g["dirX"] * e["endParam"] * 1000.0, a[1] + g["dirY"] * e["endParam"] * 1000.0)
+            else:
+                cx, cy, r = g["xCenter"] * 1000.0, g["yCenter"] * 1000.0, g["radius"] * 1000.0
+                a = (cx + r * math.cos(e["startParam"]), cy + r * math.sin(e["startParam"]))
+                b = (cx + r * math.cos(e["endParam"]), cy + r * math.sin(e["endParam"]))
+            ends += [(e["entityId"], e["entityId"] + ".start", a), (e["entityId"], e["entityId"] + ".end", b)]
+        have = {frozenset((c["parameters"][0]["value"], c["parameters"][1]["value"])) for c in cons.rows
+                if c["constraintType"] == "COINCIDENT"}
+        for i, (ei, ni, pi) in enumerate(ends):
+            for ej, nj, pj in ends[i + 1:]:
+                if ei != ej and math.hypot(pi[0] - pj[0], pi[1] - pj[1]) <= TOL_MM and frozenset((ni, nj)) not in have:
+                    cons.coincident(ni, nj)
+                    have.add(frozenset((ni, nj)))
+
+    @staticmethod
+    def axis_for(frame, axis, entities, ents):
+        """The construction line the revolve turns about: the recipe's own construction line on the axis, else a new one."""
+        if not isinstance(axis, str) or axis.lstrip("+-") not in AXES:
+            raise NotScripted("revolve axis %s is not scripted yet" % json.dumps(axis))
+        d = axis_vector(axis)
+        if abs(dot(d, frame.normal)) > EPS_PARALLEL:
+            raise NotScripted("revolve axis %s does not lie in the sketch plane" % axis)
+        o = frame.local([0.0, 0.0, 0.0])
+        tip = frame.local(d)
+        u = (tip[0] - o[0], tip[1] - o[1])
+        for i, e in enumerate(entities):
+            if e["type"] == "line" and e.get("construction"):
+                a, b = frame.local(e["a"]), frame.local(e["b"])
+                if all(abs(cross2((p[0] - o[0], p[1] - o[1]), u)) <= EPS_COLLINEAR for p in (a, b)):
+                    return "e%d" % (i + 1)
+        ents.append(axis_line(frame, axis, entities))
+        return AXIS_LINE
+
+    def region_queries(self, items):
+        """The profile query of an extrude: every region of the last sketch, or the regions at the picked points."""
+        first = self.named[items[0][0]] if items[0][0] is not None else self.sketches[-1]
+        picks = []
+        for name, pick in items:
+            sk = self.named[name] if name is not None else self.sketches[-1]
+            if sk is not first:
+                raise NotScripted("one extrude profile takes regions of one sketch only")
+            if pick is None:
+                return first, [region(first.fid)]
+            picks.append(("region", (sk.fid, pick)))
+        ids = [i for r in self.resolve(picks) for i in r["ids"]]
+        return first, [{"btType": "BTMIndividualSketchRegionQuery-140", "featureId": first.fid, "filterInnerLoops": True,
+                        "deterministicIds": ids}]
+
     def extrude(self, op):
-        if op.get("profile") != "last" or not self.sketches:
-            raise NotScripted("extrude profile %s is not scripted yet" % json.dumps(op.get("profile")))
+        items = profile_list(op)
+        for name, _pick in items:
+            if (name is not None and name not in self.named) or (name is None and not self.sketches):
+                raise NotScripted("extrude profile %s is not scripted yet" % json.dumps(op.get("profile")))
+        sk, regions = self.region_queries(items)
+        extrude_checks(op, sk.base)
         extent, direction = op["extent"], op["direction"]
-        if extent not in ("distance", "through_all") or direction not in ("+", "-", "sym") or (
-                direction == "sym" and extent != "distance"):
-            raise NotScripted("extrude %s %s is not scripted yet" % (extent, direction))
         kind = {"new": "NEW", "join": "ADD", "cut": "REMOVE", "intersect": "INTERSECT"}[op["op"]]
-        bound = "THROUGH_ALL" if extent == "through_all" else "BLIND"
+        opposite = False
+        if direction in ("+", "-", "two_sides"):
+            # '+' runs along the world direction the recipe states: its axis, +Z from an XY-based plane, else the face normal.
+            world = axis_vector(op["axis"]) if "axis" in op else [0.0, 0.0, 1.0] if sk.base == "XY" else sk.frame.normal
+            opposite = dot([(-1.0 if direction == "-" else 1.0) * c for c in world], sk.frame.normal) < 0
+        bound = {"distance": "BLIND", "through_all": "THROUGH_ALL", "to_face": "UP_TO_SURFACE"}[extent]
         params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
-                  qlist("entities", [region(self.sketches[-1][0])]), enum("endBound", "BoundingType", bound),
-                  boolean("oppositeDirection", direction == "-")]
+                  qlist("entities", regions), enum("endBound", "BoundingType", bound), boolean("oppositeDirection", opposite)]
         if extent == "distance":
             params.append(qty("depth", mm(op["distance"])))
+        if extent == "to_face":
+            if isinstance(op.get("to_plane"), dict):
+                tb, to = parse_plane(op["to_plane"])
+                ids = self.default_plane_ids(tb) if to == 0 else self.construction_plane(tb, to)[1]
+            else:
+                ids = self.resolve([("face", op["to_face"]["face"])])[0]["ids"]
+            params.append(qlist("endBoundEntityFace", [ids_query(ids)]))
         if direction == "sym":
             params.append(boolean("symmetric", True))
+        if direction == "two_sides":
+            params += [boolean("hasSecondDirection", True), enum("secondDirectionBound", "SecondDirectionBoundingType", "BLIND"),
+                       qty("secondDirectionDepth", mm(op["distance2"]))]
         if kind != "NEW":
             params.append(boolean("defaultScope", True))
         return self.add(feature("extrude", self.name(op, "Extrude"), params))
@@ -425,15 +821,17 @@ class Builder:
         angle = float(op["angle"])
         if not 0 < angle <= 360:
             raise NotScripted("revolve angle %r is not scripted yet" % angle)
-        fid = self.sketches[-1][0]
-        axis = self.resolve([("sketch_edge", (fid, AXIS_LINE))])[0]
+        sk = self.sketches[-1]
+        axis = self.resolve([("sketch_edge", (sk.fid, sk.axis or AXIS_LINE))])[0]
         kind = {"new": "NEW", "join": "ADD", "cut": "REMOVE", "intersect": "INTERSECT"}[op["op"]]
         params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind),
-                  qlist("entities", [region(fid)]), qlist("axis", [ids_query(axis["ids"])])]
+                  qlist("entities", [region(sk.fid)]), qlist("axis", [ids_query(axis["ids"])])]
         if angle == 360:
             params.append(enum("revolveType", "RevolveType", "FULL"))
         else:
             params += [enum("revolveType", "RevolveType", "ONE_DIRECTION"), qty("revolveAngle", "%r deg" % angle)]
+        if op.get("direction") == "-":
+            params.append(boolean("oppositeDirection", True))
         if kind != "NEW":
             params.append(boolean("defaultScope", True))
         return self.add(feature("revolve", self.name(op, "Revolve"), params))
@@ -442,7 +840,7 @@ class Builder:
         at = op["at"] if isinstance(op["at"][0], list) else [op["at"]]
         sk = self.sketch({"type": "sketch", "on_face": op["on_face"], "dims": True,
                           "entities": [{"type": "point", "p": p} for p in at]})
-        _, _, names = self.sketches[-1]
+        names = self.sketches[-1].points
         rows = self.resolve([("sketch_points", (sk, names)), ("bodies", None)])
         for want, row in zip(at, rows[:-1]):
             got = row.get("at")
@@ -488,9 +886,39 @@ class Builder:
                        qty("width2", mm(op["d2"])), boolean("oppositeDirection", bool(op.get("flip")))]
         return self.add(feature("chamfer", self.name(op, "Chamfer"), params))
 
+    def shell(self, op):
+        rows = self.resolve([("face", s["face"]) for s in op["remove_faces"]])
+        return self.add(feature("shell", self.name(op, "Shell"), [
+            qlist("entities", [ids_query(r["ids"]) for r in rows]), qty("thickness", mm(op["thickness"])),
+            boolean("oppositeDirection", op["direction"] == "outside")]))
+
+    @staticmethod
+    def body_params(op):
+        kind = {"new": "NEW", "join": "ADD", "cut": "REMOVE", "intersect": "INTERSECT"}[op.get("op", "new")]
+        params = [enum("bodyType", "ExtendedToolBodyType", "SOLID"), enum("operationType", "NewBodyOperationType", kind)]
+        return params, kind
+
+    def loft(self, op):
+        sketches = [self.named[n] for n in op["profiles"]]
+        params, kind = self.body_params(op)
+        items = [{"btType": "BTMArrayParameterItem-1843", "parameters": [qlist("profileSubquery", [region(s.fid)])]} for s in sketches]
+        params.append({"btType": "BTMParameterArray-2025", "parameterId": "profileSubqueries", "items": items})
+        if kind != "NEW":
+            params.append(boolean("defaultScope", True))
+        return self.add(feature("loft", self.name(op, "Loft"), params))
+
+    def sweep(self, op):
+        profile, path = self.named[op["profile"]], self.named[op["path"]]
+        rows = self.resolve([("sketch_edge", (path.fid, n)) for n in path.edges])
+        params, kind = self.body_params(op)
+        params += [qlist("profiles", [region(profile.fid)]), qlist("path", [ids_query([i for r in rows for i in r["ids"]])])]
+        if kind != "NEW":
+            params.append(boolean("defaultScope", True))
+        return self.add(feature("sweep", self.name(op, "Sweep"), params))
+
     def run(self, op):
         handler = getattr(self, op["type"], None)
-        if handler is None or op["type"] == "run":
+        if handler is None or op["type"] in ("run", "add", "name", "measure", "evaluate", "resolve"):
             raise NotScripted("%s is not scripted for Onshape yet" % op["type"])
         return handler(op)
 
