@@ -765,7 +765,7 @@ const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 8] = [
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
     ("onshape", "Onshape", "Onshape (REST API)", "Build native Onshape Part Studio fixtures in a new private document, with your own API keys.", &["build_onshape.py"]),
     ("alibre", "Alibre Design", "Alibre Design 28 (tested on Expert 28.1.1)", "Build native Alibre Design parts and assemblies and matching STEP copies through Alibre's own API, without touching an Alibre window you have open.", &["build_alibre.ps1"]),
-    ("creo", "Creo Parametric", "Creo Parametric (probe first)", "Find out which scripting your Creo has, so its builder can use it: a 3-minute probe that builds nothing yet.", &["probe_creo.ps1", "probe_creo.html"]),
+    ("creo", "Creo Parametric", "Creo Parametric (Creo.JS kit)", "A Creo.JS builder kit: every Creo fixture with its steps and expected values, a checker that opens, measures and packs your files, and probes of what your Creo can script.", &["KIT.md", "build_creo.html", "creo_fixtures.json", "pack_creo.ps1", "probe_creo.html", "probe_creo.ps1"]),
     ("freecad", "FreeCAD", "FreeCAD 1.1+ (free)", "Build native FreeCAD fixtures with real PartDesign features and matching STEP copies, headless, from the supported booklet recipes.", &["build_freecad.py"]),
 ];
 
@@ -867,8 +867,8 @@ fn builder_cards() -> String {
                 "<li>Download the script to a fresh folder.</li><li>Run it with FreeCAD's command-line program from a terminal (no FreeCAD window needed):</li><li class=\"command\"><code>FreeCADCmd build_freecad.py</code></li><li>Find the new folder in <code>FixtureBuilder/out</code> in your home folder; the last line the script prints gives its path. A full batch takes a few minutes.</li>"),
             "alibre" => ("Windows, Alibre Design installed and licensed, and Windows PowerShell 5.1. Alibre does not have to be running.", "build_alibre.ps1",
                 "<li>Download the script to a fresh folder. You can keep working in Alibre: the builder runs Alibre's engine in its own hidden process and never touches an Alibre window you have open.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_alibre.ps1</code></li><li>It takes about 2 minutes. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
-            "creo" => ("Windows, Creo Parametric installed and licensed, and Windows PowerShell 5.1. Close Creo first.", "probe_creo.ps1",
-                "<li>Save your work and close Creo: the probe starts a Creo session of its own in the background. Download the script into your Downloads folder.</li><li>Open Windows PowerShell and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"$env:USERPROFILE\\Downloads\\probe_creo.ps1\"</code></li><li>It takes about 3 minutes and builds nothing yet. At the end it prints how many checks passed and the zip to send to Dutchy in a Discord direct message.</li>"),
+            "creo" => ("Windows, Creo Parametric with Creo.JS, and Windows PowerShell 5.1 to pack the zip.", "KIT.md",
+                "<li>Read the kit guide, then put <code>build_creo.html</code>, <code>pack_creo.ps1</code> and <code>creo_recipes.creojs</code> (from <a href=\"https://github.com/dutchman-cad/fixtures/tree/main/builders/creo\">GitHub</a>) in a new, empty folder, with <code>creojs.js</code> from your Creo.JS setup.</li><li>Set Creo's working directory to that folder, open <code>build_creo.html</code> in Creo's browser, type your release and click <b>Run</b>. Files you made by hand in the folder are opened and checked too.</li><li>Run <code>pack_creo.ps1</code> in Windows PowerShell. It prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
             _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
                 "<li>Start Solid Edge, with nothing of your own open: the builder uses the Solid Edge window that is already open, so save your work first or close it. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li><li>It takes about 10 minutes. A Solid Edge window may open, and that is normal. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
         };
@@ -19021,7 +19021,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 7);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 8);
             for text in [
                 "Fusion",
                 "Inventor 2016+",
@@ -19229,7 +19229,7 @@ esac
                     .to_vec(),
             )
             .unwrap();
-            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 7);
+            assert_eq!(body.matches("class=\"panel builder-card\"").count(), 8);
             for text in [
                 "Inventor 2016+",
                 "SolidWorks 2024+, tested on 2026",
