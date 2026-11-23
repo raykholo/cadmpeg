@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import sys
+import time
 import tempfile
 import types
 import unittest
@@ -93,6 +94,18 @@ class FusionTests(unittest.TestCase):
             if call[0] in ('export', 'close'):
                 groups[-1].append(call[:2])
         self.assertTrue(all(g == [('export', 'f3d'), ('export', 'step'), ('close', False)] for g in groups))
+
+    def test_export_waits_for_fusion_events_first(self):
+        # Exported right after the design is made, the default material asset can carry the account's user id (field run).
+        namespace, rows, log, folder, _ = self.execute(json.loads(SAMPLE.read_text()))
+        source = (ROOT / 'builders/gen/emit_fusion.py').read_text()
+        self.assertLess(source.index('settle(adsk)\n            manager = design.exportManager'),
+                        source.index("createFusionArchiveExportOptions(str(out / native))"))
+        calls, started = [], time.time()
+        api = types.SimpleNamespace(doEvents=lambda: calls.append(1), SETTLE_SECONDS=0.2)
+        namespace['settle'](api)
+        self.assertGreater(len(calls), 2)
+        self.assertGreaterEqual(time.time() - started, 0.2)
 
     def test_new_folder_every_run_never_touches_existing(self):
         spec = {'recipes': json.loads(SAMPLE.read_text())['recipes'][:1]}

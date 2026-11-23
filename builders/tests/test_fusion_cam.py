@@ -1,6 +1,8 @@
 """The Fusion Manufacture (CAM) family M, against the recording Fusion mock."""
 import json
 import re
+import tempfile
+from pathlib import Path
 import unittest
 
 import test_fusion as base
@@ -124,8 +126,18 @@ class FusionCamTests(unittest.TestCase):
         self.assertEqual([c[1] for c in log if c[0] == 'cam_post'], ['fanuc.cps', 'haas.cps'])
         self.assertTrue((folder / 'M11a__fanuc.nc').is_file() and (folder / 'M11b__haas.nc').is_file())
         self.assertFalse(list(folder.glob('_post_*')))
-        # the saved NC program is pointed back at the default output folder, not this run's folder
-        self.assertIn(('cam_param', 'nc', 'nc_program_output_folder', 'nc_program_default_output_folder'), log)
+        # The saved NC program names the post and the output folder it was given: neither may be under the home folder
+        # (the account name), and the output folder is not reset to the default (the user's NC Programs folder).
+        values = {}
+        for call in log:
+            if call[0] == 'cam_param' and call[2] in ('nc_program_post', 'nc_program_output_folder'):
+                values.setdefault(call[2], []).append(call[3])
+        self.assertNotIn('nc_program_default_output_folder', [v for vs in values.values() for v in vs])
+        for name, seen in values.items():
+            for value in seen:
+                self.assertNotIn(str(Path.home()), value, name)
+                self.assertIn('FixtureBuilder-nc', value, name)
+        self.assertFalse(Path(tempfile.gettempdir()).joinpath('FixtureBuilder-nc').exists())
 
     def test_the_settings_each_recipe_names_reach_fusion(self):
         _, rows, log, _, _ = self.run_m(*M_IDS)
