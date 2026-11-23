@@ -435,7 +435,11 @@ mod tests {
         let f17 = b.recipe("F17").expect("F17");
         assert!(f17.only.as_deref() == Some("Fusion") && f17.priority && f17.twins.len() == 6);
         let d01 = b.recipe("D01").expect("D01");
-        assert!(d01.group == 'D' && d01.only.as_deref() == Some("Fusion and FreeCAD") && d01.twins.len() == 7);
+        assert!(
+            d01.group == 'D'
+                && d01.only.as_deref() == Some("Fusion and FreeCAD")
+                && d01.twins.len() == 7
+        );
         let d05 = b.recipe("D05").expect("D05");
         assert_eq!(d05.only.as_deref(), Some("Inventor and SolidWorks"));
         assert!(!b.drawings_intro.is_empty() && b.sw_table.contains("D05a.slddrw"));
