@@ -12,11 +12,22 @@ sys.path.insert(0, str(ROOT / 'gen'))
 import emit_creo  # noqa: E402
 
 SCRIPT = (ROOT / 'dist' / 'creo' / 'probe_creo.ps1').read_text(encoding='utf-8')
+PAGE = (ROOT / 'dist' / 'creo' / 'probe_creo.html').read_text(encoding='utf-8')
 
 
 class CreoProbeTest(unittest.TestCase):
     def test_committed_probe_is_what_the_emitter_makes(self):
         self.assertEqual(SCRIPT, emit_creo.emit()[emit_creo.TARGET])
+        self.assertEqual(PAGE, emit_creo.emit()[emit_creo.JS_TARGET])
+
+    def test_creojs_page_runs_the_same_checks_and_ships_no_vendor_file(self):
+        self.assertIn("const PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, PAGE)
+        self.assertIn('<script src="creojs.js"></script>', PAGE)
+        self.assertFalse((ROOT / 'dist' / 'creo' / 'creojs.js').exists())
+        for name in ('create_part', 'create_feature_call', 'save_part', 'export_step_part', 'assemble_component', 'erase_probe_models'):
+            self.assertIn("'%s'" % name, PAGE)
+        self.assertIn('%USERPROFILE%', PAGE)
+        self.assertIn('send it to Dutchy in a Discord direct message', PAGE)
 
     def test_version_follows_the_shared_rule(self):
         self.assertIn("$PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, SCRIPT)

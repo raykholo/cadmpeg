@@ -1,6 +1,7 @@
 # Creo Parametric Fixture Builder (probe first)
 
-Download: [probe_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/probe_creo.ps1).
+Download: [probe_creo.ps1](https://fixtures.dutchmancad.xyz/builders/creo/probe_creo.ps1) (VB API) and
+[probe_creo.html](https://fixtures.dutchmancad.xyz/builders/creo/probe_creo.html) (Creo.JS).
 
 There is no Creo builder yet. Creo can be scripted in several ways, and which ones a given install has depends on
 the options it was installed with and on its licence. This probe finds out, in about 3 minutes, so the builder we
@@ -26,6 +27,24 @@ write next uses what your Creo really has. It builds nothing for the booklet yet
 If several Creo releases are installed, the probe uses the newest. To probe another one, add its program, for
 example `-CreoExe "C:\Program Files\PTC\Creo 9.0.4.0\Parametric\bin\parametric.exe"` at the end of the line in
 step 4. To read the install without starting Creo at all, add `-NoStart`.
+
+## Run the Creo.JS probe too (if you use Creo.JS)
+
+The same checks, through Creo.JS instead of the VB API. It needs the `creojs.js` file from your own Creo.JS setup
+(we don't ship PTC's files).
+
+1. Make a new empty folder, for example `Documents\CreoProbeJS`.
+2. Download `probe_creo.html` into it, and copy `creojs.js` from your Creo.JS setup next to it (the same file your
+   own Creo.JS pages load).
+3. Start Creo. Set the working directory to that folder: **File → Manage Session → Select Working Directory**.
+4. Open `probe_creo.html` in Creo's built-in browser, the way you open your own Creo.JS pages.
+5. Click **Run**. After about a minute the page says `Creo probe: N of M checks passed`.
+6. Click **Download** (or select the text in the box and copy it) and send it to **Dutchy** in a Discord direct
+   message.
+
+The page makes `cfprobe_p`, `cfprobe_q` and `cfprobe_a` in that folder, saves them and exports STEP, then erases
+them from the session again. Your own models are not opened or changed. Home folder names in the report are
+replaced by `%USERPROFILE%`.
 
 ## What it checks
 
