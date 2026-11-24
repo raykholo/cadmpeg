@@ -24,7 +24,6 @@ from builders.tests.test_solidworks_round4 import Round4Base
 
 BUILT = ('D04a', 'D05a')
 STILL_NOT = ('S02i', 'S04c', 'S04d', 'S04e')
-LANE_2 = tuple('A20a A20b A20c A21a A21b A21c A22a A22b A23a A23b A23c A26a A26b'.split())
 AUDIT = Path(__file__).resolve().parents[1] / 'solidworks-api-audit.md'
 NEW_MEMBERS = {
     'IDrawingDoc': ('GetCurrentSheet', 'CreateDrawViewFromModelView3', 'CreateUnfoldedViewAt3', 'ActivateView', 'GetFirstView'),
@@ -43,9 +42,9 @@ class ScopeTests(Round4Base):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['D05a']['scripted'])
         self.scope['preflight'](by_id['D05a'])
-        # Round 19: 29 assembly designs (A11 to A19, A25) are scripted (104 + 29); the 13 of A20 to A23 and A26 are specified and wait for lane 2.
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 133)
-        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT + LANE_2))
+        # Round 19: 29 assembly designs (A11 to A19, A25) are scripted (104 + 29); round 19b scripts the other 15 (A20 to A24, A26): 148.
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 148)
+        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT))
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for design_id in STILL_NOT:
             design = by_id[design_id]

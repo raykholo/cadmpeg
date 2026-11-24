@@ -98,7 +98,17 @@ class TemplateTests(unittest.TestCase):
                   'swMateAlignCLOSEST': ('swMateAlign_e', 'swMateAlignCLOSEST'),
                   'swSuppressFeature': ('swFeatureSuppressionAction_e', 'swSuppressFeature'),
                   # Round 10
-                  'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve')}
+                  'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve'),
+                  # Round 19b
+                  'swComponentRigidSolving': ('swComponentSolvingOption_e', 'swComponentRigidSolving'),
+                  'swComponentFlexibleSolving': ('swComponentSolvingOption_e', 'swComponentFlexibleSolving'),
+                  'swComponentFullyResolved': ('swComponentSuppressionState_e', 'swComponentFullyResolved'),
+                  'swSetValue_InThisConfiguration': ('swSetValueInConfiguration_e', 'swSetValue_InThisConfiguration'),
+                  'swSetValue_InSpecificConfigurations': ('swSetValueInConfiguration_e', 'swSetValue_InSpecificConfigurations'),
+                  'swMirrorNameSuffix': ('swMirrorComponentNameModifier_e', 'swMirrorNameSuffix'),
+                  'swMirrorNameCustom': ('swMirrorComponentNameModifier_e', 'swMirrorNameCustom'),
+                  'swFmLocalLPattern': ('swFeatureNameID_e', 'swFmLocalLPattern'),
+                  'swFmLocalCirPattern': ('swFeatureNameID_e', 'swFmLocalCirPattern')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)

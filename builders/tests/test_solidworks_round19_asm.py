@@ -365,14 +365,13 @@ class GeneratedMacro(Round19Base):
 
 
 class SpecOnlyRecipes(Round19Base):
-    def test_mirror_pattern_link_and_configuration_recipes_are_specified_and_not_scripted_yet(self):
+    def test_mirror_pattern_link_and_configuration_recipes_are_specified_and_scripted_in_round_19b(self):
+        # Round 19 specified them without an emitter (scripted false, "lane 2"); round 19b scripts them (test_solidworks_round19b_asm).
         by_id = {d['id']: d for d in self.designs}
-        for design_id in LANE_2:
-            self.assertFalse(by_id[design_id]['scripted'], design_id)
-            self.assertIn('lane 2', by_id[design_id]['why_not'])
+        for design_id in LANE_2 + ['A24a', 'A24b']:
+            self.assertTrue(by_id[design_id]['scripted'], design_id)
+            self.assertEqual(by_id[design_id]['why_not'], '')
             self.assertIn(design_id, ANSWERS)
-        rows, app, entries = self.build(('A20a', 'A21b', 'A22b', 'A23c', 'A26a'))
-        self.assertEqual({r['status'] for r in rows.values()}, {'not_scripted'})
 
     def test_the_spec_keeps_the_joint_in_the_motion_words_and_lowers_it_for_solidworks(self):
         spec = json.loads((ROOT / 'builders/spec/recipes/solidworks.json').read_text())
