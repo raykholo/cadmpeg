@@ -227,17 +227,17 @@ class SolidWorksTests(unittest.TestCase):
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
-        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.24.2.zip')
+        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.24.3.zip')
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
             for row in rows:
                 self.assertEqual(row['version'], '2018')
                 self.assertEqual(row['build'], '5-0')
                 for name in row['files']:
-                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.2/'+name,names)
-            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.24.2/results.json'))
+                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.3/'+name,names)
+            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.24.3/results.json'))
             self.assertEqual(stored, rows)
-            self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.2/FixtureBuilder.log', names)
+            self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.3/FixtureBuilder.log', names)
             # A subassembly file (A12-sub.sldasm) is listed by every recipe that builds it and zipped once.
             self.assertEqual(len(names),2+len({name for r in rows for name in r['files']}))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))

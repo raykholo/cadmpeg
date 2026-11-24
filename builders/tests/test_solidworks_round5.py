@@ -372,7 +372,7 @@ class SignaturesAndRegressionTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         lint_vba(macro)
         validate_vba_dispatch(macro)
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.2"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.3"', macro)
 
     def test_everything_scripted_before_round_5_still_builds(self):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')
