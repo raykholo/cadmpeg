@@ -46,6 +46,7 @@ class Application:
         self.plane_names = {"Top": (0.0, 0.0, 1.0), "Front": (0.0, -1.0, 0.0), "Right": (1.0, 0.0, 0.0)}
         self.cplanes = {}
         self.probes = 0
+        self.thicken = None  # a posted Sheet metal model THICKEN: {"id", "down", "t"}; the default side is below the sketch
         self.bodies = 1  # solid bodies in the Part Studio; a Split Solid adds one
         self.id_planes = {}  # id of a face or construction plane -> its plane, as evPlane reports it
         self.sketches = {}  # feature id of a sketch -> {"plane": plane or None, "entities": [...]}
@@ -64,6 +65,8 @@ class Application:
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
             return 200, {"id": self.next_id("E")}
         if "/features/featureid/" in path and method == "DELETE":
+            if self.thicken and path.endswith("/" + self.thicken["id"]):
+                self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
         if path.endswith("/features") and method == "POST":
             feat = dict(body["feature"], featureId=self.next_id("F"))
@@ -72,6 +75,11 @@ class Application:
             if feat.get("featureType") == "newSketch":
                 ids = feat["parameters"][0]["queries"][0].get("deterministicIds") or [None]
                 self.sketches[feat["featureId"]] = {"plane": self.id_planes.get(ids[0]), "entities": feat["entities"]}
+            if feat.get("featureType") == "sheetMetalStart":
+                q = {x["parameterId"]: x for x in feat["parameters"]}
+                if q["process"]["value"] == "THICKEN":
+                    self.thicken = {"id": feat["featureId"], "down": not q["oppositeDirection"]["value"],
+                                    "t": float(q["thickness"]["expression"].split()[0])}
             if feat.get("featureType") == "splitPart":
                 p = {x["parameterId"]: x for x in feat["parameters"]}
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
@@ -82,7 +90,11 @@ class Application:
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
 
     def status(self, feat):
-        """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR."""
+        """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
+        solid fails: every face of the slab becomes a wall and the walls collide."""
+        if feat.get("featureType") == "sheetMetalStart":
+            if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "CONVERT":
+                return "ERROR"
         return "OK"
 
     def sketch_point(self, fid, name):
@@ -113,7 +125,10 @@ class Application:
             expect = self.design.get("expect") or {}
             lo, hi = expect.get("bbox") or [[0, 0, 0], [1000, 1000, 1000]]
             free = lambda row: [0.0 if v is None else v for v in row]
-            return {"volume": expect.get("volume") or 0, "min": free(lo), "max": free(hi)}
+            lo, hi = free(lo), free(hi)
+            if self.thicken and self.thicken["down"]:
+                lo, hi = [lo[0], lo[1], -self.thicken["t"]], [hi[0], hi[1], 0.0]
+            return {"volume": expect.get("volume") or 0, "min": lo, "max": hi}
         rows = []
         for block in script.split("\n  ")[1:]:
             if not block.startswith(("{ var ids", "{ const v", "{ const f", "out = append(out, {'ids'")):

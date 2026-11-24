@@ -278,7 +278,8 @@ class FeatureFamiliesTest(unittest.TestCase):
         row, client = build('S02a')
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
-        self.assertEqual(len(evaluations), 3)  # blank body, flange edge, one measurement
+        # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
+        self.assertEqual(len(evaluations), 4)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
@@ -370,9 +371,9 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertEqual(taper['draftAngle']['expression'], '5.0 deg')
 
     def test_sheet_metal_converts_a_blank_then_flanges_and_hems(self):
-        start, = self.features('S04a', 'sheetMetalStart')
+        start = self.features('S04a', 'sheetMetalStart')[-1]  # the first is removed when it thickens below the sketch
         p = params(start)
-        self.assertEqual((p['process']['value'], p['thickness']['expression'], p['kFactor']['expression']), ('CONVERT', '2.0 mm', '0.44'))
+        self.assertEqual((p['process']['value'], p['thickness']['expression'], p['kFactor']['expression']), ('THICKEN', '2.0 mm', '0.44'))
         self.assertEqual(p['defaultCornerStyle']['value'], 'SIZED_ROUND')
         flange, = self.features('S04a', 'sheetMetalFlange')
         self.assertEqual(params(flange)['distance']['expression'], '20.0 mm')
@@ -437,6 +438,32 @@ class SplitStatusTest(unittest.TestCase):
         row = build_with(StatusClient(design('E03a'), 'INFO', split_adds_body=False), 'E03a')
         self.assertEqual(row['status'], 'failed')
         self.assertIn('left 1 bodies', row['error'])
+
+
+class SheetMetalBaseTest(unittest.TestCase):
+    def test_a_base_flange_thickens_the_sketch_region_and_never_converts_a_solid(self):
+        row, client = build('S02a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        kinds = [f['featureType'] for f in client.features]
+        self.assertEqual(kinds.count('extrude'), 0)
+        starts = [f for f in client.features if f['featureType'] == 'sheetMetalStart']
+        self.assertTrue(starts)
+        p = params(starts[-1])
+        self.assertEqual(p['process']['value'], 'THICKEN')
+        self.assertEqual(p['regions']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
+        self.assertTrue(p['oppositeDirection']['value'])  # the mock's default side is below the sketch
+        self.assertNotIn('partToConvert', p)
+
+    def test_the_thickness_goes_up_when_the_default_side_is_below(self):
+        row, client = build('S02a')
+        starts = [f for f in client.features if f['featureType'] == 'sheetMetalStart']
+        self.assertEqual([params(f)['oppositeDirection']['value'] for f in starts], [False, True])
+
+    def test_every_sheet_metal_recipe_builds_on_the_new_base(self):
+        for d in designs(SPEC):
+            if d['id'][0] == 'S' and not d.get('not_scripted'):
+                row, _ = build(d['id'])
+                self.assertEqual(row['status'], 'ok', (d['id'], row['error']))
 
 
 if __name__ == '__main__':

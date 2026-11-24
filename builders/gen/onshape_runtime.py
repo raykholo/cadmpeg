@@ -1248,19 +1248,33 @@ class Builder:
         return handler(op, op["app"])
 
     def sheet_base_flange(self, op, app):
-        self.extrude({"type": "extrude", "profile": "last", "distance": app["thickness"], "direction": "+", "axis": app["direction"],
-                      "op": "new", "extent": "distance", "name": "Sheet blank"})
-        body = self.resolve([("bodies", None)])[0]["ids"]
+        """A flat sheet from the last sketch's regions: Sheet metal model, Thicken. (CONVERT of a solid blank makes every
+        face of the slab a wall, and the walls collide.)"""
+        if not self.sketches:
+            raise NotScripted("sheet metal base flange has no sketch to thicken")
+        sk = self.sketches[-1]
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
         corner = style.get(app.get("corner_relief"))
-        params = [enum("process", "SMProcessType", "CONVERT"), qlist("partToConvert", [ids_query(body)]),
-                  qty("thickness", mm(app["thickness"])), qty("radius", mm(app["bend_radius"])),
-                  enum("bendCalculationType", "SMBendCalculationType", "K_FACTOR"), qty("kFactor", repr(float(app["k_factor"]))),
-                  qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
-        if corner:
-            params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
-        self.sheet = app
-        return self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
+        up = app["direction"] == "+Z"
+        thickness = app["thickness"]
+        z0 = dot(sk.frame.origin, [0.0, 0.0, 1.0])
+        for opposite in (False, True):
+            params = [enum("process", "SMProcessType", "THICKEN"), qlist("regions", [region(sk.fid)]),
+                      qty("thickness", mm(thickness)), boolean("oppositeDirection", opposite),
+                      qty("radius", mm(app["bend_radius"])),
+                      enum("bendCalculationType", "SMBendCalculationType", "K_FACTOR"), qty("kFactor", repr(float(app["k_factor"]))),
+                      qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
+            if corner:
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
+            fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
+            box = self.measure()[0]
+            above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
+            below = (box.get("max") or [0, 0, 0])[2] < z0 + TOL_MM
+            if (up and above) or (not up and below):
+                self.sheet = app
+                return fid
+            self.remove(fid)
+        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s)" % app["direction"])
 
     def sheet_flange(self, op, app):
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
