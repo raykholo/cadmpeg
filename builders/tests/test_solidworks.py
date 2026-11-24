@@ -203,9 +203,11 @@ class SolidWorksTests(unittest.TestCase):
                         self.assertAlmostEqual(call[9],op.get('angle',360)*3.141592653589793/180)
                 saves = [i for i,c in enumerate(calls) if c[0] == 'SaveAs']
                 sub_files = [o['subassembly']['file'] + '.sldasm' for o in design['ops'] if o['kind'] == 'assembly' and 'subassembly' in o]
-                # Round 19b: a copy of a part is saved once when it is made (A23c) and, with a configuration added, once more (A26).
+                # Round 19b: a copy of a part is saved once when it is made (A23c) and, with a configuration added, once more (A26); A23c saves it again after the edit.
                 part_saves = [o['copy_part']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'copy_part' in o]
                 part_saves += [o['part_configuration']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'part_configuration' in o] * 2
+                # Round 19c: the edited source part is saved by the builder after the rebuild (A23c), before the assembly is.
+                part_saves += [o['source_edit']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'source_edit' in o]
                 sub_files = part_saves + sub_files
                 self.assertEqual([calls[i][1] for i in saves], sub_files + [design['id']+('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt'),
                                                                 design['id']+('.dxf' if is_drawing else '.step')])
