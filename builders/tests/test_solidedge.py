@@ -19,7 +19,7 @@ from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,a
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin
 
 SCRIPTED=('P01a P01b P02a P02b P03a P03b P04a P04b P04c P04d P04e P05a P05b P05c P05d P05e P05f P06a P06b P07a P07b P08a P08b P09a P09b P10a P10b P11a P11b P12a P12b P13a P13b P14a P14b P15a P15b P16a S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S03a S03b S03c S03d S03e S04a S04b S04c S04d S04e S04f S04g S05a S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d A01a A01b A01c A01d A01e A02a A02b A03a A03b A04a A04b A05a A05b A06a A06b A07a A07b A08a A08b A09a A09b A10a A10b A11a A11b A11c A12a A12b A12c A13a A13b A14a A14b A14c A15a A15b A15c A16a A16b A16c A17a A17b A18a A18b A18c A19a A19b A19c A20a A20b A20c A21a A21b A21c A22a A22b A23a A23c A24a A24b A25a A25b A25c A25d A26a A26b').split()
-SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b').split()
+SCRIPTED_COMMON=('S08a S08b S11a S11b S12a S14a S15a S15b X01a X01b X01c X02a X02b X02c X03a X03b X03c X04a X04b X05a X05b X06a X06b X06c X07a X07b X08a X08b X09a X10a X10b X10c X10d X10e X10f X10g X11a X11b X12a X12b X12c X13a X13b X14a X14b X15a X15b E01a E01b E01c E01d E01e E01f E02a E02b E02c E02d E02e E03a E03b E03c E03d E03e F01a F01b F04a F04b F04c F04d F04e F10a F10b F10c F10d F10e F10f F10g D01a D01b D01c D01d D01e D01f D01g D01h D02a D03a D03b D03c D04a D05a D06a D08a D08b D09a D09b').split()
 DRAFTS=[i for i in SCRIPTED_COMMON if i[0]=='D' and i not in ('D04a','D06a')]
 DRAFTS_NOT_YET='D07a'.split()
 
@@ -503,7 +503,12 @@ class SolidEdgeTests(unittest.TestCase):
             self.assertTrue(any(c[0]==member for c in self.execute_design(self.by_id[rid]).calls),rid)
         # E03e (split by a surface) has no differs_from check: its answer key is the same 60000 and the method is checked by hand (z87: ok, 2 bodies)
         self.assertTrue(self.by_id['E03e']['scripted']);self.assertEqual([c[2] for c in self.by_id['E03e']['plan'] if c[1]=='helpers'][-2:],['SurfaceBody','SplitBody'])
-        self.assertFalse(self.by_id['X10f']['scripted']);self.assertIn('AddSpiralCurve',self.by_id['X10f']['why_not'])
+        # X10f (flat spiral): measured on z87 (2026-11-24), a spiral curve about the base coordinate system's Y axis, then the
+        # sketch circle swept along it; start radius 10 (the circle centre), pitch 5, 4 turns, right-handed about +Y (default rotation)
+        self.assertTrue(self.by_id['X10f']['scripted'])
+        self.assertEqual([c[3] for c in self.by_id['X10f']['plan'] if c[2]=='SpiralCoil'],[['@doc','@profile3','Y',0.01,0.0,0.0,0.005,4.0,True]])
+        self.assertFalse([c for c in self.by_id['X10f']['plan'] if c[2] in ('SetAxisOfRevolution','AddFiniteBaseHelix')])
+        self.assertIn('helpers.SpiralCoil',[c[0] for c in self.execute_design(self.by_id['X10f']).calls])
         # measured on z87: two-sided, between and to-plane extents, a draft, a second body, intersect, splits and trims
         for rid,member in (('E01c','ExtrudeTwoSided'),('E01f','TaperExtrusion'),('E02a','NewBody'),('E02d','IntersectBodies'),('E03a','SplitBody'),('E03b','TrimBody'),('E03d','SplitFaceBy'),('X04a','ProjectEdge'),('X12b','CheckHolePattern')):
             self.assertTrue(any(c[2]==member for c in self.by_id[rid]['plan']),rid)
