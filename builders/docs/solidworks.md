@@ -53,6 +53,11 @@ After each of these assemblies the builder reads the position and turn of every 
 
 If SolidWorks refuses a step that has no other way, the recipe shows `failed` with the step and what was tried; send the zip and the log as usual. Nothing in A11 to A26 needs to be made by hand any more.
 
+### 2026.11.24.5
+
+A fix only: 2026.11.24.4 stopped with "Compile error: Variable not defined" at `zipMade = MakeZip(folder)`, because `main` never declared
+`zipMade`. It is declared now. A new lint test fails the build for any assignment to a name that is declared nowhere.
+
 ### New log lines in 2026.11.24.4
 
 The first real run showed six things; the builder now says what it did about each in `FixtureBuilder.log` (steps `zip` and `option`):

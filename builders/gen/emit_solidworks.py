@@ -372,8 +372,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.4'
-LAST_PUBLISHED = '2026.11.24.4'
+BUILDER_VERSION = '2026.11.24.5'
+LAST_PUBLISHED = '2026.11.24.5'
 
 
 def next_version(last_published=None, today=None):
@@ -6107,7 +6107,7 @@ Public Sub main()
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
     Dim fatalNumber As Long, fatalLine As Long
-    Dim finishText As String, launched As Boolean
+    Dim finishText As String, launched As Boolean, zipMade As Boolean
     On Error GoTo Fatal
     currentIdentity = "setup"
     Set app = Application.SldWorks
