@@ -124,7 +124,7 @@ class FusionRoundTwoTests(unittest.TestCase):
         self.assertIn(('motion','rotationValue',3.141592653589793/2),calls)
         self.assertIn(('dimension','plate_w'),calls)
         self.assertIn(('extent','plate_w/2',0),calls)
-        self.assertIn(('occurrence_property','isGrounded',False),calls)
+        self.assertIn(('occurrence_property','isGroundToParent',False),calls)
         self.assertIn(('occurrence_property','isLightBulbOn',False),calls)
 
     def test_thread_orientation_and_guarded_current_thread_info(self):

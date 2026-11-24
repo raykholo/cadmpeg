@@ -91,6 +91,182 @@
   "scripted": true,
   "why_not": ""
  },
+ "A11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19c": {
+  "scripted": false,
+  "why_not": "Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degree cone), and it accepts only the (pitch Z, yaw X) pairing from a point anchor, so it cannot tilt the pin 45 degrees about Y"
+ },
+ "A20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A20b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A20c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A21a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A21b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A21c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A22a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A22b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A23a": {
+  "scripted": false,
+  "why_not": "A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use licence at its editable-file limit (10 of 10), so a cloud upload is refused or unprovable; not tested"
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use licence at its editable-file limit (10 of 10), so a cloud upload is refused or unprovable; not tested"
+ },
+ "A23c": {
+  "scripted": false,
+  "why_not": "A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use licence at its editable-file limit (10 of 10), so a cloud upload is refused or unprovable; not tested"
+ },
+ "A24a": {
+  "scripted": false,
+  "why_not": "Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible and then have one of its parts moved inside one instance only"
+ },
+ "A24b": {
+  "scripted": false,
+  "why_not": "Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible and then have one of its parts moved inside one instance only"
+ },
+ "A25a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A26a": {
+  "scripted": false,
+  "why_not": "Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"
+ },
+ "A26b": {
+  "scripted": false,
+  "why_not": "Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the user is restricted')"
+ },
  "D01a": {
   "scripted": false,
   "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"

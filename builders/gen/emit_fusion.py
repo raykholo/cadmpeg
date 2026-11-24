@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.3'
+BUILDER_VERSION = '2026.11.24.1'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -74,6 +74,19 @@ COMMON = {
     'A09': ("Fusion has no view representations; its configurations could hide the part, but creating one is "
             "refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top table as the "
             "user is restricted')"),
+    # A11 to A26 (assembly v2). Placements, nested subassemblies, joints with limits, mirror, patterns and suppression
+    # are probed on Fusion 2706.1.17 (FUSION-PROBES.md); the rest is a decision, with the reason on the card.
+    **dict.fromkeys('A%d' % n for n in range(11, 23)),
+    'A19c': ("Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a "
+             "45 degree cone), and it accepts only the (pitch Z, yaw X) pairing from a point anchor, so it cannot tilt the pin "
+             "45 degrees about Y"),
+    'A23': ("A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use "
+            "licence at its editable-file limit (10 of 10), so a cloud upload is refused or unprovable; not tested"),
+    'A24': ("Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made "
+            "flexible and then have one of its parts moved inside one instance only"),
+    'A25': None,
+    'A26': ("Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create "
+            "configuration top table as the user is restricted')"),
     # D: the shared parts and drawings.
     'D04': None, 'D05': DRAWINGS, 'D06': None, 'D07': DRAWINGS,
 }
@@ -99,6 +112,48 @@ def common_rows(spec, common=True):
     return [r for r in shared['recipes'] if r['id'][0] in COMMON_FAMILIES and r['id'] not in own]
 
 
+MIRROR_POINTS = ('c', 'p', 'p1', 'p2', 'a', 'b', 'through', 'contains', 'at', 'pick', 'tangent')
+MIRROR_AXES = {'YZ': 0, 'XZ': 1}
+
+
+def mirror_ops(value, axis):
+    """The same part recipe with every coordinate reflected across the world plane that is normal to `axis` (0 = X,
+    1 = Y), for a mirror made as a new part: points and vectors negate that component, a "+X" style normal flips."""
+    if isinstance(value, list):
+        return [mirror_ops(item, axis) for item in value]
+    if not isinstance(value, dict):
+        return value
+    result = {}
+    for key, item in value.items():
+        if key in MIRROR_POINTS and isinstance(item, list) and len(item) == 3 and all(isinstance(v, (int, float)) for v in item):
+            item = [-v if i == axis else v for i, v in enumerate(item)]
+        elif key == 'normal' and isinstance(item, str) and item[-1:] == 'XYZ'[axis] and item[:1] in '+-':
+            item = ('-' if item[0] == '+' else '+') + item[1:]
+        else:
+            item = mirror_ops(item, axis)
+        result[key] = item
+    return result
+
+
+def embed_parts(ops, ops_of):
+    """A placed part carries its own recipe (it is built as a component the first time it is placed); a new mirrored
+    part carries the source recipe reflected across its plane. Subassembly ops are walked too."""
+    for op in ops:
+        if op.get('type') != 'assembly':
+            continue
+        place = op.get('place')
+        if isinstance(place, dict) and 'part' in place and place['part'] in ops_of:
+            place['ops'] = copy.deepcopy(ops_of[place['part']])
+        mirror = op.get('mirror')
+        if isinstance(mirror, dict) and mirror.get('part_name') == 'P04a-mirrored':
+            source = next((o['place'] for o in ops if o.get('place', {}).get('name') == mirror['component']), None)
+            base = mirror['plane']['base']
+            if source and source.get('part') in ops_of and base in MIRROR_AXES:
+                mirror['ops'] = mirror_ops(copy.deepcopy(ops_of[source['part']]), MIRROR_AXES[base])
+        if isinstance(op.get('subassembly'), dict):
+            embed_parts(op['subassembly']['ops'], ops_of)
+
+
 def design_ids(spec):
     """Every design id this builder reports for the spec (its own and the common ones), in order."""
     return [row["id"] for row in _rows(spec)]
@@ -116,6 +171,7 @@ def _rows(spec, common=True):
             continue
         # An inserted part becomes a component built from that part's own recipe, placed at the origin (the
         # recipes' "off to the side" default placement is the origin too: the ring's own geometry is off to the side).
+        embed_parts(row['ops'], ops_of)
         for op in row['ops']:
             if op.get('type') == 'extrude' and op.get('direction') == 'sym' and 'symmetric_measure' not in op:
                 # The shared spec's symmetric distance is the whole distance (E01b: 10 gives z = -5 to 5, volume
@@ -260,9 +316,91 @@ BUILDER_VERSION = '@@BUILDER_VERSION@@'
 '''
 
 GEOMETRY = r'''
+# Assembly recipes A11 and up. world = R*local + t, t in mm; Fusion's own units are cm and radians.
+ASM = {'parts': {}, 'subs': {}}
+ASM_IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+ASM_AXES = {'X': (1.0, 0.0, 0.0), 'Y': (0.0, 1.0, 0.0), 'Z': (0.0, 0.0, 1.0)}
+
+
+def asm_matmul(a, b):
+    return [[sum(a[i][k]*b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def asm_apply(r, v):
+    return [sum(r[i][k]*v[k] for k in range(3)) for i in range(3)]
+
+
+def asm_transpose(r):
+    return [[r[j][i] for j in range(3)] for i in range(3)]
+
+
+def asm_rotation(turns):
+    """The turns in the order given, each counter-clockwise about a world axis through the origin."""
+    result = ASM_IDENTITY
+    for axis, degrees in turns:
+        a = math.radians(degrees)
+        c, s = math.cos(a), math.sin(a)
+        r = {'X': [[1, 0, 0], [0, c, -s], [0, s, c]], 'Y': [[c, 0, s], [0, 1, 0], [-s, 0, c]],
+             'Z': [[c, -s, 0], [s, c, 0], [0, 0, 1]]}[axis]
+        result = asm_matmul(r, result)
+    return result
+
+
+def asm_matrix(core, r, t):
+    m = core.Matrix3D.create()
+    for i in range(3):
+        for j in range(3):
+            m.setCell(i, j, r[i][j])
+        m.setCell(i, 3, t[i]/10)
+    return m
+
+
+def asm_read(occurrence):
+    m = occurrence.transform2
+    return [[m.getCell(i, j) for j in range(3)] for i in range(3)], [m.getCell(i, 3)*10 for i in range(3)]
+
+
+def asm_same(r1, t1, r2, t2):
+    return (all(abs(r1[i][j]-r2[i][j]) < 1e-4 for i in range(3) for j in range(3))
+            and all(abs(t1[i]-t2[i]) < 1e-3 for i in range(3)))
+
+
+def asm_text(r, t):
+    return 't=%s R=%s' % ([round(v, 4) for v in t], [[round(v, 4) for v in row] for row in r])
+
+
+def asm_local(world, occurrence):
+    r, t = asm_read(occurrence)
+    return asm_apply(asm_transpose(r), [world[i]-t[i] for i in range(3)])
+
+
+def asm_expected_pose(motion, r0, t0):
+    """Where the moving part ends up: the joint point stays put for a turn, moves along its axis for a slide."""
+    kind, pose = motion['kind'], motion.get('pose') or {}
+    offset = motion.get('offset') or [0, 0, 0]
+    at = [motion['at'][i]+offset[i] for i in range(3)]
+    axis = motion['axis']
+    local = asm_apply(asm_transpose(r0), [at[i]-t0[i] for i in range(3)])   # the joint point in the part's own frame
+    r, shift = r0, [0.0, 0.0, 0.0]
+    if kind in ('revolute', 'cylindrical'):
+        r = asm_matmul(asm_rotation([(axis, pose.get('angle_deg', 0))]), r0)
+    if kind in ('slider', 'cylindrical'):
+        shift = [pose.get('travel_mm', 0)*v for v in ASM_AXES[axis]]
+    if kind == 'planar':
+        r = asm_matmul(asm_rotation([(axis, pose.get('angle_deg', 0))]), r0)
+        shift = [pose.get('u_mm', 0), pose.get('v_mm', 0), 0.0]
+    if kind == 'ball' and pose.get('tilt_deg'):
+        r = asm_matmul(asm_rotation([(pose['tilt_axis'], pose['tilt_deg'])]), r0)
+    moved = asm_apply(r, local)
+    return r, [at[i]+shift[i]-moved[i] for i in range(3)]
+
+
 def build(design, recipe, adsk, component=None):
     core, fusion = adsk.core, adsk.fusion
     root = component or design.rootComponent
+    if component is None:
+        ASM['parts'].clear()
+        ASM['subs'].clear()
     design.designType = fusion.DesignTypes.ParametricDesignType
     design.unitsManager.distanceDisplayUnits = fusion.DistanceUnits.MillimeterDistanceUnits
     V = lambda n: core.ValueInput.createByString(str(n) + ' mm')
@@ -381,13 +519,23 @@ def build(design, recipe, adsk, component=None):
         target = root
         if selector.get('component'):
             scope = selector['component']
-            matches = [o for o in design.rootComponent.occurrences
-                       if o.name == scope or o.component.name == scope
-                       or o.component.name + ':1' == scope]
+            if scope in occurrences:
+                matches = [occurrences[scope]]
+            else:
+                matches = [o for o in design.rootComponent.occurrences
+                           if o.name == scope or o.component.name == scope
+                           or o.component.name + ':1' == scope]
             if len(matches) != 1:
                 raise RuntimeError('Start component selection was not unique')
             owner = matches[0]
             target = owner.component
+            # The recipe's point and normal are world values; the faces are read in the component's own frame.
+            rotation, shift = asm_read(owner)
+            local = asm_local([v*10 for v in (point.x, point.y, point.z)], owner)
+            point = P(local)
+            wanted_normal = asm_apply(asm_transpose(rotation), [sign if i == axis else 0 for i in range(3)])
+            axis = max(range(3), key=lambda i: abs(wanted_normal[i]))
+            sign = 1 if wanted_normal[axis] > 0 else -1
         for body in target.bRepBodies:
             for face in body.faces:
                 evaluator = face.evaluator
@@ -504,6 +652,45 @@ def build(design, recipe, adsk, component=None):
         return fusion.JointGeometry.createByPoint(point)
     planes, named, occurrences = {}, {}, {}
     component_features = {}   # inserted component -> the features its recipe named
+    placements = {}           # placed name -> (R, t) it was placed with, world = R*local + t (mm)
+    turns_of = {}             # placed name -> the turns it was placed with
+    sub_names = set()         # placed names that are subassemblies
+    def place_component(name, key, content, at, turns, grounded, is_sub):
+        # The first placement of a part (or subassembly) makes its component; every later one is another instance of
+        # the SAME component (addExistingComponent), so two blocks are one part twice, not two copies.
+        rotation = asm_rotation(turns)
+        rotated = any(turn[1] % 360 for turn in turns)
+        component_here = ASM['parts'].get(key)
+        if component_here is None:
+            # The component is made at its position (a transform set on an empty component does not stick) and turned
+            # once it has content.
+            occurrence = root.occurrences.addNewComponent(asm_matrix(core, ASM_IDENTITY, at))
+            component_here = occurrence.component
+            component_here.name = name
+            ASM['parts'][key] = component_here
+            if is_sub:
+                if content is None:
+                    raise RuntimeError('Subassembly was not defined before it was placed: ' + key)
+                build(design, content, adsk, component_here)
+            else:
+                component_features[name] = build(design, content, adsk, component_here).get('named', {})
+            if rotated:
+                occurrence.transform2 = asm_matrix(core, rotation, at)
+        else:
+            occurrence = root.occurrences.addExistingComponent(component_here, asm_matrix(core, rotation, at))
+        # A new instance comes back grounded (it inherits the source's state): always say which, never rely on it.
+        occurrence.isGroundToParent = bool(grounded)
+        got_r, got_t = asm_read(occurrence)
+        if not asm_same(got_r, got_t, rotation, at):
+            raise RuntimeError('%s was placed at %s but Fusion holds %s' % (name, asm_text(rotation, at), asm_text(got_r, got_t)))
+        if bool(occurrence.isGroundToParent) != bool(grounded):
+            raise RuntimeError('%s did not take isGroundToParent = %s' % (name, bool(grounded)))
+        occurrences[name] = occurrence
+        placements[name] = (rotation, list(at))
+        turns_of[name] = [list(turn) for turn in turns]
+        if is_sub:
+            sub_names.add(name)
+        return occurrence
     sheet_rule = [None]   # the design's sheet-metal rule once a sheet-metal feature has made it
     last_joint = None
     records, sketches = [], []
@@ -544,6 +731,8 @@ def build(design, recipe, adsk, component=None):
             if 'grounded' in spec:
                 if hasattr(obj,'isGroundToParent'):
                     obj.isGroundToParent = spec['grounded']
+                    if bool(obj.isGroundToParent) != bool(spec['grounded']):
+                        raise RuntimeError('The component did not take isGroundToParent = %s' % bool(spec['grounded']))
                 else:
                     obj.isGrounded = spec['grounded']
             if 'visible' in spec:
@@ -613,6 +802,176 @@ def build(design, recipe, adsk, component=None):
             high = [max(getattr(box.maxPoint, k) for box in boxes)*10 for k in 'xyz']
             observations['joint'] = dict(type=str(obj.jointMotion.jointType), flipped=bool(inp.isFlipped),
                                          moved_bbox=[[round(v, 6) for v in low], [round(v, 6) for v in high]])
+        elif kind == 'SubDef':
+            ASM['subs'][spec['sub_name']] = spec['recipe']
+            obj = root
+        elif kind == 'Place':
+            settings = spec['place']
+            sub = settings.get('sub')
+            obj = place_component(settings['name'], ('sub:' if sub else 'part:') + (sub or settings['part']),
+                                  ASM['subs'].get(sub) if sub else spec['recipe'], settings['at'],
+                                  settings.get('turn', []), settings.get('grounded', False), bool(sub))
+            observations['placed'] = dict(name=settings['name'], at=settings['at'], turn=settings.get('turn', []),
+                                          grounded=bool(settings.get('grounded', False)))
+        elif kind == 'Motion':
+            settings = spec['motion']
+            moving, fixed = occurrences[settings['moving']], occurrences[settings['fixed']]
+            r0, t0 = placements[settings['moving']]
+            motion = settings['kind']
+            axis = settings['axis']
+            joint_point = [settings['at'][i]+(settings.get('offset') or [0, 0, 0])[i] for i in range(3)]
+            direction = lambda name: getattr(fusion.JointDirections, name+'AxisJointDirection')
+            pose, limits = settings.get('pose') or {}, settings.get('limits') or {}
+            def read_back(motion_object, label, wanted):
+                got = getattr(motion_object, label)
+                if abs(got-wanted) > 1e-6:
+                    raise RuntimeError('Fusion kept %s = %s instead of %s (a value outside its limits is rejected without an error)'
+                                       % (label, got, wanted))
+            def set_limit(motion_object, label, window, scale):
+                if window is None:
+                    return
+                held = getattr(motion_object, label)
+                held.isMinimumValueEnabled = True
+                held.isMaximumValueEnabled = True
+                held.minimumValue = window[0]*scale
+                held.maximumValue = window[1]*scale
+                if not (held.isMinimumValueEnabled and held.isMaximumValueEnabled):
+                    raise RuntimeError('Fusion did not enable the limits of ' + label)
+                read_back(held, 'minimumValue', window[0]*scale)
+                read_back(held, 'maximumValue', window[1]*scale)
+            def set_value(motion_object, label, value, scale):
+                setattr(motion_object, label, value*scale)
+                read_back(motion_object, label, value*scale)
+            def make_joint(angle):
+                inp = root.joints.createInput(anchor(asm_local(joint_point, moving), moving),
+                                              anchor(asm_local(joint_point, fixed), fixed))
+                if motion == 'rigid':
+                    inp.setAsRigidJointMotion()
+                elif motion in ('revolute', 'slider', 'cylindrical'):
+                    getattr(inp, {'revolute': 'setAsRevoluteJointMotion', 'slider': 'setAsSliderJointMotion',
+                                  'cylindrical': 'setAsCylindricalJointMotion'}[motion])(direction(axis))
+                elif motion == 'planar':
+                    inp.setAsPlanarJointMotion(direction(axis))
+                else:
+                    # The only pairing Fusion accepts from a point anchor: pitch turns about Z, yaw about X.
+                    inp.setAsBallJointMotion(direction('Z'), direction('X'))
+                inp.offset = V(0)
+                inp.angle = core.ValueInput.createByString(str(angle)+' deg')
+                return root.joints.add(inp)
+            def drive(joint):
+                held = joint.jointMotion
+                rad, cm = math.pi/180, .1
+                if motion == 'revolute':
+                    set_limit(held, 'rotationLimits', limits.get('rotation_deg'), rad)
+                    set_value(held, 'rotationValue', pose.get('angle_deg', 0), rad)
+                elif motion == 'slider':
+                    set_limit(held, 'slideLimits', limits.get('travel_mm'), cm)
+                    set_value(held, 'slideValue', pose.get('travel_mm', 0), cm)
+                elif motion == 'cylindrical':
+                    set_limit(held, 'slideLimits', limits.get('travel_mm'), cm)
+                    set_limit(held, 'rotationLimits', limits.get('rotation_deg'), rad)
+                    set_value(held, 'slideValue', pose.get('travel_mm', 0), cm)
+                    set_value(held, 'rotationValue', pose.get('angle_deg', 0), rad)
+                elif motion == 'planar':
+                    set_limit(held, 'primarySlideLimits', limits.get('u_mm'), cm)
+                    set_limit(held, 'secondarySlideLimits', limits.get('v_mm'), cm)
+                    set_limit(held, 'rotationLimits', limits.get('rotation_deg'), rad)
+                    set_value(held, 'primarySlideValue', pose.get('u_mm', 0), cm)
+                    set_value(held, 'secondarySlideValue', pose.get('v_mm', 0), cm)
+                    set_value(held, 'rotationValue', pose.get('angle_deg', 0), rad)
+                elif motion == 'ball':
+                    if pose.get('tilt_deg') and pose.get('tilt_axis') != 'X':
+                        raise RuntimeError('Fusion ball joint tilts only about X')
+                    set_value(held, 'yawValue', pose.get('tilt_deg', 0), rad)
+            want_r, want_t = asm_expected_pose(settings, r0, t0)
+            # A rigid joint lines the two joint frames up and then turns by its angle: a part placed turned about Z is
+            # turned back first, so the first try gives the angle the placement had; if Fusion keeps the placement's
+            # turn instead, the second try gives no angle.
+            turn_total = sum(d for a, d in turns_of[settings['moving']] if a == 'Z')
+            angles = [turn_total, 0] if motion == 'rigid' and turn_total % 360 else [0]
+            for attempt, angle in enumerate(angles):
+                obj = make_joint(angle)
+                drive(obj)
+                got_r, got_t = asm_read(moving)
+                if asm_same(got_r, got_t, want_r, want_t):
+                    break
+                if attempt+1 < len(angles):
+                    obj.deleteMe()
+                    moving.transform2 = asm_matrix(core, r0, t0)
+                    continue
+                raise RuntimeError('After the %s joint %s is at %s but the recipe wants %s'
+                                   % (motion, settings['moving'], asm_text(got_r, got_t), asm_text(want_r, want_t)))
+            observations['motion'] = dict(kind=motion, angle=angles[attempt], pose=pose, limits=limits,
+                                          placed=[[round(v, 4) for v in got_t]])
+            last_joint = obj
+        elif kind == 'ConstraintState':
+            obj = named[spec['constraint_name']]
+            obj.isSuppressed = bool(spec['suppressed'])
+            if bool(obj.isSuppressed) != bool(spec['suppressed']):
+                raise RuntimeError('The joint did not take isSuppressed = %s' % bool(spec['suppressed']))
+            observations['constraint_suppressed'] = bool(obj.isSuppressed)
+        elif kind == 'ComponentMirror':
+            settings = spec['mirror']
+            source = occurrences[settings['component']]
+            if spec.get('recipe') is not None:
+                # A new mirrored part: the source recipe reflected across the plane, placed unturned where the mirror image is.
+                obj = place_component(settings['part_name'], 'part:'+settings['part_name'], spec['recipe'], settings['at'], [], False, False)
+                occurrences[settings['name']] = obj
+                observations['mirror'] = dict(new_part=settings['part_name'], at=settings['at'])
+            else:
+                axis_index = {'YZ': 0, 'XZ': 1, 'XY': 2}[settings['plane']['base']]
+                plane_value = settings['plane']['offset']
+                def world_box(entity):
+                    lows, highs = [], []
+                    for body in entity.bRepBodies:
+                        box = body.preciseBoundingBox
+                        lows.append([getattr(box.minPoint, k)*10 for k in 'xyz'])
+                        highs.append([getattr(box.maxPoint, k)*10 for k in 'xyz'])
+                    return [min(v[i] for v in lows) for i in range(3)], [max(v[i] for v in highs) for i in range(3)]
+                known = {o.entityToken for o in root.occurrences}
+                features = root.features.mirrorFeatures
+                inp = features.createInput(collection([source]), plane_at(settings['plane']))
+                obj = features.add(inp)
+                made = [o for o in root.occurrences if o.entityToken not in known]
+                if len(made) != 1:
+                    raise RuntimeError('The mirror made %d new occurrences instead of one' % len(made))
+                made[0].component.name = settings['name']
+                made[0].isGroundToParent = False
+                occurrences[settings['name']] = made[0]
+                low, high = world_box(source)
+                new_low, new_high = world_box(made[0])
+                want_low, want_high = list(low), list(high)
+                want_low[axis_index], want_high[axis_index] = 2*plane_value-high[axis_index], 2*plane_value-low[axis_index]
+                if any(abs(a-b) > 1e-2 for a, b in zip(new_low+new_high, want_low+want_high)):
+                    raise RuntimeError('The mirror is at %s but the plane gives %s' % ([new_low, new_high], [want_low, want_high]))
+                observations['mirror'] = dict(plane=settings['plane'], bbox=[[round(v, 4) for v in new_low], [round(v, 4) for v in new_high]])
+        elif kind == 'ComponentCircularPattern':
+            settings = spec['pattern']['circular']
+            source = occurrences[spec['pattern']['component']]
+            r0, t0 = asm_read(source)
+            known = {o.entityToken for o in root.occurrences}
+            features = root.features.circularPatternFeatures
+            inp = features.createInput(collection([source]), axis_at(settings['axis']))
+            inp.quantity = core.ValueInput.createByString(str(settings['count']))
+            inp.totalAngle = core.ValueInput.createByString(str(settings['total_deg'])+' deg')
+            inp.isSymmetric = False
+            obj = features.add(inp)
+            made = [o for o in root.occurrences if o.entityToken not in known]
+            step = settings['total_deg']/settings['count']
+            wanted = []
+            for k in range(1, settings['count']):
+                turn = asm_rotation([(settings['axis'], step*k)])
+                wanted.append((asm_matmul(turn, r0), asm_apply(turn, t0)))
+            if len(made) != len(wanted):
+                raise RuntimeError('The pattern made %d new occurrences instead of %d' % (len(made), len(wanted)))
+            left = [asm_read(o) for o in made]
+            for want_r, want_t in wanted:
+                match = next((i for i, (got_r, got_t) in enumerate(left) if asm_same(got_r, got_t, want_r, want_t)), None)
+                if match is None:
+                    raise RuntimeError('No pattern instance at %s; the instances are %s'
+                                       % (asm_text(want_r, want_t), [asm_text(*pair) for pair in left]))
+                del left[match]
+            observations['pattern'] = dict(count=settings['count'], step_deg=step)
         elif kind == 'Coil':
             # CoilFeatures has no create call, so the coil is the circle swept along a helix wire.
             settings = spec['params']
@@ -958,6 +1317,7 @@ def build(design, recipe, adsk, component=None):
             features = root.features.rectangularPatternFeatures
             d1, d2 = pattern['dir1'], pattern.get('dir2')
             spacing = lambda d: V(-d['spacing'] if d.get('flip') else d['spacing'])
+            known = {o.entityToken for o in root.occurrences}
             inp = features.createInput(collection([occurrences[pattern['component']]]), axis_at(d1['axis']),
                 core.ValueInput.createByReal(d1['count']), spacing(d1),
                 fusion.PatternDistanceType.SpacingPatternDistanceType)
@@ -966,6 +1326,26 @@ def build(design, recipe, adsk, component=None):
                 inp.quantityTwo = core.ValueInput.createByReal(d2['count'])
                 inp.distanceTwo = spacing(d2)
             obj = features.add(inp)
+            if pattern['component'] in sub_names:
+                # A pattern of a subassembly: every instance is read back where the pattern should have put it.
+                r0, t0 = asm_read(occurrences[pattern['component']])
+                made = [asm_read(o) for o in root.occurrences if o.entityToken not in known]
+                wanted = []
+                for i in range(d1['count']):
+                    for j in range(d2['count'] if d2 else 1):
+                        if i or j:
+                            shift = [0.0, 0.0, 0.0]
+                            for d, n in ((d1, i), (d2, j)):
+                                if d:
+                                    shift['XYZ'.index(d['axis'])] += n*d['spacing']*(-1 if d.get('flip') else 1)
+                            wanted.append([t0[k]+shift[k] for k in range(3)])
+                if len(made) != len(wanted):
+                    raise RuntimeError('The pattern made %d new occurrences instead of %d' % (len(made), len(wanted)))
+                for want_t in wanted:
+                    match = next((i for i, (got_r, got_t) in enumerate(made) if asm_same(got_r, got_t, r0, want_t)), None)
+                    if match is None:
+                        raise RuntimeError('No pattern instance at %s; the instances are %s' % (want_t, [asm_text(*pair) for pair in made]))
+                    del made[match]
         elif kind == 'Appearance':
             library = None
             for candidate in core.Application.get().materialLibraries:
@@ -1824,7 +2204,8 @@ def translate(ops):
         'loft': {'profiles'},
         'sweep': {'profile', 'path'},
         'thread': {'face', 'spec'},
-        'assembly': {'component', 'activate', 'grounded', 'visible', 'suppressed', 'body', 'pattern', 'constraint'},
+        'assembly': {'component', 'activate', 'grounded', 'visible', 'suppressed', 'body', 'pattern', 'constraint',
+                     'place', 'subassembly', 'motion', 'mirror', 'suppress_constraint'},
         'app_specific': {'app', 'op', 'params'},
         'sheetmetal': {'action', 'app'},
     }
@@ -2314,6 +2695,64 @@ def translate(ops):
                               recipe=translate(component['ops']))
                 names.add(component['name'])
                 component_bodies[component['name']] = {o['name'] for o in component['ops'] if isinstance(o, dict) and o.get('name')}
+            elif 'place' in op:
+                place = op['place']
+                if (not isinstance(place, dict) or set(place) - {'part', 'sub', 'name', 'at', 'turn', 'grounded', 'ops', 'linked', 'copy_as', 'member', 'ipart'}
+                        or ('part' in place) == ('sub' in place) or not isinstance(place.get('name'), str)
+                        or not isinstance(place.get('at'), list) or len(place['at']) != 3):
+                    reject('A placement needs a part or a subassembly, a name and a position')
+                if place.get('linked') or place.get('copy_as') or place.get('ipart') or place.get('member'):
+                    reject('A linked part needs a cloud DataFile' if place.get('linked') else 'Configurations are refused on this account')
+                for turn in place.get('turn', []):
+                    if not (isinstance(turn, list) and len(turn) == 2 and turn[0] in ('X', 'Y', 'Z') and isinstance(turn[1], (int, float))):
+                        reject('A turn is an axis X, Y or Z and an angle in degrees')
+                if 'part' in place and 'ops' not in place:
+                    reject('Placed part has no recipe to build as a component: ' + str(place['part']))
+                result = dict(type='Place', place={k: v for k, v in place.items() if k != 'ops'},
+                              recipe=translate(place['ops']) if 'part' in place else None)
+                names.add(place['name'])
+            elif 'subassembly' in op:
+                sub = op['subassembly']
+                if set(sub) != {'name', 'ops'} or not isinstance(sub['name'], str):
+                    reject('A subassembly needs a name and its placements')
+                result = dict(type='SubDef', sub_name=sub['name'], recipe=translate(sub['ops']))
+            elif 'motion' in op:
+                motion = op['motion']
+                kinds = ('rigid', 'revolute', 'slider', 'cylindrical', 'planar', 'ball')
+                if (set(motion) - {'kind', 'moving', 'fixed', 'at', 'axis', 'limits', 'pose', 'offset'} or motion.get('kind') not in kinds
+                        or motion.get('moving') not in names or motion.get('fixed') not in names
+                        or motion.get('axis') not in ('X', 'Y', 'Z') or len(motion.get('at', [])) != 3):
+                    reject('A joint motion needs a kind, two earlier placed parts, a point and a world axis')
+                limit_keys = {'revolute': {'rotation_deg'}, 'slider': {'travel_mm'}, 'cylindrical': {'travel_mm', 'rotation_deg'},
+                              'planar': {'u_mm', 'v_mm', 'rotation_deg'}, 'ball': set(), 'rigid': set()}[motion['kind']]
+                if motion.get('limits') and 'cone_half_angle_deg' in motion['limits']:
+                    reject("Fusion's ball joint has no cone limit")
+                if set(motion.get('limits') or {}) - limit_keys:
+                    reject('This joint motion has no limit ' + ', '.join(sorted(set(motion['limits']) - limit_keys)))
+                if motion['kind'] == 'ball' and (motion.get('pose') or {}).get('tilt_axis', 'X') != 'X':
+                    reject("Fusion's ball joint cannot tilt about Y from a point anchor")
+                result = dict(type='Motion', motion=motion)
+            elif 'mirror' in op:
+                mirror = op['mirror']
+                plane_value = mirror.get('plane') if isinstance(mirror, dict) else None
+                if (not isinstance(mirror, dict) or mirror.get('component') not in names or not isinstance(mirror.get('name'), str)
+                        or not (isinstance(plane_value, dict) and set(plane_value) == {'base', 'offset'} and plane_value['base'] in ('YZ', 'XZ'))):
+                    reject('A component mirror needs an earlier placed component and an offset YZ or XZ plane')
+                result = dict(type='ComponentMirror', mirror={k: v for k, v in mirror.items() if k != 'ops'},
+                              recipe=translate(mirror['ops']) if 'ops' in mirror else None)
+                names.add(mirror['name'])
+            elif 'suppress_constraint' in op:
+                if op['suppress_constraint'] not in names:
+                    reject('A suppressed constraint names an earlier constraint')
+                result = dict(type='ConstraintState', constraint_name=op['suppress_constraint'], suppressed=True)
+            elif 'pattern' in op and 'circular' in op['pattern']:
+                pattern = op['pattern']
+                circular = pattern['circular']
+                if (set(pattern) != {'component', 'circular'} or pattern['component'] not in names
+                        or set(circular) != {'axis', 'count', 'total_deg', 'orient'} or circular['axis'] not in ('X', 'Y', 'Z')
+                        or circular['orient'] != 'rotate' or not isinstance(circular['count'], int) or circular['count'] < 2):
+                    reject('A circular component pattern needs an earlier component, a world axis, a count and orientation "rotate"')
+                result = dict(type='ComponentCircularPattern', pattern=pattern)
             elif 'pattern' in op:
                 pattern = op['pattern']
                 if (set(pattern) - {'component', 'dir1', 'dir2'} or pattern.get('component') not in names

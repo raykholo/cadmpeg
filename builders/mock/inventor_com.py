@@ -88,6 +88,45 @@ class Point:
     def DistanceTo(self, other):
         return math.sqrt(sum((a-b)**2 for a, b in zip((self.X,self.Y,self.Z), (other.X,other.Y,other.Z))))
 
+ASM2_KEYS = {'place', 'subassembly', 'motion', 'mirror', 'suppress_constraint', 'flexible', 'move_child', 'edit_source', 'ipart'}
+
+
+class Mat:
+    """Inventor Matrix: Cell(row, column) is 1-based, column 4 holds the translation (cm)."""
+    def __init__(self, rows=None):
+        self.m = [list(map(float, r)) for r in rows] if rows else [[1.0, 0, 0, 0], [0, 1.0, 0, 0], [0, 0, 1.0, 0], [0, 0, 0, 1.0]]
+    def Cell(self, row, column):
+        return self.m[row-1][column-1]
+    def Copy(self):
+        return Mat(self.m)
+    def SetTranslation(self, vector, apply_to_existing=False):
+        if apply_to_existing:
+            for i, v in enumerate((vector.X, vector.Y, vector.Z)):
+                self.m[i][3] += v
+        else:
+            for i, v in enumerate((vector.X, vector.Y, vector.Z)):
+                self.m[i][3] = float(v)
+    def SetToRotation(self, angle, axis, center):
+        c, s = math.cos(angle), math.sin(angle)
+        x, y, z = (axis.X, axis.Y, axis.Z)
+        n = math.sqrt(x*x+y*y+z*z)
+        x, y, z = x/n, y/n, z/n
+        R = [[c+x*x*(1-c), x*y*(1-c)-z*s, x*z*(1-c)+y*s], [y*x*(1-c)+z*s, c+y*y*(1-c), y*z*(1-c)-x*s], [z*x*(1-c)-y*s, z*y*(1-c)+x*s, c+z*z*(1-c)]]
+        centre = (center.X, center.Y, center.Z)
+        for i in range(3):
+            self.m[i][:3] = R[i]
+            self.m[i][3] = centre[i] - sum(R[i][k]*centre[k] for k in range(3))
+    def SetCoordinateSystem(self, origin, x_axis, y_axis, z_axis):
+        for j, axis in enumerate((x_axis, y_axis, z_axis)):
+            for i, v in enumerate((axis.X, axis.Y, axis.Z)):
+                self.m[i][j] = float(v)
+        for i, v in enumerate((origin.X, origin.Y, origin.Z)):
+            self.m[i][3] = float(v)
+    def pose(self):
+        """(R rows, t in mm)"""
+        return [row[:3] for row in self.m[:3]], [self.m[i][3]*10 for i in range(3)]
+
+
 class Geometry:
     def CreatePoint(self, x, y, z):
         return Point(x,y,z)
@@ -96,7 +135,7 @@ class Geometry:
     def CreateVector(self, x, y, z):
         return Point(x,y,z)
     def CreateMatrix(self):
-        return NS(SetTranslation=lambda vector, reset: None)
+        return Mat()
 
 class Property:
     def __init__(self, app, name):
@@ -673,6 +712,438 @@ class Document:
     def Close(self, skip_save):
         self.app.calls.append(("Document.Close", skip_save))
 
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Assembly recipes A11 and up. Deliberately small kinematics: the joints apply their position to the moving occurrence
+# so that read-backs mean something; everything else records. Rules are the ones INVENTOR-PROBES.md measured on 2016.
+# ---------------------------------------------------------------------------------------------------------------------
+def e_fail(text):
+    return RuntimeError("E_FAIL 0x80004005: " + text)
+
+
+def mm3(a, b):
+    return [[sum(a[i][k]*b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def mv3(a, v):
+    return [sum(a[i][k]*v[k] for k in range(3)) for i in range(3)]
+
+
+def rotation(axis, radians):
+    c, s = math.cos(radians), math.sin(radians)
+    return {0: [[1, 0, 0], [0, c, -s], [0, s, c]], 1: [[c, 0, s], [0, 1, 0], [-s, 0, c]], 2: [[c, -s, 0], [s, c, 0], [0, 0, 1]]}[axis]
+
+
+class Param:
+    """A joint / feature parameter: Value in cm or rad, the text it was given in Expression."""
+    def __init__(self, value, expression="", on_set=None):
+        object.__setattr__(self, "Value", value)
+        object.__setattr__(self, "Name", "")
+        object.__setattr__(self, "Expression", expression)
+        object.__setattr__(self, "on_set", on_set)
+    def __setattr__(self, name, value):
+        object.__setattr__(self, name, value)
+        if name == "Expression" and self.on_set:
+            self.on_set(value)
+
+
+def parse_unit(value, kind):
+    """'30 deg' -> radians, '40 mm' -> cm; a bare number is already cm / rad."""
+    if isinstance(value, str):
+        number, unit = value.split()
+        number = float(number)
+        if kind == "angle":
+            if unit != "deg":
+                raise e_fail("angle unit " + unit)
+            return math.radians(number)
+        if unit != "mm":
+            raise e_fail("length unit " + unit)
+        return number/10
+    return float(value)
+
+
+# Local planar faces (normal, root point in mm) of the recipe parts the A11 and up designs place.
+def part_shape(app, stem):
+    base = stem
+    if stem in app.heights:
+        height = app.heights[stem]
+    else:
+        height = 12.0 if stem.endswith("P01b") else 10.0
+    if stem.startswith("P02a"):
+        return dict(faces=[((0, 0, -1), (25, 0, 0)), ((0, 0, 1), (25, 0, 40))], box=((-30, -30, 0), (30, 30, 40)))
+    if stem.startswith("P16a"):
+        return dict(faces=[((0, 0, -1), (0, 0, 0)), ((0, 0, 1), (0, 0, 20))], box=((-2.5, -2.5, 0), (2.5, 2.5, 20)))
+    return dict(faces=[((1, 0, 0), (10, 0, height/2)), ((-1, 0, 0), (-10, 0, height/2)), ((0, 1, 0), (0, 15, height/2)),
+                       ((0, -1, 0), (0, -15, height/2)), ((0, 0, -1), (0, 0, 0)), ((0, 0, 1), (0, 0, height))],
+                box=((-10, -15, 0), (10, 15, height)))
+
+
+class FaceProxy:
+    def __init__(self, occurrence, normal, root):
+        self.occurrence, self.is_geometry_proxy = occurrence, True
+        self.Geometry = NS(Normal=Point(*normal), RootPoint=Point(*(v/10 for v in root)))
+        self.kind = "face"
+        self.Evaluator = NS(GetNormalAtPoint=lambda point: tuple(normal))
+        self.Point = self.Geometry.RootPoint
+        self.point = self.Point
+
+
+class AsmOccurrence:
+    """A placed part or subassembly with a real transformation."""
+    def __init__(self, app, doc, stem, matrix, suffix):
+        object.__setattr__(self, "app", app)
+        object.__setattr__(self, "doc", doc)
+        object.__setattr__(self, "stem", stem)
+        object.__setattr__(self, "suffix", suffix)
+        object.__setattr__(self, "_pose", matrix.pose())
+        object.__setattr__(self, "Name", stem + ":1")
+        object.__setattr__(self, "Grounded", not doc.occurrences)
+        object.__setattr__(self, "Flexible", False)
+        object.__setattr__(self, "overrides", {})
+        object.__setattr__(self, "suppressed", False)
+        object.__setattr__(self, "children", [])
+        if suffix == ".iam":
+            for child in app.asm_files.get(stem, []):
+                self.children.append(child)
+    def __setattr__(self, name, value):
+        if name in ("Grounded", "Visible", "Name", "Flexible"):
+            self.app.calls.append(("Occurrence." + name, self.Name if name != "Name" else self.Name, value))
+        if name == "Flexible" and self.suffix != ".iam":
+            raise e_fail("only a subassembly can be flexible")
+        object.__setattr__(self, name, value)
+    @property
+    def component(self):
+        return str(self.Name).split(":")[0]
+    @property
+    def Transformation(self):
+        R, t = self._pose
+        return Mat([R[0] + [t[0]/10], R[1] + [t[1]/10], R[2] + [t[2]/10], [0, 0, 0, 1]])
+    @Transformation.setter
+    def Transformation(self, matrix):
+        object.__setattr__(self, "_pose", matrix.pose())
+    def SetTransformWithoutConstraints(self, matrix):
+        self.app.calls.append(("Occurrence.SetTransformWithoutConstraints", self.Name))
+        object.__setattr__(self, "_pose", matrix.pose())
+    def shape(self):
+        return part_shape(self.app, self.stem)
+    @property
+    def SurfaceBodies(self):
+        R, t = self._pose
+        faces = [FaceProxy(self, mv3(R, n), [a+b for a, b in zip(mv3(R, r), t)]) for n, r in self.shape()["faces"]]
+        return Collection([NS(Faces=Collection(faces), Edges=Collection(), Vertices=Collection())])
+    @property
+    def RangeBox(self):
+        R, t = self._pose
+        lo, hi = self.shape()["box"]
+        corners = [mv3(R, [x, y, z]) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+        corners = [[a+b for a, b in zip(c, t)] for c in corners]
+        return NS(MinPoint=Point(*(min(c[i] for c in corners)/10 for i in range(3))), MaxPoint=Point(*(max(c[i] for c in corners)/10 for i in range(3))))
+    @property
+    def Definition(self):
+        app, stem = self.app, self.stem
+        def set_expression(text):
+            app.heights[stem] = float(text.split()[0])
+        extrude = NS(Definition=NS(Extent=NS(Distance=Param(1.0, "10 mm", set_expression))))
+        def save():
+            app.calls.append(("Document.Save", stem))
+        part_document = NS(ComponentDefinition=NS(Features=NS(ExtrudeFeatures=NS(Item=lambda i: extrude))), Update=lambda: None, Save=save,
+                           PropertySets=Collection([Collection(Property(app, name) for name in PRIVACY)]))
+        return NS(SurfaceBodies=self.SurfaceBodies, Document=part_document)
+    @property
+    def SubOccurrences(self):
+        proxies = []
+        Rs, ts = self._pose
+        for child in self.children:
+            proxies.append(SubProxy(self, child))
+        return Collection(proxies)
+    def CreateGeometryProxy(self, entity):
+        proxy = NS(**entity.__dict__)
+        proxy.is_geometry_proxy = True
+        proxy.native_entity = entity
+        return proxy
+    def Suppress(self):
+        self.app.calls.append(("Occurrence.Suppress", self.component))
+    def Unsuppress(self):
+        self.app.calls.append(("Occurrence.Unsuppress", self.component))
+
+
+class SubProxy:
+    """A part inside a subassembly occurrence: reads the top frame until it is moved, then the sub's own frame (probe P3)."""
+    def __init__(self, owner, child):
+        self.owner, self.child = owner, child
+        self.Name = child["name"] + ":1"
+    @property
+    def Transformation(self):
+        local = self.owner.overrides.get(self.child["name"])
+        if local is not None:
+            R, t = local
+        else:
+            Rs, ts = self.owner._pose
+            R, t = mm3(Rs, self.child["R"]), [a+b for a, b in zip(mv3(Rs, self.child["t"]), ts)]
+        return Mat([R[0] + [t[0]/10], R[1] + [t[1]/10], R[2] + [t[2]/10], [0, 0, 0, 1]])
+    def SetTransformWithoutConstraints(self, matrix):
+        if not self.owner.Flexible:
+            raise e_fail("the subassembly is not flexible")
+        self.owner.app.calls.append(("Occurrence.SetTransformWithoutConstraints", self.owner.Name + "/" + self.Name))
+        self.owner.overrides[self.child["name"]] = matrix.pose()
+
+
+class AsmOccurrences:
+    def __init__(self, app, doc):
+        self.app, self.doc = app, doc
+    def _add(self, stem, matrix, suffix, call):
+        occurrence = AsmOccurrence(self.app, self.doc, stem, matrix, suffix)
+        self.app.calls.append((call, Path(stem).name if call == "Occurrences.Add" else stem, matrix))
+        self.doc.occurrences.append(occurrence)
+        return occurrence
+    @property
+    def Count(self):
+        return len(self.doc.occurrences)
+    def Item(self, index):
+        return self.doc.occurrences[index-1]
+    def Add(self, path, matrix):
+        path = Path(path)
+        return self._add(path.stem, matrix, path.suffix, "Occurrences.Add")
+    def AddiPartMember(self, factory_path, matrix, row):
+        factory = Path(factory_path)
+        members = self.app.factories.get(factory.stem)
+        if not members or not 1 <= row <= len(members):
+            raise e_fail("no row %s in the iPart table" % row)
+        stem = "%s-%02d" % (factory.stem, row)
+        self.app.heights[stem] = members[row-1]
+        folder = factory.parent / factory.stem
+        folder.mkdir(exist_ok=True)
+        (folder / (stem + ".ipt")).write_text("recording fake iPart member", encoding="utf-8")
+        return self._add(stem, matrix, ".ipt", "Occurrences.AddiPartMember")
+
+
+class JointDefinition:
+    LINEAR = ("HasLinearPositionStartLimit", "HasLinearPositionEndLimit", "LinearPositionStartLimit", "LinearPositionEndLimit", "LinearPosition")
+    ANGULAR = ("HasAngularPositionLimits", "AngularPositionStartLimit", "AngularPositionEndLimit", "AngularPosition")
+    def __init__(self, app, kind, first, second):
+        object.__setattr__(self, "app", app)
+        object.__setattr__(self, "kind", kind)
+        object.__setattr__(self, "first", first)
+        object.__setattr__(self, "second", second)
+        object.__setattr__(self, "values", {})
+    def __setattr__(self, name, value):
+        allowed = {102402: self.ANGULAR, 102403: self.LINEAR, 102404: self.LINEAR + self.ANGULAR}.get(self.kind, ())
+        if name not in self.LINEAR + self.ANGULAR:
+            object.__setattr__(self, name, value)
+            return
+        if name not in allowed:
+            raise e_fail("%s is not available on joint type %s" % (name, self.kind))
+        values = self.values
+        if name.startswith("Has"):
+            values[name] = bool(value)
+        else:
+            angular = name.startswith("Angular")
+            has = (values.get("HasAngularPositionLimits") if angular else values.get("HasLinearPositionStartLimit") and values.get("HasLinearPositionEndLimit"))
+            if name.endswith("Limit") and not has:
+                raise e_fail("%s set before its Has... flag" % name)
+            number = parse_unit(value, "angle" if angular else "length")
+            if name.endswith("Position") and has:
+                prefix = "AngularPosition" if angular else "LinearPosition"
+                if prefix + "StartLimit" not in values or prefix + "EndLimit" not in values:
+                    raise e_fail("position set before the limits")
+                if not values[prefix + "StartLimit"].Value - 1e-9 <= number <= values[prefix + "EndLimit"].Value + 1e-9:
+                    raise e_fail("position outside its limits")
+            values[name] = Param(number, str(value))
+        self.app.calls.append(("AssemblyJointDefinition." + name, value))
+    def __getattr__(self, name):
+        if name in ("kind", "values", "app", "first", "second"):
+            raise AttributeError(name)
+        if name in self.values:
+            return self.values[name]
+        if name in self.LINEAR + self.ANGULAR:
+            return Param(0.0)
+        raise AttributeError(name)
+
+
+class AsmJoint:
+    def __init__(self, app, definition):
+        self.app, self.Definition, self.Suppressed, self.deleted = app, definition, False, False
+        self.occurrence = definition.first.face.occurrence
+        self.home = self.occurrence._pose
+    def Delete(self):
+        self.app.calls.append(("AssemblyJoint.Delete",))
+        self.deleted = True
+    def solve(self):
+        if self.deleted:
+            return
+        d, o = self.Definition, self.occurrence
+        R0, t0 = self.home
+        point = [v*10 for v in (d.first.point.X, d.first.point.Y, d.first.point.Z)]
+        n = d.first.face.Geometry.Normal
+        axis = max(range(3), key=lambda i: abs((n.X, n.Y, n.Z)[i]))
+        R, t = R0, t0
+        if d.kind in (102402, 102404):
+            turn = rotation(axis, d.AngularPosition.Value)
+            R, t = mm3(turn, R0), [a+b for a, b in zip(mv3(turn, [x-y for x, y in zip(t0, point)]), point)]
+        if d.kind in (102403, 102404):
+            shift = [0, 0, 0]
+            shift[axis] = d.LinearPosition.Value*10
+            t = [a+b for a, b in zip(t, shift)]
+        if d.kind == 102401 and self.app.rigid_unturns:
+            R, t = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]], t0
+        if d.kind in (102401, 102402, 102403, 102404):
+            object.__setattr__(o, "_pose", (R, t))
+
+
+class AsmJoints:
+    def __init__(self, app, doc):
+        self.app, self.doc, self.items = app, doc, []
+    def CreateAssemblyJointDefinition(self, kind, first, second):
+        if first.point is None or second.point is None:
+            raise e_fail("a geometry intent needs an explicit point")
+        self.app.calls.append(("Joints.CreateAssemblyJointDefinition", kind))
+        return JointDefinition(self.app, kind, first, second)
+    def Add(self, definition):
+        self.app.calls.append(("Joints.Add", definition.kind, definition.first.face.occurrence.Name, definition.second.face.occurrence.Name))
+        joint = AsmJoint(self.app, definition)
+        self.items.append(joint)
+        return joint
+
+
+class AsmPatterns:
+    def __init__(self, app, doc):
+        self.app, self.doc = app, doc
+    def _result(self, parent, poses, call, extra):
+        elements = []
+        for k, (R, t) in enumerate(poses, 2):
+            occurrence = AsmOccurrence(self.app, self.doc, parent.stem, Mat([R[0] + [t[0]/10], R[1] + [t[1]/10], R[2] + [t[2]/10], [0, 0, 0, 1]]), parent.suffix)
+            object.__setattr__(occurrence, "Name", "%s:%d" % (parent.stem, k))
+            object.__setattr__(occurrence, "Grounded", False)
+            elements.append(NS(Occurrences=Collection([occurrence])))
+            self.doc.patterned.append(occurrence)
+        self.app.calls.append((call,) + extra)
+        return NS(OccurrencePatternElements=Collection(elements), ElementCount=Param(len(poses)+1), AngleOffset=Param(0.0))
+    def AddCircularPattern(self, parents, axis, natural, angle, count):
+        parent = parents.Item(1)
+        step, count = parse_unit(angle, "angle"), int(count)
+        index = "XYZ".index(axis) if isinstance(axis, str) else 2
+        R0, t0 = parent._pose
+        poses = [(mm3(rotation(index, step*k*(1 if natural else -1)), R0), mv3(rotation(index, step*k*(1 if natural else -1)), t0)) for k in range(1, count)]
+        result = self._result(parent, poses, "OccurrencePatterns.AddCircularPattern", (angle, count))
+        result.AngleOffset = Param(step, str(angle))
+        return result
+    def AddRectangularPattern(self, parents, x_axis, natural, spacing, count, *second):
+        parent = parents.Item(1)
+        R0, t0 = parent._pose
+        steps = [("XYZ".index(x_axis), natural, spacing, int(count))]
+        if second:
+            steps.append(("XYZ".index(second[0]), second[1], second[2], int(second[3])))
+        poses = []
+        for i in range(steps[0][3]):
+            for j in range(steps[1][3] if len(steps) > 1 else 1):
+                if i == 0 and j == 0:
+                    continue
+                t = list(t0)
+                t[steps[0][0]] += i*steps[0][2]*10*(1 if steps[0][1] else -1)
+                if len(steps) > 1:
+                    t[steps[1][0]] += j*steps[1][2]*10*(1 if steps[1][1] else -1)
+                poses.append((R0, t))
+        return self._result(parent, poses, "OccurrencePatterns.AddRectangularPattern", (spacing, count))
+
+
+class Cell:
+    def __init__(self):
+        self.Value = None
+
+
+class WorkSheet:
+    def __init__(self, app, name, on_close=None):
+        self.app, self.name, self.cells, self.committed, self.on_close = app, name, {}, None, on_close
+        self.Parent = NS(Save=lambda: None, Close=self.close)
+    def Cells(self, row, column):
+        return self.cells.setdefault((row, column), Cell())
+    def close(self, save):
+        self.app.calls.append(("Workbook.Close", save))
+        if save:
+            self.committed = {k: c.Value for k, c in self.cells.items()}
+            if self.on_close:
+                self.on_close()
+
+
+class Factory:
+    def __init__(self, app, name):
+        self.app, self.name = app, name
+        self.ExcelWorkSheet = WorkSheet(app, name, self.commit)
+        self.TableRows = NS(Count=1)
+        self.TableColumns = NS(Count=2)
+        self.members = []
+    def commit(self):
+        data = self.ExcelWorkSheet.committed  # cell writes alone are lost (probe P4): only a closed workbook counts
+        self.TableColumns.Count = len([k for k in data if k[0] == 1])
+        rows = sorted({k[0] for k in data if k[0] >= 2})
+        self.TableRows.Count = len(rows)
+        self.members = [float(data[(r, 3)].split()[0]) for r in rows]
+
+
+class AsmPartDocument(Document):
+    """A part document of an asm run: the extrusion's parameter can be renamed, a factory can be made."""
+    def __init__(self, app):
+        super().__init__(app)
+        app.current_document = self
+        cd = self.ComponentDefinition
+        parameter = Param(1.0, "10 mm")
+        self.parameter = parameter
+        feature = NS(Definition=NS(Extent=NS(Distance=parameter)))
+        extrudes = ExtrudeFeaturesAsm(app, "ExtrudeFeatures", feature)
+        cd.Features.ExtrudeFeatures = extrudes
+        self.factory = None
+        def create_factory():
+            app.calls.append(("CreateFactory",))
+            self.factory = Factory(app, "pending")
+            return self.factory
+        cd.CreateFactory = create_factory
+    def Save(self):
+        self.app.calls.append(("Document.Save",))
+    def SaveAs(self, path, copy):
+        super().SaveAs(path, copy)
+        if self.factory is not None:
+            self.factory.name = Path(path).stem
+            if self.factory.ExcelWorkSheet.committed is None:
+                raise e_fail("the table was never committed")
+            self.app.factories[self.factory.name] = self.factory.members
+    def Close(self, skip_save):
+        super().Close(skip_save)
+
+
+class ExtrudeFeaturesAsm(Methods):
+    def __init__(self, app, name, feature):
+        super().__init__(app, name)
+        object.__setattr__(self, "feature", feature)
+    def Item(self, index):
+        return self.feature
+
+
+class AsmDocument(Document):
+    def __init__(self, app):
+        super().__init__(app)
+        self.occurrences, self.patterned = [], []
+        cd = self.ComponentDefinition
+        cd.Occurrences = AsmOccurrences(app, self)
+        cd.Joints = AsmJoints(app, self)
+        cd.OccurrencePatterns = AsmPatterns(app, self)
+        def intent(face, point=None):
+            return NS(face=face, point=point)
+        cd.CreateGeometryIntent = intent
+    def _solve(self):
+        for joint in self.ComponentDefinition.Joints.items:
+            joint.solve()
+    def Update(self):
+        super().Update()
+        self._solve()
+    def Update2(self, accept_errors):
+        result = super().Update2(accept_errors)
+        self._solve()
+        return result
+    def SaveAs(self, path, copy):
+        super().SaveAs(path, copy)
+        self.app.asm_files[Path(path).stem] = [dict(name=o.component, stem=o.stem, R=o._pose[0], t=o._pose[1], grounded=o.Grounded) for o in self.occurrences]
+        self.saved_as = Path(path).stem
+
 class Translator:
     def __init__(self, app):
         self.app = app
@@ -692,8 +1163,13 @@ class Application:
     def SilentOperation(self, value):
         self.calls.append(("Application.SilentOperation", value))
         self._silent = value
-    def __init__(self, design=None, major=22, reject_vb_late_binding=False, metric_templates=True, inventor_2016=None):
+    def __init__(self, design=None, major=22, reject_vb_late_binding=False, metric_templates=True, inventor_2016=None, asm=False):
         self.calls = []
+        # Assembly recipes A11 and up (real matrices, joints, sub files, iParts): on by itself for a design that uses their ops.
+        self.asm = asm or any(op.get('type') == 'assembly' and (set(op) & ASM2_KEYS or 'circular' in op.get('pattern', {})) for op in (design or {}).get('ops', []))
+        self.documents = []
+        self.heights, self.factories, self.asm_files = {}, {}, {}
+        self.rigid_unturns = False   # the rigid joint 'solves' a turned part back to no turn
         self._silent = False
         self.geometry_dirty = False
         self.inventor_2016 = major == 20 if inventor_2016 is None else inventor_2016
@@ -738,6 +1214,14 @@ class Application:
                 for child in value:
                     seed(child)
         seed(design or {})
+        # A mirror op replays P04a's ops with one coordinate negated: its fillet edge is the one the mock must know.
+        for op in (design or {}).get('ops', []):
+            if op.get('type') == 'assembly' and 'mirror' in op:
+                index = {'YZ': 0, 'XZ': 1, 'XY': 2}[op['mirror']['plane']['base']]
+                for sign in (1, -1):
+                    point = [10, 15, 5]
+                    point[index] *= sign
+                    seed({'edge': {'through': point, 'dir': 'Z'}})
         # Corner points describe the top endpoint of a thickness edge.
         for op in (design or {}).get("ops", []):
             if op["type"] == "sheetmetal" and op.get("action") == "corner_round":
@@ -772,7 +1256,12 @@ class Application:
     def add_document(self, kind, template, visible):
         validate_enum("DocumentTypeEnum", kind)
         self.calls.append(("Documents.Add", kind, template, visible))
-        doc = Document(self)
+        if self.asm:
+            doc = (AsmDocument if kind == 12291 else AsmPartDocument)(self)
+            doc.DocumentType = kind
+        else:
+            doc = Document(self)
+        self.documents.append(doc)
         doc.UnitsOfMeasure = NS(LengthUnits="mm" if template.endswith("-metric") else "in")
         self.last_document = doc
         return doc
@@ -809,6 +1298,20 @@ def prepare_design(app, design, directory, module=None):
         app.region_loops = [[[-10,-15],[10,15],[-10,15]], [[-10,-15],[10,-15],[10,15]]]
     recipes = [op['insert']['recipe'] for op in design['ops']
                if op['type'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']]
+
+    def parts_of(ops):
+        for op in ops:
+            if op['type'] != 'assembly':
+                continue
+            if 'place' in op and 'part' in op['place']:
+                yield op['place']['part']
+            if 'subassembly' in op:
+                yield from parts_of(op['subassembly']['ops'])
+            if 'ipart' in op:
+                yield op['ipart']['from']
+            if 'mirror' in op:
+                pass
+    recipes += [part for part in parts_of(design['ops']) if part not in recipes]
     if module is None or not recipes:
         return
     # The builder always writes to a fresh folder, so seed the assembly dependencies into

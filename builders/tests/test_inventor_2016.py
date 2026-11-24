@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from test_inventor import emitter, generated, mock, SAMPLE, REAL, LANE_TMP
+from test_inventor import emitter, generated, mock, SAMPLE, REAL, LANE_TMP, InventorAssemblyV2Tests
 
 
 class Inventor2016Tests(unittest.TestCase):
@@ -263,6 +263,21 @@ class Inventor2016Tests(unittest.TestCase):
             self.assertEqual(edge.kind, 'edge')
             if major == 20:
                 self.assertFalse(app.geometry_dirty)
+
+
+class Inventor2016AssemblyV2Tests(unittest.TestCase):
+    """A11 and up on 2016: constraints take geometry proxies and a float offset, patterns use the 2016 signatures."""
+    def test_constraints_joints_and_patterns_build_on_2016(self):
+        helper = InventorAssemblyV2Tests('test_the_spec_has_every_design_and_the_expectations_match_it')
+        helper.setUpClass()
+        for did in ('A24a', 'A25d', 'A26a', 'A22a', 'A21b', 'A16b', 'A14c'):
+            with self.subTest(design=did):
+                app, row, root = helper.run_design(did, major=20)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                mates = [c for c in app.calls if c[0] == 'AssemblyConstraints.AddMateConstraint']
+                self.assertTrue(all(isinstance(c[3], float) for c in mates))
+                self.assertEqual(app.SoftwareVersion.Major, 20)
+        self.assertEqual(helper.run_design('A19c', major=20)[1]['status'], 'ok')
 
 
 class InventorSilentRunTests(unittest.TestCase):

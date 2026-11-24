@@ -1,6 +1,7 @@
 """The Fusion builder makes the common recipes (P, S, A, X, E, D) too, chosen by its own capability table."""
 import importlib.util
 import json
+import math
 import os
 from pathlib import Path
 import sys
@@ -254,8 +255,9 @@ class CommonTests(unittest.TestCase):
     # A: components.
     def test_a01_inserts_components_with_their_grounding(self):
         log = self.feature_calls('A01a')
-        self.assertEqual([c for c in log if c[:2] == ('occurrence_property', 'isGrounded')],
-                         [('occurrence_property', 'isGrounded', True), ('occurrence_property', 'isGrounded', False)])
+        # The mock occurrence has isGroundToParent like the real one (measured: isGrounded raises inside a subassembly).
+        self.assertEqual([c for c in log if c[:2] == ('occurrence_property', 'isGroundToParent')],
+                         [('occurrence_property', 'isGroundToParent', True), ('occurrence_property', 'isGroundToParent', False)])
         self.assertEqual([c[1] for c in log if c[0] == 'feature'], ['extrude', 'revolve'])
 
     def test_a07_component_pattern(self):
@@ -381,6 +383,253 @@ class CommonTests(unittest.TestCase):
         row, _ = self.run_designs('D05a')['D05a']
         self.assertEqual(row['status'], 'not_scripted')
         self.assertIn('drawing', row['error'])
+
+    # A11 to A26 (assembly v2): placements, subassemblies, joints, mirror, patterns, suppression; the skips.
+    ASM_SKIPS = {'A19c': 'cone limit', 'A23a': 'cloud DataFile', 'A23b': 'cloud DataFile', 'A23c': 'cloud DataFile',
+                 'A24a': 'flexible', 'A24b': 'flexible', 'A26a': 'configurations are refused',
+                 'A26b': 'configurations are refused'}
+    PART_SIZES = {'P01a': (20, 30, 10), 'P04a': (20, 30, 10), 'P04a-mirrored': (20, 30, 10), 'P16a': (5, 5, 20),
+                  'P02a': (60, 60, 40)}
+
+    def run_asm(self, did, rows=None):
+        """Run one design on the mock; return (row, design, log). `rows` replaces the builder's recipe list."""
+        api, app, design, log = mock.make_api()
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
+            scope = {'__name__': 'common_test', 'adsk': api, 'app': app, 'FIXTURE_OUTPUT': folder, 'RECIPE_FILTER': [did]}
+            exec(compile(self.source, 'FixtureBuilder.py', 'exec'), scope)
+            if rows is not None:
+                scope['RECIPES'] = rows
+            return scope['main'](app, api)[0], design, log
+
+    @staticmethod
+    def leaves(component, rotation, shift, found):
+        """Every placed part of the design in the top frame: (R, t mm, local size mm, world box mm); t is carried in cm."""
+        for occurrence in component.occurrences:
+            if occurrence.timelineObject.isSuppressed:
+                continue
+            r = mock.mul(rotation, mock.rotation_of(occurrence.transform2))
+            t = [a+b for a, b in zip(mock.apply(rotation, [occurrence.transform2.cells[i][3] for i in range(3)]), shift)]
+            if occurrence.component.occurrences:
+                CommonTests.leaves(occurrence.component, r, t, found)
+            elif len(occurrence.component.bRepBodies):
+                boxes = [b.preciseBoundingBox for b in occurrence.component.bRepBodies]
+                low = [min(getattr(b.minPoint, k) for b in boxes)*10 for k in 'xyz']
+                high = [max(getattr(b.maxPoint, k) for b in boxes)*10 for k in 'xyz']
+                size = tuple(round(h-l, 3) for h, l in zip(high, low))
+                corners = [mock.apply(r, [x, y, z]) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+                world = ([min(c[i] for c in corners)+t[i]*10 for i in range(3)], [max(c[i] for c in corners)+t[i]*10 for i in range(3)])
+                found.append((r, [v*10 for v in t], size, world))
+
+    def asm_expectations(self):
+        path = ROOT / 'expect.json'
+        return json.loads(path.read_text())['assemblies']
+
+    def test_asm_v2_table_decisions_and_skip_reasons(self):
+        rows = {r['id']: r for r in emitter._rows(SPEC) if r['id'][:1] == 'A' and int(r['id'][1:3]) >= 11}
+        self.assertEqual(len(rows), 44)
+        for did, row in rows.items():
+            if did in self.ASM_SKIPS:
+                self.assertFalse(row['scripted'], did)
+                self.assertIn(self.ASM_SKIPS[did], row['why_not'], did)
+                self.assertEqual(row['ops'], [], did)
+            else:
+                self.assertTrue(row['scripted'], did)
+        self.assertIn('pitch Z, yaw X', rows['A19c']['why_not'])
+        self.assertIn('editable-file', rows['A23a']['why_not'])
+        self.assertIn('createConfiguredDesign', rows['A26a']['why_not'])
+
+    def test_asm_v2_scripted_designs_run_and_skips_say_why(self):
+        for did, phrase in self.ASM_SKIPS.items():
+            row, _, _ = self.run_asm(did)
+            self.assertEqual(row['status'], 'not_scripted', did)
+            self.assertIn(phrase, row['error'], did)
+        for did in self.asm_expectations():
+            if did in self.ASM_SKIPS:
+                continue
+            row, _, log = self.run_asm(did)
+            self.assertEqual(row['status'], 'ok', (did, row['error']))
+            self.assertFalse([c for c in log if c[:2] == ('occurrence_property', 'isGrounded')], did)
+
+    def test_asm_v2_placements_match_the_expected_numbers(self):
+        checked = 0
+        for did, want in self.asm_expectations().items():
+            if did in self.ASM_SKIPS:
+                continue
+            row, design, _ = self.run_asm(did)
+            self.assertEqual(row['status'], 'ok', (did, row['error']))
+            found = []
+            self.leaves(design.rootComponent, [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0], found)
+            self.assertEqual(len(found), want['solids'], did)
+            tilted = did in ('A19b', 'A19c')
+            if not tilted:   # the mock keeps boxes, so a tilted pin's box is not its exact extent
+                low = [min(f[3][0][i] for f in found) for i in range(3)]
+                high = [max(f[3][1][i] for f in found) for i in range(3)]
+                for got, expect in zip(low+high, want['bbox'][0]+want['bbox'][1]):
+                    self.assertAlmostEqual(got, expect, delta=.01, msg=did)
+            if did in ('A20a', 'A20b'):
+                continue   # scored on the box and the probe points only (a rotated copy or a new mirrored part are both fine)
+            left = list(found)
+            for instance in want['instances']:
+                if instance.get('suppressed'):
+                    continue   # listed, but left out of the solids and the box
+                size = self.PART_SIZES[instance['part']]
+                options = [f for f in left if f[2] == size and all(abs(a-b) < .01 for a, b in zip(f[1], instance['t']))]
+                if instance.get('R_scored', True):
+                    options = [f for f in options if all(abs(f[0][i][j]-instance['R'][i][j]) < 1e-4 for i in range(3) for j in range(3))]
+                self.assertTrue(options, '%s: nothing placed like %s' % (did, instance['path']))
+                left.remove(options[0])
+                checked += 1
+        self.assertGreater(checked, 90)
+
+    def test_asm_v2_a11_is_one_part_twice_and_every_instance_says_its_grounding(self):
+        row, design, log = self.run_asm('A11a')
+        self.assertEqual(row['status'], 'ok')
+        kinds = [c[0] for c in log if c[0] in ('component', 'component_instance')]
+        self.assertEqual(kinds, ['component', 'component_instance'])
+        first, second = design.rootComponent.occurrences
+        self.assertIs(first.component, second.component)
+        grounds = [c for c in log if c[:2] == ('occurrence_property', 'isGroundToParent')]
+        self.assertEqual([c[2] for c in grounds], [True, False])
+
+    def test_asm_v2_nested_subassemblies_ground_every_level(self):
+        row, design, log = self.run_asm('A13a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        mid = design.rootComponent.occurrences[0]
+        self.assertTrue(mid.isGroundToParent)
+        ring, pair = mid.component.occurrences
+        self.assertTrue(ring.isGroundToParent and pair.isGroundToParent)
+        self.assertTrue(all(o.isGroundToParent for o in pair.component.occurrences))
+        self.assertEqual(len(pair.component.occurrences), 2)
+
+    def test_asm_v2_joint_calls_and_read_back(self):
+        d = mock.ENUMS['JointDirections']
+        expect = {'A14a': [('joint_rigid',)], 'A15a': [('joint_revolute', d['ZAxisJointDirection'])],
+                  'A16a': [('joint_slider', d['XAxisJointDirection'])],
+                  'A17b': [('joint_cylindrical', d['ZAxisJointDirection'])],
+                  'A18b': [('joint_planar', d['ZAxisJointDirection'])],
+                  'A19b': [('joint_ball', d['ZAxisJointDirection'], d['XAxisJointDirection'])]}
+        for did, calls in expect.items():
+            row, _, log = self.run_asm(did)
+            self.assertEqual(row['status'], 'ok', (did, row['error']))
+            self.assertEqual([c for c in log if c[0].startswith('joint_')], calls, did)
+        _, _, log = self.run_asm('A15c')
+        self.assertIn(('rotation_limit', 'minimumValue', 0.0), log)
+        self.assertIn(('rotation_limit', 'maximumValue', math.pi), log)
+        self.assertIn(('motion', 'rotationValue', math.pi/2), log)
+        _, _, log = self.run_asm('A18c')
+        self.assertIn(('primary_limit', 'maximumValue', 2.0), log)
+        self.assertIn(('secondary_limit', 'minimumValue', -2.0), log)
+        self.assertIn(('motion', 'secondarySlideValue', -2.0), log)
+        _, _, log = self.run_asm('A19b')
+        self.assertIn(('motion', 'yawValue', math.radians(30)), log)
+
+    def test_asm_v2_a14c_keeps_its_turn_through_the_rigid_joint_angle(self):
+        _, _, log = self.run_asm('A14c')
+        self.assertIn(('input_property', 'angle', '180 deg'), log)
+
+    def test_asm_v2_a_value_fusion_rejects_silently_fails_the_recipe(self):
+        row = next(r for r in emitter._rows(SPEC) if r['id'] == 'A15b')
+        row = json.loads(json.dumps(row))
+        motion = next(op['motion'] for op in row['ops'] if 'motion' in op)
+        motion['pose']['angle_deg'] = 120   # the limit is 90: the real API keeps the old value and says nothing
+        result, _, log = self.run_asm('A15b', [row])
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('kept rotationValue', result['error'])
+        self.assertIn(('motion', 'rotationValue', math.radians(120)), log)
+        # ... and a limit Fusion did not take is caught the same way
+        row2 = json.loads(json.dumps(next(r for r in emitter._rows(SPEC) if r['id'] == 'A16a')))
+        next(op['motion'] for op in row2['ops'] if 'motion' in op)['pose']['travel_mm'] = 30
+        result, _, _ = self.run_asm('A16a', [row2])
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('kept slideValue', result['error'])
+
+    def test_asm_v2_a_part_that_ends_up_elsewhere_fails_loudly(self):
+        # If Fusion's solver leaves the moving part somewhere the recipe did not ask for, the read-back fails the recipe.
+        original = mock.make_joint_motion
+
+        def shifted(log, inp):
+            motion = original(log, inp)
+            inp.args[0].occurrence.transform2.cells[0][3] += 1   # 1 cm off
+            return motion
+        mock.make_joint_motion = shifted
+        try:
+            row, _, _ = self.run_asm('A14a')
+        finally:
+            mock.make_joint_motion = original
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('After the rigid joint block2 is at', row['error'])
+        self.assertEqual(self.run_asm('A14a')[0]['status'], 'ok')
+
+    def test_asm_v2_rigid_joint_that_keeps_the_placement_turn_is_retried_without_an_angle(self):
+        # If Fusion does not turn the part back before applying the angle (world-aligned joint frames), the 180 degrees
+        # would turn A14c's block2 a full circle; the builder deletes that joint and makes it again with no angle.
+        original = mock.make_joint_motion
+
+        def world_frames(log, inp):
+            moving = inp.args[0].occurrence
+            before = moving.transform2.copy()
+            motion = original(log, inp)
+            angle = float(str(inp.angle).split()[0])
+            rotation = mock.mul(mock.rotation_of(before), mock.turn_about('Z', angle))
+            moving.transform2 = mock.matrix_from(rotation, [moving.transform2.cells[i][3] for i in range(3)])
+            return motion
+        mock.make_joint_motion = world_frames
+        try:
+            row, design, log = self.run_asm('A14c')
+        finally:
+            mock.make_joint_motion = original
+        self.assertEqual(row['status'], 'ok', row['error'])
+        angles = [c[2] for c in log if c[:2] == ('input_property', 'angle')]
+        self.assertEqual(angles, ['180 deg', '0 deg'])
+        self.assertIn(('delete', 'joint'), log)
+        self.assertEqual(row['observations'][-1]['motion']['angle'], 0)
+
+    def test_asm_v2_mirror_pattern_and_suppression_calls(self):
+        row, design, log = self.run_asm('A20a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertIn(('mirror', 1), log)
+        mirrored = [o for o in design.rootComponent.occurrences if o.component.name == 'fillet_m']
+        self.assertEqual(len(mirrored), 1)
+        self.assertFalse(mirrored[0].isGroundToParent)
+        self.assertEqual(row['observations'][-1]['mirror']['bbox'], [[30.0, -15.0, 0.0], [50.0, 15.0, 10.0]])
+        row, design, log = self.run_asm('A20b')
+        self.assertEqual(row['observations'][-1]['mirror']['bbox'], [[-10.0, 65.0, 0.0], [10.0, 95.0, 10.0]])
+        # c is a new component built from the reflected recipe, placed unturned: its fillet edge is at x = -10
+        row, design, log = self.run_asm('A20c')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertNotIn(('mirror', 1), log)
+        self.assertEqual([c[1] for c in log if c[0] == 'feature'].count('fillet'), 2)
+        row, _, log = self.run_asm('A22a')
+        self.assertIn(('circularPattern_options', ('quantity', '3'), ('totalAngle', '360 deg'), ('isSymmetric', False)), log)
+        row, _, log = self.run_asm('A22b')
+        self.assertIn(('circularPattern_options', ('quantity', '2'), ('totalAngle', '360 deg'), ('isSymmetric', False)), log)
+        row, _, log = self.run_asm('A25d')
+        self.assertIn({'constraint_suppressed': True}, row['observations'])
+        row, design, log = self.run_asm('A25b')
+        self.assertIn(('suppress', 1, True), log)
+
+    def test_asm_v2_mirror_ops_reflect_the_fillet_edge(self):
+        rows = {r['id']: r for r in emitter._rows(SPEC)}
+        op = next(o for o in rows['A20c']['ops'] if 'mirror' in o)
+        fillet = next(o for o in op['mirror']['ops'] if o['type'] == 'fillet')
+        self.assertEqual(fillet['edges'][0]['edge']['through'], [-10, 15, 5])
+        self.assertIn('ops', op['mirror'])
+        self.assertNotIn('ops', next(o for o in rows['A20a']['ops'] if 'mirror' in o)['mirror'])
+
+    def test_asm_v2_rejected_inputs_are_refused_before_a_document_opens(self):
+        scope = {'__name__': 'common_test'}
+        exec(compile(self.source, 'FixtureBuilder.py', 'exec'), scope)
+        rows = {r['id']: r for r in emitter._rows(SPEC)}
+        for did, change, phrase in (
+                ('A19b', lambda m: m['limits'].update(cone_half_angle_deg=45), 'cone limit'),
+                ('A19b', lambda m: m['pose'].update(tilt_axis='Y'), 'about Y'),
+                ('A15a', lambda m: m['limits'].update(travel_mm=[0, 1]), 'no limit travel_mm'),
+                ('A15a', lambda m: m.update(kind='gear'), 'joint motion needs')):
+            ops = json.loads(json.dumps(rows[did]['ops']))
+            change(next(op['motion'] for op in ops if 'motion' in op))
+            with self.assertRaises(scope['NotScripted'], msg=did) as caught:
+                scope['translate'](ops)
+            self.assertIn(phrase, str(caught.exception))
 
 
 if __name__ == '__main__':

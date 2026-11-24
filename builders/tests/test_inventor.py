@@ -77,6 +77,11 @@ def feature_method(op):
     return FINAL_METHODS.get(op['type'])
 
 
+def is_asm2(design_id):
+    """A11 to A26: the assembly recipes with placements, subassemblies, joints, mirror, flexible and iPart."""
+    return bool(re.fullmatch(r'A(1[1-9]|2[0-6])[a-z]', design_id))
+
+
 def lint_vb(text):
     """Token-aware block lint, declarations used, whitespace and editor directives."""
     errors, stack = [], []
@@ -203,6 +208,8 @@ class InventorContractTests(unittest.TestCase):
         statuses = {}
         for major in (20, 22):
             for design in module.DESIGNS:
+                if is_asm2(design['id']):
+                    continue  # A11 to A26 need the assembly mock: InventorAssemblyV2Tests
                 with self.subTest(major=major, design=design['id']):
                     app, row = self.execute(module, design, major=major)
                     statuses[design['id']] = row['status']
@@ -403,8 +410,8 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 167)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 164)
+        self.assertEqual(len(module.DESIGNS), 211)
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 207)  # the three before A11, and A23b
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -772,6 +779,265 @@ class InventorContractTests(unittest.TestCase):
             source.write_text(wrapped)
             process = subprocess.run(['vbnc','-target:library','-r:System.Web.Extensions.dll','-r:System.IO.Compression.dll','-r:System.IO.Compression.FileSystem.dll','-out:'+str(Path(directory)/'Rule.dll'),str(source)],capture_output=True,text=True)
             self.assertEqual(process.returncode,0,process.stdout+process.stderr)
+
+
+PENDING_EXPECT = json.loads((ROOT/'expect.json').read_text())['assemblies']
+ASM2_IDS = sorted(i for i in PENDING_EXPECT)
+
+
+def mat_mul(a, b):
+    return [[sum(a[i][k]*b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def mat_vec(a, v):
+    return [sum(a[i][k]*v[k] for k in range(3)) for i in range(3)]
+
+
+def flatten(app, doc):
+    """[(path, R, t mm, grounded or None)] of every leaf part of the saved top document, patterns included."""
+    found = []
+    def walk(prefix, R, t, stem, grounded, overrides):
+        children = app.asm_files.get(stem)
+        if children is None:
+            found.append((prefix, R, t, grounded))
+            return
+        for child in children:
+            if child['name'] in overrides:
+                cR, ct = overrides[child['name']]
+            else:
+                cR, ct = child['R'], child['t']
+            walk(prefix + '/' + child['name'], mat_mul(R, cR), [a+b for a, b in zip(mat_vec(R, ct), t)], child['stem'], None, {})
+    for occurrence in doc.occurrences:
+        R, t = occurrence._pose
+        walk(occurrence.component, R, t, occurrence.stem if occurrence.suffix == '.iam' else '', occurrence.Grounded, occurrence.overrides)
+    patterned = []
+    for occurrence in doc.patterned:
+        R, t = occurrence._pose
+        walk('pattern', R, t, occurrence.stem if occurrence.suffix == '.iam' else '', False, {})
+    return found, patterned
+
+
+class InventorAssemblyV2Tests(unittest.TestCase):
+    """A11 to A26 against the assembly mock: calls in order, placements against the pending expectations, files."""
+    @classmethod
+    def setUpClass(cls):
+        cls.module = generated(json.loads(REAL.read_text()))
+        cls.designs = {d['id']: d for d in cls.module.DESIGNS}
+
+    def run_design(self, did, major=22, configure=None, design=None):
+        design = design or self.designs[did]
+        app = mock.Application(design, major=major)
+        if configure:
+            configure(app)
+        directory = tempfile.mkdtemp(dir=LANE_TMP)
+        self.addCleanup(shutil.rmtree, directory, True)
+        mock.prepare_design(app, design, directory, self.module)
+        rows = self.module.run(app, directory, [design])
+        root = Path(directory)/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+        return app, rows[0], root
+
+    def top_document(self, app, did):
+        return next(d for d in app.documents if getattr(d, 'saved_as', None) == did)
+
+    def test_the_spec_has_every_design_and_the_expectations_match_it(self):
+        self.assertEqual(sorted(d for d in self.designs if is_asm2(d)), ASM2_IDS)
+        self.assertEqual(len(ASM2_IDS), 44)
+
+    def test_every_design_builds_at_the_expected_placements_on_2016_and_newer(self):
+        for major in (20, 22):
+            for did in ASM2_IDS:
+                with self.subTest(major=major, design=did):
+                    app, row, root = self.run_design(did, major)
+                    if did == 'A23b':
+                        self.assertEqual(row['status'], 'not_scripted')
+                        self.assertIn('no embedded copy', row['error'])
+                        continue
+                    self.assertEqual(row['status'], 'ok', row['error'])
+                    self.assertEqual(row['files'][:2], [did+'.iam', did+'.step'])
+                    self.check_against_expectation(app, did, PENDING_EXPECT[did])
+
+    def check_against_expectation(self, app, did, want):
+        found, patterned = flatten(app, self.top_document(app, did))
+        scored_r = want.get('score_R', True)
+        if 'pattern' in want:
+            actual = [(R, t) for _, R, t, _ in found] + [(R, t) for _, R, t, _ in patterned]
+            self.assertEqual(len(actual), len(want['instances']), did)
+            for instance in want['instances']:
+                self.assertTrue(any(all(abs(a-b) < 0.01 for a, b in zip(t, instance['t'])) and (not scored_r or not instance.get('R_scored', True) is not True or all(abs(R[i][j]-instance['R'][i][j]) < 1e-4 for i in range(3) for j in range(3))) for R, t in actual),
+                                (did, instance['path'], instance['t']))
+            return
+        by_path = {path: (R, t, grounded) for path, R, t, grounded in found}
+        self.assertEqual(sorted(by_path), sorted(i['path'] for i in want['instances']), did)
+        for instance in want['instances']:
+            R, t, grounded = by_path[instance['path']]
+            for a, b in zip(t, instance['t']):
+                self.assertAlmostEqual(a, b, delta=0.01, msg=(did, instance['path'], 't'))
+            if scored_r and instance.get('R_scored', True):
+                for i in range(3):
+                    for j in range(3):
+                        self.assertAlmostEqual(R[i][j], instance['R'][i][j], delta=1e-4, msg=(did, instance['path'], 'R'))
+            if '/' not in instance['path'] and 'pair' not in did and grounded is not None:
+                self.assertEqual(grounded, instance['grounded'], (did, instance['path']))
+
+    def test_the_motion_recipes_set_limits_in_the_measured_order_and_read_every_value_back(self):
+        def definition_sets(app):
+            return [(c[0].split('.')[1], c[1]) for c in app.calls if c[0].startswith('AssemblyJointDefinition.')]
+        app, row, _ = self.run_design('A15b')
+        self.assertEqual(definition_sets(app), [('HasAngularPositionLimits', True), ('AngularPositionStartLimit', '-45 deg'),
+                                                 ('AngularPositionEndLimit', '90 deg'), ('AngularPosition', '30 deg')])
+        add = next(c for c in app.calls if c[0] == 'Joints.Add')
+        self.assertEqual(add[1], 102402)
+        # the moving part is the FIRST origin, the grounded one the second
+        self.assertEqual((add[2], add[3]), ('block', 'ring'))
+        app, row, _ = self.run_design('A17b')
+        self.assertEqual(definition_sets(app), [('AngularPosition', '45 deg'), ('HasLinearPositionStartLimit', True), ('HasLinearPositionEndLimit', True),
+                                                 ('LinearPositionStartLimit', '0 mm'), ('LinearPositionEndLimit', '40 mm'), ('LinearPosition', '35 mm')])
+        app, row, _ = self.run_design('A16c')
+        self.assertEqual(definition_sets(app)[2:4], [('LinearPositionStartLimit', '0 mm'), ('LinearPositionEndLimit', '40 mm')])
+        for did, kind in (('A14a', 102401), ('A16c', 102403), ('A17a', 102404), ('A18a', 102405), ('A19a', 102406)):
+            app, row, _ = self.run_design(did)
+            self.assertEqual(next(c for c in app.calls if c[0] == 'Joints.Add')[1], kind, did)
+        # the mock refuses what Inventor 2016 refused: a limit before its flag, a position on a planar joint
+        app = mock.Application(asm=True)
+        definition = mock.JointDefinition(app, 102402, mock.NS(face=None, point=1), mock.NS(face=None, point=1))
+        with self.assertRaisesRegex(RuntimeError, 'before its Has'):
+            definition.AngularPositionStartLimit = '-45 deg'
+        planar = mock.JointDefinition(app, 102405, mock.NS(face=None, point=1), mock.NS(face=None, point=1))
+        with self.assertRaisesRegex(RuntimeError, 'not available'):
+            planar.LinearPosition = '5 mm'
+
+    def test_planar_and_ball_store_no_limits_and_say_so(self):
+        for did in ('A18a', 'A18b', 'A18c', 'A19c'):
+            app, row, _ = self.run_design(did)
+            self.assertEqual(row['status'], 'ok')
+            self.assertTrue(any('limits not stored' in note for note in row['notes']), did)
+            self.assertFalse([c for c in app.calls if c[0].startswith('AssemblyJointDefinition.')], did)
+        app, row, _ = self.run_design('A19b')
+        self.assertTrue(all('limits not stored' not in n for n in row.get('notes', [])))
+        self.assertIn(('Occurrence.SetTransformWithoutConstraints', 'pin'), app.calls)
+        app, row, _ = self.run_design('A15a')
+        self.assertNotIn('notes', row)
+
+    def test_a_value_that_did_not_hold_fails_loudly(self):
+        design = copy.deepcopy(self.designs['A15b'])
+        next(o for o in design['ops'] if 'motion' in o)['motion']['pose']['angle_deg'] = 120  # outside -45 .. 90
+        app, row, _ = self.run_design('A15b', design=design)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('outside its limits', row['error'])
+        from unittest import mock as umock
+        with umock.patch.object(mock.AsmJoint, 'solve', lambda self: None):  # a solver that never moves the part
+            app, row, _ = self.run_design('A16b')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('slider joint solved block2', row['error'])
+        real_add = mock.AsmOccurrences.Add
+        def shifted(self, path, matrix):
+            occurrence = real_add(self, path, matrix)
+            object.__setattr__(occurrence, '_pose', (occurrence._pose[0], [occurrence._pose[1][0]+1, 0, 0]))
+            return occurrence
+        with umock.patch.object(mock.AsmOccurrences, 'Add', shifted):
+            app, row, _ = self.run_design('A11a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('placement of block read back', row['error'])
+        # a pattern that made too few copies
+        lonely = lambda self, parent, poses, call, extra: mock.NS(OccurrencePatternElements=mock.Collection(), ElementCount=mock.Param(1), AngleOffset=mock.Param(0))
+        with umock.patch.object(mock.AsmPatterns, '_result', lonely):
+            app, row, _ = self.run_design('A22a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('the pattern placed 1 copies', row['error'])
+
+    def test_a_rigid_joint_that_un_turns_the_part_falls_back_to_one_mate_and_two_flush_constraints(self):
+        app, row, _ = self.run_design('A14c', configure=lambda a: setattr(a, 'rigid_unturns', True))
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertTrue(any('un-turned' in n for n in row['notes']))
+        kinds = [c[0] for c in app.calls if c[0].startswith('AssemblyConstraints.Add') or c[0] == 'AssemblyJoint.Delete']
+        self.assertEqual(kinds, ['AssemblyJoint.Delete', 'AssemblyConstraints.AddMateConstraint', 'AssemblyConstraints.AddFlushConstraint', 'AssemblyConstraints.AddFlushConstraint'])
+        app, row, _ = self.run_design('A14c')
+        self.assertNotIn('notes', row)
+        app, row, _ = self.run_design('A14b', configure=lambda a: setattr(a, 'rigid_unturns', True))
+        self.assertEqual(row['status'], 'ok')  # nothing to un-turn
+
+    def test_circular_pattern_uses_the_spacing_not_the_whole_turn(self):
+        for did, spacing, count in (('A22a', '120 deg', 3), ('A22b', '180 deg', 2)):
+            app, row, _ = self.run_design(did)
+            call = next(c for c in app.calls if c[0] == 'OccurrencePatterns.AddCircularPattern')
+            self.assertEqual(call[1:], (spacing, count), did)
+
+    def test_sub_files_and_ipart_members_ship_and_nothing_is_overwritten(self):
+        app, row, root = self.run_design('A13b')
+        self.assertEqual(row['files'], ['A13b.iam', 'A13b.step', 'A13-pair.iam', 'A13-mid.iam'])
+        folder = 'Inventor-2018-Build-171'
+        with zipfile.ZipFile(root/(folder+'.zip')) as archive:
+            self.assertEqual(set(archive.namelist()), {folder+'/'+n for n in row['files']} | {folder+'/results.json'})
+        app, row, root = self.run_design('A26a')
+        self.assertEqual(row['files'], ['A26a.iam', 'A26a.step', 'A26a-block.ipt', 'A26a-block/A26a-block-02.ipt'])
+        self.assertTrue((root/'A26a-block'/'A26a-block-02.ipt').is_file())
+        with zipfile.ZipFile(root/(folder+'.zip')) as archive:
+            self.assertIn(folder+'/A26a-block/A26a-block-02.ipt', archive.namelist())
+        self.assertIn(('Workbook.Close', True), app.calls)
+        # the iPart table goes through the worksheet, the Height parameter is the extrusion's, and the member is placed by row
+        self.assertTrue(any(c[0] == 'Occurrences.AddiPartMember' for c in app.calls))
+        # a subassembly an earlier twin made is reused, never rewritten
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        for part in ('P01a', 'P16a', 'P02a'):
+            (directory/(part+'.ipt')).write_text('fixture dependency')
+        (directory/'A12-sub.iam').write_text('made by an earlier twin')
+        app = mock.Application(self.designs['A12a'])
+        rows = self.module.run_recipes(app, str(directory), None, ['A12a'], True)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertEqual((directory/'A12-sub.iam').read_text(), 'made by an earlier twin')
+        self.assertIn('A12-sub.iam', rows[0]['files'])
+        # a copy_as file that already exists is not copied over either
+        (directory/'A23c-P01a.ipt').write_text('mine')
+        app = mock.Application(self.designs['A23c'])
+        rows = self.module.run_recipes(app, str(directory), None, ['A23c'], True)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertEqual((directory/'A23c-P01a.ipt').read_text(), 'mine')
+
+    def test_mirror_is_a_new_part_with_one_coordinate_negated_and_a_source_edit_changes_the_private_copy_only(self):
+        source = self.designs['P04a']['ops']
+        mirrored = self.module.mirror_ops(source, 0)
+        self.assertEqual(next(o for o in mirrored if o['type'] == 'fillet')['edges'][0]['edge']['through'], [-10, 15, 5])
+        self.assertEqual(next(o for o in self.module.mirror_ops(source, 1) if o['type'] == 'fillet')['edges'][0]['edge']['through'], [10, -15, 5])
+        self.assertEqual(source, self.designs['P04a']['ops'])
+        self.assertEqual(self.module.mirror_ops({'face': {'normal': '+X', 'contains': [1, 2, 3]}}, 0), {'face': {'normal': '-X', 'contains': [-1, 2, 3]}})
+        app, row, root = self.run_design('A20c')
+        self.assertEqual(row['files'], ['A20c.iam', 'A20c.step', 'P04a-mirrored.ipt'])
+        self.assertTrue((root/'P04a-mirrored.ipt').is_file())
+        self.assertEqual([c[1:] for c in app.calls if c[0] == 'Documents.Add'][1][0], 12290)
+        app, row, root = self.run_design('A23c')
+        self.assertEqual(app.heights, {'A23c-P01a': 12.0})
+        self.assertEqual((root/'P01a.ipt').read_text(), 'fixture dependency')
+        self.assertIn('A23c-P01a.ipt', row['files'])
+
+    def test_flexible_subassembly_moves_one_pin_and_suppression_is_a_property(self):
+        app, row, _ = self.run_design('A24b')
+        self.assertEqual([c[1:] for c in app.calls if c[0] == 'Occurrence.Flexible'], [('pair2', True), ('pair1', True)])
+        self.assertIn(('Occurrence.SetTransformWithoutConstraints', 'pair1/pin:1'), app.calls)
+        app, row, _ = self.run_design('A25d')
+        self.assertEqual(row['status'], 'ok')
+        self.assertFalse([c for c in app.calls if c[0] == 'Occurrence.Suppress'])
+        app, row, _ = self.run_design('A25b')
+        self.assertIn(('Occurrence.Suppress', 'pin'), app.calls)
+
+    def test_preflight_refuses_malformed_assembly_ops_and_the_vb_leaves_them_to_python(self):
+        base = self.designs['A11a']
+        for broken in ({'place': {'part': 'P01a', 'name': 'x', 'at': [0, 0]}},
+                       {'place': {'part': 'P01a', 'name': 'x', 'at': [0, 0, 0], 'turn': [['Z', 1], ['X', 2]]}},
+                       {'motion': {'kind': 'hinge', 'moving': 'a', 'fixed': 'b', 'at': [0, 0, 0], 'axis': 'Z'}},
+                       {'motion': {'kind': 'revolute', 'moving': 'a', 'fixed': 'b', 'at': [0, 0, 0], 'axis': 'Z', 'limits': {'travel_mm': [0, 1]}}},
+                       {'pattern': {'component': 'a', 'circular': {'axis': 'Z', 'count': 3, 'total_deg': 180}}},
+                       {'mirror': {'component': 'a', 'name': 'b', 'plane': {'base': 'ZZ', 'offset': 1}, 'part_name': 'c', 'at': [0, 0, 0]}},
+                       {'ipart': {'name': 'x', 'from': 'P01a', 'parameter': 'Height', 'members': [{'name': 'one', 'value': 1}]}},
+                       {'subassembly': {'name': 'bad/name', 'ops': [{'type': 'assembly', 'place': {}}]}}):
+            design = dict(base, ops=[dict({'type': 'assembly'}, **broken)])
+            with self.assertRaises(self.module.NotScripted, msg=str(broken)):
+                self.module.check(design)
+        vb = next(t for p, t in emitter.emit(json.loads(REAL.read_text())).items() if p.endswith('.vb'))
+        for key in ('place', 'subassembly', 'motion', 'mirror', 'suppress_constraint', 'flexible', 'move_child', 'edit_source', 'ipart'):
+            self.assertIn('"%s"' % key, vb.split('pythonOnly')[1][:400] if key == 'place' else vb)
+        self.assertIn('run from the Python builder (build_inventor.py)', vb)
+        self.assertEqual(lint_vb(vb), [])
 
 
 if __name__ == '__main__':
