@@ -22,6 +22,8 @@ Everything the launcher does is written to `%LOCALAPPDATA%\DutchmanFixtures\laun
 
 Save and close your own work first. Start SolidWorks with the default metric templates available. Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave SolidWorks alone while it runs.
 
+One macro serves every SolidWorks version: it uses the same calls and the same fallbacks on each one. Volunteer runs so far are on SolidWorks 2021, 2023 and 2026. Only the several-edge flanges need SolidWorks 2022 or newer; on older versions they report that and the rest of the batch continues.
+
 1. Download [FixtureBuilder.bas](https://fixtures.dutchmancad.xyz/builders/solidworks/FixtureBuilder.bas).
 2. In SolidWorks, click **Tools > Macro > New**. Save the new macro as `FixtureBuilder.swp` anywhere you like. The Visual Basic editor opens.
 3. In that editor, click **File > Import File…** (File > Import), and select the downloaded `.bas` file. Use the imported builder module, not the empty starter macro.

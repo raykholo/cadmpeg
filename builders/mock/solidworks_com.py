@@ -1520,6 +1520,11 @@ class Extension:
         if objects.kind != 8201:
             raise TypeError('MultiSelect2 requires a dispatch array')
         entities = objects.value
+        if getattr(self.app, 'select4_fails_for_views', False) and getattr(data, 'View', None) is not None:
+            # A drawing-view edge that Select4 cannot pick is not picked by MultiSelect2
+            # either: only IView.SelectEntity selects it in that view.
+            self.app.record('MultiSelect2', len(entities), append, data.Mark)
+            return 0
         if not append:
             self.app.selections = []
         current = getattr(self.app, 'selections', [])

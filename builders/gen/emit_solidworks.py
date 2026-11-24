@@ -179,8 +179,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.1'
-LAST_PUBLISHED = '2026.11.24.1'
+BUILDER_VERSION = '2026.11.24.2'
+LAST_PUBLISHED = '2026.11.24.2'
 
 
 def next_version(last_published=None, today=None):
@@ -354,10 +354,8 @@ CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 
 def record_mitigation(name, primary_failed=False, always=False):
-    # SolidWorks 2026 compatibility mitigations log on revision 34+; sheet-metal
-    # retries (always=True) are not version specific and log on every revision.
-    if sw_major < 34 and not always:
-        return
+    # Mitigations log on every revision: SolidWorks 2023 (revision 31, cvl
+    # 2026-11-24) hit the same failures they were written for on 2026.
     counts = mitigations.setdefault(name, dict(count=0))
     counts['count'] += 1
     if primary_failed:
@@ -398,8 +396,6 @@ def create_entity(sm, method, *args):
     global call_inputs, step
     call_inputs = repr(args)
     set_step(method)
-    if sw_major < 34:
-        return getattr(sm, method)(*args)
     previous = sm.AddToDB
     try:
         sm.AddToDB = True
@@ -727,7 +723,7 @@ def select(doc, entity, append=False, mark=0, topology=True, view=None):
     if view is not None:
         # An edge of a drawing view is selected in that view (ISelectData.View).
         data.View = view
-    modern = topology and sw_major >= 34
+    modern = topology
     # The count before Select4 is the baseline for every later check: round 3
     # measured it after a Select4 that returned False but had selected anyway.
     before = doc.SelectionManager.GetSelectedObjectCount2(-1) if modern else 0
@@ -780,8 +776,7 @@ def append_count_confirms(doc, before, after_select4=None):
     set_step('MultiSelect2')
     if after != before + 1:
         return False
-    if sw_major >= 34:
-        mitigations['multiselect2-append-count']['fallback_ok'] += 1
+    mitigations['multiselect2-append-count']['fallback_ok'] += 1
     return True
 
 
@@ -1586,17 +1581,15 @@ def hole_arguments(op):
             False, True, False, False, False)
 
 
-def chamfer_arguments(op, major=26):
+def chamfer_arguments(op):
     mode = op.get('mode', 'distance')
     options = 4 | (1 if op.get('flip') else 0)
     if mode == 'two_distances':
-        if major >= 34:
-            # Revision 34.4.0 returned no feature for the legacy layout (distances
-            # only in VertexChamDist1/2, Width=0) while distance-angle chamfers
-            # built. The API Help names Width and OtherDist as the two distances
-            # of swChamferDistanceDistance; fill both slot pairs.
-            return (options, 2, op['d1']*MM, 0, op['d2']*MM, op['d1']*MM, op['d2']*MM, 0)
-        return (options, 2, 0, 0, 0, op['d1']*MM, op['d2']*MM, 0)
+        # Revision 34.4.0 returned no feature for the legacy layout (distances
+        # only in VertexChamDist1/2, Width=0) while distance-angle chamfers
+        # built. The API Help names Width and OtherDist as the two distances
+        # of swChamferDistanceDistance; fill both slot pairs on every revision.
+        return (options, 2, op['d1']*MM, 0, op['d2']*MM, op['d1']*MM, op['d2']*MM, 0)
     return (options, 1, op['d1']*MM, math.radians(op.get('angle', 45)), 0, 0, 0, 0)
 
 
@@ -1851,15 +1844,14 @@ class Builder:
         utility = self.app.GetMathUtility()
         math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
-        values = transformed.ArrayData
-        if sw_major >= 34:
-            record_mitigation('arraydata-copy-always')
-            values = tuple(float(v) for v in values)[:3]
-            model = xyz(point)
-            if values == (0.0, 0.0, 0.0) and any(model):
-                return self.recover_point(model, transform)
-            return self.checked_point(model, values, transform)
-        return tuple(values)
+        # Revision 34.4.0 and 31.5.0 (cvl, SolidWorks 2023) both returned (0,0,0)
+        # for transformed points off the XY plane: recover on every revision.
+        record_mitigation('arraydata-copy-always')
+        values = tuple(float(v) for v in transformed.ArrayData)[:3]
+        model = xyz(point)
+        if values == (0.0, 0.0, 0.0) and any(model):
+            return self.recover_point(model, transform)
+        return self.checked_point(model, values, transform)
 
     def checked_point(self, model, values, transform):
         """Round 3 on revision 34.4.0: P09's sketch on the +Y end face built its boss
@@ -1873,7 +1865,8 @@ class Builder:
         if not matrix_usable(matrix):
             return values
         local = matrix_point(matrix, model)
-        if math.dist(local[:2], values[:2]) <= 1e-9:
+        # All three coordinates: cvl's revision 31.5.0 W01f centre was off the profile plane (sketch z -7.9e-4 m).
+        if math.dist(local[:3], values[:3]) <= 1e-9:
             return values
         record_mitigation('localpoint-arraydata-mismatch')
         fmt = lambda vs: ','.join('%.9g' % v for v in vs)
@@ -1920,7 +1913,7 @@ class Builder:
                            ' refusing to draw at the sketch origin')
 
     def note(self, text):
-        if sw_major >= 34 and self.folder is not None:
+        if self.folder is not None:
             entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION,
                          recipe=current_identity, step='LocalPoint', Erl=0,
                          **{'Err.Number': 0, 'Err.Description': text})
@@ -2506,7 +2499,7 @@ class Builder:
         for attempt in range(2):
             doc.ClearSelection2(True)
             select(doc, resolve(doc, op['edge']))
-            args = chamfer_arguments(dict(op, flip=flip_bit), sw_major)
+            args = chamfer_arguments(dict(op, flip=flip_bit))
             call_inputs = 'InsertFeatureChamfer%s ref_face=%s flip option=%s' % (args, op['ref_face']['face'], flip_bit)
             feature = check(fm.InsertFeatureChamfer(*args), 'InsertFeatureChamfer returned no feature: ' + call_inputs + selection_summary(doc))
             ref = resolve(doc, op['ref_face'])
@@ -3784,9 +3777,9 @@ class Builder:
                 feature = self.chamfer_reference_face(op)
             elif kind == 'chamfer':
                 select(doc, resolve(doc, op['edge']))
-                if op.get('mode') == 'two_distances' and sw_major >= 34:
+                if op.get('mode') == 'two_distances':
                     record_mitigation('chamfer-dd-both-slots')
-                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op, sw_major))
+                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op))
             elif kind == 'shell':
                 for i, face in enumerate(op.get('remove_faces', [])):
                     select(doc, resolve(doc, face), i > 0, 1)
@@ -3836,7 +3829,7 @@ class Builder:
             if feature is None and kind == 'fillet_variable':
                 # Both the original and the documented-shape call returned nothing.
                 raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc) + '; ' + call_inputs)
-            if feature is None and kind in ('fillet', 'chamfer') and sw_major >= 34:
+            if feature is None and kind in ('fillet', 'chamfer'):
                 raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc))
         check(feature, kind + ' API returned no feature')
         if kind == 'extrude' and op.get('distance_expression'):
@@ -5134,8 +5127,7 @@ Failed:
 End Function
 
 Private Sub RecordMitigation(ByVal name As String, Optional ByVal primaryFailed As Boolean = False, Optional ByVal always As Boolean = False)
-    ' 2026 compatibility mitigations log on revision 34+; sheet-metal retries always.
-    If swMajor < 34 And Not always Then Exit Sub
+    ' Mitigations log on every revision (SolidWorks 2023 hit the 2026 failures too).
     If Not mitigations.Exists(name) Then mitigations.Add name, 0
     mitigations(name) = mitigations(name) + 1
     If primaryFailed Then
@@ -5347,26 +5339,21 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
         If Not sketchSegment.Select4(append, data) Then Err.Raise 5, , "Sketch segment selection failed"
     Else
         Set topology = entity
-        If swMajor >= 34 Then
-            ' Baseline BEFORE Select4: round 3 measured it after a Select4 that
-            ' returned False yet selected, and the fallback then selected twice.
-            before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-            selected = TryTopologySelect(topology, append, data)
-            afterSelect = before
-            If Not selected Then
-                afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
-                callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
-                If Select4Grew(append, before, afterSelect) Then
-                    RecordMitigation "select4-false-but-selected", True
-                    fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
-                    selected = True
-                End If
+        ' Baseline BEFORE Select4: round 3 measured it after a Select4 that
+        ' returned False yet selected, and the fallback then selected twice.
+        before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        selected = TryTopologySelect(topology, append, data)
+        afterSelect = before
+        If Not selected Then
+            afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
+            callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
+            If Select4Grew(append, before, afterSelect) Then
+                RecordMitigation "select4-false-but-selected", True
+                fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
+                selected = True
             End If
-        Else
-            selected = topology.Select4(append, data)
         End If
         If Not selected Then
-            If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"
             RecordMitigation "select4->multiselect2", True
             If doc.Extension.MultiSelect2(Array(entity), append, data) <> 1 Then
                 If Not AppendCountConfirms(append, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
@@ -5414,7 +5401,7 @@ Private Function Geom(ByVal kind As String, ByVal x As Double, ByVal y As Double
     Dim bodies As Variant, body As Variant, entities As Variant, entity As Variant
     Dim close As Variant, normal As Variant, tangent As Variant, curve As Object
     Dim count As Long, distance As Double, length As Double, matches As Boolean
-    callInputs = kind & " point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
+    callInputs = kind & " point(m)=" & NumberList(Array(x, y, z)) & " direction=" & NumberList(Array(nx, ny, nz))
     bodies = PartDocument(doc).GetBodies2(0, False)
     If Not IsEmpty(bodies) Then
         For Each body In bodies
@@ -6038,17 +6025,14 @@ Private Function LocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Dou
     Set sketchTransform = doc.SketchManager.ActiveSketch.ModelToSketchTransform
     Set point = point.MultiplyTransform(sketchTransform)
     Require point, "Math point transform failed"
-    If swMajor >= 34 Then
-        ' Own the coordinates before another COM math call; do not retain its array.
-        values = point.ArrayData
-        RecordMitigation "arraydata-copy-always"
-        If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
-            LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
-        Else
-            LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)
-        End If
+    ' Revisions 34.4.0 and 31.5.0 (SolidWorks 2023) both returned (0,0,0) off the XY plane.
+    ' Own the coordinates before another COM math call; do not retain its array.
+    values = point.ArrayData
+    RecordMitigation "arraydata-copy-always"
+    If CDbl(values(0)) = 0# And CDbl(values(1)) = 0# And CDbl(values(2)) = 0# And (x <> 0# Or y <> 0# Or z <> 0#) Then
+        LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)
     Else
-        LocalPoint = point.ArrayData
+        LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)
     End If
 End Function
 
@@ -6063,7 +6047,8 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
     matrix = TransformValues(sketchTransform)
     If Not MatrixUsable(matrix) Then Exit Function
     localValues = MatrixPoint(matrix, x, y, z)
-    If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2) <= 0.000000001 Then Exit Function
+    ' All three coordinates: cvl's revision 31.5.0 W01f centre was off the profile plane (sketch z -7.9e-4 m).
+    If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
     RecordMitigation "localpoint-arraydata-mismatch"
     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
         " plane=" & sketchPlane & " arraydata=" & NumberList(Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))) & _
@@ -6186,7 +6171,6 @@ Private Function NumberList(ByVal values As Variant) As String
 End Function
 
 Private Sub BeginEntity()
-    If swMajor < 34 Then Exit Sub
     oldAddToDB = doc.SketchManager.AddToDB
     entityModeSaved = True
     doc.SketchManager.AddToDB = True
@@ -8246,7 +8230,7 @@ Private Function SelectSketchPoint(ByVal x As Double, ByVal y As Double, ByVal z
     ' A 3D sketch point at the helix start, selected as the plane's second reference.
     Dim sketchFeature As Object, before As Long, madePoint As Object
     doc.SketchManager.Insert3DSketch True
-    callInputs = "coordinates(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z)
+    callInputs = "coordinates(m)=" & NumberList(Array(x, y, z))
     BeginEntity
     Set madePoint = doc.SketchManager.CreatePoint(x, y, z)
     EndEntity
@@ -8779,14 +8763,9 @@ def _vb_ops(ops, helpers):
         elif kind == 'chamfer':
             lines.append('    Pick ' + _vb_geom(op['edge']) + ', False, 0')
             args = helpers['chamfer_arguments'](op)
-            legacy = '    Set feature = doc.FeatureManager.InsertFeatureChamfer(' + ', '.join(map(_vb,args)) + ')'
             if op.get('mode') == 'two_distances':
-                current = helpers['chamfer_arguments'](op, 34)
-                lines += ['    If swMajor >= 34 Then', '        RecordMitigation "chamfer-dd-both-slots"',
-                          '        Set feature = doc.FeatureManager.InsertFeatureChamfer(' + ', '.join(map(_vb,current)) + ')',
-                          '    Else', '    ' + legacy, '    End If']
-            else:
-                lines.append(legacy)
+                lines.append('    RecordMitigation "chamfer-dd-both-slots"')
+            lines.append('    Set feature = doc.FeatureManager.InsertFeatureChamfer(' + ', '.join(map(_vb,args)) + ')')
         elif kind == 'shell':
             for i, face in enumerate(op.get('remove_faces', [])):
                 lines.append('    Pick ' + _vb_geom(face) + ', ' + _vb(i > 0) + ', 1')
@@ -8819,7 +8798,7 @@ def _vb_ops(ops, helpers):
         if kind == 'fillet_variable':
             lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary() & "; " & callInputs')
         elif kind in ('fillet', 'chamfer'):
-            lines.append('    If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
+            lines.append('    If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()')
         if kind == 'app_specific' and op['op'] in ('helix_spiral', 'plane_normal_to_curve'):
             lines.append('    Remember ' + _vb(op['params']['name']) + ', feature')
         else:
@@ -8828,7 +8807,7 @@ def _vb_ops(ops, helpers):
     for line in lines:
         if '= doc.SketchManager.Create' in line:
             arguments = line.split('(', 1)[1].rsplit(')', 1)[0].split(', ')
-            guarded.append('    callInputs = "coordinates(m)=" & ' + ' & "," & '.join('CStr(' + a + ')' for a in arguments))
+            guarded.append('    callInputs = "coordinates(m)=" & NumberList(Array(' + ', '.join(arguments) + '))')
             guarded.append('    BeginEntity')
         guarded.append(line)
         if '= doc.SketchManager.Create' in line:

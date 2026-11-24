@@ -86,7 +86,7 @@ SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
 LAST_ZIP = []
-BUILDER_VERSION = '2026.11.24.1'
+BUILDER_VERSION = '2026.11.24.2'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -142,8 +142,6 @@ def multi_edge_lengths(candidate, height, thickness):
 CORNER_SIZE_MEMBER = {0: 'SlotWidth', 1: 'SlotLength'}
 
 def record_mitigation(name, primary_failed=False, always=False):
-    if sw_major < 34 and (not always):
-        return
     counts = mitigations.setdefault(name, dict(count=0))
     counts['count'] += 1
     if primary_failed:
@@ -178,8 +176,6 @@ def create_entity(sm, method, *args):
     global call_inputs, step
     call_inputs = repr(args)
     set_step(method)
-    if sw_major < 34:
-        return getattr(sm, method)(*args)
     set_step('AddToDB')
     previous = sm.AddToDB
     try:
@@ -494,7 +490,7 @@ def select(doc, entity, append=False, mark=0, topology=True, view=None):
     if view is not None:
         set_step('View')
         data.View = view
-    modern = topology and sw_major >= 34
+    modern = topology
     set_step('GetSelectedObjectCount2')
     before = doc.SelectionManager.GetSelectedObjectCount2(-1) if modern else 0
     try:
@@ -546,8 +542,7 @@ def append_count_confirms(doc, before, after_select4=None):
     set_step('MultiSelect2')
     if after != before + 1:
         return False
-    if sw_major >= 34:
-        mitigations['multiselect2-append-count']['fallback_ok'] += 1
+    mitigations['multiselect2-append-count']['fallback_ok'] += 1
     return True
 
 def selection_summary(doc):
@@ -1282,13 +1277,11 @@ def hole_arguments(op):
         values[:9] = [op['cs_dia'] * MM, math.radians(op['cs_angle']), 0, 0, tip, 0, 0, -1, 0]
     return (generic, 8, fastener, 'M5', 1 if op.get('through_all') else 0, op['dia'] * MM, op.get('depth', 0) * MM, -1, *values, '', False, False, True, False, False, False)
 
-def chamfer_arguments(op, major=26):
+def chamfer_arguments(op):
     mode = op.get('mode', 'distance')
     options = 4 | (1 if op.get('flip') else 0)
     if mode == 'two_distances':
-        if major >= 34:
-            return (options, 2, op['d1'] * MM, 0, op['d2'] * MM, op['d1'] * MM, op['d2'] * MM, 0)
-        return (options, 2, 0, 0, 0, op['d1'] * MM, op['d2'] * MM, 0)
+        return (options, 2, op['d1'] * MM, 0, op['d2'] * MM, op['d1'] * MM, op['d2'] * MM, 0)
     return (options, 1, op['d1'] * MM, math.radians(op.get('angle', 45)), 0, 0, 0, 0)
 
 def expression_value(expression, parameters, error=RuntimeError):
@@ -1562,16 +1555,13 @@ class Builder:
         math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
         set_step('MultiplyTransform')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
+        record_mitigation('arraydata-copy-always')
         set_step('ArrayData')
-        values = transformed.ArrayData
-        if sw_major >= 34:
-            record_mitigation('arraydata-copy-always')
-            values = tuple((float(v) for v in values))[:3]
-            model = xyz(point)
-            if values == (0.0, 0.0, 0.0) and any(model):
-                return self.recover_point(model, transform)
-            return self.checked_point(model, values, transform)
-        return tuple(values)
+        values = tuple((float(v) for v in transformed.ArrayData))[:3]
+        model = xyz(point)
+        if values == (0.0, 0.0, 0.0) and any(model):
+            return self.recover_point(model, transform)
+        return self.checked_point(model, values, transform)
 
     def checked_point(self, model, values, transform):
         """Round 3 on revision 34.4.0: P09's sketch on the +Y end face built its boss
@@ -1586,7 +1576,7 @@ class Builder:
         if not matrix_usable(matrix):
             return values
         local = matrix_point(matrix, model)
-        if math.dist(local[:2], values[:2]) <= 1e-09:
+        if math.dist(local[:3], values[:3]) <= 1e-09:
             return values
         record_mitigation('localpoint-arraydata-mismatch')
         fmt = lambda vs: ','.join(('%.9g' % v for v in vs))
@@ -1631,7 +1621,7 @@ class Builder:
         raise RuntimeError('sketch on a model face: SolidWorks returned (0,0,0) sketch coordinates for model point ' + ','.join(('%.9g' % v for v in model)) + ' m and its ModelToSketchTransform matrix is unusable; refusing to draw at the sketch origin')
 
     def note(self, text):
-        if sw_major >= 34 and self.folder is not None:
+        if self.folder is not None:
             entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step='LocalPoint', Erl=0, **{'Err.Number': 0, 'Err.Description': text})
             with (self.folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
                 stream.write(json.dumps(entry) + '\n')
@@ -2300,7 +2290,7 @@ class Builder:
             set_step('ClearSelection2')
             doc.ClearSelection2(True)
             select(doc, resolve(doc, op['edge']))
-            args = chamfer_arguments(dict(op, flip=flip_bit), sw_major)
+            args = chamfer_arguments(dict(op, flip=flip_bit))
             call_inputs = 'InsertFeatureChamfer%s ref_face=%s flip option=%s' % (args, op['ref_face']['face'], flip_bit)
             set_step('InsertFeatureChamfer')
             feature = check(fm.InsertFeatureChamfer(*args), 'InsertFeatureChamfer returned no feature: ' + call_inputs + selection_summary(doc))
@@ -3737,10 +3727,10 @@ class Builder:
                 feature = self.chamfer_reference_face(op)
             elif kind == 'chamfer':
                 select(doc, resolve(doc, op['edge']))
-                if op.get('mode') == 'two_distances' and sw_major >= 34:
+                if op.get('mode') == 'two_distances':
                     record_mitigation('chamfer-dd-both-slots')
                 set_step('InsertFeatureChamfer')
-                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op, sw_major))
+                feature = fm.InsertFeatureChamfer(*chamfer_arguments(op))
             elif kind == 'shell':
                 for i, face in enumerate(op.get('remove_faces', [])):
                     select(doc, resolve(doc, face), i > 0, 1)
@@ -3797,7 +3787,7 @@ class Builder:
                 raise NotScripted(kind)
             if feature is None and kind == 'fillet_variable':
                 raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc) + '; ' + call_inputs)
-            if feature is None and kind in ('fillet', 'chamfer') and (sw_major >= 34):
+            if feature is None and kind in ('fillet', 'chamfer'):
                 raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc))
         check(feature, kind + ' API returned no feature')
         if kind == 'extrude' and op.get('distance_expression'):
