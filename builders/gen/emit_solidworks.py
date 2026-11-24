@@ -3425,7 +3425,7 @@ class Builder:
         # documented as superseded by. SolidWorks 2021 has no Initialize on it (Err 438):
         # then the members are set directly and the K-factor goes on the Sheet-Metal feature afterwards.
         record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
-        feature, no_initialize = None, False
+        feature, no_initialize, on_data_ok = None, False, False
         try:
             allowance = prepare()
             call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
@@ -3453,7 +3453,7 @@ class Builder:
                 # object has a custom bend allowance member (each call under its own guard; both answers are logged).
                 record_mitigation('baseflange-kfactor-on-data', primary_failed=True, always=True)
                 on_data = []
-                self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
+                on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
                 self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance',
                              lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
@@ -3464,8 +3464,14 @@ class Builder:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
             if no_initialize:
                 if self.read_sheet_k(k)[0]:
-                    mitigations['baseflange-kfactor-on-data']['fallback_ok'] += 1
-                    self.k_note('base flange built without Initialize: the K-factor %.6g was taken from the allowance put on the feature data' % k)
+                    if abs(k - 0.5) <= 1e-9:
+                        # The default is 0.5: the read-back proves nothing about the allowance put on the data.
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right but is unverified (k equals the default 0.5)' % k)
+                    elif on_data_ok:
+                        mitigations['baseflange-kfactor-on-data']['fallback_ok'] += 1
+                        self.k_note('base flange built without Initialize: the K-factor %.6g was taken from the allowance put on the feature data' % k)
+                    else:
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right although SetCustomBendAllowance on the data did not return' % k)
                 else:
                     self.set_sheet_k_factor(k, 'base flange built without Initialize')
                 mitigations['baseflange-featuredata-no-initialize']['fallback_ok'] += 1
@@ -4733,7 +4739,7 @@ class Builder:
             return
         for route in range(len(CHILD_ROUTES)):
             try:
-                if self.child_check(path, self.locate(path, route))[0]:
+                if self.child_check(path, self.locate(path, route), route)[0]:
                     self.child_routes[path] = route
                     if route:
                         self.note_option('locate %s: %s reads where the top assembly has the part' % (path, CHILD_ROUTES[route]))
@@ -4906,19 +4912,26 @@ class Builder:
         except Exception:
             return None
 
-    def child_check(self, path, child):
+    def child_check(self, path, child, route=0):
         """(True when `child` is the part as the top assembly has it, the text for the log, its GetTotalTransform and where its instance puts it, mm). Read BEFORE the part is moved: its GetTotalTransform
-        must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50), and its
-        box centre must sit over its origin in X and Y (a pin about its axis). A handle that is the subassembly document's own reads X=0 there."""
+        must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50); that alone
+        judges the handle, whatever the part's shape (a handle that is the subassembly document's own reads X=0). The box centre is logged as evidence
+        only: it sits over the origin for a part symmetric about it, not for one whose origin is at a corner. every handle on the path is found by `route`."""
         total = pose_of(child.GetTotalTransform(True).ArrayData)[0]
         local = pose_of(child.Transform2.ArrayData)[0]
-        parent_t, parent_r = pose_of(self.locate(path.rsplit('/', 1)[0]).GetTotalTransform(True).ArrayData)
-        expected = [parent_t[i] + sum(parent_r[i][j] * local[j] for j in range(3)) for i in range(3)]
+        # Where the top assembly puts the part: the top-level instance's world transform (a top assembly component, right whatever the route),
+        # carried down the path by the Transform2 of every handle on it (each found by the route being tested; the leaf is `child`).
+        labels = path.split('/')
+        expected, rotation = pose_of(self.locate(labels[0]).GetTotalTransform(True).ArrayData)
+        for depth in range(2, len(labels) + 1):
+            step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
+            step_t, step_r = pose_of(step.Transform2.ArrayData)
+            expected = [expected[i] + sum(rotation[i][j] * step_t[j] for j in range(3)) for i in range(3)]
+            rotation = [[sum(rotation[i][m] * step_r[m][j] for m in range(3)) for j in range(3)] for i in range(3)]
         box = self.box_centre(child)
         pose_ok = max(abs(a - b) for a, b in zip(total, expected)) <= 0.05
-        box_ok = box is None or max(abs(box[0] - total[0]), abs(box[1] - total[1])) <= 1.0
-        verdict = 'it is the part in the top assembly' if pose_ok and box_ok else "the wrong handle: it reads the subassembly document's own coordinates"
-        return pose_ok and box_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box centre (%s) mm, carried by its instance it should read (%s) mm: %s' % (
+        verdict = 'it is the part in the top assembly' if pose_ok else "the wrong handle: it reads the subassembly document's own coordinates"
+        return pose_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box centre (%s) mm, carried by its instance it should read (%s) mm: %s' % (
             mm_list(total), mm_list(local), 'unreadable' if box is None else mm_list(box), mm_list(expected), verdict), total, expected
 
     def move_component(self, p):
@@ -4935,7 +4948,7 @@ class Builder:
         for route in range(len(CHILD_ROUTES)):
             try:
                 child = self.locate(path, route)
-                ok, text, total, expected = self.child_check(path, child)
+                ok, text, total, expected = self.child_check(path, child, route)
             except Exception as exc:
                 text = 'found no part (%s)' % diagnostic_error(exc)
                 self.note_option('locate %s: %s %s' % (path, CHILD_ROUTES[route], text))
@@ -7928,36 +7941,67 @@ Failed:
     Err.Clear
 End Function
 
-Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
+Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal route As Long, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
     ' True when `child` is the part as the top assembly has it, text for the log, its GetTotalTransform and where its instance puts it (mm). Read BEFORE the part is moved: its GetTotalTransform must be its instance's
-    ' world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50), and its box centre must sit over its origin
-    ' in X and Y (a pin about its axis). A handle that is the subassembly document's own reads X=0 there.
+    ' world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50). The box centre is NOT required
+    ' to sit over the origin (a part whose origin is at a corner): it is logged as evidence only. The parent is found by the same route.
     Dim totalValues As Variant, localValues As Variant, parentValues As Variant, centre As Variant, expected(2) As Double, total(2) As Double
-    Dim i As Long, j As Long, poseOk As Boolean, boxOk As Boolean, worst As Double, boxText As String, parentPath As String
+    Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String
+    Dim labels As Variant, stepComponent As Object, stepValues As Variant, rotation(8) As Double, turned(8) As Double, moved(2) As Double
     totalValues = child.GetTotalTransform(True).ArrayData
     localValues = child.Transform2.ArrayData
-    parentPath = Left$(path, InStrRev(path, "/") - 1)
-    parentValues = LocateComponent(parentPath).GetTotalTransform(True).ArrayData
+    ' Where the top assembly puts the part: the top-level instance's world transform carried down the path by the Transform2 of every handle on it
+    ' (each found by the route being tested; the leaf is `child`).
+    labels = Split(path, "/")
+    parentValues = LocateComponent(CStr(labels(0))).GetTotalTransform(True).ArrayData
     For i = 0 To 2
-        total(i) = CDbl(totalValues(9 + i)) * 1000#
         expected(i) = CDbl(parentValues(9 + i)) * 1000#
         For j = 0 To 2
-            expected(i) = expected(i) + CDbl(parentValues(3 * j + i)) * CDbl(localValues(9 + j)) * 1000#
+            rotation(3 * i + j) = CDbl(parentValues(3 * j + i))
         Next j
+    Next i
+    For depth = 2 To UBound(labels) + 1
+        If depth = UBound(labels) + 1 Then
+            Set stepComponent = child
+        Else
+            parentPath = labels(0)
+            For i = 1 To depth - 1
+                parentPath = parentPath & "/" & labels(i)
+            Next i
+            Set stepComponent = LocateComponent(parentPath, route)
+        End If
+        stepValues = stepComponent.Transform2.ArrayData
+        For i = 0 To 2
+            moved(i) = expected(i)
+            For j = 0 To 2
+                moved(i) = moved(i) + rotation(3 * i + j) * CDbl(stepValues(9 + j)) * 1000#
+            Next j
+        Next i
+        For i = 0 To 2
+            expected(i) = moved(i)
+            For j = 0 To 2
+                turned(3 * i + j) = 0#
+                For k = 0 To 2
+                    turned(3 * i + j) = turned(3 * i + j) + rotation(3 * i + k) * CDbl(stepValues(3 * j + k))
+                Next k
+            Next j
+        Next i
+        For i = 0 To 8
+            rotation(i) = turned(i)
+        Next i
+    Next depth
+    For i = 0 To 2
+        total(i) = CDbl(totalValues(9 + i)) * 1000#
         If Abs(total(i) - expected(i)) > worst Then worst = Abs(total(i) - expected(i))
     Next i
     poseOk = (worst <= 0.05)
     centre = BoxCentre(child)
-    boxOk = True
     boxText = "unreadable"
-    If IsArray(centre) Then
-        boxText = NoteList(centre)
-        boxOk = (Abs(CDbl(centre(0)) - total(0)) <= 1# And Abs(CDbl(centre(1)) - total(1)) <= 1#)
-    End If
-    ChildCheck = (poseOk And boxOk)
+    If IsArray(centre) Then boxText = NoteList(centre)
+    ChildCheck = poseOk
     totalOut = Array(total(0), total(1), total(2))
     expectedOut = Array(expected(0), expected(1), expected(2))
-    text = "GetTotalTransform (" & NoteList(total) & ") mm, Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & ") mm, box centre (" & boxText & ") mm, carried by its instance it should read (" & NoteList(expected) & ") mm: " & IIf(ChildCheck, "it is the part in the top assembly", "the wrong handle: it reads the subassembly document's own coordinates")
+    text = "GetTotalTransform (" & NoteList(total) & ") mm, Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & ") mm, box centre (" & boxText & ") mm, carried by its instance it should read (" & NoteList(expected) & ") mm: " & IIf(poseOk, "it is the part in the top assembly", "the wrong handle: it reads the subassembly document's own coordinates")
 End Function
 
 Private Function RouteHandle(ByVal path As String, ByVal route As Long, ByRef ok As Boolean, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
@@ -7965,7 +8009,7 @@ Private Function RouteHandle(ByVal path As String, ByVal route As Long, ByRef ok
     Dim child As Object
     On Error GoTo Failed
     Set child = LocateComponent(path, route)
-    ok = ChildCheck(path, child, text, totalOut, expectedOut)
+    ok = ChildCheck(path, child, route, text, totalOut, expectedOut)
     RouteHandle = True
     Exit Function
 Failed:
@@ -10618,7 +10662,7 @@ Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
     Err.Raise 5, , "The K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
 End Sub
 
-Private Sub KFactorOnData(ByVal baseData As Object, ByVal allowance As Object)
+Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Object) As Boolean
     ' Rung (a), baseflange-kfactor-on-data: without Initialize the allowance has no way in, so it is put on the feature data itself if the object has a
     ' custom bend allowance member (each call under its own guard; both answers are logged).
     Dim readBack As Object
@@ -10628,6 +10672,7 @@ Private Sub KFactorOnData(ByVal baseData As Object, ByVal allowance As Object)
         KNote "IBaseFlangeFeatureData.SetCustomBendAllowance raised Err " & CStr(Err.Number) & " " & Err.Description
     Else
         KNote "IBaseFlangeFeatureData.SetCustomBendAllowance returned"
+        KFactorOnData = True
     End If
     Err.Clear
     Set readBack = baseData.GetCustomBendAllowance()
@@ -10640,9 +10685,9 @@ Private Sub KFactorOnData(ByVal baseData As Object, ByVal allowance As Object)
     End If
     Err.Clear
     On Error GoTo 0
-End Sub
+End Function
 
-Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String, ByVal baseInputs As String, ByRef failures As String, ByRef noInitialize As Boolean) As Object
+Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String, ByVal baseInputs As String, ByRef failures As String, ByRef noInitialize As Boolean, ByRef onDataOk As Boolean) As Object
     ' Attempt 3: IBaseFlangeFeatureData. SolidWorks 2021 has no Initialize on it (Err 438): then the members are set directly and the caller
     ' sets the K-factor on the Sheet-Metal feature afterwards. Any error is logged and kept, and the answer is Nothing.
     Dim allowance As Object, baseData As Object, initError As String, errText As String
@@ -10677,7 +10722,7 @@ Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thicknes
     baseData.UseGaugeTable = False
     If noInitialize Then
         RecordMitigation "baseflange-kfactor-on-data", True, True
-        KFactorOnData baseData, allowance
+        onDataOk = KFactorOnData(baseData, allowance)
     End If
     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
     Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
@@ -10712,7 +10757,7 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     ' logged as it happens: the corrected call, the API Help example's argument shape, the IBaseFlangeFeatureData route
     ' (CreateDefinition(swFmBaseFlange), without Initialize if that raises), and the corrected call with the profile selected by SelectByID2.
     ' InsertSheetMetalBaseFlange (the older, non-2 method) is not tried: its argument list is not documented in this repository.
-    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, kText As String
+    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String
     baseRoute = ""
     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
@@ -10741,13 +10786,20 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
     ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
     RecordMitigation "baseflange-featuredata", True, True
-    Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize)
+    Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize, onDataOk)
     If Not feature Is Nothing Then
         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
         If noInitialize Then
             If ReadSheetK(kFactor, kText) Then
-                fallbackSuccesses("baseflange-kfactor-on-data") = fallbackSuccesses("baseflange-kfactor-on-data") + 1
-                KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " was taken from the allowance put on the feature data"
+                If Abs(kFactor - 0.5) <= 0.000000001 Then
+                    ' The default is 0.5: the read-back proves nothing about the allowance put on the data.
+                    KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right but is unverified (k equals the default 0.5)"
+                ElseIf onDataOk Then
+                    fallbackSuccesses("baseflange-kfactor-on-data") = fallbackSuccesses("baseflange-kfactor-on-data") + 1
+                    KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " was taken from the allowance put on the feature data"
+                Else
+                    KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right although SetCustomBendAllowance on the data did not return"
+                End If
             Else
                 SetSheetKFactor kFactor, "base flange built without Initialize"
             End If

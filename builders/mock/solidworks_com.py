@@ -2222,6 +2222,8 @@ class Component:
             # carried by the total transform (top assembly), not padded. This is the box the A24 drag is judged by.
             total = self.total()
             low, high = self.DEFAULT_BOX[:3], self.DEFAULT_BOX[3:]
+            if getattr(self.app, 'pin_corner_origin', False):
+                low, high = (0.0, 0.0, 0.0), (.005, .005, .02)      # Round 21: a part whose origin is at a corner of its box
             corners = [transform_point(total, (x, y, z)) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
             return tuple([min(c[i] for c in corners) for i in range(3)] + [max(c[i] for c in corners) for i in range(3)])
         if kind is None or self.box != self.DEFAULT_BOX:
@@ -2360,7 +2362,7 @@ class Component:
     def GetChildren(self):
         self.alive()
         self.app.record('GetChildren', self.name)
-        if getattr(self.app, 'subassembly_child_handles', False):
+        if getattr(self.app, 'subassembly_child_handles', False) and not getattr(self, 'top_context', False):
             # Round 21 (field 2026.11.24.4, SolidWorks 2021): the child handles of an instance belong to the subassembly document's own tree.
             return tuple(LocalChildHandle.of(c) for c in self.children) or None
         return tuple(self.children) or None
@@ -2611,7 +2613,9 @@ class Document:
         self.app.record('GetComponentByName', name)
         found = next((c for c in self.state.components if c.Name2 == name), None)
         if found is None and '/' in name:
-            # Round 21: the path form "pair2-1/pin-1" names a part of a subassembly instance, in the top assembly.
+            # Round 21: the path form "pair2-1/pin-1" names a part of a subassembly instance, in the top assembly (app.path_form_unavailable: it answers Nothing).
+            if getattr(self.app, 'path_form_unavailable', False):
+                return None
             def walk(component):
                 yield component
                 for child in component.children:
@@ -2622,6 +2626,8 @@ class Document:
             return None
         fresh = copy.copy(found)  # a new object for the same instance, no longer stale
         fresh.stale = False
+        if getattr(self.app, 'top_instance_children', False):
+            fresh.top_context = True    # Round 21: the instance found by name in the top assembly gives its children in the top assembly's context
         return fresh
 
     def GetComponents(self, top_level_only):

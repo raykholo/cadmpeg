@@ -3031,7 +3031,7 @@ class Builder:
             return feature
         self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
-        feature, no_initialize = (None, False)
+        feature, no_initialize, on_data_ok = (None, False, False)
         try:
             allowance = prepare()
             call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
@@ -3063,7 +3063,7 @@ class Builder:
                 record_mitigation('baseflange-kfactor-on-data', primary_failed=True, always=True)
                 on_data = []
                 set_step('SetCustomBendAllowance')
-                self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
+                on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
                 set_step('Type')
                 self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance', lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
             set_step('ReverseThickness')
@@ -3076,8 +3076,13 @@ class Builder:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
             if no_initialize:
                 if self.read_sheet_k(k)[0]:
-                    mitigations['baseflange-kfactor-on-data']['fallback_ok'] += 1
-                    self.k_note('base flange built without Initialize: the K-factor %.6g was taken from the allowance put on the feature data' % k)
+                    if abs(k - 0.5) <= 1e-09:
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right but is unverified (k equals the default 0.5)' % k)
+                    elif on_data_ok:
+                        mitigations['baseflange-kfactor-on-data']['fallback_ok'] += 1
+                        self.k_note('base flange built without Initialize: the K-factor %.6g was taken from the allowance put on the feature data' % k)
+                    else:
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right although SetCustomBendAllowance on the data did not return' % k)
                 else:
                     self.set_sheet_k_factor(k, 'base flange built without Initialize')
                 mitigations['baseflange-featuredata-no-initialize']['fallback_ok'] += 1
@@ -4464,7 +4469,7 @@ class Builder:
             return
         for route in range(len(CHILD_ROUTES)):
             try:
-                if self.child_check(path, self.locate(path, route))[0]:
+                if self.child_check(path, self.locate(path, route), route)[0]:
                     self.child_routes[path] = route
                     if route:
                         self.note_option('locate %s: %s reads where the top assembly has the part' % (path, CHILD_ROUTES[route]))
@@ -4655,22 +4660,28 @@ class Builder:
         except Exception:
             return None
 
-    def child_check(self, path, child):
+    def child_check(self, path, child, route=0):
         """(True when `child` is the part as the top assembly has it, the text for the log, its GetTotalTransform and where its instance puts it, mm). Read BEFORE the part is moved: its GetTotalTransform
-        must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50), and its
-        box centre must sit over its origin in X and Y (a pin about its axis). A handle that is the subassembly document's own reads X=0 there."""
+        must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50); that alone
+        judges the handle, whatever the part's shape (a handle that is the subassembly document's own reads X=0). The box centre is logged as evidence
+        only: it sits over the origin for a part symmetric about it, not for one whose origin is at a corner. every handle on the path is found by `route`."""
         set_step('ArrayData')
         total = pose_of(child.GetTotalTransform(True).ArrayData)[0]
         set_step('ArrayData')
         local = pose_of(child.Transform2.ArrayData)[0]
+        labels = path.split('/')
         set_step('ArrayData')
-        parent_t, parent_r = pose_of(self.locate(path.rsplit('/', 1)[0]).GetTotalTransform(True).ArrayData)
-        expected = [parent_t[i] + sum((parent_r[i][j] * local[j] for j in range(3))) for i in range(3)]
+        expected, rotation = pose_of(self.locate(labels[0]).GetTotalTransform(True).ArrayData)
+        for depth in range(2, len(labels) + 1):
+            step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
+            set_step('ArrayData')
+            step_t, step_r = pose_of(step.Transform2.ArrayData)
+            expected = [expected[i] + sum((rotation[i][j] * step_t[j] for j in range(3))) for i in range(3)]
+            rotation = [[sum((rotation[i][m] * step_r[m][j] for m in range(3))) for j in range(3)] for i in range(3)]
         box = self.box_centre(child)
         pose_ok = max((abs(a - b) for a, b in zip(total, expected))) <= 0.05
-        box_ok = box is None or max(abs(box[0] - total[0]), abs(box[1] - total[1])) <= 1.0
-        verdict = 'it is the part in the top assembly' if pose_ok and box_ok else "the wrong handle: it reads the subassembly document's own coordinates"
-        return (pose_ok and box_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box centre (%s) mm, carried by its instance it should read (%s) mm: %s' % (mm_list(total), mm_list(local), 'unreadable' if box is None else mm_list(box), mm_list(expected), verdict), total, expected)
+        verdict = 'it is the part in the top assembly' if pose_ok else "the wrong handle: it reads the subassembly document's own coordinates"
+        return (pose_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box centre (%s) mm, carried by its instance it should read (%s) mm: %s' % (mm_list(total), mm_list(local), 'unreadable' if box is None else mm_list(box), mm_list(expected), verdict), total, expected)
 
     def move_component(self, p):
         """Drag a part of a flexible subassembly in the top assembly (A24). The part is found through the top assembly by the routes of
@@ -4686,7 +4697,7 @@ class Builder:
         for route in range(len(CHILD_ROUTES)):
             try:
                 child = self.locate(path, route)
-                ok, text, total, expected = self.child_check(path, child)
+                ok, text, total, expected = self.child_check(path, child, route)
             except Exception as exc:
                 text = 'found no part (%s)' % diagnostic_error(exc)
                 self.note_option('locate %s: %s %s' % (path, CHILD_ROUTES[route], text))

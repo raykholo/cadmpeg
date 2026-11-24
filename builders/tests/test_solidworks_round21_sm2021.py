@@ -110,6 +110,30 @@ class KFactor2021(Round4Base):
         self.assertIn('baseflange-kfactor-modify: SetCustomBendAllowance returned None', lines)
         self.assertEqual(lines[-1], 'baseflange-kfactor-modify: read back Type=2 KFactor=0.44')
 
+    def default_k(self):
+        for design in self.designs:
+            if design['id'] == 'S01a':
+                design['expect']['solidworks_sheet']['k_factor'] = 0.5
+                design['ops'][1]['app']['k_factor'] = 0.5
+
+    def test_a_k_factor_equal_to_the_default_is_not_credited_to_rung_a(self):
+        # 0.5 is what the Sheet-Metal feature holds anyway: the read-back after a SetCustomBendAllowance that was accepted proves nothing.
+        self.default_k()
+        rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True, kfactor_takes='data')
+        self.assertEqual(rows['S01a']['status'], 'ok', rows['S01a'])
+        self.assertEqual(rows['S01a']['mitigations']['baseflange-kfactor-on-data'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
+        self.assertIn('base flange built without Initialize: the K-factor 0.5 reads right but is unverified (k equals the default 0.5)', self.lines(entries, 'k-factor'))
+
+    def test_rung_a_is_not_credited_when_the_call_on_the_data_raised(self):
+        self.default_k()
+        for design in self.designs:
+            if design['id'] == 'S01a':
+                design['expect']['solidworks_sheet']['k_factor'] = 0.44
+                design['ops'][1]['app']['k_factor'] = 0.44
+        # kfactor_takes 'allowance_object': the call on the data raises (no such member), the Sheet-Metal route takes it; no credit to rung a.
+        rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True)
+        self.assertEqual(rows['S01a']['mitigations']['baseflange-kfactor-on-data']['fallback_ok'], 0)
+
     def test_when_every_rung_fails_the_error_says_which_were_tried_and_what_each_read_back(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True, kfactor_takes='none')
         self.assertEqual(rows['S01a']['status'], 'failed')
@@ -368,6 +392,55 @@ class FlexibleChild2021(Round19bBase):
             self.assertIn(text, self.artifacts['builders/dist/solidworks/build_solidworks.py'])
 
 
+class FlexibleChildRoutes2021(Round19bBase):
+    def located(self, entries, recipe='A24a'):
+        return [t for t in self.options(entries, recipe) if t.startswith('locate ') and 'found the part before the move' in t]
+
+    def test_route_1_is_taken_when_the_instance_found_by_name_gives_top_assembly_children(self):
+        rows, app, entries = self.build_asm(('A24a',), subassembly_child_handles=True, top_instance_children=True)
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        lines = self.located(entries)
+        self.assertEqual([l.split(' found the part')[0] for l in lines], ['locate pair2/pin: GetChildren of the instance from the build',
+                                                                 'locate pair2/pin: GetChildren of the top-level instance found again by name'])
+        self.assertIn('it is the part in the top assembly', lines[1])
+        self.assertEqual(rows['A24a']['mitigations']['flexible-child-from-top-instance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+        self.assertEqual(self.calls(app, 'GetComponentByName')[0][1], 'A24-pair-2')
+
+    def test_route_3_is_taken_when_the_path_form_answers_nothing_and_route_2_is_told_from_it(self):
+        rows, app, entries = self.build_asm(('A24a',), subassembly_child_handles=True, path_form_unavailable=True)
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        texts = [t for t in self.options(entries, 'A24a') if t.startswith('locate pair2/pin')]
+        self.assertTrue(any(t.startswith('locate pair2/pin: GetComponentByName with the path form found no part') for t in texts), texts)
+        self.assertTrue(any(t.startswith("locate pair2/pin: the top assembly's component tree found the part before the move") and 'it is the part in the top assembly' in t for t in texts), texts)
+        self.assertEqual(rows['A24a']['mitigations']['flexible-child-from-top-instance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+
+    def test_a_part_whose_origin_is_at_a_corner_is_judged_by_the_pose_alone(self):
+        # The box centre of such a part is not over its origin; the first reading by pose still separates X=0 (the local handle) from X=50.
+        rows, app, entries = self.build_asm(('A24a',), subassembly_child_handles=True, pin_corner_origin=True)
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        lines = self.located(entries)
+        self.assertEqual(len(lines), 3, lines)
+        self.assertIn('box centre (52.5,2.5,20) mm', lines[2])
+        self.assertIn('it is the part in the top assembly', lines[2])
+        self.assertEqual(rows['A24a']['mitigations']['flexible-child-from-top-instance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+
+    def test_the_parent_of_a_deep_path_is_found_by_the_route_being_tested(self):
+        seen = []
+        original = self.scope['Builder'].check_placements
+
+        def probe(builder, expected):
+            result = original(builder, expected)
+            for route in range(4):
+                child = builder.locate('mid2/pair/block', route)
+                seen.append((route, builder.child_check('mid2/pair/block', child, route)[0]))
+            return result
+        with patch.object(self.scope['Builder'], 'check_placements', probe):
+            rows, app, entries = self.build_asm(('A13b',), subassembly_child_handles=True)
+        # Route 0 hands out the subassembly document's own handles (local); routes 2 and 3 hand out the top assembly's, whose parent
+        # (mid/pair) must be found the same way, or its transform is the local one and the real part reads wrong.
+        self.assertEqual(seen, [(0, False), (1, False), (2, True), (3, True)])
+
+
 class Vba2021(Round4Base):
     def test_the_k_factor_ladder_in_the_macro(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
@@ -381,13 +454,13 @@ class Vba2021(Round4Base):
         for text in ('sheetData.AccessSelections(doc, Nothing)', 'sheetData.GetCustomBendAllowance()', 'sheetData.SetCustomBendAllowance allowance',
                      'sheet.ModifyDefinition(sheetData, doc, Nothing)', 'ModifyDefinition returned ', 'read back '):
             self.assertIn(text, step)
-        on_data = vba_body(macro, 'Sub KFactorOnData(')
+        on_data = vba_body(macro, 'Function KFactorOnData(')
         for text in ('baseData.SetCustomBendAllowance allowance', 'baseData.GetCustomBendAllowance()'):
             self.assertIn(text, on_data)
         by_data = vba_body(macro, 'Function BaseFlangeByData(')
         self.assertIn('RecordMitigation "baseflange-kfactor-on-data", True, True', by_data)
-        self.assertLess(by_data.index('baseData.UseGaugeTable = False'), by_data.index('KFactorOnData baseData, allowance'))
-        self.assertLess(by_data.index('KFactorOnData baseData, allowance'), by_data.index('CreateFeature(baseData)'))
+        self.assertLess(by_data.index('baseData.UseGaugeTable = False'), by_data.index('onDataOk = KFactorOnData(baseData, allowance)'))
+        self.assertLess(by_data.index('onDataOk = KFactorOnData(baseData, allowance)'), by_data.index('CreateFeature(baseData)'))
 
     def test_the_edge_flange_ladder_in_the_macro(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
