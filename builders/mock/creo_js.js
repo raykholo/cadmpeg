@@ -2,6 +2,8 @@
 // Usage: node creo_js.js <build_creo.html> <scenario.json>   prints {"result": ..., "calls": [...], "files": {...}}
 // Scenario: {"options": {...runBuilder options}, "hand": {"p01a.prt": {"dims": [20, 30, 10]}}, "recipes": "<js source>"}
 // A model is a block centred on X and Y, standing on z = 0: its first three dimension values are x, y and z.
+// An assembly is {"components": [{"model": "p01a.prt", "dims": [20, 30, 10], "t": [x, y, z], "R": 3x3 (default
+// identity), "suppressed": false} or {"model": "sub.asm", "t": ..., "R": ..., "components": [...]}]}.
 'use strict';
 const fs = require('fs');
 const vm = require('vm');
@@ -15,7 +17,53 @@ const calls = [];
 const written = {};
 const seq = (items) => ({ Count: items.length, Item: (i) => items[i] });
 
-function makeModel(name, dims, params) {
+const I3 = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+const mul = (R, v) => R.map((row) => row[0] * v[0] + row[1] * v[1] + row[2] * v[2]);
+const mulR = (A, B) => A.map((row) => [0, 1, 2].map((j) => row[0] * B[0][j] + row[1] * B[1][j] + row[2] * B[2][j]));
+const add = (a, b) => a.map((v, i) => v + b[i]);
+const vec = (xyz) => { const v = xyz.slice(); return { Set: (i, x) => { v[i] = x; }, Item: (i) => v[i], v }; };
+const triple = (xs) => ({ Item: (i) => xs[i] });
+
+// Components of an assembly as features: Id is the 1-based position, ModelDescr names the file.
+function componentFeatures(asm) {
+  return (asm.spec.components || []).map((c, i) => ({
+    Id: i + 1,
+    Status: c.suppressed ? 'FEAT_SUPPRESSED' : 'FEAT_ACTIVE',
+    ModelDescr: { InstanceName: c.model.replace(/\.(prt|asm)$/, '').toUpperCase(), Type: c.model.endsWith('.asm') ? 'MDL_ASSEMBLY' : 'MDL_PART', spec: c },
+  }));
+}
+// The transform from a component path's leaf to the root: world = R * local + t.
+function pathTransform(root, ids) {
+  let R = I3, t = [0, 0, 0], spec = root.spec;
+  for (const id of ids) {
+    const c = spec.components[id - 1];
+    t = add(mul(R, c.t || [0, 0, 0]), t);
+    R = mulR(R, c.R || I3);
+    spec = c;
+  }
+  return {
+    TransformPoint: (p) => triple(add(mul(R, [p.Item(0), p.Item(1), p.Item(2)]), t)),
+    TransformVector: (p) => triple(mul(R, [p.Item(0), p.Item(1), p.Item(2)])),
+  };
+}
+// Exact box of every active leaf block of an assembly spec, in its frame.
+function assemblyBox(spec, R = I3, t = [0, 0, 0]) {
+  let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+  for (const c of spec.components || []) {
+    if (c.suppressed) continue;
+    const Rc = mulR(R, c.R || I3), tc = add(mul(R, c.t || [0, 0, 0]), t);
+    let boxes = [];
+    if (c.components) boxes = [assemblyBox(c, Rc, tc)];
+    else {
+      const [x, y, z] = c.dims;
+      for (const cx of [-x / 2, x / 2]) for (const cy of [-y / 2, y / 2]) for (const cz of [0, z]) { const w = add(mul(Rc, [cx, cy, cz]), tc); boxes.push([w, w]); }
+    }
+    for (const [a, b] of boxes) for (let k = 0; k < 3; k++) { lo[k] = Math.min(lo[k], a[k]); hi[k] = Math.max(hi[k], b[k]); }
+  }
+  return [lo, hi];
+}
+
+function makeModel(name, dims, params, spec) {
   const model = {
     FileName: name,
     dims: dims.map((v) => ({ DimValue: v })),
@@ -23,7 +71,10 @@ function makeModel(name, dims, params) {
     ListItems(type) { calls.push(['ListItems', name, type]); return seq(this.dims); },
     Regenerate() { calls.push(['Regenerate', name]); },
     GetMassProperty() { const [x, y, z] = this.dims.map((d) => d.DimValue); return { Volume: x * y * z }; },
+    spec,
+    ListFeaturesByType(visibleOnly, type) { calls.push(['ListFeaturesByType', name, type]); return seq(type === 'FEATTYPE_COMPONENT' && spec ? componentFeatures(this) : []); },
     get GeomOutline() {
+      if (spec) return seq(assemblyBox(spec).map(triple));
       const [x, y, z] = this.dims.map((d) => d.DimValue);
       const p = (a) => seq(a);
       return seq([p([-x / 2, -y / 2, 0]), p([x / 2, y / 2, z])]);
@@ -34,7 +85,7 @@ function makeModel(name, dims, params) {
     ExportIntf3D(file, type) { calls.push(['ExportIntf3D', name, file, type]); },
     CopyAndRetrieve(newName) {
       calls.push(['CopyAndRetrieve', name, newName]);
-      return makeModel(newName + (name.endsWith('.asm') ? '.asm' : '.prt'), this.dims.map((d) => d.DimValue));
+      return makeModel(newName + (name.endsWith('.asm') ? '.asm' : '.prt'), this.dims.map((d) => d.DimValue), null, spec);
     },
   };
   return model;
@@ -45,8 +96,9 @@ const session = {
     calls.push(['RetrieveModel', descr.name]);
     const hand = (scenario.hand || {})[descr.name];
     if (!hand) { const e = new Error('file not found'); e.name = 'pfcXToolkitNotFound'; throw e; }
-    return makeModel(descr.name, hand.dims);
+    return makeModel(descr.name, hand.dims || [], null, hand.components ? hand : null);
   },
+  GetModelFromDescr(descr) { return makeModel(descr.InstanceName.toLowerCase() + '.asm', [], null, descr.spec); },
   RunMacro(text) { calls.push(['RunMacro', text]); },
 };
 
@@ -57,6 +109,15 @@ const context = {
   pfcModelDescriptor: { CreateFromFileName: (n) => ({ name: n }) },
   pfcModelItemType: { ITEM_DIMENSION: 'ITEM_DIMENSION' },
   pfcExportType: { EXPORT_STEP: 'EXPORT_STEP' },
+  pfcFeatureType: { FEATTYPE_COMPONENT: 'FEATTYPE_COMPONENT' },
+  pfcFeatureStatus: { FEAT_ACTIVE: 'FEAT_ACTIVE', FEAT_SUPPRESSED: 'FEAT_SUPPRESSED' },
+  pfcModelType: { MDL_ASSEMBLY: 'MDL_ASSEMBLY', MDL_PART: 'MDL_PART' },
+  MpfcAssembly: { CreateComponentPath: (root, ids) => ({ GetTransform: () => pathTransform(root, ids.items) }) },
+  pfcCreate: (cls) => {
+    if (cls === 'intseq') { const items = []; return { items, Append: (v) => items.push(v) }; }
+    if (cls === 'pfcPoint3D' || cls === 'pfcVector3D') return vec([0, 0, 0]);
+    throw new Error('mock pfcCreate: ' + cls);
+  },
   pfcCreateStringParamValue: (s) => ({ s }),
   pfcCreateDoubleParamValue: (d) => ({ d }),
   writeFileAsString: (n, t) => { written[n] = t; },

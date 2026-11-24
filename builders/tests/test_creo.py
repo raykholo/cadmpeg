@@ -42,8 +42,8 @@ class CreoProbeTest(unittest.TestCase):
     def test_versions_follow_the_shared_rule(self):
         self.assertIn("$PROBE_VERSION = '%s'" % emit_creo.PROBE_VERSION, SCRIPT)
         self.assertIn("var BUILDER_VERSION = '%s'" % emit_creo.BUILDER_VERSION, BUILDER)
-        for version in (emit_creo.PROBE_VERSION, emit_creo.BUILDER_VERSION):
-            emit_creo.version_guard.check_version_date(version, emit_creo.LAST_PUBLISHED)
+        emit_creo.version_guard.check_version_date(emit_creo.PROBE_VERSION, emit_creo.PROBE_LAST_PUBLISHED)
+        emit_creo.version_guard.check_version_date(emit_creo.BUILDER_VERSION, emit_creo.LAST_PUBLISHED)
 
     def test_param_block_stays_first(self):
         for text in (SCRIPT, PACK):
@@ -225,6 +225,70 @@ class CreoBuilderLogicTest(unittest.TestCase):
         row = out['rows']['P01b']
         self.assertEqual(row['status'], 'not_scripted')
         self.assertIn('expected exactly one dimension of 10 to change to 12, found 2', row['error'])
+
+
+    BLOCK = {'model': 'p01a.prt', 'dims': [20, 30, 10]}
+    RING = {'model': 'p02a.prt', 'dims': [60, 60, 40]}
+    PIN = {'model': 'p16a.prt', 'dims': [5, 5, 20]}
+    RZ90 = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]
+
+    def test_an_assembly_is_checked_against_its_answer_key(self):
+        good = {'components': [dict(self.BLOCK, t=[0, 0, 0]), dict(self.BLOCK, t=[40, 0, 0], R=self.RZ90)]}
+        out = self.run_builder({'options': {'only': 'A11a'}, 'hand': {'a11a.asm': good}})
+        row = out['rows']['A11a']
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(row['measured']['solids'], 2)
+        self.assertEqual(row['measured']['bbox'], [[-10, -15, 0], [55, 15, 10]])
+        self.assertEqual(row['measured']['not_checked'], ['free', 'dof'])
+        self.assertEqual(row['files'], ['a11a.asm', 'a11a.step'])
+
+    def test_an_assembly_part_in_the_wrong_place_fails_with_the_numbers(self):
+        off = {'components': [dict(self.BLOCK, t=[0, 0, 0]), dict(self.BLOCK, t=[41, 0, 0], R=self.RZ90)]}
+        out = self.run_builder({'options': {'only': 'A11a'}, 'hand': {'a11a.asm': off}})
+        row = out['rows']['A11a']
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('bounding box max x 56.000, expected 55', row['error'])
+        self.assertIn('(P01a) at (41.000, 0.000, 0.000), expected (40, 0, 0)', row['error'])
+        self.assertFalse([c for c in out['calls'] if c[0] == 'Save'])
+        unturned = {'components': [dict(self.BLOCK, t=[0, 0, 0]), dict(self.BLOCK, t=[40, 0, 0])]}
+        row = self.run_builder({'options': {'only': 'A11a'}, 'hand': {'a11a.asm': unturned}})['rows']['A11a']
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('turned [[1,0,0],[0,1,0],[0,0,1]], expected', row['error'])
+
+    def test_nested_subassembly_placements_are_read_in_the_top_frame(self):
+        sub = {'model': 'a12-sub.asm', 't': [60, 0, 0], 'components': [dict(self.BLOCK, t=[0, 0, 0]), dict(self.PIN, t=[0, 0, 10])]}
+        out = self.run_builder({'options': {'only': 'A12b'}, 'hand': {'a12b.asm': {'components': [dict(self.RING, t=[0, 0, 0]), sub]}}})
+        row = out['rows']['A12b']
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(row['measured']['levels'], 2)
+        pin = [p for p in row['measured']['parts'] if p['part'] == 'p16a'][0]
+        self.assertEqual((pin['path'], pin['t']), ('a12-sub/p16a', [60, 0, 10]))
+
+    def test_a_suppressed_part_is_listed_but_not_counted(self):
+        asm = {'components': [dict(self.BLOCK, t=[0, 0, 0]), dict(self.PIN, t=[0, 0, 10], suppressed=True), dict(self.RING, t=[60, 0, 0])]}
+        row = self.run_builder({'options': {'only': 'A25b'}, 'hand': {'a25b.asm': asm}})['rows']['A25b']
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(row['measured']['solids'], 2)
+        asm['components'][1]['suppressed'] = False
+        row = self.run_builder({'options': {'only': 'A25b'}, 'hand': {'a25b.asm': asm}})['rows']['A25b']
+        self.assertIn('3 active parts, expected 2', row['error'])
+
+    def test_twins_the_booklet_says_creo_cannot_make_carry_its_reason(self):
+        self.assertEqual(emit_creo.creo_skips(), {'A19c': "Creo's Ball connection has no cone limit",
+                                                  'A23b': 'Creo has no embedded copy to break the link to'})
+        out = self.run_builder({'options': {'only': 'A19c A23b'}, 'hand': {'a23b.asm': {'components': [dict(self.BLOCK, t=[0, 0, 0])]}}})
+        for twin, reason in emit_creo.creo_skips().items():
+            row = out['rows'][twin]
+            self.assertEqual(row['status'], 'not_scripted')
+            self.assertEqual(row['error'], 'Creo cannot make this: %s (booklet, Creo tools)' % reason)
+        self.assertNotIn(['RetrieveModel', 'a23b.asm'], out['calls'])
+
+    def test_every_assembly_from_a11_carries_its_answer_key(self):
+        rows = {d['id']: d for d in emit_creo.designs()}
+        keys = emit_creo.assembly_keys()
+        self.assertEqual(len(keys), 44)
+        for fid, want in keys.items():
+            self.assertEqual(rows[fid]['expect']['assembly'], want)
 
 
 @unittest.skipUnless(NODE, 'node not installed')

@@ -116,6 +116,103 @@ function measure(model, expect) {
   return { found: found, problems: problems };
 }
 
+// An assembly's leaf parts, flattened: [{part, path, t, R, active, depth}], t and R in the top assembly's frame
+// (world point = R * local point + t). Read through each component's path transform, so nested subassemblies and
+// Creo's own matrix layout need no special case. A suppressed component is listed as inactive and not opened.
+function point3(cls, xyz) {
+  var p = pfcCreate(cls);
+  for (var i = 0; i < 3; i++) p.Set(i, xyz[i]);
+  return p;
+}
+function triple(p) { return [p.Item(0), p.Item(1), p.Item(2)]; }
+function modelName(descr) {
+  var name = descr.InstanceName || (descr.GetFileName && descr.GetFileName()) || '';
+  return String(name).toLowerCase().replace(/\.(prt|asm)(\.\d+)?$/, '');
+}
+function leafParts(session, root) {
+  var found = [];
+  var levels = 1;
+  function walk(asm, ids, names, depth, active) {
+    levels = Math.max(levels, depth);
+    seq(asm.ListFeaturesByType(false, pfcFeatureType.FEATTYPE_COMPONENT)).forEach(function (feat) {
+      var descr = feat.ModelDescr;
+      var on = active && feat.Status === pfcFeatureStatus.FEAT_ACTIVE;
+      var path = ids.concat([feat.Id]);
+      var label = names.concat([modelName(descr)]);
+      if (descr.Type === pfcModelType.MDL_ASSEMBLY) {
+        if (on) walk(session.GetModelFromDescr(descr), path, label, depth + 1, on);
+        return;
+      }
+      var row = { part: modelName(descr), path: label.join('/'), active: on, depth: depth };
+      if (on) {
+        var seqIds = pfcCreate('intseq');
+        path.forEach(function (id) { seqIds.Append(id); });
+        var xf = pfcStatic('MpfcAssembly', 'CreateComponentPath', root, seqIds).GetTransform(true);
+        row.t = triple(xf.TransformPoint(point3('pfcPoint3D', [0, 0, 0])));
+        var cols = [[1, 0, 0], [0, 1, 0], [0, 0, 1]].map(function (e) { return triple(xf.TransformVector(point3('pfcVector3D', e))); });
+        row.R = [0, 1, 2].map(function (i) { return [cols[0][i], cols[1][i], cols[2][i]]; });
+      }
+      found.push(row);
+    });
+  }
+  walk(root, [], [], 1, true);
+  return { parts: found, levels: levels };
+}
+
+// Measure an assembly against expect.json 'assemblies' (its _note): solids, bbox, levels, then each instance's t
+// (0.01 mm) and R (1e-4) where scored. Leaf parts are matched to the key by part file and position, not by name:
+// Creo has no instance names. free/dof/limits/probes/pose are listed as not checked: this builder does not read them.
+function measureAssembly(session, model, want) {
+  var problems = [];
+  var walk = leafParts(session, model);
+  var active = walk.parts.filter(function (p) { return p.active; });
+  var found = { solids: active.length, levels: walk.levels,
+                parts: walk.parts.map(function (p) { return { part: p.part, path: p.path, active: p.active, t: p.t, R: p.R }; }) };
+  if (typeof want.solids === 'number' && active.length !== want.solids)
+    problems.push(active.length + ' active parts, expected ' + want.solids);
+  if (typeof want.levels === 'number' && walk.levels !== want.levels)
+    problems.push(walk.levels + ' assembly levels, expected ' + want.levels);
+  if (want.bbox) {
+    var tol = typeof want.bbox_tol === 'number' ? want.bbox_tol : KIT.tolerance.bbox_mm;
+    var o = model.GeomOutline;
+    found.bbox = [triple(o.Item(0)), triple(o.Item(1))];
+    for (var c = 0; c < 2; c++) for (var k = 0; k < 3; k++) {
+      var w = want.bbox[c][k];
+      if (w !== null && Math.abs(found.bbox[c][k] - w) > tol)
+        problems.push('bounding box ' + (c ? 'max ' : 'min ') + 'xyz'[k] + ' ' + found.bbox[c][k].toFixed(3) + ', expected ' + w);
+    }
+  }
+  var dist = function (a, b) { return Math.sqrt(Math.pow(a[0] - b[0], 2) + Math.pow(a[1] - b[1], 2) + Math.pow(a[2] - b[2], 2)); };
+  var rdiff = function (a, b) { var m = 0; for (var i = 0; i < 3; i++) for (var j = 0; j < 3; j++) m = Math.max(m, Math.abs(a[i][j] - b[i][j])); return m; };
+  var used = [];
+  var scoreT = want.score_t !== false, scoreR = want.score_R !== false;
+  (want.instances || []).forEach(function (inst) {
+    if (inst.suppressed) {
+      var off = walk.parts.filter(function (p) { return !p.active && p.part === inst.part.toLowerCase(); });
+      if (!off.length) problems.push(inst.path + ' (' + inst.part + ') should be there and suppressed; no suppressed ' + inst.part + ' found');
+      return;
+    }
+    if (!scoreT && !scoreR) return;
+    // Same part file first; a family-table instance or a new mirrored part carries its own name, so then any part.
+    var free = active.filter(function (p) { return used.indexOf(p) < 0; });
+    var named = free.filter(function (p) { return p.part === inst.part.toLowerCase(); });
+    var pool = named.length ? named : free;
+    var best = null;
+    pool.forEach(function (p) {
+      var score = dist(p.t, inst.t) + (scoreR && inst.R_scored !== false ? 100 * rdiff(p.R, inst.R) : 0);
+      if (!best || score < best.score) best = { p: p, score: score };
+    });
+    if (!best) { problems.push(inst.path + ' (' + inst.part + ') not found'); return; }
+    used.push(best.p);
+    if (scoreT && dist(best.p.t, inst.t) > KIT.tolerance.bbox_mm)
+      problems.push(inst.path + ' (' + inst.part + ') at (' + best.p.t.map(function (v) { return v.toFixed(3); }).join(', ') + '), expected (' + inst.t.join(', ') + ')');
+    if (scoreR && inst.R_scored !== false && rdiff(best.p.R, inst.R) > 1e-4)
+      problems.push(inst.path + ' (' + inst.part + ') turned ' + JSON.stringify(best.p.R.map(function (r) { return r.map(function (v) { return Math.round(v * 1e4) / 1e4; }); })) + ', expected ' + JSON.stringify(inst.R));
+  });
+  found.not_checked = ['free', 'dof', 'limits', 'pose', 'probes'].filter(function (k) { return want[k] !== undefined; });
+  return { found: found, problems: problems };
+}
+
 function obtain(ctx, design, opts) {
   // 1. A file made by hand (or by an earlier run) in the working folder.
   if (opts.useExisting) {
@@ -156,11 +253,14 @@ function runBuilder(optionsText) {
                 build: opts.build || '', builder: BUILDER_VERSION, output_folder: opts.folder || '' };
     var ctx = makeContext(session, design, built, log);
     try {
+      // The booklet's Creo tool table says Creo cannot make this one; the reason is its skip line.
+      if (design.creo_skip) throw new NotScripted('Creo cannot make this: ' + design.creo_skip + ' (booklet, Creo tools)');
       var got = obtain(ctx, design, opts);
       row.made = got.how;
       log(design.id, 'made ' + got.how);
-      if (design.kind !== 'assembly') {
-        var m = measure(got.model, design.expect);
+      var m = design.kind !== 'assembly' ? measure(got.model, design.expect)
+            : design.expect.assembly ? measureAssembly(session, got.model, design.expect.assembly) : null;
+      if (m) {
         row.measured = m.found;
         if (m.problems.length) throw new Error('does not match the answer key: ' + m.problems.join('; '));
       }

@@ -31,8 +31,9 @@ except ImportError:
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
 PROBE_VERSION = '2026.11.23.1'
-BUILDER_VERSION = '2026.11.24.1'
-LAST_PUBLISHED = '2026.11.23.1'
+BUILDER_VERSION = '2026.11.24.2'
+LAST_PUBLISHED = '2026.11.24.1'
+PROBE_LAST_PUBLISHED = '2026.11.23.1'
 GEN = Path(__file__).resolve().parent
 SOURCE = GEN/'creo_probe.ps1'
 TARGET = 'builders/dist/creo/probe_creo.ps1'
@@ -93,8 +94,27 @@ def single_change(base_ops, ops):
     return {'op': i, 'op_type': ops[i]['type'], 'path': '.'.join(str(k) for k in key), 'from': old, 'to': new}
 
 
+def assembly_keys():
+    """expect.json 'assemblies': the answer key of every assembly from A11 on, by file id."""
+    data = json.loads((core.BUILDERS.parent/'expect.json').read_text(encoding='utf-8'))
+    return {k: v for k, v in data.get('assemblies', {}).items() if not k.startswith('_')}
+
+
+def creo_skips(tools=None):
+    """The twins the booklet's Creo tool table marks as not makeable in Creo, with its reason: {'A23b': '...'}."""
+    tools = tools if tools is not None else creo_tools()[1]
+    skips = {}
+    for _, cell in tools:
+        for twin, reason in re.findall(r'\b(A\d\d[a-z]): ([^\u00b7]+?)(?=\s*(?:\u00b7|$))', cell):
+            if re.search(r'\bno\b|\bnot\b|\bcannot\b', reason) and 'to verify' not in reason:
+                skips[twin] = reason.strip().rstrip('.')
+    return skips
+
+
 def designs(spec=None):
     spec = spec or common_spec()
+    asm_keys = assembly_keys()
+    skips = creo_skips()
     by_id = {r['id']: r for r in spec['recipes']}
     resolved = {d['id']: d for d in core.iter_recipes(spec)}
     rows = []
@@ -124,7 +144,11 @@ def designs(spec=None):
         expect = {k: v for k, v in source.items() if k in ('volume', 'bbox', 'size', 'flat', 'differs_from', 'hints', 'manual')}
         if 'solidworks_sheet' in source:
             expect['sheet'] = source['solidworks_sheet']
+        if kind == 'assembly' and d['id'] in asm_keys:
+            expect['assembly'] = copy.deepcopy(asm_keys[d['id']])
         row['expect'] = expect
+        if d['id'] in skips:
+            row['creo_skip'] = skips[d['id']]
         row['ops'] = copy.deepcopy(d['ops'])
         rows.append(row)
     return rows
@@ -164,7 +188,7 @@ def recipes_file(rows):
 
 
 def emit(spec=None):
-    version_guard.check_version_date(PROBE_VERSION, LAST_PUBLISHED)
+    version_guard.check_version_date(PROBE_VERSION, PROBE_LAST_PUBLISHED)
     version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
     text = _read(SOURCE)
     marker = "\n$ErrorActionPreference = 'Stop'\n"
