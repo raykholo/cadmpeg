@@ -3226,25 +3226,70 @@ class Builder:
             steps.append('ERR(%s)' % type(exc).__name__)
         return 'items ' + ' '.join(steps)
 
+    def profile_note(self, profile):
+        """What is selected as the base flange profile, for the log: the feature's type and name, and the sketch's segment count when readable."""
+        global step
+        saved = step  # a log note must not change which call the next error is attributed to
+        try:
+            try:
+                text = 'profile feature type=%s name=%s' % (profile.GetTypeName2(), profile.Name)
+            except Exception as exc:
+                return ' [profile feature unreadable: %s]' % exc
+            try:
+                text += ' segments=%d' % len(profile.GetSpecificFeature2().GetSketchSegments())
+            except Exception:
+                text += ' segments=unreadable'
+            return ' [' + text + ']'
+        finally:
+            step = saved
+
+    def note_attempt(self, failures, text):
+        """One failed base flange attempt: kept for the final error and written to the log at once (revision 29 lost them in a 438)."""
+        failures.append(text)
+        if self.folder is not None:
+            log_line(self.folder, 'base flange attempt failed', text)
+
+    def set_sheet_k_factor(self, k, what):
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature after the %s' % what)
+        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+        check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        try:
+            data.BendAllowanceType = swBendAllowanceKFactor
+            data.KFactor = k
+            modified = sheet.ModifyDefinition(data, self.doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        check(modified, 'ModifyDefinition could not set the K-factor on the %s: %s' % (what, call_inputs))
+
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
-        recipe on revision 34.4.0 (round 4). Three attempts, each failure kept:
-        the corrected call, the API Help example's argument shape, and the
-        IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange))."""
+        recipe on revision 34.4.0 (round 4) and on revision 29 (SolidWorks 2021,
+        field 2026.11.24.3, where IBaseFlangeFeatureData also has no Initialize).
+        Four attempts, each failure kept AND logged as it happens: the corrected
+        call, the API Help example's argument shape, the IBaseFlangeFeatureData
+        route (CreateDefinition(swFmBaseFlange); without Initialize if that
+        raises), and the corrected call again with the profile sketch selected
+        by SelectByID2 instead of IFeature.Select2. InsertSheetMetalBaseFlange
+        (the older, non-2 method) is not tried: its argument list is not
+        documented anywhere in this repository."""
         global call_inputs
         doc, fm = self.doc, self.doc.FeatureManager
         failures = []
         self.base_route = None
         base = 'Thickness(m)=%g ThickenDir=%s Radius(m)=%g KFactor=%g' % (t, reverse, r, k)
 
-        def prepare(with_allowance=True):
+        def prepare(with_allowance=True, by_id=False):
             allowance = None
             if with_allowance:
                 allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
                 allowance.Type = swBendAllowanceKFactor
                 allowance.KFactor = k
             doc.ClearSelection2(True)
-            check(profile.Select2(False, 0), 'base flange profile selection failed')
+            if by_id:
+                check(doc.Extension.SelectByID2(profile.Name, 'SKETCH', 0.0, 0.0, 0.0, False, 0, None, 0),
+                      'base flange profile selection by SelectByID2 failed')
+            else:
+                check(profile.Select2(False, 0), 'base flange profile selection failed')
             return allowance
 
         # Attempt 1. Round 5 corrections to the 19 arguments: ExtrudeDist2 0 and
@@ -3258,7 +3303,7 @@ class Builder:
         if feature is not None:
             self.base_route = 'insert'
             return feature
-        failures.append('InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc))
+        self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         # Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
         # (default bend allowance, default relief, ratio 0.5, DirToUse 0). The
         # help pages were not retrievable while this was written (script-rendered);
@@ -3271,45 +3316,68 @@ class Builder:
         if feature is not None:
             mitigations['baseflange-doc-example']['fallback_ok'] += 1
             # No allowance object was passed: set the K-factor on the Sheet-Metal feature.
-            sheet = check(find_feature(doc, 'SheetMetal'), 'no Sheet-Metal feature after the doc-example base flange')
-            data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
-            check(data.AccessSelections(doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
-            try:
-                data.BendAllowanceType = swBendAllowanceKFactor
-                data.KFactor = k
-                modified = sheet.ModifyDefinition(data, doc, None)
-            finally:
-                data.ReleaseSelectionAccess()
-            check(modified, 'ModifyDefinition could not set the K-factor on the doc-example base flange: ' + call_inputs)
+            self.set_sheet_k_factor(k, 'doc-example base flange')
             self.base_route = 'insert'
             return feature
-        failures.append('InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc))
+        self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         # Attempt 3: the feature-data route that InsertSheetMetalBaseFlange2 is
-        # documented as superseded by.
+        # documented as superseded by. SolidWorks 2021 has no Initialize on it (Err 438):
+        # then the members are set directly and the K-factor goes on the Sheet-Metal feature afterwards.
         record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
-        allowance = prepare()
-        call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
-        data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing; ' + '; '.join(failures))
-        data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
-        data.Thickness = t
-        # Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side.
-        # It is set after Initialize and Thickness; the member that is set is named by the caller
-        # (ReverseThickness first, then ReverseDirection), and the value read back is kept.
-        if member == 'ReverseDirection':
-            data.ReverseThickness = False
-            data.ReverseDirection = reverse
-        else:
-            data.ReverseThickness = reverse
-        data.BendRadius = r
-        data.UseGaugeTable = False
-        call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
-        feature = fm.CreateFeature(data)
+        feature, no_initialize = None, False
+        try:
+            allowance = prepare()
+            call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
+            data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing')
+            try:
+                data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
+            except Exception as exc:
+                no_initialize = True
+                record_mitigation('baseflange-featuredata-no-initialize', primary_failed=True, always=True)
+                self.note_attempt(failures, 'IBaseFlangeFeatureData.Initialize raised %s: %s' % (type(exc).__name__, exc))
+                call_inputs = base + ' feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature'
+            data.Thickness = t
+            # Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side.
+            # It is set after Initialize and Thickness; the member that is set is named by the caller
+            # (ReverseThickness first, then ReverseDirection), and the value read back is kept.
+            if member == 'ReverseDirection':
+                data.ReverseThickness = False
+                data.ReverseDirection = reverse
+            else:
+                data.ReverseThickness = reverse
+            data.BendRadius = r
+            data.UseGaugeTable = False
+            call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
+            feature = fm.CreateFeature(data)
+        except Exception as exc:
+            self.note_attempt(failures, 'IBaseFlangeFeatureData route failed with %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + selection_summary(doc) + self.profile_note(profile))
         if feature is not None:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
+            if no_initialize:
+                self.set_sheet_k_factor(k, 'base flange built without Initialize')
+                mitigations['baseflange-featuredata-no-initialize']['fallback_ok'] += 1
             self.base_route = 'featuredata'
             return feature
-        failures.append('CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc))
-        raise RuntimeError('base flange failed three ways: ' + '; '.join(failures))
+        if not failures[-1].startswith('IBaseFlangeFeatureData route failed'):
+            self.note_attempt(failures, 'CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        # Attempt 4 (SolidWorks 2021): the profile sketch selected by name with SelectByID2
+        # instead of IFeature.Select2, then the corrected call once more.
+        record_mitigation('baseflange-selectbyid', primary_failed=True, always=True)
+        try:
+            allowance = prepare(True, True)
+            call_inputs = base + ' SelectByID2 selection: corrected call'
+            feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance,
+                True, swSheetMetalReliefRectangular, t*0.5, t*0.5, 0.5, True, True, False, False)
+        except Exception as exc:
+            feature = None
+            self.note_attempt(failures, 'SelectByID2 route failed with %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + self.profile_note(profile))
+        if feature is not None:
+            mitigations['baseflange-selectbyid']['fallback_ok'] += 1
+            self.base_route = 'insert'
+            return feature
+        if not failures[-1].startswith('SelectByID2 route failed'):
+            self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        raise RuntimeError('base flange failed four ways: ' + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
@@ -9693,8 +9761,9 @@ Private Sub FinishChecks()
     If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
 End Sub
 
-Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor As Double, ByVal withAllowance As Boolean) As Object
-    ' Fresh K-factor allowance (or Nothing) and the profile sketch selected at mark 0.
+Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor As Double, ByVal withAllowance As Boolean, Optional ByVal byId As Boolean = False) As Object
+    ' Fresh K-factor allowance (or Nothing) and the profile sketch selected at mark 0: with IFeature.Select2, or (byId, SolidWorks 2021) by name
+    ' with SelectByID2.
     Dim allowance As Object
     If withAllowance Then
         Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
@@ -9703,60 +9772,79 @@ Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor
         allowance.KFactor = kFactor
     End If
     doc.ClearSelection2 True
-    If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
+    If byId Then
+        If Not doc.Extension.SelectByID2(profileFeature.Name, "SKETCH", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "Base flange profile selection by SelectByID2 failed"
+    Else
+        If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
+    End If
     Set PrepareBaseFlange = allowance
 End Function
 
-Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String) As Object
-    ' Round 5. InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
-    ' recipe on revision 34.4.0 (round 4). Three attempts, each failure kept: the
-    ' corrected call, the API Help example's argument shape, then the
-    ' IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange)).
-    Dim allowance As Object, feature As Object, failures As String, baseInputs As String
-    Dim sheet As Object, sheetData As Object, baseData As Object, modified As Boolean
-    baseRoute = ""
-    baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
-    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
-    callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
-    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
-    If Not feature Is Nothing Then
-        baseRoute = "insert"
-        Set BaseFlangeFeature = feature
-        Exit Function
+Private Function ProfileNote(ByVal profileFeature As Object) As String
+    ' What is selected as the base flange profile, for the log: the feature's type and name, and the sketch's segment count when readable.
+    Dim text As String, profileSketch As Object, segments As Variant
+    On Error Resume Next
+    text = " [profile feature type=" & profileFeature.GetTypeName2() & " name=" & profileFeature.Name
+    If Err.Number <> 0 Then
+        text = " [profile feature unreadable: " & Err.Description
+        Err.Clear
     End If
-    failures = "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary()
-    ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
-    ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
-    ' pages were script-rendered and not retrievable; this shape is reconstructed.
-    RecordMitigation "baseflange-doc-example", True, True
-    PrepareBaseFlange profileFeature, kFactor, False
-    callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
-    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
-    If Not feature Is Nothing Then
-        fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
-        ' No allowance object was passed: set the K-factor on the Sheet-Metal feature.
-        Set sheet = FindFeature("SheetMetal")
-        Require sheet, "No Sheet-Metal feature after the doc-example base flange"
-        Set sheetData = sheet.GetDefinition()
-        Require sheetData, "Sheet-Metal feature data unavailable"
-        If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
-        sheetData.BendAllowanceType = swBendAllowanceKFactor
-        sheetData.KFactor = kFactor
-        modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
-        sheetData.ReleaseSelectionAccess
-        If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the doc-example base flange: " & callInputs
-        baseRoute = "insert"
-        Set BaseFlangeFeature = feature
-        Exit Function
+    Set profileSketch = profileFeature.GetSpecificFeature2()
+    segments = profileSketch.GetSketchSegments()
+    If Err.Number = 0 And IsArray(segments) Then
+        text = text & " segments=" & CStr(UBound(segments) + 1)
+    Else
+        text = text & " segments=unreadable"
     End If
-    failures = failures & "; InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary()
-    ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
-    RecordMitigation "baseflange-featuredata", True, True
+    Err.Clear
+    On Error GoTo 0
+    ProfileNote = text & "]"
+End Function
+
+Private Sub NoteBaseFlangeAttempt(ByRef failures As String, ByVal text As String)
+    ' One failed base flange attempt: kept for the final error and written to the log at once (revision 29 lost them in an Err 438).
+    If Len(failures) > 0 Then failures = failures & "; "
+    failures = failures & text
+    AppendLog currentFolder, currentIdentity, "base flange attempt failed", 0, 0, text
+End Sub
+
+Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
+    ' No allowance object was passed to the base flange: set the K-factor on the Sheet-Metal feature.
+    Dim sheet As Object, sheetData As Object, modified As Boolean
+    Set sheet = FindFeature("SheetMetal")
+    Require sheet, "No Sheet-Metal feature after the " & what
+    Set sheetData = sheet.GetDefinition()
+    Require sheetData, "Sheet-Metal feature data unavailable"
+    If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+    sheetData.BendAllowanceType = swBendAllowanceKFactor
+    sheetData.KFactor = kFactor
+    modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+    sheetData.ReleaseSelectionAccess
+    If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the " & what & ": " & callInputs
+End Sub
+
+Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String, ByVal baseInputs As String, ByRef failures As String, ByRef noInitialize As Boolean) As Object
+    ' Attempt 3: IBaseFlangeFeatureData. SolidWorks 2021 has no Initialize on it (Err 438): then the members are set directly and the caller
+    ' sets the K-factor on the Sheet-Metal feature afterwards. Any error is logged and kept, and the answer is Nothing.
+    Dim allowance As Object, baseData As Object, initError As String, errText As String
+    On Error GoTo Failed
     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
     callInputs = baseInputs & " feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False"
     Set baseData = doc.FeatureManager.CreateDefinition(swFmBaseFlange)
-    If baseData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmBaseFlange) returned nothing; " & failures
+    Require baseData, "CreateDefinition(swFmBaseFlange) returned nothing"
+    On Error Resume Next
     baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
+    If Err.Number <> 0 Then
+        initError = "Err " & CStr(Err.Number) & " " & Err.Description
+        Err.Clear
+    End If
+    On Error GoTo Failed
+    If Len(initError) > 0 Then
+        noInitialize = True
+        RecordMitigation "baseflange-featuredata-no-initialize", True, True
+        NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData.Initialize raised " & initError
+        callInputs = baseInputs & " feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature"
+    End If
     baseData.Thickness = thickness
     ' Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side. The
     ' member named by the caller (ReverseThickness first, then ReverseDirection) is set after Initialize and Thickness.
@@ -9769,15 +9857,88 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     baseData.BendRadius = radius
     baseData.UseGaugeTable = False
     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
-    Set feature = doc.FeatureManager.CreateFeature(baseData)
+    Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
+    If BaseFlangeByData Is Nothing Then NoteBaseFlangeAttempt failures, "CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Exit Function
+Failed:
+    errText = "Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+    Set BaseFlangeByData = Nothing
+End Function
+
+Private Function BaseFlangeBySelectId(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
+    ' Attempt 4 (SolidWorks 2021): the profile sketch selected by name with SelectByID2 instead of IFeature.Select2, then the corrected call once more.
+    Dim allowance As Object, errText As String
+    On Error GoTo Failed
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True, True)
+    callInputs = baseInputs & " SelectByID2 selection: corrected call"
+    Set BaseFlangeBySelectId = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+    If BaseFlangeBySelectId Is Nothing Then NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Exit Function
+Failed:
+    errText = "Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    NoteBaseFlangeAttempt failures, "SelectByID2 route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+    Set BaseFlangeBySelectId = Nothing
+End Function
+
+Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String) As Object
+    ' Round 5. InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal recipe on revision 34.4.0 (round 4), and on revision 29
+    ' (SolidWorks 2021, field 2026.11.24.3, where IBaseFlangeFeatureData also has no Initialize: Err 438). Four attempts, each failure kept and
+    ' logged as it happens: the corrected call, the API Help example's argument shape, the IBaseFlangeFeatureData route
+    ' (CreateDefinition(swFmBaseFlange), without Initialize if that raises), and the corrected call with the profile selected by SelectByID2.
+    ' InsertSheetMetalBaseFlange (the older, non-2 method) is not tried: its argument list is not documented in this repository.
+    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean
+    baseRoute = ""
+    baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+    callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
+    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+    If Not feature Is Nothing Then
+        baseRoute = "insert"
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
+    ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
+    ' pages were script-rendered and not retrievable; this shape is reconstructed.
+    RecordMitigation "baseflange-doc-example", True, True
+    PrepareBaseFlange profileFeature, kFactor, False
+    callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
+    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
+    If Not feature Is Nothing Then
+        fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
+        SetSheetKFactor kFactor, "doc-example base flange"
+        baseRoute = "insert"
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
+    RecordMitigation "baseflange-featuredata", True, True
+    Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize)
     If Not feature Is Nothing Then
         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
+        If noInitialize Then
+            SetSheetKFactor kFactor, "base flange built without Initialize"
+            fallbackSuccesses("baseflange-featuredata-no-initialize") = fallbackSuccesses("baseflange-featuredata-no-initialize") + 1
+        End If
         baseRoute = "featuredata"
         Set BaseFlangeFeature = feature
         Exit Function
     End If
-    failures = failures & "; CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary()
-    Err.Raise 5, , "Base flange failed three ways: " & failures
+    ' Attempt 4: the profile sketch selected with SelectByID2.
+    RecordMitigation "baseflange-selectbyid", True, True
+    Set feature = BaseFlangeBySelectId(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
+    If Not feature Is Nothing Then
+        fallbackSuccesses("baseflange-selectbyid") = fallbackSuccesses("baseflange-selectbyid") + 1
+        baseRoute = "insert"
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    Err.Raise 5, , "Base flange failed four ways: " & failures
 End Function
 
 Private Sub FlipBuiltBaseFlange(ByVal member As String, ByRef tried As String)

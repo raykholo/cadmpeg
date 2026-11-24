@@ -96,12 +96,14 @@ class BaseFlangeChainTests(Round4Base):
         self.assertEqual(self.calls(app, 'EditUndo2'), [('EditUndo2', 1)])
 
     def test_vba_has_the_same_three_attempts(self):
+        # Round 20b moved the feature-data attempt and the K-factor step into BaseFlangeByData and SetSheetKFactor (and added a fourth attempt).
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        body = macro.split('Private Function BaseFlangeFeature(', 1)[1].split('End Function', 1)[0]
+        body = ''.join(macro.split('Private %s' % name, 1)[1].split('End ' + name.split()[0], 1)[0]
+                       for name in ('Function BaseFlangeFeature(', 'Function BaseFlangeByData(', 'Sub SetSheetKFactor('))
         for text in ('RecordMitigation "baseflange-doc-example", True, True', 'RecordMitigation "baseflange-featuredata", True, True',
                      'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True',
                      'swEndCondBlind, swEndCondBlind, 0, Nothing, True', 'CreateDefinition(swFmBaseFlange)',
-                     'sheet.ModifyDefinition(sheetData, doc, Nothing)', 'Base flange failed three ways'):
+                     'sheet.ModifyDefinition(sheetData, doc, Nothing)', 'Base flange failed four ways'):
             self.assertIn(text, body)
 
 

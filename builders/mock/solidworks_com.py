@@ -394,6 +394,7 @@ class Feature:
         if not append:
             self.app.selections = []
         self.app.selections = getattr(self.app, 'selections', []) + [(self, mark)]
+        self.app.sketch_select_route = 'Select2'
         if hasattr(self, 'plane'):
             self.app.currentdoc.SketchManager.ActiveSketch.__dict__['plane'] = self.plane
         tilted_plane = self.kind == 'RefPlane' and isinstance(getattr(self, 'plane', None), tuple) and self.plane[0] == 'matrix'
@@ -523,6 +524,9 @@ class BaseFlangeFeatureData:
         self.allowance = None
 
     def Initialize(self, use_material, override_allowance, allowance, override_relief, relief_type, use_ratio, ratio, width, depth):
+        if getattr(self.app, 'sw2021_sheet_metal', False):
+            # SolidWorks 2021 (revision 29, field 2026.11.24.3): the base flange feature data has no Initialize (Err 438).
+            raise AttributeError("Object doesn't support this property or method: Initialize")
         self.app.record('InitializeBaseFlange', use_material, override_allowance, relief_type, ratio)
         validate_enum('swSheetMetalReliefTypes_e', relief_type)
         self.allowance = allowance
@@ -1551,6 +1555,10 @@ class FeatureManager:
         self.app.baseflange_calls = calls + 1
         if calls < getattr(self.app, 'baseflange_nothing_calls', 0):
             return None
+        # SolidWorks 2021 (revision 29, field 2026.11.24.3): a profile selected with IFeature.Select2 gives no base flange;
+        # the same sketch selected with SelectByID2 does.
+        if getattr(self.app, 'sw2021_sheet_metal', False) and getattr(self.app, 'sketch_select_route', 'Select2') != 'SelectByID2':
+            return None
         return self._build_base_flange(args[0], args[2], allowance, args[1], True)
 
     def CreateDefinition(self, kind):
@@ -1806,9 +1814,10 @@ class Extension:
             return not self.app.select_by_id2_returns_false
         if typ == 'SKETCH':
             sketch = next((f for f in self.app.currentdoc.tree if f.kind == 'Sketch' and f.Name == name), None)
-            if sketch is None:
+            if sketch is None or getattr(self.app, 'sketch_select_by_id2_fails', False):
                 return False
             self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(sketch, mark)]
+            self.app.sketch_select_route = 'SelectByID2'
             return True
         if typ == 'REFERENCECURVES':
             helix = next((f for f in self.app.currentdoc.tree if f.kind == 'Helix' and f.Name == name), None)
