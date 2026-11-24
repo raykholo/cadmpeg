@@ -342,6 +342,12 @@ class GeneratedMacro(Round19Base):
         self.assertIn('PickReference "pin", "Front", False', text)
         self.assertIn('PickReference "", "Front", True', text)
 
+    def test_no_variable_is_called_local(self):
+        # LibreOffice Basic (the CI compile gate) does not accept `local` as a variable name; the first round 19 macro failed on it.
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.assertNotRegex(macro, r'(?im)^\s*(\d+\s+)?dim .*\blocal\b')
+        self.assertIn('localName = localNames(file & "|" & CStr(labels(i)))', macro)
+
     def test_mate_suppression_and_the_read_back_are_in_the_macro(self):
         text = self.body('A25d')
         self.assertIn('RememberMate "pin_top"', text)

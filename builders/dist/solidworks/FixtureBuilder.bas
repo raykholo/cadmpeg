@@ -1582,9 +1582,9 @@ Private Sub SuppressMate(ByVal mateName As String)
 End Sub
 
 Private Function LocateComponent(ByVal path As String) As Object
-    ' The component an answer-key path ("mid/pair/block") names: the top-level label, then each subassembly's local instance name
+    ' The component an answer-key path ("mid/pair/block") names: the top-level label, then each subassembly's localName instance name
     ' found among IComponent2.GetChildren.
-    Dim labels As Variant, i As Long, component As Object, file As String, local As String, children As Variant, child As Variant
+    Dim labels As Variant, i As Long, component As Object, file As String, localName As String, children As Variant, child As Variant
     Dim matches As Long, found As Object, suffix As String, topLabel As String
 1589     labels = Split(path, "/")
 1590     topLabel = CStr(labels(0))
@@ -1596,7 +1596,7 @@ Private Function LocateComponent(ByVal path As String) As Object
 1596     For i = 1 To UBound(labels)
     stepLabel = currentIdentity & ": Exists"
 1598         If Not localNames.Exists(file & "|" & CStr(labels(i))) Then Err.Raise 5, , "Subassembly " & file & " has no component " & CStr(labels(i))
-1599         local = localNames(file & "|" & CStr(labels(i)))
+1599         localName = localNames(file & "|" & CStr(labels(i)))
 1600         matches = 0
     stepLabel = currentIdentity & ": GetChildren"
 1602         children = component.GetChildren()
@@ -1605,14 +1605,14 @@ Private Function LocateComponent(ByVal path As String) As Object
     stepLabel = currentIdentity & ": Name2"
 1606                 suffix = CStr(child.Name2)
 1607                 If InStrRev(suffix, "/") > 0 Then suffix = Mid$(suffix, InStrRev(suffix, "/") + 1)
-1608                 If suffix = local Then
+1608                 If suffix = localName Then
 1609                     matches = matches + 1
 1610                     Set found = child
                 End If
             Next child
         End If
     stepLabel = currentIdentity & ": Name2"
-1615         If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & local
+1615         If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & localName
 1616         Set component = found
     stepLabel = currentIdentity & ": Exists"
 1618         If fileOfLabel.Exists(file & "|" & CStr(labels(i))) Then file = fileOfLabel(file & "|" & CStr(labels(i))) Else file = ""

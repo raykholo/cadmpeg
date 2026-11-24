@@ -6158,9 +6158,9 @@ Private Sub SuppressMate(ByVal mateName As String)
 End Sub
 
 Private Function LocateComponent(ByVal path As String) As Object
-    ' The component an answer-key path ("mid/pair/block") names: the top-level label, then each subassembly's local instance name
+    ' The component an answer-key path ("mid/pair/block") names: the top-level label, then each subassembly's localName instance name
     ' found among IComponent2.GetChildren.
-    Dim labels As Variant, i As Long, component As Object, file As String, local As String, children As Variant, child As Variant
+    Dim labels As Variant, i As Long, component As Object, file As String, localName As String, children As Variant, child As Variant
     Dim matches As Long, found As Object, suffix As String, topLabel As String
     labels = Split(path, "/")
     topLabel = CStr(labels(0))
@@ -6169,20 +6169,20 @@ Private Function LocateComponent(ByVal path As String) As Object
     If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
     For i = 1 To UBound(labels)
         If Not localNames.Exists(file & "|" & CStr(labels(i))) Then Err.Raise 5, , "Subassembly " & file & " has no component " & CStr(labels(i))
-        local = localNames(file & "|" & CStr(labels(i)))
+        localName = localNames(file & "|" & CStr(labels(i)))
         matches = 0
         children = component.GetChildren()
         If IsArray(children) Then
             For Each child In children
                 suffix = CStr(child.Name2)
                 If InStrRev(suffix, "/") > 0 Then suffix = Mid$(suffix, InStrRev(suffix, "/") + 1)
-                If suffix = local Then
+                If suffix = localName Then
                     matches = matches + 1
                     Set found = child
                 End If
             Next child
         End If
-        If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & local
+        If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & localName
         Set component = found
         If fileOfLabel.Exists(file & "|" & CStr(labels(i))) Then file = fileOfLabel(file & "|" & CStr(labels(i))) Else file = ""
     Next i
