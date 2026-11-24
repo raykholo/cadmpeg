@@ -562,6 +562,7 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.03em;margin:4px 0 8px}
 .recipes .lede{font-size:1.1rem;max-width:62ch}
 .recipes nav.crumbs{display:flex;flex-wrap:wrap;gap:6px 18px;margin:0 0 6px;font-size:.95rem}
+.recipes nav.crumbs a{display:inline-flex;align-items:center;min-height:40px}
 .recipes .tools{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;margin:14px 0 4px}
 .recipes .search{flex:1 1 280px;max-width:520px}
 .recipes .search input{font:inherit;width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg)}
@@ -594,7 +595,7 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes ul.expect{margin:4px 0;padding-left:1.2em}
 .recipes table.status{font-size:.92rem}
 .recipes table.status td,.recipes table.status th{padding:6px 8px}
-.recipes .mark{display:inline-block;border-radius:999px;padding:0 9px;font-size:.82rem;border:1px solid var(--line);white-space:nowrap;text-decoration:none}
+.recipes .mark{display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:40px;border-radius:999px;padding:0 12px;font-size:.82rem;border:1px solid var(--line);white-space:nowrap;text-decoration:none}
 .recipes .m-built{background:var(--accent-soft);border-color:var(--accent)}
 .recipes .m-todo{background:var(--warn-soft);border-color:var(--warn)}
 .recipes .m-window{background:var(--redo-soft);border-color:var(--redo)}
@@ -606,8 +607,9 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes .g-failing{color:var(--bad);font-weight:600}
 .recipes .g-wait{color:var(--muted)}
 .recipes .dl{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}
-.recipes .dl a{border:1px solid var(--accent);border-radius:8px;padding:4px 10px;text-decoration:none;font-size:.9rem}
+.recipes .dl a{display:inline-flex;align-items:center;min-height:40px;border:1px solid var(--accent);border-radius:8px;padding:4px 10px;text-decoration:none;font-size:.9rem}
 .recipes details.toolrows{margin:8px 0}
+.recipes summary{padding:8px 0;min-height:40px}
 .recipes details.toolrows .tbl{margin-top:8px}
 .recipes .sr{position:absolute;left:-9999px}
 @media (max-width:720px){

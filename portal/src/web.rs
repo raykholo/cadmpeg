@@ -22874,4 +22874,20 @@ esac
         assert!(page.contains("href=\"/booklet.pdf\"") && page.contains("href=\"/recipes\""));
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
+
+    #[tokio::test]
+    async fn recipe_pages_have_finger_sized_status_marks_and_crumbs() {
+        let st = recipes_state();
+        let page = owner_text(scoreboard_get(&st, "/recipes/P04").await).await;
+        // 40 px hit areas for the status marks, the crumb links, the download buttons and the summaries.
+        for rule in [
+            ".recipes .mark{display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:40px;",
+            ".recipes nav.crumbs a{display:inline-flex;align-items:center;min-height:40px}",
+            ".recipes summary{padding:8px 0;min-height:40px}",
+            ".recipes .dl a{display:inline-flex;align-items:center;min-height:40px;",
+        ] {
+            assert!(page.contains(rule), "{rule}");
+        }
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
 }
