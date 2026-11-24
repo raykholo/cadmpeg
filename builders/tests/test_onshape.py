@@ -381,5 +381,63 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertEqual(len(self.features('S07a', 'sheetMetalCornerBreak')), 1)
 
 
+class StatusClient(Recorder):
+    """A Recorder whose split regenerates with a given status."""
+
+    def __init__(self, design, status, split_adds_body=True):
+        super().__init__(design)
+        self.split_status, self.split_adds_body = status, split_adds_body
+
+    def status(self, feat):
+        return self.split_status if feat['featureType'] == 'splitPart' else 'OK'
+
+    def call(self, method, path, query=None, body=None):
+        before = self.bodies
+        out = super().call(method, path, query, body)
+        if not self.split_adds_body and body and body.get('feature', {}).get('featureType') == 'splitPart':
+            self.bodies = before
+        return out
+
+
+def build_with(client, design_id):
+    with tempfile.TemporaryDirectory() as out:
+        [row] = runtime.run(client, out, designs=[design(design_id)])
+    return row
+
+
+class SketchOnFaceFrameTest(unittest.TestCase):
+    """A sketch on a face has its origin at the world origin projected onto the face, not at the point evPlane reports."""
+
+    def test_a_hole_point_sketched_on_a_face_lands_on_the_recipe_point(self):
+        row, client = build('P07a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        got = client.sketch_point(list(client.sketches)[1], 'e1')
+        self.assertEqual([round(c, 6) for c in got], [5.0, 5.0, 5.0])
+
+    def test_an_l_bracket_cuts_its_holes_where_the_recipe_puts_them(self):
+        row, client = build('O09a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        centres = [[round(c, 6) for c in client.sketch_point(fid, 'e1')] for fid in list(client.sketches)[1:]]
+        self.assertEqual(centres, [[40.0, 0.0, 5.0], [0.0, 0.0, 25.0]])
+
+
+class SplitStatusTest(unittest.TestCase):
+    def test_a_split_that_regenerates_with_info_builds(self):
+        client = StatusClient(design('E03a'), 'INFO')
+        row = build_with(client, 'E03a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+
+    def test_a_split_that_regenerates_with_warning_or_error_fails(self):
+        for status in ('WARNING', 'ERROR'):
+            row = build_with(StatusClient(design('E03a'), status), 'E03a')
+            self.assertEqual(row['status'], 'failed', status)
+            self.assertIn('regenerated with status ' + status, row['error'])
+
+    def test_a_split_solid_that_leaves_one_body_fails_even_with_info(self):
+        row = build_with(StatusClient(design('E03a'), 'INFO', split_adds_body=False), 'E03a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('left 1 bodies', row['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -294,6 +294,16 @@ class Frame:
         return (dot(d, self.x), dot(d, self.y))
 
 
+def sketch_origin(plane):
+    """Where a sketch on a face puts its origin: the world origin projected onto the face plane, not the point evPlane
+    reports (a planar face's evPlane origin is a point on the face, near its centre)."""
+    n = plane["normal"]
+    length = math.sqrt(dot(n, n))
+    n = [c / length for c in n]
+    d = dot(plane["origin"], n)
+    return [c * d for c in n]
+
+
 AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
 
 
@@ -732,8 +742,10 @@ class Builder:
         state = (out.get("featureState") or {}).get("featureStatus")
         self.log.append({"element": self.eid, "feature": feat.get("name"), "status": state,
                          "state": out.get("featureState"), "response": out.get("feature")})
-        if state not in ("OK", None):
-            raise RuntimeError("%s regenerated with status %s" % (feat.get("name"), state))
+        # INFO is a notice, not a failure; WARNING and ERROR are failures. A feature that must change the model checks its result.
+        if state not in ("OK", "INFO", None):
+            detail = {k: v for k, v in (out.get("featureState") or {}).items() if k not in ("btType", "featureStatus")}
+            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + json.dumps(detail) if detail else ""))
         self.features += 1
         self.measured = None
         return out["feature"]["featureId"]
@@ -837,7 +849,11 @@ class Builder:
                     raise NotScripted("a trim by a surface has no plane normal to keep a side by")
                 removed = axis_vector(params["remove"])
                 p += [boolean("keepBothSides", False), boolean("keepFront", dot([-c for c in removed], normal) > 0)]
-        return self.add(feature("splitPart", self.name(op, "Split"), p))
+        before = len(bodies)
+        fid = self.add(feature("splitPart", self.name(op, "Split"), p))
+        if method == "solid" and len(self.resolve([("bodies", None)])[0]["ids"]) <= before:
+            raise RuntimeError("Split regenerated but left %d bodies; the recipe splits a body in two" % before)
+        return fid
 
     def app_coil(self, op, params):
         sk = self.sketches[-1]
@@ -870,7 +886,7 @@ class Builder:
             plane = row.get("plane")
             if not plane:
                 raise NotScripted("sketch face is not planar")
-            frame = Frame(plane["origin"], plane["x"], plane["normal"])
+            frame = Frame(sketch_origin(plane), plane["x"], plane["normal"])
             plane_query = ids_query(row["ids"])
         else:
             base, offset = parse_plane(op.get("plane"))
