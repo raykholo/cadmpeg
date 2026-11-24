@@ -2197,6 +2197,26 @@ def drawing_dimension_values(drawing):
     return found
 
 
+def part_geometry_depth(model):
+    """The depth of a part from its own geometry (metres): the z extent of its first solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox
+    (x low, y low, z low, x high, y high, z high); if no body gives a box, IPartDoc.GetPartBox(True). The arbiter of a configuration's depth
+    (field 2026.11.24.3: a dimension handle read the last value written in every configuration)."""
+    box, reason = None, ''
+    try:
+        bodies = api_interface(model, 'PartDoc').GetBodies2(swSolidBody, True) or ()
+        for body in bodies:
+            box = body.GetBodyBox()
+            break
+    except Exception as exc:
+        reason = diagnostic_error(exc)
+    if box is None:
+        try:
+            box = api_interface(model, 'PartDoc').GetPartBox(True)
+        except Exception as exc:
+            raise RuntimeError('the part has no box to read its depth from (GetBodyBox: %s; GetPartBox: %s)' % (reason or 'no body', diagnostic_error(exc)))
+    return float(box[5]) - float(box[2])
+
+
 def activate_configuration(model, name, what):
     """IModelDoc2.ShowConfiguration2 with the active configuration checked first.
 
@@ -4647,11 +4667,11 @@ class Builder:
             if str(model.ConfigurationManager.ActiveConfiguration.Name) != entry['active']:
                 raise RuntimeError('saved part %s.sldprt has configuration %r active, expected %r' % (
                     entry['file'], str(model.ConfigurationManager.ActiveConfiguration.Name), entry['active']))
-            dimension = self.depth_dimension(model, None)
             report = []
             for name, wanted in entry['depths'].items():
                 activate_configuration(model, name, 'the saved part configuration')
-                got = float(dimension.SystemValue)
+                check(model.EditRebuild3(), 'saved part rebuild failed')
+                got = part_geometry_depth(model)          # the geometry, not a dimension handle (round 20)
                 if abs(got - wanted) > 1e-6:
                     raise RuntimeError('saved part %s.sldprt: the depth in configuration %r reads %.6g m, expected %.6g m (the change was not saved)' % (
                         entry['file'], name, got, wanted))
@@ -4662,43 +4682,95 @@ class Builder:
             self.app.CloseDoc(model.GetTitle())
 
     def configuration_depths(self, model, dimension, names):
+        """{configuration: depth (m)} by the part's GEOMETRY (the arbiter: the z extent of its solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox,
+        else IPartDoc.GetPartBox) after activating each configuration and a rebuild. The dimension is read two more ways and logged beside it:
+        IDimension.GetSystemValue3(3, [name]) and IDimension.SystemValue (field 2026.11.24.3: a dimension handle read the last value written in
+        both configurations)."""
         values = {}
         for name in names:
             activate_configuration(model, name, 'the part configuration')
             check(model.EditRebuild3(), 'part rebuild failed')
-            values[name] = float(dimension.SystemValue)
+            geometry = part_geometry_depth(model)
+            texts = ['geometry %.6g m' % geometry]
+            for label, read in (('GetSystemValue3', lambda: float(dimension.GetSystemValue3(swSetValue_InSpecificConfigurations, string_array([name]))[0])),
+                                ('SystemValue', lambda: float(dimension.SystemValue))):
+                try:
+                    got = read()
+                    texts.append('%s %.6g m%s' % (label, got, '' if abs(got - geometry) <= 1e-6 else ' (disagrees with the geometry)'))
+                except Exception as exc:
+                    texts.append('%s unreadable (%s)' % (label, diagnostic_error(exc)))
+            self.note_option('configuration %s depth: %s' % (name, ', '.join(texts)))
+            values[name] = geometry
         return values
 
+    def set_depth(self, dimension, value, which, name=None):
+        """IDimension.SetSystemValue3, its swSetValueReturnStatus_e logged."""
+        if which == swSetValue_InSpecificConfigurations:
+            status = dimension.SetSystemValue3(value, which, string_array([name]))
+            self.note_option('SetSystemValue3(%.6g, InSpecificConfigurations, [%s]) returned %s' % (value, name, status))
+        else:
+            status = dimension.SetSystemValue3(value, which, None)
+            self.note_option('SetSystemValue3(%.6g, InThisConfiguration) returned %s' % (value, status))
+        return status
+
     def part_configuration(self, p):
-        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm (IDimension.SetSystemValue3 for that one
-        configuration; if both depths do not read back right, the configuration is activated and the value set in this configuration:
-        config-dimension-this-configuration). Saved with p['active'] active."""
+        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm. Every write is checked by the part's GEOMETRY
+        (configuration_depths), not by the dimension handle. The routes, in order: 1 IDimension.SetSystemValue3 for the one configuration; 2 the
+        configuration activated and SetSystemValue3 for this configuration (config-dimension-this-configuration); 3 the configuration activated, the
+        dimension fetched again (a fresh handle) and SetSystemValue3 for this configuration (config-dimension-fresh-handle). When a route left the
+        new depth right but changed the original configuration too, the original depth is set back for its own configuration with a fresh handle
+        in it (also config-dimension-fresh-handle). Saved with p['active'] active."""
         model = self.copy_part_file(p['recipe'], p['file'])
         original = p['original'] * MM
         height = p['height'] * MM
         dimension = self.depth_dimension(model, original)
         manager = check(model.ConfigurationManager, 'configuration manager unavailable')
         default = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
-        check(manager.AddConfiguration(p['name'], '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % p['name'])
-        dimension.SetSystemValue3(height, swSetValue_InSpecificConfigurations, string_array([p['name']]))
-        values = self.configuration_depths(model, dimension, [p['name'], default])
-        right = lambda v: abs(v[p['name']] - height) <= 1e-6 and abs(v[default] - original) <= 1e-6
+        name = p['name']
+        check(manager.AddConfiguration(name, '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % name)
+        self.set_depth(dimension, height, swSetValue_InSpecificConfigurations, name)
+        values = self.configuration_depths(model, dimension, [name, default])
+        right = lambda v: abs(v[name] - height) <= 1e-6 and abs(v[default] - original) <= 1e-6
+        entered, used = [], None
+
+        def enter(mitigation):
+            if mitigation not in entered:
+                entered.append(mitigation)
+                record_mitigation(mitigation, primary_failed=True, always=True)
+
+        def settled(values):
+            """The new depth is right and the original is not: set the original back with a fresh handle in its own configuration."""
+            nonlocal used
+            if abs(values[name] - height) <= 1e-6 and abs(values[default] - original) > 1e-6:
+                enter('config-dimension-fresh-handle')
+                activate_configuration(model, default, 'the original configuration')
+                self.set_depth(self.depth_dimension(model, None), original, swSetValue_InSpecificConfigurations, default)
+                used = 'config-dimension-fresh-handle'
+                values = self.configuration_depths(model, dimension, [name, default])
+            return values
         if not right(values):
-            record_mitigation('config-dimension-this-configuration', primary_failed=True, always=True)
-            activate_configuration(model, p['name'], 'the new configuration')
-            dimension.SetSystemValue3(height, swSetValue_InThisConfiguration, None)
-            values = self.configuration_depths(model, dimension, [p['name'], default])
-            if not right(values):
-                raise RuntimeError('configuration depths read back %s m, wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration '
-                                   'and for this configuration' % (values, p['name'], height, default, original))
-            mitigations['config-dimension-this-configuration']['fallback_ok'] += 1
+            values = settled(values)
+        for route in ('config-dimension-this-configuration', 'config-dimension-fresh-handle'):
+            if right(values):
+                break
+            enter(route)
+            activate_configuration(model, name, 'the new configuration')
+            handle = dimension if route == 'config-dimension-this-configuration' else self.depth_dimension(model, None)
+            self.set_depth(handle, height, swSetValue_InThisConfiguration)
+            used = route
+            values = settled(self.configuration_depths(model, dimension, [name, default]))
+        if not right(values):
+            raise RuntimeError('configuration depths read back %s m (by the geometry), wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration, '
+                               'for this configuration, with a fresh handle, and the original set back' % (values, name, height, default, original))
+        if used:
+            mitigations[used]['fallback_ok'] += 1
         active = p.get('active', 'Default')
         activate_configuration(model, default if active == 'Default' else active, 'the part configuration')
-        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], p['name'], values[p['name']]))
+        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], name, values[name]))
         privacy(model)
         save(model, self.folder / (p['file'] + '.sldprt'))
         check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
-        self.part_readback(model, p['file'], [default, p['name']], values, default if active == 'Default' else active)
+        self.part_readback(model, p['file'], [default, name], values, default if active == 'Default' else active)
         self.app.CloseDoc(model.GetTitle())
         return self.doc
 
@@ -7278,9 +7350,9 @@ End Function
 Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByRef total As Variant) As Boolean
     ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box centre are logged; the box is the
     ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
-    Dim fresh As Object, local As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
+    Dim fresh As Object, localValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
     Set fresh = LocateComponent(path)
-    local = fresh.Transform2.ArrayData
+    localValues = fresh.Transform2.ArrayData
     total = WorldPosition(path)
     byTotal = SamePoint(total, wanted, 0.01)
     centre = BoxCentre(fresh)
@@ -7296,7 +7368,7 @@ Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shi
     Else
         text = "the box is unreadable"
     End If
-    NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(local(9)) * 1000#, CDbl(local(10)) * 1000#, CDbl(local(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box centre (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
+    NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box centre (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
     MoveRead = IIf(haveBox, byBox, byTotal)
 End Function
 
@@ -7407,18 +7479,79 @@ Private Sub CopyPart(ByVal recipe As String, ByVal file As String)
     NoteOption file & ".sldprt is a copy of " & recipe & ".sldprt; the original file is not touched"
 End Sub
 
-Private Function ConfigurationDepth(ByVal model As Object, ByVal lastDimension As Object, ByVal configName As String) As Double
-    ActivateConfiguration model, configName, "the part configuration"
-    If Not model.EditRebuild3() Then Err.Raise 5, , "Part rebuild failed"
-    ConfigurationDepth = CDbl(lastDimension.SystemValue)
+Private Function PartDepthGeometry(ByVal model As Object) As Double
+    ' The depth of a part from its own geometry, the arbiter of a configuration's depth (field 2026.11.24.3: a dimension handle read the last value
+    ' written in every configuration): the z extent of its first solid body (IPartDoc.GetBodies2 + IBody2.GetBodyBox: x low, y low, z low, x high,
+    ' y high, z high, metres), else IPartDoc.GetPartBox.
+    Dim bodies As Variant, body As Object, box As Variant, found As Boolean
+    On Error Resume Next
+    bodies = PartDocument(model).GetBodies2(swSolidBody, True)
+    If Err.Number = 0 Then
+        If IsArray(bodies) Then
+            Set body = bodies(0)
+            box = body.GetBodyBox()
+            If Err.Number = 0 Then found = IsArray(box)
+        End If
+    End If
+    Err.Clear
+    If Not found Then
+        box = PartDocument(model).GetPartBox(True)
+        If Err.Number = 0 Then found = IsArray(box)
+    End If
+    On Error GoTo 0
+    If Not found Then Err.Raise 5, , "The part has no box to read its depth from (GetBodyBox and GetPartBox gave none)"
+    PartDepthGeometry = CDbl(box(5)) - CDbl(box(2))
 End Function
 
+Private Function ConfigurationDepth(ByVal model As Object, ByVal lastDimension As Object, ByVal configName As String) As Double
+    ' The depth of the configuration by the part's GEOMETRY (the arbiter), after activating it and a rebuild; IDimension.GetSystemValue3 and
+    ' IDimension.SystemValue are read too and logged beside it.
+    Dim geometry As Double, text As String, got As Double, values As Variant
+    ActivateConfiguration model, configName, "the part configuration"
+    If Not model.EditRebuild3() Then Err.Raise 5, , "Part rebuild failed"
+    geometry = PartDepthGeometry(model)
+    text = "geometry " & NoteNumber(geometry) & " m"
+    On Error Resume Next
+    values = lastDimension.GetSystemValue3(swSetValue_InSpecificConfigurations, StringArray1(configName))
+    If Err.Number = 0 And IsArray(values) Then
+        got = CDbl(values(0))
+        text = text & ", GetSystemValue3 " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
+    Else
+        text = text & ", GetSystemValue3 unreadable (" & Err.Description & ")"
+    End If
+    Err.Clear
+    got = CDbl(lastDimension.SystemValue)
+    If Err.Number = 0 Then
+        text = text & ", SystemValue " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
+    Else
+        text = text & ", SystemValue unreadable (" & Err.Description & ")"
+    End If
+    Err.Clear
+    On Error GoTo 0
+    NoteOption "configuration " & configName & " depth: " & text
+    ConfigurationDepth = geometry
+End Function
+
+Private Sub SetDepth(ByVal lastDimension As Object, ByVal depth As Double, ByVal which As Long, ByVal configName As String)
+    ' IDimension.SetSystemValue3 with its return value (swSetValueReturnStatus_e) logged.
+    Dim status As Long
+    If which = swSetValue_InSpecificConfigurations Then
+        status = lastDimension.SetSystemValue3(depth, which, StringArray1(configName))
+        NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InSpecificConfigurations, [" & configName & "]) returned " & CStr(status)
+    Else
+        status = lastDimension.SetSystemValue3(depth, which, Nothing)
+        NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InThisConfiguration) returned " & CStr(status)
+    End If
+End Sub
+
 Private Sub PartConfiguration(ByVal recipe As String, ByVal file As String, ByVal configName As String, ByVal originalMm As Double, ByVal heightMm As Double, ByVal activeName As String)
-    ' A26: a copy of the part with a second configuration whose extrusion depth is heightMm (IDimension.SetSystemValue3 for that one
-    ' configuration; if both depths do not read back right, the configuration is activated and the value set in this configuration:
-    ' config-dimension-this-configuration). Saved with activeName active.
+    ' A26: a copy of the part with a second configuration whose extrusion depth is heightMm. Every write is checked by the part's GEOMETRY
+    ' (ConfigurationDepth), not by the dimension handle. Routes: 1 IDimension.SetSystemValue3 for the one configuration; 2 the configuration activated and
+    ' SetSystemValue3 for this configuration (config-dimension-this-configuration); 3 the configuration activated, the dimension fetched again (a fresh
+    ' handle) and SetSystemValue3 for this configuration (config-dimension-fresh-handle). When a route left the new depth right but changed the original
+    ' configuration too, the original depth is set back for its own configuration with a fresh handle in it (also config-dimension-fresh-handle).
     Dim model As Object, lastDimension As Object, configManager As Object, defaultName As String, original As Double, height As Double
-    Dim tallDepth As Double, defaultDepth As Double, addedConfig As Object
+    Dim tallDepth As Double, defaultDepth As Double, addedConfig As Object, route As Long, enteredThis As Boolean, enteredFresh As Boolean, usedName As String
     Set model = CopyPartFile(recipe, file)
     original = originalMm * 0.001
     height = heightMm * 0.001
@@ -7428,18 +7561,39 @@ Private Sub PartConfiguration(ByVal recipe As String, ByVal file As String, ByVa
     defaultName = CStr(configManager.ActiveConfiguration.Name)
     Set addedConfig = configManager.AddConfiguration(configName, "", "", 0, "", "")
     Require addedConfig, "AddConfiguration returned no configuration: name=" & configName
-    lastDimension.SetSystemValue3 height, swSetValue_InSpecificConfigurations, StringArray1(configName)
+    SetDepth lastDimension, height, swSetValue_InSpecificConfigurations, configName
     tallDepth = ConfigurationDepth(model, lastDimension, configName)
     defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
-    If Abs(tallDepth - height) > 0.000001 Or Abs(defaultDepth - original) > 0.000001 Then
-        RecordMitigation "config-dimension-this-configuration", True, True
-        ActivateConfiguration model, configName, "the new configuration"
-        lastDimension.SetSystemValue3 height, swSetValue_InThisConfiguration, Nothing
+    For route = 0 To 2
+        If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) > 0.000001 Then
+            ' The new depth is right and the original is not: set the original back in its own configuration with a fresh handle.
+            If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
+            enteredFresh = True
+            ActivateConfiguration model, defaultName, "the original configuration"
+            SetDepth DepthDimension(model, -1#), original, swSetValue_InSpecificConfigurations, defaultName
+            usedName = "config-dimension-fresh-handle"
+            tallDepth = ConfigurationDepth(model, lastDimension, configName)
+            defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
+        End If
+        If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) <= 0.000001 Then Exit For
+        If route = 2 Then Err.Raise 5, , "Configuration depths read back " & configName & " " & CStr(tallDepth) & " m and " & defaultName & " " & CStr(defaultDepth) & " m (by the geometry), wanted " & CStr(height) & " and " & CStr(original) & ", after SetSystemValue3 for the specific configuration, for this configuration, with a fresh handle, and the original set back"
+        If route = 0 Then
+            If Not enteredThis Then RecordMitigation "config-dimension-this-configuration", True, True
+            enteredThis = True
+            ActivateConfiguration model, configName, "the new configuration"
+            SetDepth lastDimension, height, swSetValue_InThisConfiguration, ""
+            usedName = "config-dimension-this-configuration"
+        Else
+            If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
+            enteredFresh = True
+            ActivateConfiguration model, configName, "the new configuration"
+            SetDepth DepthDimension(model, -1#), height, swSetValue_InThisConfiguration, ""
+            usedName = "config-dimension-fresh-handle"
+        End If
         tallDepth = ConfigurationDepth(model, lastDimension, configName)
         defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
-        If Abs(tallDepth - height) > 0.000001 Or Abs(defaultDepth - original) > 0.000001 Then Err.Raise 5, , "Configuration depths read back " & configName & " " & CStr(tallDepth) & " m and " & defaultName & " " & CStr(defaultDepth) & " m, wanted " & CStr(height) & " and " & CStr(original) & ", after SetSystemValue3 for the specific configuration and for this configuration"
-        fallbackSuccesses("config-dimension-this-configuration") = fallbackSuccesses("config-dimension-this-configuration") + 1
-    End If
+    Next route
+    If Len(usedName) > 0 Then fallbackSuccesses(usedName) = fallbackSuccesses(usedName) + 1
     ActivateConfiguration model, IIf(activeName = "Default", defaultName, activeName), "the part configuration"
     NoteOption file & ".sldprt: configurations " & defaultName & " depth " & CStr(defaultDepth) & " m, " & configName & " depth " & CStr(tallDepth) & " m"
     SaveModel model, currentFolder & "\" & file & ".sldprt", True
@@ -7465,7 +7619,7 @@ End Sub
 Private Function ReadBackPart(ByVal entry As Object) As String
     ' Close the part (it is not referenced any more: the assembly is closed), open the file that was saved and read the depths back.
     Dim model As Object, errors As Long, warnings As Long, existing As Variant, item As Variant, configs As Variant, depths As Variant
-    Dim names As String, found As Long, count As Long, i As Long, got As Double, report As String, message As String, lastDimension As Object, listed As Boolean
+    Dim names As String, found As Long, count As Long, i As Long, got As Double, report As String, message As String, listed As Boolean
     app.CloseDoc CStr(entry("title"))
     app.CloseDoc CStr(entry("file")) & ".sldprt"
     Set model = app.OpenDoc6(currentFolder & "\" & CStr(entry("file")) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", errors, warnings)
@@ -7487,10 +7641,10 @@ Private Function ReadBackPart(ByVal entry As Object) As String
     Next item
     If count <> UBound(configs) + 1 Or found <> count Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configurations " & names & ", expected " & Join(configs, ", ")
     If CStr(model.ConfigurationManager.ActiveConfiguration.Name) <> CStr(entry("active")) Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configuration " & CStr(model.ConfigurationManager.ActiveConfiguration.Name) & " active, expected " & CStr(entry("active"))
-    Set lastDimension = DepthDimension(model, -1#)
     For i = 0 To UBound(configs)
         ActivateConfiguration model, CStr(configs(i)), "the saved part configuration"
-        got = CDbl(lastDimension.SystemValue)
+        If Not model.EditRebuild3() Then Err.Raise 5, , "Saved part rebuild failed"
+        got = PartDepthGeometry(model)
         If Abs(got - CDbl(depths(i))) > 0.000001 Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt: the depth in configuration " & CStr(configs(i)) & " reads " & CStr(got) & " m, expected " & CStr(depths(i)) & " m (the change was not saved)"
         If Len(report) > 0 Then report = report & ", "
         report = report & CStr(configs(i)) & "=" & CStr(got) & " m"

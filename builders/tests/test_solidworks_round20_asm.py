@@ -475,5 +475,122 @@ class FlexibleDragField(Round19bBase):
         self.assertIn('NoteFlexibleChild path, component, values', MACRO)
 
 
+class ConfigurationByGeometry(Round19bBase):
+    """Field A26 a, b: after AddConfiguration("Tall") and SetSystemValue3(0.012, 3, ["Tall"]) both configurations read 0.012 by dimension.SystemValue
+    (each activated and rebuilt); the fallback (activate Tall, SetSystemValue3 for this configuration) read the same. The geometry is the arbiter."""
+
+    def text(self, entries, recipe='A26a'):
+        return self.options(entries, recipe)
+
+    def test_a_stale_handle_reads_the_last_written_value_in_every_configuration_like_the_field(self):
+        app = sw.Application('26.5.0')
+        app.stale_dimension_handles = True
+        document = sw.Document(app)
+        document.title = 'P01a.sldprt'
+        document.open_as_part(None)
+        handle = document.extrusion_dimension and sw.PartDimensionHandle(document.extrusion_dimension)
+        document.ConfigurationManager.AddConfiguration('Tall', '', '', 0, '', '')
+        handle.SetSystemValue3(.012, 3, ['Tall'])
+        self.assertEqual(handle.SystemValue, .012)
+        document.ShowConfiguration2('Default')
+        self.assertEqual(handle.SystemValue, .012)                               # stale: the field's reading of Default
+        self.assertEqual(document.extrusion_dimension.depth_of('Default'), .01)    # the geometry knows better
+        self.assertEqual(sw.PartDimensionHandle(document.extrusion_dimension).SystemValue, .01)        # a fresh handle too
+
+    def test_the_geometry_arbitrates_when_every_dimension_read_is_stale(self):
+        rows, app, entries = self.build_asm(('A26a', 'A26b'), stale_dimension_handles=True)
+        for design_id in ('A26a', 'A26b'):
+            with self.subTest(design=design_id):
+                self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
+                self.assertEqual(rows[design_id]['placements'][:4], 'pass')
+                self.assertEqual(rows[design_id]['mitigations'].get('config-dimension-this-configuration'), None)
+                self.assertEqual(rows[design_id]['mitigations'].get('config-dimension-fresh-handle'), None)
+        self.assertEqual(app.saved_parts['A26a-P01a.sldprt']['by_config'], {'Tall': .012})
+        texts = self.text(entries)
+        # The dimension disagrees with the geometry in Default (the field's 0.012), and the log says so.
+        self.assertIn('configuration Default depth: geometry 0.01 m, GetSystemValue3 0.012 m (disagrees with the geometry), SystemValue 0.012 m (disagrees with the geometry)', texts)
+        self.assertIn('configuration Tall depth: geometry 0.012 m, GetSystemValue3 0.012 m, SystemValue 0.012 m', texts)
+
+    def test_every_set_system_value3_logs_its_return_status(self):
+        rows, app, entries = self.build_asm(('A26a',))
+        self.assertIn('SetSystemValue3(0.012, InSpecificConfigurations, [Tall]) returned 0', self.text(entries))
+
+    def test_the_saved_part_is_read_back_by_its_geometry_and_not_by_a_stale_handle(self):
+        rows, app, entries = self.build_asm(('A26a',), stale_dimension_handles=True)
+        checks = [e['Err.Description'] for e in entries if e['recipe'] == 'A26a' and e['step'] == 'saved-file check']
+        self.assertTrue(any('A26a-P01a.sldprt read back from the file: depth Tall=0.012 m, Default=0.01 m' in t for t in checks), checks)
+        # The reopened part's depth is read without any dimension handle.
+        reopened = [c for c in app.calls if c[0] == 'GetBodies2']
+        self.assertTrue(reopened)
+
+    def test_when_the_specific_write_does_not_take_this_configuration_is_set_and_checked_by_geometry(self):
+        rows, app, entries = self.build_asm(('A26a',), stale_dimension_handles=True, specific_configuration_ignored=True)
+        self.assertEqual(rows['A26a']['status'], 'ok', rows['A26a'])
+        self.assertEqual(self.counts(rows, 'A26a', 'config-dimension-this-configuration'), (1, 1, 1))
+        self.assertIsNone(rows['A26a']['mitigations'].get('config-dimension-fresh-handle'))
+        writes = [c[1:] for c in self.calls(app, 'SetSystemValue3')]
+        self.assertEqual(writes, [(.012, 3, ('Tall',)), (.012, 1, ())])
+
+    def test_a_stale_handle_whose_write_is_lost_is_replaced_by_a_fresh_one(self):
+        rows, app, entries = self.build_asm(('A26a', 'A26b'), stale_dimension_handles=True, specific_configuration_ignored=True, stale_handle_writes_ignored=True)
+        for design_id in ('A26a', 'A26b'):
+            with self.subTest(design=design_id):
+                self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
+                self.assertEqual(self.counts(rows, design_id, 'config-dimension-this-configuration'), (1, 1, 0))
+                self.assertEqual(self.counts(rows, design_id, 'config-dimension-fresh-handle'), (1, 1, 1))
+        self.assertEqual([c[1:] for c in self.calls(app, 'SetSystemValue3')][:3], [(.012, 3, ('Tall',)), (.012, 1, ()), (.012, 1, ())])
+
+    def test_a_write_that_changes_every_configuration_is_repaired_with_a_fresh_handle_in_the_original(self):
+        real = sw.PartDimension.SetSystemValue3
+        seen = []
+        def first_changes_both(dimension, value, which, names):
+            seen.append(which)
+            if len(seen) > 1:
+                return real(dimension, value, which, names)
+            dimension.app.record('SetSystemValue3', value, which, tuple(getattr(names, 'value', names) or ()))
+            dimension.base, dimension.by_config = value, {}
+            return 0
+        with patch.object(sw.PartDimension, 'SetSystemValue3', first_changes_both):
+            rows, app, entries = self.build_asm(('A26a',))
+        self.assertEqual(rows['A26a']['status'], 'ok', rows['A26a'])
+        # Route 1 made Tall right and Default wrong (both 12 mm); the original depth is set back for Default with a fresh handle: no other route.
+        self.assertEqual(self.counts(rows, 'A26a', 'config-dimension-fresh-handle'), (1, 1, 1))
+        self.assertIsNone(rows['A26a']['mitigations'].get('config-dimension-this-configuration'))
+        self.assertEqual(seen, [3, 3])
+        self.assertEqual(app.saved_parts['A26a-P01a.sldprt']['by_config'], {'Default': .01})
+
+    def test_a_this_configuration_write_that_changes_every_configuration_is_repaired_after_route_2(self):
+        rows, app, entries = self.build_asm(('A26a',), specific_configuration_ignored=True, this_configuration_writes_all=True)
+        # Route 1 writes nothing (ignored, and so is the repair for the specific configuration): the recipe fails, naming the depths by geometry.
+        self.assertEqual(rows['A26a']['status'], 'failed')
+        self.assertIn("{'Tall': 0.012, 'Default': 0.012} m (by the geometry)", rows['A26a']['error'])
+        self.assertEqual(self.counts(rows, 'A26a', 'config-dimension-this-configuration'), (1, 1, 0))
+
+    def test_nothing_works_fails_the_recipe_with_both_geometry_depths(self):
+        with patch.object(sw.PartDimension, 'SetSystemValue3', lambda dimension, value, which, names: 0):
+            rows, app, entries = self.build_asm(('A26a',))
+        self.assertEqual(rows['A26a']['status'], 'failed')
+        self.assertIn('configuration depths read back', rows['A26a']['error'])
+        self.assertIn('(by the geometry)', rows['A26a']['error'])
+
+    def test_the_macro_has_the_same_routes_and_reads_the_geometry(self):
+        body = re.search(r'Private Sub PartConfiguration\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        for name in ('config-dimension-this-configuration', 'config-dimension-fresh-handle'):
+            self.assertIn('RecordMitigation "%s", True, True' % name, body)
+        self.assertIn('SetDepth DepthDimension(model, -1#), height, swSetValue_InThisConfiguration, ""', body)
+        self.assertIn('SetDepth DepthDimension(model, -1#), original, swSetValue_InSpecificConfigurations, defaultName', body)
+        depth = re.search(r'Private Function ConfigurationDepth\(.*?\nEnd Function', MACRO, re.S).group(0)
+        self.assertIn('GetSystemValue3(swSetValue_InSpecificConfigurations, StringArray1(configName))', depth)
+        self.assertIn('ConfigurationDepth = geometry', depth)
+        geometry = re.search(r'Private Function PartDepthGeometry\(.*?\nEnd Function', MACRO, re.S).group(0)
+        self.assertIn('PartDocument(model).GetBodies2(swSolidBody, True)', geometry)
+        self.assertIn('body.GetBodyBox()', geometry)
+        self.assertIn('PartDocument(model).GetPartBox(True)', geometry)
+        self.assertIn('CDbl(box(5)) - CDbl(box(2))', geometry)
+        read_back = re.search(r'Private Function ReadBackPart\(.*?\nEnd Function', MACRO, re.S).group(0)
+        self.assertIn('got = PartDepthGeometry(model)', read_back)
+        self.assertNotIn('lastDimension.SystemValue', read_back)
+
+
 if __name__ == '__main__':
     unittest.main()

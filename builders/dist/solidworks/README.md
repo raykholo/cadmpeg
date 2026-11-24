@@ -53,6 +53,16 @@ After each of these assemblies the builder reads the position and turn of every 
 
 If SolidWorks refuses a step that has no other way, the recipe shows `failed` with the step and what was tried; send the zip and the log as usual. Nothing in A11 to A26 needs to be made by hand any more.
 
+### New log lines in 2026.11.24.4
+
+The first real run showed six things; the builder now says what it did about each in `FixtureBuilder.log` (steps `zip` and `option`):
+
+- **`zip:` lines and `<folder>-zip-error.txt`.** The builder now checks that the zip exists. If it does not, it closes every document and tries again (`zip-verify-retry`, the error text goes to `FixtureBuilder-SolidWorks-<version>-zip-error.txt` beside the folder), then writes the zip a second way (`zip-shell-application`). If both fail the finish message tells you to right-click the folder, choose Send to > Compressed (zipped) folder and send that.
+- **`limits ... stored (read back relative to the pose ...)`.** SolidWorks reports a limit relative to the mate's own value; the builder adds the value back, so a limit is `degraded` only when it really differs. `limit-mate-negative-flip` means a negative distance was made as its size with Flip toggled (SolidWorks refuses a negative value).
+- **`MirrorComponents3 form N (...) returned ...`.** One line for each way the mirror was asked: what came back (nothing, an empty array, an object), whether a new component appeared, and the last feature in the tree. A form that answers an empty array is not a success; the next form is tried (`mirror-empty-array-nothing`, `mirror-empty-variant`, `mirror-plane-selected`, `mirror-refplane-object`).
+- **`move ... Transform2 (...), GetTotalTransform (...), box centre (...)`.** After each way of dragging the pin the builder logs three readings of where it is; the box centre decides whether it moved (`flexible-move-world-transform` first, then `flexible-move-transform2`). The `placement ... (child of a flexible instance)` lines show the same two numbers for the final check.
+- **`configuration X depth: geometry ..., GetSystemValue3 ..., SystemValue ...`.** The depth of each configuration is read from the part's geometry; the two dimension readings are logged beside it and marked when they disagree. `SetSystemValue3(...) returned N` gives SolidWorks' answer to each write; `config-dimension-this-configuration` and `config-dimension-fresh-handle` are the other ways of writing it.
+
 ## Making S04d and S04e by hand
 
 The builder can't script these two hems, because the SolidWorks API has no way to create a Teardrop or Rolled hem with its default values. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)

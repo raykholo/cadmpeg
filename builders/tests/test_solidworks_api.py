@@ -17,7 +17,7 @@ from builders.tests.test_solidworks import runtime, source_spec, lint_vba
 # ModelDoc2 plus PartDoc/AssemblyDoc, depending on the document in use.
 RECEIVERS = {
     'app.GetMathUtility()': ('IMathUtility',),
-    'PartDocument(doc)': ('IPartDoc',), 'AssemblyDocument(doc)': ('IAssemblyDoc',),
+    'PartDocument(doc)': ('IPartDoc',), 'PartDocument(model)': ('IPartDoc',), 'AssemblyDocument(doc)': ('IAssemblyDoc',),
     'topology': ('IEntity',), 'sketchSegment': ('ISketchSegment',),
     'doc.SketchManager.ActiveSketch': ('ISketch',),
     'doc.SketchManager': ('ISketchManager',), 'doc.FeatureManager': ('IFeatureManager',),

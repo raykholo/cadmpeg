@@ -1877,6 +1877,7 @@ class PartDimension(DimensionValue):
     def __init__(self, app, name, state, base):
         DimensionValue.__init__(self, app, name)
         self.state, self.base, self.by_config = state, base, {}
+        self.last_written = None
 
     @property
     def SystemValue(self):
@@ -1886,11 +1887,21 @@ class PartDimension(DimensionValue):
     def SystemValue(self, value):
         self.app.record('DimensionValue', value)
         self.by_config[self.state.active] = value
+        self.last_written = value
         self.state.dirty = True
+
+    def depth_of(self, name):
+        """The depth the part's geometry really has in a configuration (metres)."""
+        return self.by_config.get(name, self.base)
+
+    def GetSystemValue3(self, which, names):
+        self.app.record('GetSystemValue3', which, tuple(getattr(names, 'value', names) or ()))
+        return tuple(self.depth_of(n) for n in tuple(getattr(names, 'value', names) or ()))
 
     def SetSystemValue3(self, value, which, names):
         self.app.record('SetSystemValue3', value, which, tuple(getattr(names, 'value', names) or ()))
         self.state.dirty = True
+        self.last_written = value
         if which == 3:
             if self.app.specific_configuration_ignored:
                 return 0
@@ -1899,9 +1910,50 @@ class PartDimension(DimensionValue):
         elif which == 2:
             self.base = value
             self.by_config = {n: value for n in self.state.configs}
+        elif self.app.this_configuration_writes_all:
+            self.base = value
+            self.by_config = {n: value for n in self.state.configs}
         else:
             self.by_config[self.state.active] = value
         return 0
+
+
+class PartDimensionHandle:
+    """Round 20 (field 2026.11.24.3, A26): a handle on a part's depth dimension. With app.stale_dimension_handles a handle fetched before the last
+    configuration switch or addition reads the last value written through any handle, whatever the configuration (the field read 0.012 in
+    both after the Tall depth was set); a fresh handle reads the depth of the active configuration. With app.stale_handle_writes_ignored a
+    stale handle's SetSystemValue3 for this configuration changes nothing."""
+    def __init__(self, truth):
+        self.truth, self.born = truth, truth.state.serial
+
+    @property
+    def stale(self):
+        return bool(self.truth.app.stale_dimension_handles) and self.born != self.truth.state.serial
+
+    @property
+    def SystemValue(self):
+        if self.stale and self.truth.last_written is not None:
+            return self.truth.last_written
+        return self.truth.SystemValue
+
+    @SystemValue.setter
+    def SystemValue(self, value):
+        self.truth.SystemValue = value
+
+    def GetSystemValue3(self, which, names):
+        if self.stale and self.truth.last_written is not None:
+            self.truth.app.record('GetSystemValue3', which, tuple(getattr(names, 'value', names) or ()))
+            return tuple(self.truth.last_written for _ in tuple(getattr(names, 'value', names) or ()))
+        return self.truth.GetSystemValue3(which, names)
+
+    def SetSystemValue3(self, value, which, names):
+        if self.stale and self.truth.app.stale_handle_writes_ignored and which == 1:
+            self.truth.app.record('SetSystemValue3', value, which, tuple(getattr(names, 'value', names) or ()))
+            return 0
+        return self.truth.SetSystemValue3(value, which, names)
+
+    def __getattr__(self, name):
+        return getattr(self.truth, name)
 
 
 class DisplayDimension:
@@ -1911,6 +1963,8 @@ class DisplayDimension:
     def GetDimension2(self, index):
         if not hasattr(self, 'dimension'):
             self.dimension = DimensionValue(self.app, self.name)
+        if isinstance(self.dimension, PartDimension):
+            return PartDimensionHandle(self.dimension)          # a new handle every time, like the real one
         return self.dimension
 
 
@@ -1928,6 +1982,8 @@ class AssemblyState:
         self.rebuilt = False
         # Round 19c: a document that was closed (its components must not be used any more) and one with changes that are not saved.
         self.closed = self.dirty = False
+        # Round 20: counts the configuration switches and additions: a dimension handle fetched before one is stale (app.stale_dimension_handles).
+        self.serial = 0
 
     def snapshot(self):
         return dict(configs=list(self.configs), active=self.active, suppressed=dict(self.suppressed),
@@ -1973,6 +2029,7 @@ class ConfigurationManager:
             return None
         self.state.configs.append(name)
         self.state.dirty = True
+        self.state.serial += 1
         if not self.app.new_configuration_stays_inactive:
             self.state.active = name
         if self.app.stale_components_after_add:
@@ -2261,6 +2318,7 @@ class Document:
         if kind == 'P04a':
             # Round 19c: the part's rounded corner (radius 2 mm at (10, 15)): a body with its fillet's cylindrical face, axis along Z (metres).
             self.part_bodies = [Body(faces=(Face(self.app, (0.008, 0.013, 0.005), (0.0, 0.0, 1.0), cylinder=((0.008, 0.013, 0.0), (0.0, 0.0, 1.0), 0.002)),))]
+            self.part_bodies[0].depth_source = lambda: dimension.depth_of(self.state.active)
         object.__setattr__(self, 'Extension', Extension(self.app, self))
 
     def AddComponent5(self, path, option, new_config, use_reference, config, x, y, z):
@@ -2662,6 +2720,11 @@ class Document:
         self.dimension_count = getattr(self, 'dimension_count', 0) + 1
         return DisplayDimension(self.app, 'D%d@Sketch%d' % (self.dimension_count, getattr(self.app, 'sketch_count', 1)))
 
+    def GetPartBox(self, visible_only):
+        """Round 20: IPartDoc.GetPartBox, the box of the whole part (metres), from the same geometry as the body."""
+        self.app.record('GetPartBox', visible_only)
+        return (-.01, -.015, 0.0, .01, .015, self.extrusion_dimension.depth_of(self.state.active))
+
     def GetEquationMgr(self):
         self.app.record('GetEquationMgr')
         if not hasattr(self, 'equation_manager'):
@@ -2672,6 +2735,10 @@ class Document:
         bodies = self.part_bodies if self.part_bodies is not None else self.app.bodies
         for body in bodies:
             body.app = self.app
+        if self.extrusion_dimension is not None and self.part_bodies is None:
+            # Round 20: a part opened from a file: its bodies also know the box of the extrusion depth in the active configuration.
+            dimension = self.extrusion_dimension
+            bodies = [BoxedBody(body, lambda: dimension.depth_of(self.state.active)) for body in bodies]
         self.app.record('GetBodies2', typ, visible)
         return bodies
 
@@ -2758,6 +2825,7 @@ class Document:
         if self.app.show_configuration_false_when_active and name == self.state.active:
             return False
         self.state.active = name
+        self.state.serial += 1
         return True
 
     def GetTitle(self):
@@ -2923,9 +2991,30 @@ HEM_BASE_COM, HEM_ADDED_MM3, HEM_LEG_Z = (50.0, 36.7, 3.3), 970.8, 17.7
 DEFAULT_GEOMETRY = dict(volume=1000.0, bbox=[[0, 0, 0], [10, 10, 10]])
 
 
+class BoxedBody:
+    """A body of a part opened from a file with the box of its extrusion depth (IBody2.GetBodyBox); everything else is the body's."""
+    def __init__(self, body, depth_source):
+        self.body, self.depth_source = body, depth_source
+
+    def GetBodyBox(self):
+        self.body.app.record('GetBodyBox')
+        return (-.01, -.015, 0.0, .01, .015, self.depth_source())
+
+    def __getattr__(self, name):
+        return getattr(self.body, name)
+
+
 class Body:
     def __init__(self, edges=(), faces=()):
         self.edges, self.faces = edges, faces
+        self.depth_source = None
+
+    def GetBodyBox(self):
+        """Round 20: IBody2.GetBodyBox, metres (x low, y low, z low, x high, y high, z high). A part opened from a file is the 20 x 30 mm box of
+        its extrusion depth in the ACTIVE configuration: the geometry, which no dimension handle can misreport."""
+        if self.depth_source is None:
+            raise AttributeError('the mock body has no box')
+        return (-.01, -.015, 0.0, .01, .015, self.depth_source())
 
     def GetEdges(self):
         return self.edges
@@ -3334,6 +3423,9 @@ class Application:
         # Round 20: A24: a child of a flexible instance takes its SetTransformAndSolve2 transform as a local one (the earlier model); a dragged
         # child's GetTotalTransform reads its local transform (the field's misreport; the box is right).
         self.flexible_child_takes_local = self.flexible_total_misreads = False
+        # Round 20: A26: dimension handles go stale after a configuration switch (reads the last value written); a stale handle's write for this
+        # configuration is lost; SetSystemValue3 for this configuration changes every configuration.
+        self.stale_dimension_handles = self.stale_handle_writes_ignored = self.this_configuration_writes_all = False
         self.distance_mate_limits_error = self.show_configuration_false_when_active = False
         self.fillet_access_selections_disconnects = False
         # Round 11 failure injection (P04d/e): every variable-radius fillet call returns no feature; only the ones without the

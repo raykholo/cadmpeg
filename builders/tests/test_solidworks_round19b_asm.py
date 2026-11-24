@@ -608,7 +608,9 @@ class GeneratedMacro(Round19bBase):
         self.assertIn('PartConfiguration "P01a", "A26b-P01a", "Tall", 10.0#, 12.0#, "Default"', self.body('A26b'))
         self.assertIn('CheckState "block", "Tall", Empty, Empty, Empty', self.macro_checks('A26a'))
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('lastDimension.SetSystemValue3 height, swSetValue_InSpecificConfigurations, StringArray1(configName)', macro)
+        # Round 20: every write goes through SetDepth, which logs the return value of SetSystemValue3.
+        self.assertIn('SetDepth lastDimension, height, swSetValue_InSpecificConfigurations, configName', macro)
+        self.assertIn('status = lastDimension.SetSystemValue3(depth, which, StringArray1(configName))', macro)
         self.assertIn('component.MakeVirtual2 False', macro)
         self.assertIn('If configOfLabel.Exists(componentName) Then ActivateConfiguration doc, CStr(configOfLabel(componentName)), "the part configuration"', macro)
 

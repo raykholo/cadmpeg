@@ -1675,6 +1675,28 @@ def drawing_dimension_values(drawing):
         view = view.GetNextView()
     return found
 
+def part_geometry_depth(model):
+    """The depth of a part from its own geometry (metres): the z extent of its first solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox
+    (x low, y low, z low, x high, y high, z high); if no body gives a box, IPartDoc.GetPartBox(True). The arbiter of a configuration's depth
+    (field 2026.11.24.3: a dimension handle read the last value written in every configuration)."""
+    box, reason = (None, '')
+    try:
+        set_step('GetBodies2')
+        bodies = api_interface(model, 'PartDoc').GetBodies2(swSolidBody, True) or ()
+        for body in bodies:
+            set_step('GetBodyBox')
+            box = body.GetBodyBox()
+            break
+    except Exception as exc:
+        reason = diagnostic_error(exc)
+    if box is None:
+        try:
+            set_step('GetPartBox')
+            box = api_interface(model, 'PartDoc').GetPartBox(True)
+        except Exception as exc:
+            raise RuntimeError('the part has no box to read its depth from (GetBodyBox: %s; GetPartBox: %s)' % (reason or 'no body', diagnostic_error(exc)))
+    return float(box[5]) - float(box[2])
+
 def activate_configuration(model, name, what):
     """IModelDoc2.ShowConfiguration2 with the active configuration checked first.
 
@@ -4422,12 +4444,12 @@ class Builder:
             if str(model.ConfigurationManager.ActiveConfiguration.Name) != entry['active']:
                 set_step('Name')
                 raise RuntimeError('saved part %s.sldprt has configuration %r active, expected %r' % (entry['file'], str(model.ConfigurationManager.ActiveConfiguration.Name), entry['active']))
-            dimension = self.depth_dimension(model, None)
             report = []
             for name, wanted in entry['depths'].items():
                 activate_configuration(model, name, 'the saved part configuration')
-                set_step('SystemValue')
-                got = float(dimension.SystemValue)
+                set_step('EditRebuild3')
+                check(model.EditRebuild3(), 'saved part rebuild failed')
+                got = part_geometry_depth(model)
                 if abs(got - wanted) > 1e-06:
                     raise RuntimeError('saved part %s.sldprt: the depth in configuration %r reads %.6g m, expected %.6g m (the change was not saved)' % (entry['file'], name, got, wanted))
                 report.append('%s=%.6g m' % (name, got))
@@ -4438,19 +4460,47 @@ class Builder:
             self.app.CloseDoc(model.GetTitle())
 
     def configuration_depths(self, model, dimension, names):
+        """{configuration: depth (m)} by the part's GEOMETRY (the arbiter: the z extent of its solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox,
+        else IPartDoc.GetPartBox) after activating each configuration and a rebuild. The dimension is read two more ways and logged beside it:
+        IDimension.GetSystemValue3(3, [name]) and IDimension.SystemValue (field 2026.11.24.3: a dimension handle read the last value written in
+        both configurations)."""
         values = {}
         for name in names:
             activate_configuration(model, name, 'the part configuration')
             set_step('EditRebuild3')
             check(model.EditRebuild3(), 'part rebuild failed')
-            set_step('SystemValue')
-            values[name] = float(dimension.SystemValue)
+            geometry = part_geometry_depth(model)
+            texts = ['geometry %.6g m' % geometry]
+            set_step('GetSystemValue3')
+            for label, read in (('GetSystemValue3', lambda: float(dimension.GetSystemValue3(swSetValue_InSpecificConfigurations, string_array([name]))[0])), ('SystemValue', lambda: float(dimension.SystemValue))):
+                try:
+                    got = read()
+                    texts.append('%s %.6g m%s' % (label, got, '' if abs(got - geometry) <= 1e-06 else ' (disagrees with the geometry)'))
+                except Exception as exc:
+                    texts.append('%s unreadable (%s)' % (label, diagnostic_error(exc)))
+            self.note_option('configuration %s depth: %s' % (name, ', '.join(texts)))
+            values[name] = geometry
         return values
 
+    def set_depth(self, dimension, value, which, name=None):
+        """IDimension.SetSystemValue3, its swSetValueReturnStatus_e logged."""
+        if which == swSetValue_InSpecificConfigurations:
+            set_step('SetSystemValue3')
+            status = dimension.SetSystemValue3(value, which, string_array([name]))
+            self.note_option('SetSystemValue3(%.6g, InSpecificConfigurations, [%s]) returned %s' % (value, name, status))
+        else:
+            set_step('SetSystemValue3')
+            status = dimension.SetSystemValue3(value, which, None)
+            self.note_option('SetSystemValue3(%.6g, InThisConfiguration) returned %s' % (value, status))
+        return status
+
     def part_configuration(self, p):
-        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm (IDimension.SetSystemValue3 for that one
-        configuration; if both depths do not read back right, the configuration is activated and the value set in this configuration:
-        config-dimension-this-configuration). Saved with p['active'] active."""
+        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm. Every write is checked by the part's GEOMETRY
+        (configuration_depths), not by the dimension handle. The routes, in order: 1 IDimension.SetSystemValue3 for the one configuration; 2 the
+        configuration activated and SetSystemValue3 for this configuration (config-dimension-this-configuration); 3 the configuration activated, the
+        dimension fetched again (a fresh handle) and SetSystemValue3 for this configuration (config-dimension-fresh-handle). When a route left the
+        new depth right but changed the original configuration too, the original depth is set back for its own configuration with a fresh handle
+        in it (also config-dimension-fresh-handle). Saved with p['active'] active."""
         model = self.copy_part_file(p['recipe'], p['file'])
         original = p['original'] * MM
         height = p['height'] * MM
@@ -4459,29 +4509,52 @@ class Builder:
         manager = check(model.ConfigurationManager, 'configuration manager unavailable')
         set_step('Name')
         default = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
+        name = p['name']
         set_step('AddConfiguration')
-        check(manager.AddConfiguration(p['name'], '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % p['name'])
-        set_step('SetSystemValue3')
-        dimension.SetSystemValue3(height, swSetValue_InSpecificConfigurations, string_array([p['name']]))
-        values = self.configuration_depths(model, dimension, [p['name'], default])
-        right = lambda v: abs(v[p['name']] - height) <= 1e-06 and abs(v[default] - original) <= 1e-06
+        check(manager.AddConfiguration(name, '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % name)
+        self.set_depth(dimension, height, swSetValue_InSpecificConfigurations, name)
+        values = self.configuration_depths(model, dimension, [name, default])
+        right = lambda v: abs(v[name] - height) <= 1e-06 and abs(v[default] - original) <= 1e-06
+        entered, used = ([], None)
+
+        def enter(mitigation):
+            if mitigation not in entered:
+                entered.append(mitigation)
+                record_mitigation(mitigation, primary_failed=True, always=True)
+
+        def settled(values):
+            """The new depth is right and the original is not: set the original back with a fresh handle in its own configuration."""
+            nonlocal used
+            if abs(values[name] - height) <= 1e-06 and abs(values[default] - original) > 1e-06:
+                enter('config-dimension-fresh-handle')
+                activate_configuration(model, default, 'the original configuration')
+                self.set_depth(self.depth_dimension(model, None), original, swSetValue_InSpecificConfigurations, default)
+                used = 'config-dimension-fresh-handle'
+                values = self.configuration_depths(model, dimension, [name, default])
+            return values
         if not right(values):
-            record_mitigation('config-dimension-this-configuration', primary_failed=True, always=True)
-            activate_configuration(model, p['name'], 'the new configuration')
-            set_step('SetSystemValue3')
-            dimension.SetSystemValue3(height, swSetValue_InThisConfiguration, None)
-            values = self.configuration_depths(model, dimension, [p['name'], default])
-            if not right(values):
-                raise RuntimeError('configuration depths read back %s m, wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration and for this configuration' % (values, p['name'], height, default, original))
-            mitigations['config-dimension-this-configuration']['fallback_ok'] += 1
+            values = settled(values)
+        for route in ('config-dimension-this-configuration', 'config-dimension-fresh-handle'):
+            if right(values):
+                break
+            enter(route)
+            activate_configuration(model, name, 'the new configuration')
+            handle = dimension if route == 'config-dimension-this-configuration' else self.depth_dimension(model, None)
+            self.set_depth(handle, height, swSetValue_InThisConfiguration)
+            used = route
+            values = settled(self.configuration_depths(model, dimension, [name, default]))
+        if not right(values):
+            raise RuntimeError('configuration depths read back %s m (by the geometry), wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration, for this configuration, with a fresh handle, and the original set back' % (values, name, height, default, original))
+        if used:
+            mitigations[used]['fallback_ok'] += 1
         active = p.get('active', 'Default')
         activate_configuration(model, default if active == 'Default' else active, 'the part configuration')
-        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], p['name'], values[p['name']]))
+        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], name, values[name]))
         privacy(model)
         save(model, self.folder / (p['file'] + '.sldprt'))
         set_step('GetSaveFlag')
         check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
-        self.part_readback(model, p['file'], [default, p['name']], values, default if active == 'Default' else active)
+        self.part_readback(model, p['file'], [default, name], values, default if active == 'Default' else active)
         set_step('CloseDoc')
         self.app.CloseDoc(model.GetTitle())
         return self.doc
