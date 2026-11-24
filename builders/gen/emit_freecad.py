@@ -15,10 +15,11 @@ try:
 except ImportError:
     import version_guard
 
-BUILDER_VERSION = '2026.11.23.4'
+BUILDER_VERSION = '2026.11.24.1'
 LAST_PUBLISHED = '2026.11.22.1'
 FAMILIES = 'PSAXEDN'
 N_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-n.json'
+ASM_SPEC = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'    # the assembly recipes A11 to A26
 RUNTIME = Path(__file__).with_name('freecad_runtime.py')
 
 # Sheet metal (family S) is built through the free SheetMetal add-on (LGPL, github.com/shaise/FreeCAD_SheetMetal),
@@ -150,8 +151,9 @@ def _designs(specs):
                     # The Fusion spec's scripted flag and reason describe Fusion's API, not FreeCAD's.
                     design['scripted'], design['why_not'] = True, ''
                 seen[design['id']] = design
-    for design in json.loads(N_SPEC.read_text(encoding='utf-8'))['recipes']:
-        seen[design['id']] = design
+    for path in (N_SPEC, ASM_SPEC):
+        for design in json.loads(path.read_text(encoding='utf-8'))['recipes']:
+            seen[design['id']] = design
     return [seen[k] for k in sorted(seen, key=lambda i: (FAMILIES.index(i[0]), i))]
 
 
@@ -208,6 +210,8 @@ def emit(specs):
         if not why:
             kind = 'assembly' if design['id'][0] == 'A' else 'part'
             row.update(kind=kind, ops=design['ops'], expect={k: v for k, v in design.get('expect', {}).items() if k in ('volume', 'bbox', 'flat', 'volume_by')})
+            if design.get('asm_expect') is not None:
+                row['asm_expect'] = design['asm_expect']
             if any(op.get('type') == 'drawing' for op in design['ops']):
                 row.update(kind='drawing', models=_models(design, lookup), expect={})
         rows.append(row)

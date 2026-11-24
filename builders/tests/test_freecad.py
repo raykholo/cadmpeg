@@ -17,7 +17,7 @@ import core  # noqa: E402
 import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
-FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 23, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
+FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -102,6 +102,27 @@ class EmitterTests(unittest.TestCase):
     def test_n_spec_file_is_what_the_generator_writes(self):
         import freecad_n_spec
         self.assertEqual(emit_freecad.N_SPEC.read_text(encoding='utf-8'), freecad_n_spec.render())
+
+    def test_asm_spec_file_is_what_the_generator_writes(self):
+        import freecad_asm_spec
+        self.assertEqual(emit_freecad.ASM_SPEC.read_text(encoding='utf-8'), freecad_asm_spec.render())
+
+    def test_a11_to_a26_are_scripted_except_the_flexible_subassembly(self):
+        rows = {rid: row for rid, row in self.cap.items() if rid[0] == 'A' and int(rid[1:3]) >= 11}
+        self.assertEqual(len(rows), 44)
+        self.assertEqual(sorted(rid for rid, row in rows.items() if not row['scripted']), ['A24a', 'A24b'])
+        for rid in ('A24a', 'A24b'):
+            self.assertIn('no flexible subassembly', rows[rid]['why_not'])
+
+    def test_every_scripted_a11_to_a26_row_carries_the_shared_expectation(self):
+        rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
+        shared = json.loads((ROOT / 'spec' / 'asm-v2-expect.json').read_text(encoding='utf-8'))['assemblies']
+        for rid, want in shared.items():
+            row = rt['BY_ID'][rid]
+            if row['scripted']:
+                self.assertEqual(row['kind'], 'assembly', rid)
+                self.assertEqual(row['asm_expect'], want, rid)
+                self.assertTrue(row['ops'], rid)
 
     def test_n_expected_values_follow_the_recipe_text(self):
         rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
@@ -683,3 +704,87 @@ class RealSheetMetalRun(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class AsmV2CompareTests(unittest.TestCase):
+    """The expectation compare of the A11 to A26 assemblies (pure data, no FreeCAD)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rt = load_runtime()
+        cls.shared = json.loads((ROOT / 'spec' / 'asm-v2-expect.json').read_text(encoding='utf-8'))['assemblies']
+
+    def found_like(self, rid):
+        """A reopened assembly that is exactly what the expectation says."""
+        exp = self.shared[rid]
+        return dict(solids=exp['solids'], bbox=[list(exp['bbox'][0]), list(exp['bbox'][1])],
+                    instances={i['path']: dict(t=list(i['t']), R=[list(r) for r in i['R']], suppressed=bool(i.get('suppressed'))) for i in exp['instances']},
+                    probes=[p[3] == 'in' for p in exp.get('probes', [])],
+                    free={k: dict(rot=list(v['rot']), trans=list(v['trans'])) for k, v in exp.get('free', {}).items()}, joints=[])
+
+    def test_a_result_equal_to_the_expectation_has_no_problems(self):
+        for rid in ('A11a', 'A12c', 'A20b', 'A21b', 'A22a', 'A25b'):
+            problems, _ = self.rt['asm2_problems'](self.shared[rid], self.found_like(rid))
+            self.assertEqual(problems, [], rid)
+
+    def test_wrong_solids_bbox_origin_and_matrix_are_named(self):
+        found = self.found_like('A11a')
+        found['solids'] = 3
+        found['bbox'][1][0] += 0.02
+        found['instances']['block2']['t'][1] = 1.0
+        found['instances']['block2']['R'][0][0] = 1.0
+        problems, _ = self.rt['asm2_problems'](self.shared['A11a'], found)
+        text = ' | '.join(problems)
+        for part in ('3 solids, expected 2', 'bbox maxX', 'instance block2 at', 'instance block2 matrix'):
+            self.assertIn(part, text)
+
+    def test_the_twin_tolerance_and_unscored_matrices_are_honoured(self):
+        found = self.found_like('A19b')
+        found['bbox'][1][0] += 0.05                       # inside A19b's 0.1 mm
+        found['instances']['pin']['R'] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]     # pin: R_scored false
+        found['joints'] = [dict(type='Ball', suppressed=False, limits={})]
+        problems, _ = self.rt['asm2_problems'](self.shared['A19b'], found)
+        self.assertEqual(problems, [])
+        found = self.found_like('A20a')                   # score_R false: a rotated copy is fine
+        found['instances']['fillet_m']['R'] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A20a'], found)[0], [])
+
+    def test_probes_and_free_motion_are_compared(self):
+        found = self.found_like('A20a')
+        found['probes'][2] = False
+        problems, _ = self.rt['asm2_problems'](self.shared['A20a'], found)
+        self.assertTrue(any('probe' in p for p in problems))
+        found = self.found_like('A15a')
+        found['free']['block'] = dict(rot=['Z', 'X'], trans=[])
+        problems, _ = self.rt['asm2_problems'](self.shared['A15a'], found)
+        self.assertTrue(any('block free rotations' in p for p in problems))
+        found = self.found_like('A14a')
+        found['free']['block2'] = dict(rot=[], trans=[])   # measured and fixed: fine
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A14a'], found)[0], [])
+        found['free']['block2'] = dict(rot=[], trans=['X'])
+        self.assertTrue(self.rt['asm2_problems'](self.shared['A14a'], found)[0])
+
+    def test_limits_are_compared_where_freecad_stores_them_and_skipped_elsewhere(self):
+        found = self.found_like('A15a')
+        found['joints'] = [dict(type='Revolute', suppressed=False, limits={'rotation_deg': [-45.0, 90.0]})]
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A15a'], found), ([], []))
+        found['joints'][0]['limits'] = {'rotation_deg': [-45.0, 80.0]}
+        self.assertTrue(any('rotation_deg limit' in p for p in self.rt['asm2_problems'](self.shared['A15a'], found)[0]))
+        found = self.found_like('A18b')
+        found['joints'] = [dict(type='Distance', suppressed=False, limits={})]
+        problems, skipped = self.rt['asm2_problems'](self.shared['A18b'], found)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(skipped), 3)
+        found = self.found_like('A19c')
+        found['joints'] = [dict(type='Ball', suppressed=False, limits={})]
+        problems, skipped = self.rt['asm2_problems'](self.shared['A19c'], found)
+        self.assertEqual((problems, len(skipped)), ([], 1))
+        self.assertIn('cone_half_angle_deg', skipped[0])
+
+    def test_a_suppressed_mate_must_be_suppressed_in_the_file(self):
+        found = self.found_like('A25d')
+        found['joints'] = [dict(type='Distance', suppressed=False, limits={})]
+        self.assertTrue(any('not suppressed' in p for p in self.rt['asm2_problems'](self.shared['A25d'], found)[0]))
+        found['joints'][0]['suppressed'] = True
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A25d'], found)[0], [])
+
