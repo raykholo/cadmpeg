@@ -61,6 +61,10 @@ archive folder is named <App>-<version>-<build>/ e.g. Inventor-2027-Build-123/.
   <RecipeID><variant>.<native ext> + <same>.step (AP214, AP242 if the app offers it) per design;
   results.json: [{"id":"P04d","status":"ok"|"failed"|"not_scripted","error":"<exact app error text>",
                   "files":["P04d.ipt","P04d.step"],"app":"Inventor","version":"2027","build":"...","seconds":1.2}]
+  A recipe whose files are saved but whose answer-key check failed (SolidWorks A11 and up: a part is not where expect.json puts it) is
+  "failed", never "ok": error "placement check: fail (N of M): ...", "placements" the same text, and its files stay listed, saved and zipped.
+  Optional SolidWorks keys: "limits" (what each limit mate stored, or "not stored" / "not read back") and "degraded": true when a limit
+  could not be stored (the motion is then free at the saved pose; the card says "no limit"). Text in these keys is file names only.
   FixtureBuilder.log goes in the zip too (Fusion): lines "<time> builder=<builder version> recipe=<id> step=...", no path or
   name, and results.json rows carry "builder": the portal reads the builder version from either, else it records "unknown".
   then one zip <App>-<version>-<build>.zip of those files, written inside the same new folder.
