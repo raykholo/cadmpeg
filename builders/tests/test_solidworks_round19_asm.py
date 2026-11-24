@@ -89,19 +89,23 @@ class AnswerKeyReadBack(Round19Base):
         self.assertIn('CheckPlacement "mid2/pair/block", Array(80.0#, 0.0#, 0.0#)', macro)
 
     def test_a_wrong_placement_is_reported_not_hidden(self):
-        original = sw.Document.solve_mate
-        def nudge(document, *args):
-            moved = original(document, *args)
-            component = next(c for c in document.state.components if not c.grounded)
+        # The part is moved 1 mm after the mates, just before the read-back (a mate that moves it is the builder's own pose check, tested in
+        # test_solidworks_round19c_asm.py); the placement check then names it, and the recipe is not "ok" although its files are kept.
+        original = self.scope['Builder'].check_placements
+        def nudge(builder, expected):
+            component = builder.components['block2']
             values = list(component.transform.ArrayData)
             values[9] += 0.001
-            component.transform = sw.MathTransform(document.app, tuple(values))
-            return moved
-        with patch.object(sw.Document, 'solve_mate', nudge):
+            component.transform = sw.MathTransform(component.app, tuple(values))
+            return original(builder, expected)
+        with patch.object(self.scope['Builder'], 'check_placements', nudge):
             rows, app, entries = self.build_asm(('A14a',))
-        self.assertEqual(rows['A14a']['status'], 'ok')
+        self.assertEqual(rows['A14a']['status'], 'failed')
         self.assertTrue(rows['A14a']['placements'].startswith('fail'), rows['A14a']['placements'])
         self.assertRegex(rows['A14a']['placements'], r'block2: t = \(\d+,0,10\) mm, expected \(0,0,10\)')
+        self.assertTrue(rows['A14a']['error'].startswith('placement check: fail (1 of 2)'), rows['A14a']['error'])
+        self.assertEqual(rows['A14a']['files'], ['A14a.sldasm', 'A14a.step'])
+        self.assertIn('A14a.sldasm', self.files)                     # saved, and so in the zip
         self.assertTrue(any(e['step'] == 'placement check' and e['Err.Description'].startswith('fail') for e in entries))
 
     def test_a_rotation_read_the_other_way_round_is_named(self):
@@ -229,19 +233,20 @@ class MatesAndLimits(Round19Base):
         for design_id in ('A19a', 'A19b', 'A19c'):
             self.assertEqual(rows[design_id]['placements'][:4], 'pass')
 
-    def test_a_refused_limit_mate_is_made_once_more_as_a_plain_mate_and_the_limits_are_not_stored(self):
+    def test_a_refused_limit_mate_is_asked_for_once_and_no_plain_mate_takes_its_place(self):
         rows, app, entries = self.build_asm(('A16b', 'A15c', 'A18c'), limit_mate_error=True)
         for design_id in ('A16b', 'A15c', 'A18c'):
             self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
             self.assertEqual(rows[design_id]['placements'][:4], 'pass')
             counts = rows[design_id]['mitigations']['limit-mate-plain']
-            self.assertEqual((counts['primary_failed'], counts['fallback_ok']), (counts['count'], counts['count']))
-        # A16b: the limit call (value .02, upper .02, lower -.02) came back as error 0, then the plain one (limits 0).
-        slider = [c for c in self.mate_calls(app) if c[1] == 5][:2]
-        self.assertEqual([c[4:7] for c in slider], [(.02, .02, -.02), (.02, 0.0, 0.0)])
+            self.assertEqual((counts['primary_failed'], counts['fallback_ok']), (counts['count'], 0))
+        # A16b: the limit call (value .02, upper .02, lower -.02) came back as error 0; no plain one (limits 0) follows.
+        slider = [c for c in self.mate_calls(app) if c[1] == 5 and c[5] != c[6]]
+        self.assertEqual([c[4:7] for c in slider][:1], [(.02, .02, -.02)])
+        self.assertFalse([c for c in self.mate_calls(app) if c[1] == 5 and c[5] == c[6] == 0.0 and c[4] == .02])
         texts = [e['Err.Description'] for e in entries if e['recipe'] == 'A16b' and e['step'] == 'option' and 'AddMate5' in e['Err.Description']]
         self.assertTrue(any('plan 0 (limits' in t and 'error 0, no mate' in t for t in texts), texts)
-        self.assertTrue(any('plan 1 (plain, limits not stored)' in t and 'a mate' in t for t in texts), texts)
+        self.assertFalse(any('plain, limits not stored' in t for t in texts), texts)
 
     def test_a_mate_that_both_plans_cannot_make_fails_the_recipe_with_the_inputs_in_the_message(self):
         rows, app, entries = self.build_asm(('A16b',), mate_error=5)
@@ -324,10 +329,11 @@ class GeneratedMacro(Round19Base):
         self.assertIn('InsertSubassembly("A13-pair", "pair"', again)
         self.assertIn('InsertSubassembly("A13-mid", "mid2"', again)
 
-    def test_limit_mates_have_the_documented_arguments_and_a_plain_fallback(self):
+    def test_limit_mates_have_the_documented_arguments_and_no_plain_fallback(self):
         text = self.body('A16b')
         self.assertIn('Set feature = TryMate("block2-slider-3", 0, "limits -0.02..0.02", 5, 0, False, 0.02#, 0.02#, -0.02#, 1.0#, 1.0#, 0.0#, 0.0#, 0.0#, False, False, 0)', text)
-        self.assertIn('TryMate("block2-slider-3", 1, "plain, limits not stored", 5, 0, False, 0.02#, 0.0#, 0.0#', text)
+        self.assertNotIn('plain, limits not stored', text)          # a plain mate would drive and lock the slide
+        self.assertIn('LimitNotStored "block2-slider-3", "-20..20 mm"', text)
         self.assertIn('RecordMitigation "limit-mate-plain", True, True', text)
         self.assertIn('RecordMitigation "mate-flip-retry", True, True', text)
         self.assertIn('doc.EditUndo2 1', text)

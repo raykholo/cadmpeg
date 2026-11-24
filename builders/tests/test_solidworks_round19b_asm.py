@@ -580,7 +580,7 @@ class GeneratedMacro(Round19bBase):
         self.assertIn('Set feature = ComponentPattern("pair", False, Array(0, 1, 0), 3, 0.04#, Array(0, 1, 0), 1, 0.0#)', self.body('A21c'))
         self.assertIn('Set feature = ComponentPattern("pair", True, Array(0, 0, 1), 3, 6.283185307179586#, Array(0, 0, 1), 1, 0.0#)', self.body('A22a'))
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('FeatureCircularPattern5(count1, spacing1, False, "", False, True, False, False, False, False, 1, 0#, "", False)', macro)
+        self.assertIn('FeatureCircularPattern5(count1, spacing1, (reverse = 1), "", False, True, False, False, False, False, 1, 0#, "", False)', macro)
         self.assertIn('patternInstances(label) = fresh', macro)
         self.assertIn('CheckPlacement "pair#3/block", Array(80.0#, 0.0#, 0.0#)', self.macro_checks('A21a'))
         for name in ('circular-pattern-marks', 'pattern-feature-data'):
