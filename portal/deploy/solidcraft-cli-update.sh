@@ -46,7 +46,9 @@ fi
 # A release that failed the reference check is tried again only when the baseline changes.
 key="$tag $(sha256sum "$SMOKE/baseline.json" | cut -d' ' -f1)"
 if [[ $(cat "$STATE/rejected" 2>/dev/null || true) == "$key" ]]; then
-	done_with_release
+	# Say the refusal again so a passing API error can't leave cli-watch without it.
+	why=$(cat "$STATE/rejected-why" 2>/dev/null || true)
+	[[ -n $why ]] && say "$why"
 	exit 0
 fi
 
@@ -79,8 +81,11 @@ for f in "$SMOKE"/*.step; do
 done
 if ! diff=$(python3 "$SMOKE/compare.py" "$SMOKE/baseline.json" "$work/eval"); then
 	printf '%s\n' "$key" >"$STATE/rejected"
-	say "kept ${cur:-none}: $ver measures the reference files differently: $(echo "$diff" | head -5 | paste -sd ';' -)"
-	done_with_release
+	why="kept ${cur:-none}: $ver measures the reference files differently: $(echo "$diff" | head -5 | paste -sd ';' -)"
+	printf '%s\n' "$why" >"$STATE/rejected-why"
+	say "$why"
+	# No done_with_release: keeping the old ETag means the next run fetches the release again
+	# (not a 304) and reaches the baseline check above, so a fixed baseline lets it through.
 	exit 1
 fi
 
