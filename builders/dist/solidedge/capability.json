@@ -918,8 +918,8 @@
   "why_not": ""
  },
  "X10f": {
-  "scripted": false,
-  "why_not": "Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still builds a helix pitch x turns tall, so it makes no flat spiral; with a taper angle or taper by ratio it adds no solid at all; and HelicalCurves.AddSpiralCurve (the flat spiral curve, all three of its methods) fails with an invalid index because a new part has no reference axis to give it (RefAxes.Count is 0)"
+  "scripted": true,
+  "why_not": ""
  },
  "X10g": {
   "scripted": true,

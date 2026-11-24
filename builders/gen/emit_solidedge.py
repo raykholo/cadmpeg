@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.1'
-LAST_PUBLISHED = '2026.11.23.9'
+BUILDER_VERSION = '2026.11.24.2'
+LAST_PUBLISHED = '2026.11.24.1'
 
 
 def next_version(last_published=None, today=None):
@@ -43,7 +43,8 @@ COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08
                       [(r, 'fusion') for r in 'F01 F04 F10 D01 D02 D03 D08 D09'.split()] +
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
-_R_SPIRAL = 'Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still builds a helix pitch x turns tall, so it makes no flat spiral; with a taper angle or taper by ratio it adds no solid at all; and HelicalCurves.AddSpiralCurve (the flat spiral curve, all three of its methods) fails with an invalid index because a new part has no reference axis to give it (RefAxes.Count is 0)'
+_R_SPIRAL = ('Only the flat spiral about +Y with no taper is measured on Solid Edge 2026 (z87, 2026-11-24: Constructions.HelicalCurves.'
+             'AddSpiralCurve about the base coordinate system Y axis, then a sweep); this one asks for another axis, direction, taper or ends')
 _R_FLIP = 'The reference index that puts the original hole at the far end of a direction was measured on a 3 x 2 pattern with one direction flipped; other counts and both directions flipped are not mapped'
 _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, trim, split face) and an extruded surface tool (split solid)'
 # Drawings (Draft documents): the part or assembly a drawing shows is a model recipe of another program (Fusion F01a,
@@ -76,7 +77,7 @@ _NOTE_FLEXIBLE = ('flexible subassembly: Solid Edge does not solve its relations
                   'are checked and the locked ones are not (the rigid copy refuses every move)')
 _NOTE_NO_LIMIT = 'no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API'
 NOT_EXPRESSIBLE = {}
-for _id, _why in [('X10f', _R_SPIRAL), ('S10a', _R_BEND2FACES)]:
+for _id, _why in [('S10a', _R_BEND2FACES)]:
     NOT_EXPRESSIBLE[_id] = _why
 # Picks that together take every region of the sketch are the same as extruding the profile.
 WHOLE_PROFILE_PICKS = frozenset('X01a X01b X02a'.split())
@@ -229,7 +230,9 @@ def reason(design):
         if t == 'app_specific':
             if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d','split','coil'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
-            if o['op']=='coil' and o['params']['size_type']=='spiral':return _R_SPIRAL
+            if o['op']=='coil' and o['params']['size_type']=='spiral':
+                q=o['params']
+                if q.get('axis')!='Y' or q.get('direction','+')!='+' or q.get('taper',0) or q.get('ends','default')!='default':return _R_SPIRAL
             if o['op']=='split':
                 q=o['params']
                 if not ((isinstance(q['tool'],dict) and (q['method'] in ('solid','face') or (q['method']=='trim' and q['remove'] in ('+X','-X')))) or (isinstance(q['tool'],str) and q['method']=='solid')):return _R_SPLIT
@@ -808,7 +811,7 @@ def plan(design):
         # first disconnected segment on the installed 2026 kernel.
         # Loops inside loops (a hole circle in a rectangle) are valid for the closed check only when nesting is allowed
         # (measured on z87: the closed check alone returns -113 for a ring, closed plus allow-nested returns 0).
-        if o.get('coil'):
+        if o.get('coil') and o['coil'].get('size_type')!='spiral':
             axis=o['coil']['axis']
             if isinstance(axis,dict):axis_line=construction_line[0]
             else:
@@ -1099,7 +1102,15 @@ def plan(design):
             elif o['op']=='coil':
                 axis_name=names.get('coil axis')
                 p=names['last'];sd=params['size_type']
-                if sd=='spiral':raise ValueError('spiral coil')
+                if sd=='spiral':
+                    # Measured on z87 (2026-11-24): the flat spiral is a spiral curve about the base coordinate system's
+                    # axis, then the sketch swept along it (see SpiralCoil).
+                    centre=next(e['c'] for e in sketch_entities[p] if e['type']=='circle')
+                    before=fresh('volume')
+                    commands.append([before,'helpers','BodyVolume',['@doc'],'call'])
+                    commands.append(['model','helpers','SpiralCoil',['@doc',p,params['axis'],centre[0]/1000,centre[1]/1000,centre[2]/1000 if len(centre)>2 else 0.0,params['pitch']/1000,float(params['revolutions']),params.get('rotation','default')!='opposite_default'],'call'])
+                    commands.append(['','helpers','CheckFeature',['@doc','@model','@'+before,'add','doc.Constructions.HelicalCurves.AddSpiralCurve',True],'call'])
+                    continue
                 turns=params['revolutions'];pitch=params['pitch']
                 if sd=='pitch_revolution':height=pitch*turns
                 elif sd=='revolution_height':height=params['height'];pitch=height/turns
@@ -1383,7 +1394,7 @@ Public Module SolidEdgeFixtureBuilder
         If element IsNot GetType(Object) AndAlso Not element.IsInterface AndAlso Not element.IsPrimitive AndAlso Not element.IsEnum Then Throw New Exception("Expected an interface, numeric or Object array: " & name)
         Dim result As Array = Array.CreateInstance(element, items.Length)
         For i As Integer = 0 To items.Length - 1
-            result.SetValue(If(element Is GetType(Integer), CType(Convert.ToInt32(items(i)), Object), items(i)), i)
+            result.SetValue(If(element Is GetType(Integer), CType(Convert.ToInt32(items(i)), Object), If(element.IsEnum, [Enum].ToObject(element, Convert.ToInt32(items(i))), items(i))), i)
         Next
         Return result
         Catch ex As Exception
@@ -1621,6 +1632,51 @@ Public Module SolidEdgeFixtureBuilder
             If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
             Throw
         End Try
+    End Function
+    ' The flat spiral coil (measured on z87, 2026-11-24, Solid Edge 2026). Constructions.HelicalCurves.AddSpiralCurve builds
+    ' only with the axis given as an edge of a design body or of the base coordinate system (a profile's axis of revolution,
+    ' a 2D or 3D sketch line and a construction-surface edge all leave the curve failed), and only with a base plane that
+    ' contains the axis (the plane square to it fails). The start is a space point at the circle centre. With the Y axis,
+    ' RightHanded False winds it right-handed about +Y (from +X toward -Z first); the curve itself sits at the far end of
+    ' the coordinate-system axis, but the sweep of the sketch along it puts the solid through the sketch (y -1..1).
+    Private Function SpiralCoil(ByVal doc As Object, ByVal section As Object, ByVal axisName As String, ByVal cx As Double, ByVal cy As Double, ByVal cz As Double, ByVal pitch As Double, ByVal turns As Double, ByVal rightHand As Boolean) As Object
+        Try
+        If axisName <> "Y" Then Throw New Exception("spiral coil: only the Y axis is measured")
+        stepName = "spiral curve"
+        Dim axis As Object = doc.CoordinateSystems.Item(1).Axis(2)
+        Dim r0 As Double = Math.Sqrt(cx * cx + cz * cz)
+        Dim args As Object() = {axis, 1, TypedArray("PointTypeConstants", New Object() {ApiConstant("PointTypeConstants", "igSpacePoint")}), TypedArray("Object", New Object() {Nothing}), New Double() {cx, cy, cz}, BasePlane(doc, "XY"), Not rightHand, ApiConstant("SpiralCurveMethodType", "igSpiralCurveMethodEndDiameterAndTurns"), True, True, 2 * r0, 2 * (r0 + pitch * turns), turns, pitch}
+        Dim method As System.Reflection.MethodInfo = ApiType("HelicalCurves").GetMethod("AddSpiralCurve")
+        Dim curve As Object = method.Invoke(doc.Constructions.HelicalCurves, BindEnums(method, args))
+        ' Late-bound HelicalCurve.Edges raises a type mismatch on the installed 2026; the imported signature works.
+        Dim getEdges As System.Reflection.MethodInfo = ApiType("HelicalCurve").GetMethod("get_Edges")
+        Dim edges As Object = getEdges.Invoke(curve, BindEnums(getEdges, New Object() {ApiConstant("FeatureTopologyQueryTypeConstants", "igQueryAll")}))
+        If CInt(edges.Count) <> 1 Then Throw New Exception("spiral curve failed (" & CStr(edges.Count) & " edges)")
+        stepName = "spiral sweep"
+        Dim model As Object = Sweep3D(doc, edges, section)
+        ' The winding: a quarter turn from the start, the wire lies on the rotated side (right hand about +Y: u x ... = -Z for +X).
+        Dim ux As Double = cx / r0, uz As Double = cz / r0
+        Dim vx As Double = If(rightHand, uz, -uz), vz As Double = If(rightHand, -ux, ux)
+        Dim rq As Double = r0 + pitch / 4
+        Dim body As Object = doc.Models.Item(1).Body
+        If Not BodyContains(body, New Double() {rq * vx, cy, rq * vz}) OrElse BodyContains(body, New Double() {-rq * vx, cy, -rq * vz}) Then Throw New Exception("spiral coil wound the wrong way (quarter-turn point not inside the wire)")
+        Return model
+        Catch ex As Exception
+            If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
+            Throw
+        End Try
+    End Function
+    Private Function BindEnums(ByVal method As System.Reflection.MethodInfo, ByVal values As Object()) As Object()
+        Dim parameters As System.Reflection.ParameterInfo() = method.GetParameters()
+        Dim actual(parameters.Length - 1) As Object
+        For i As Integer = 0 To parameters.Length - 1
+            Dim target As Type = parameters(i).ParameterType
+            If target.IsByRef Then target = target.GetElementType()
+            Dim v As Object = If(i < values.Length, values(i), System.Reflection.Missing.Value)
+            If v IsNot Nothing AndAlso v IsNot System.Reflection.Missing.Value AndAlso target.IsEnum Then v = [Enum].ToObject(target, Convert.ToInt32(v))
+            actual(i) = v
+        Next
+        Return actual
     End Function
     Private Function InvokeModels(ByVal models As Object, ByVal member As String, ByVal args As Object()) As Object
         ' Invoke the imported signature directly so Object parameters retain their VARIANT shape.

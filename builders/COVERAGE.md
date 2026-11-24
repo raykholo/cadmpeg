@@ -9,7 +9,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | Inventor | 211 | 201 | 10 |
 | SolidWorks | 152 | 141 | 11 |
 | Fusion | 391 | 318 | 73 |
-| Solid Edge | 242 | 233 | 9 |
+| Solid Edge | 242 | 234 | 8 |
 | Onshape | 161 | 111 | 50 |
 | Alibre Design | 141 | 82 | 59 |
 
@@ -79,7 +79,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | X10c | scripted | — | scripted | scripted | scripted | — |
 | X10d | scripted | — | scripted | scripted | scripted | — |
 | X10e | scripted | — | scripted | scripted | scripted | — |
-| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still bui… | not yet: coil size type spiral (a flat spiral) has no Helix equivalent scripted | — |
+| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | scripted | not yet: coil size type spiral (a flat spiral) has no Helix equivalent scripted | — |
 | X10g | scripted | — | scripted | scripted | scripted | — |
 | X11a | scripted | — | scripted | scripted | scripted | — |
 | X11b | scripted | — | scripted | scripted | scripted | — |

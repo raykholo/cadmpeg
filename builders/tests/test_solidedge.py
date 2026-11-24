@@ -477,6 +477,24 @@ class SolidEdgeTests(unittest.TestCase):
         chamfer=[c for c in self.execute_design(self.by_id['X15a']).calls if c[0] in ('Chamfers.AddEqualSetback','Rounds.Add')]
         self.assertEqual([c[0] for c in chamfer],['Chamfers.AddEqualSetback','Rounds.Add']);self.assertEqual([c[0] for c in self.execute_design(self.by_id['X15b']).calls if c[0] in ('Chamfers.AddEqualSetback','Rounds.Add')],['Rounds.Add'])
 
+    def test_flat_spiral_variants_not_measured_are_refused(self):
+        import copy
+        from builders.gen.emit_solidedge import reason
+        for key,value in (('axis','X'),('direction','-'),('taper',5)):
+            d=copy.deepcopy(self.by_id['X10f'])
+            coil=next(o for o in d['ops'] if o['type']=='app_specific' and o['op']=='coil')
+            coil['params'][key]=value
+            self.assertIn('AddSpiralCurve',reason(d),key)
+        # the mock's oracle against the closed form: an Archimedean spiral r = k theta (k = 5/2pi mm) from r 10 to r 30 is
+        # (k/2)[theta sqrt(1+theta^2) + asinh theta] between theta = 10/k and 30/k = 503.09 mm; the circle area is pi mm2
+        import math
+        from builders.mock.solidedge_com import body_volume
+        app=Application();doc=Node(app,'Document');doc.set('ModelingMode',2)
+        execute(plan(self.by_id['X10f']),doc,['',0])
+        k=5/(2*math.pi);f=lambda t:k/2*(t*math.sqrt(1+t*t)+math.asinh(t))
+        self.assertAlmostEqual(f(30/k)-f(10/k),503.09,delta=0.005)
+        self.assertAlmostEqual(body_volume(doc)*1e9,math.pi*(f(30/k)-f(10/k)),delta=0.01)
+
     def test_work_planes_are_shared_and_extents_on_later_features(self):
         calls=self.execute_design(self.by_id['E01a']).calls
         self.assertEqual(sorted(c[2] for c in calls if c[0]=='RefPlanes.AddParallelByDistance'),[.003,.012])
