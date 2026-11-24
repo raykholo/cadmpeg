@@ -1,0 +1,17 @@
+# Live public pages. Format: URL [label] [optional]
+https://progress.dutchmancad.xyz/ progress-home
+https://progress.dutchmancad.xyz/scoreboard progress-scoreboard
+https://progress.dutchmancad.xyz/scoreboard/og.png progress-og
+https://fixtures.dutchmancad.xyz/ fixtures-home
+https://fixtures.dutchmancad.xyz/og.png fixtures-og
+https://fixtures.dutchmancad.xyz/booklet.pdf fixtures-booklet
+https://fixtures.dutchmancad.xyz/builders/ fixtures-builders
+https://fixtures.dutchmancad.xyz/builders/alibre/ fixtures-builders-alibre
+https://fixtures.dutchmancad.xyz/builders/creo/ fixtures-builders-creo
+https://fixtures.dutchmancad.xyz/builders/freecad/ fixtures-builders-freecad
+https://fixtures.dutchmancad.xyz/builders/fusion/ fixtures-builders-fusion
+https://fixtures.dutchmancad.xyz/builders/inventor/ fixtures-builders-inventor
+https://fixtures.dutchmancad.xyz/builders/onshape/ fixtures-builders-onshape
+https://fixtures.dutchmancad.xyz/builders/solidedge/ fixtures-builders-solidedge
+https://fixtures.dutchmancad.xyz/builders/solidworks/ fixtures-builders-solidworks
+https://fixtures.dutchmancad.xyz/recipes fixtures-recipes optional

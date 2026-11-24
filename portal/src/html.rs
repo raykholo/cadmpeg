@@ -159,6 +159,7 @@ body.dragging #dragveil{display:block}
 #hw-drop.has{color:var(--fg)}
 .dz-actions{display:flex;gap:8px;align-items:center;justify-content:center}
 .pick{font-weight:600;color:var(--accent);cursor:pointer;margin:0}
+label.pick{display:inline-flex;align-items:center;min-height:40px}
 .linkish{background:transparent;border:0;padding:0;color:var(--accent);font-weight:600;cursor:pointer;font-size:inherit}
 #cad-note{width:min(420px,100%)}
 .redo-line{margin:0 0 10px;padding:8px 12px;border-left:4px solid var(--redo);background:var(--redo-soft);border-radius:6px}
@@ -334,6 +335,7 @@ table.activity td.when{white-space:nowrap}
 .plan>li.done>b{color:var(--accent)}
 .tfile{flex-wrap:wrap}
 .drawing{font-size:.9rem}
+.drawing a,.chips>a:not(.chip),p.booklet a,p.linkrow a{display:inline-flex;align-items:center;justify-content:center;min-height:40px;min-width:40px}
 .tfiles>.drawing{margin:0 8px 6px}
 
 .rules{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:12px 0}

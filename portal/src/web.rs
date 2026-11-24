@@ -2333,7 +2333,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     }
     body.push_str(&format!(
         r#"<p class="muted" style="margin-top:20px">Green: done. Blue-grey: received, we check it by hand. Red: needs another look. Purple: we asked for it again. Yellow: skipped. Faded: waits for the file it starts from.</p>
-<p><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
+<p class="linkrow"><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
         vurl(&v, "/apps"),
         vurl(&v, "/about"),
         if card_json(&v).get("cc0").and_then(|x| x.as_bool()).unwrap_or(false) {
