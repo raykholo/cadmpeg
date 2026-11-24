@@ -98,7 +98,7 @@ body.dragging #dragveil{display:block}
 .tid{font-family:var(--mono);color:var(--muted);font-size:.9rem}
 .tag{font-size:.75rem;border:1px solid var(--line);border-radius:999px;padding:0 8px;color:var(--muted);background:var(--bg)}
 .tfiles{display:flex;flex-direction:column;gap:2px;margin-top:4px}
-.tfile{display:flex;gap:8px;align-items:center;text-decoration:none;color:var(--fg);padding:3px 8px;border-radius:6px;border:1px solid transparent;min-width:0}
+.tfile{display:flex;gap:8px;align-items:center;text-decoration:none;color:var(--fg);padding:3px 8px;min-height:40px;border-radius:6px;border:1px solid transparent;min-width:0}
 .tfile:hover{background:var(--accent-soft)}
 .tfile::before{content:"";flex:none;width:11px;height:11px;border-radius:50%;border:1.5px solid var(--muted);background:transparent}
 .tfile.done::before{background:var(--accent);border-color:var(--accent)}
@@ -112,7 +112,7 @@ body.dragging #dragveil{display:block}
 .tfile .fid{font-family:var(--mono);font-weight:600;min-width:3.4em}
 .tfile .tdesc{color:var(--muted);font-size:.88rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .tlegend{display:flex;flex-wrap:wrap;gap:4px 14px;margin:6px 0 12px}
-.tlegend .tfile{padding:0}
+.tlegend .tfile{padding:0;min-height:0}
 .tlegend .fid{font-family:var(--body);font-weight:400;font-size:.88rem;min-width:0;color:var(--muted)}
 #tocd{position:fixed;top:0;bottom:0;left:0;width:min(480px,94vw);background:var(--bg);box-shadow:8px 0 30px rgba(0,0,0,.2);z-index:60;overflow:auto;padding:14px 16px}
 #tocd[hidden],#tocback[hidden]{display:none}
@@ -204,7 +204,7 @@ body{margin:0;background:var(--bg);color:var(--fg);font-family:var(--body);font-
 .wrap{max-width:860px;margin:0 auto;padding:20px 16px 64px}
 footer.foot{margin-top:32px;padding:12px 0 8px;border-top:1px solid var(--line);color:var(--muted);font-size:.85rem}footer.foot a{color:var(--muted)}
 header.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:18px}
-header.top a{color:var(--accent);text-decoration:none;font-weight:600}
+header.top a{color:var(--accent);text-decoration:none;font-weight:600;display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
 h1{font-family:var(--display);font-weight:800;font-size:1.8rem;line-height:1.15;margin:6px 0 10px}
 h2{font-family:var(--display);font-weight:600;font-size:1.25rem;margin:28px 0 8px}
 h3{font-size:1rem;margin:18px 0 6px;color:var(--accent)}
@@ -219,8 +219,8 @@ a{color:var(--accent)}
 .bad{background:var(--bad-soft);border-left:3px solid var(--bad);padding:10px 14px;margin:12px 0;border-radius:0 8px 8px 0}
 .do{font-size:1.1rem}
 .do b{font-family:var(--mono)}
-button,.btn{font:inherit;font-weight:600;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;cursor:pointer;text-decoration:none;display:inline-block}
-button.ghost,.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+button,.btn{font:inherit;font-weight:600;background:var(--accent);color:#fff;border:0;border-radius:8px;padding:9px 16px;min-height:40px;cursor:pointer;text-decoration:none;display:inline-block}
+button.ghost,.btn.ghost{background:transparent;color:var(--accent);border:1px solid var(--accent);min-height:44px}
 button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 input[type=text],textarea,select{font:inherit;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--fg)}
 textarea{min-height:90px}
@@ -234,6 +234,7 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .tbl{overflow-x:auto;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chip{display:inline-block;border:1px solid var(--line);border-radius:999px;padding:2px 10px;font-size:.85rem;font-family:var(--mono);text-decoration:none;color:var(--fg);background:var(--panel)}
+a.chip{display:inline-flex;align-items:center;min-height:40px;padding:2px 12px}
 .chip.done{background:var(--accent-soft);border-color:var(--accent)}
 .chip.attn{background:var(--bad-soft);border-color:var(--bad)}
 .chip.skip{background:var(--warn-soft);border-color:var(--warn)}
@@ -250,7 +251,7 @@ th{font-size:.75rem;text-transform:uppercase;letter-spacing:.05em;color:var(--mu
 .figs{justify-items:start}
 figure{margin:0;max-width:560px;width:100%;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 figure svg{display:block;width:100%;height:auto}
-figure svg text{font-family:var(--body);font-size:11px;fill:#1d2321}
+figure svg text{font-family:var(--body);font-size:12px;fill:#1d2321}
 figure svg text.b{font-weight:600}
 figure svg text.w{fill:#8a5a00}
 figure svg text.a{fill:#1f6f5c}
@@ -338,7 +339,7 @@ table.activity td.when{white-space:nowrap}
 .rules{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin:12px 0}
 .rule{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
 .rule b{display:block;margin-bottom:2px}
-details summary{cursor:pointer;color:var(--accent);font-weight:600}
+details summary{cursor:pointer;color:var(--accent);font-weight:600;padding:8px 0}
 .lede{font-size:1.08rem}
 .landing p{max-width:none}
 .steps3{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin:16px 0}
@@ -348,8 +349,8 @@ figure.art figcaption{color:#1d2321;font-size:.95rem}
 figure.art figcaption b{display:block;font-size:1.02rem;margin-bottom:2px}
 figure.art svg text.lbl{font-size:12px;fill:#1d2321}
 figure.art svg text.acc{fill:#1f6f5c;font-weight:600;font-size:14px}
-figure.art svg text.mono-t{font-family:var(--mono);font-size:11px;fill:#1d2321}
-label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:14px 0}
+figure.art svg text.mono-t{font-family:var(--mono);font-size:12px;fill:#1d2321}
+label.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:14px 0;min-height:44px}
 label.check input{margin-top:5px;width:18px;height:18px;flex:none;accent-color:var(--accent)}
 ul{padding-left:1.2em;margin:6px 0}
 .appcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:6px 16px 12px;margin:10px 0}
@@ -364,8 +365,8 @@ label.check.big{font-weight:600;font-size:1.1rem;margin:8px 0}
 .rrow b{font-size:1.02rem}
 .rrow p{margin:4px 0 0}
 .rrow svg text{font-family:var(--mono);text-anchor:middle;fill:#1d2321}
-.rrow svg text.g{font-size:11px;font-weight:600}
-.rrow svg text.gs{font-size:8.5px;fill:#1f6f5c;font-family:var(--body);font-weight:600}
+.rrow svg text.g{font-size:12px;font-weight:600}
+.rrow svg text.gs{font-size:12px;fill:#1f6f5c;font-family:var(--body);font-weight:600}
 .rrow svg text.gw{font-size:13px;font-weight:600;fill:#fff}
 @media (max-width:480px){.rrow{grid-template-columns:84px 1fr;gap:10px}.rrow svg{width:84px}}
 @media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#141816;--panel:#1d2321;--fg:#e8ecea;--muted:#a3ada9;--line:#323a37;--accent:#5fbf9f;--accent-soft:#1f3a31;--warn:#e0b05a;--warn-soft:#3a2f1a;--bad:#f08a72;--bad-soft:#3d221c}
@@ -396,6 +397,12 @@ pub fn fixture_page(title: &str, head: &str, top_right: &str, body: &str) -> Str
     page_shell(title, head, top_right, body, false, false, true)
 }
 
+/// Our fonts are served by the portal itself (`/assets/fonts/`, files in `assets/fonts/`): no
+/// request to a font CDN, so nothing renders late behind a third party and no visitor address
+/// leaves for one. `font-display:swap` shows text at once in the fallback face. The Plex Sans
+/// and Archivo files are variable fonts, one file for all the weights the pages use.
+pub const FONT_HEAD: &str = r#"<link rel="preload" href="/assets/fonts/plex-sans-v23-latin.woff2" as="font" type="font/woff2" crossorigin><style>@font-face{font-family:"IBM Plex Sans";font-style:normal;font-weight:100 700;font-display:swap;src:url(/assets/fonts/plex-sans-v23-latin.woff2) format("woff2")}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url(/assets/fonts/plex-mono-v23-400-latin.woff2) format("woff2")}@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url(/assets/fonts/plex-mono-v23-500-latin.woff2) format("woff2")}@font-face{font-family:"Archivo";font-style:normal;font-weight:100 900;font-display:swap;src:url(/assets/fonts/archivo-v25-latin.woff2) format("woff2")}</style>"#;
+
 /// The favicon tags every page carries; the files are served by the routes in web.rs.
 pub const ICON_TAGS: &str = r#"<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="icon" href="/favicon-32.png" type="image/png" sizes="32x32"><link rel="apple-touch-icon" href="/apple-touch-icon.png">"#;
 
@@ -405,14 +412,10 @@ fn page_shell(
     top_right: &str,
     body: &str,
     wide: bool,
-    external_fonts: bool,
+    self_hosted_fonts: bool,
     fixture_home: bool,
 ) -> String {
-    let fonts = if external_fonts {
-        r#"<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Mono:wght@400;500&family=Archivo:wght@600;800&display=swap">"#
-    } else {
-        ""
-    };
+    let fonts = if self_hosted_fonts { FONT_HEAD } else { "" };
     let recipe_footer = if fixture_home {
         ""
     } else {

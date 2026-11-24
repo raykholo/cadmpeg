@@ -15,3 +15,7 @@ Files volunteers send through the portal or Dutchy stay private. They are dedica
 ## Code
 
 The portal, the progress Worker, and other code here keep their own licence terms; this file covers only the booklet and its data.
+
+## Third-party assets
+
+The portal serves its own copy of three open-licensed font families (IBM Plex Sans and IBM Plex Mono, © 2017 IBM Corp., and Archivo, © 2020 The Archivo Project Authors), all under the SIL Open Font License 1.1. The files, the licence texts and their sources are in `portal/assets/fonts/` (see its README.md), and the licence texts are served next to the fonts at `/assets/fonts/OFL-IBM-Plex.txt` and `/assets/fonts/OFL-Archivo.txt`.
