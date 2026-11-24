@@ -31,7 +31,7 @@ except ImportError:
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
 PROBE_VERSION = '2026.11.23.1'
-BUILDER_VERSION = '2026.11.23.1'
+BUILDER_VERSION = '2026.11.24.1'
 LAST_PUBLISHED = '2026.11.23.1'
 GEN = Path(__file__).resolve().parent
 SOURCE = GEN/'creo_probe.ps1'

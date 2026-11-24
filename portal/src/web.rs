@@ -15620,7 +15620,7 @@ mod tests {
         assert_eq!(uploads.len(), 26); // 22 designs, three programs, and one library; post is shared.
         for upload in &uploads {
             assert!(st.data_dir.join(&upload.stored_path).is_file());
-            assert_eq!(upload.booklet.as_deref(), Some("1.79"));
+            assert_eq!(upload.booklet.as_deref(), Some("1.80"));
             assert!(upload.rev.unwrap() >= 1);
             let outcome: Outcome = serde_json::from_str(&upload.outcome).unwrap();
             assert_eq!(outcome.verdict, Verdict::Unchecked);
@@ -20219,8 +20219,11 @@ esac
             Priority::Needed,
             "the twin starts from it"
         );
-        for t in ["b", "c", "d", "e"] {
-            fake_upload(&c, other.id, &format!("inventor-2024:P04{t}"));
+        // P04a is also the base of the assemblies that place it (A20 and up), so every file of the
+        // app is sent here, not only P04's twins.
+        let all = progress(&c, &content, &v).unwrap();
+        for s in all.app_steps(base.app) {
+            fake_upload(&c, other.id, &s.key());
         }
         let p = progress(&c, &content, &v).unwrap();
         assert_eq!(p.priority(&base), Priority::Covered);
