@@ -4,7 +4,7 @@ These recipes exist only in the booklet draft (recipes-A11plus), so they have no
 This file turns each recipe's text into the assembly operations the FreeCAD runtime builds (placements with a turn,
 nested subassemblies grounded per level, joints with limits, patterns, a mirror, a file link, a suppressed joint,
 a spreadsheet configuration). The expected result of every twin (solids, bounding box, instance placements, free
-motion, limits, probe points) is the shared expectation file builders/spec/asm-v2-expect.json, copied in unchanged:
+motion, limits, probe points) is the booklet's answer key, expect.json (assemblies):
 the builder checks the file it saved against it, so a wrong construction cannot agree with itself.
 
 Run `python3 builders/gen/freecad_asm_spec.py` to rewrite the JSON; the test suite fails when the file is stale.
@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 SPEC_PATH = Path(__file__).resolve().parents[1] / 'spec' / 'recipes' / 'freecad-asm.json'
-EXPECT_PATH = Path(__file__).resolve().parents[1] / 'spec' / 'asm-v2-expect.json'
+EXPECT_PATH = Path(__file__).resolve().parents[2] / 'expect.json'
 
 # A24 is a skip for FreeCAD (recipe text: "Fusion has no flexible subassembly ... FreeCAD has no flexible subassembly").
 A24_WHY = ('FreeCAD 1.1 has no flexible subassembly state: a nested Assembly object is either one rigid body of its own '

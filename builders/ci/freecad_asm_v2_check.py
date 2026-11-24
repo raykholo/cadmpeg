@@ -1,4 +1,4 @@
-"""Independent check of the FreeCAD A11 to A26 assembly files against the shared expectation (asm-v2-expect.json).
+"""Independent check of the FreeCAD A11 to A26 assembly files against the shared expectation (expect.json, assemblies).
 
 Run inside FreeCAD, headless:   CHECK_DIR=<folder with the A*.FCStd files> CHECK_EXPECT=<expect json> [CHECK_IDS=A11a,A11b]
                                 freecadcmd freecad_asm_v2_check.py

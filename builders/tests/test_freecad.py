@@ -116,7 +116,7 @@ class EmitterTests(unittest.TestCase):
 
     def test_every_scripted_a11_to_a26_row_carries_the_shared_expectation(self):
         rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
-        shared = json.loads((ROOT / 'spec' / 'asm-v2-expect.json').read_text(encoding='utf-8'))['assemblies']
+        shared = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
         for rid, want in shared.items():
             row = rt['BY_ID'][rid]
             if row['scripted']:
@@ -712,7 +712,7 @@ class AsmV2CompareTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rt = load_runtime()
-        cls.shared = json.loads((ROOT / 'spec' / 'asm-v2-expect.json').read_text(encoding='utf-8'))['assemblies']
+        cls.shared = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
 
     def found_like(self, rid):
         """A reopened assembly that is exactly what the expectation says."""
@@ -766,6 +766,7 @@ class AsmV2CompareTests(unittest.TestCase):
         problems, _ = self.rt['asm2_problems'](self.shared['A15a'], found)
         self.assertTrue(any('block free rotations' in p for p in problems))
         found = self.found_like('A14a')
+        found['joints'] = [dict(type='Fixed', suppressed=False, limits={})]
         found['free']['block2'] = dict(rot=[], trans=[])   # measured and fixed: fine
         self.assertEqual(self.rt['asm2_problems'](self.shared['A14a'], found)[0], [])
         found['free']['block2'] = dict(rot=[], trans=['X'])
