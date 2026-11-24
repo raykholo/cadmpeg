@@ -429,6 +429,10 @@ class Feature:
         if isinstance(data, SimpleFilletFeatureData2) and getattr(self.app, 'fillet_edit_to_variable_fails', False):
             return False
         self.definition = data
+        if self.kind == 'SMBaseFlange' and kfactor_route(self.app) == 'baseflange_modify' and getattr(data, 'allowance', None) is not None:
+            target = self.sheet_feature.definition
+            target.allowance = data.allowance
+            target._members = [data.allowance.Type, data.allowance.KFactor]
         if getattr(self, 'side_mode', None) and hasattr(data, 'settings'):
             self.definition.settings = dict(data.settings)
             base_flange_side(self.app, self)  # the feature regenerates from the modified definition
@@ -498,16 +502,60 @@ class CustomBendAllowance:
         self.app, self.Type, self.KFactor = app, 1, 0.5
 
 
+def kfactor_route(app):
+    """Round 21 (field 2026.11.24.4, SolidWorks 2021, revision 29): where a K-factor can be put on a base flange built without Initialize.
+    None on every other revision (the members of the Sheet-Metal data work). With sw2021_sheet_metal the members are IGNORED (ModifyDefinition
+    returns True and the Sheet-Metal feature keeps the default 0.5) and app.kfactor_takes names the one place that works:
+    'allowance_object' (the default: ISheetMetalFeatureData.SetCustomBendAllowance), 'data' (IBaseFlangeFeatureData.SetCustomBendAllowance
+    before CreateFeature), 'baseflange_modify' (the base flange feature's own definition and ModifyDefinition) or 'none'."""
+    if not getattr(app, 'sw2021_sheet_metal', False):
+        return None
+    return getattr(app, 'kfactor_takes', 'allowance_object')
+
+
 class SheetMetalFeatureData:
     def __init__(self, app, thickness, radius, allowance):
         self.app, self.Thickness, self.BendRadius = app, thickness, radius
         # Passing no allowance object gives the document's default (not the recipe's K-factor).
         self.allowance = allowance if allowance is not None else CustomBendAllowance(app)
-        self.BendAllowanceType, self.KFactor = self.allowance.Type, self.allowance.KFactor
+        self._members = [self.allowance.Type, self.allowance.KFactor]
+
+    @property
+    def BendAllowanceType(self):
+        return self._members[0]
+
+    @BendAllowanceType.setter
+    def BendAllowanceType(self, value):
+        self.app.record('SheetMetalMember', 'BendAllowanceType', value)
+        if kfactor_route(self.app) is None:
+            self._members[0] = value
+
+    @property
+    def KFactor(self):
+        return self._members[1]
+
+    @KFactor.setter
+    def KFactor(self, value):
+        self.app.record('SheetMetalMember', 'KFactor', value)
+        if kfactor_route(self.app) is None:
+            self._members[1] = value
 
     def GetCustomBendAllowance(self):
-        self.allowance.Type, self.allowance.KFactor = self.BendAllowanceType, self.KFactor
+        if kfactor_route(self.app) is not None:
+            # SolidWorks 2021: a copy; it takes effect only when put back with SetCustomBendAllowance and the feature is modified.
+            copy_of = CustomBendAllowance(self.app)
+            copy_of.Type, copy_of.KFactor = self.allowance.Type, self.allowance.KFactor
+            return copy_of
+        self.allowance.Type, self.allowance.KFactor = self._members
         return self.allowance
+
+    def SetCustomBendAllowance(self, allowance):
+        if not isinstance(allowance, CustomBendAllowance):
+            raise TypeError('SetCustomBendAllowance requires an ICustomBendAllowance')
+        self.app.record('SetSheetBendAllowance', allowance.Type, allowance.KFactor)
+        if kfactor_route(self.app) in (None, 'allowance_object'):
+            self.allowance = allowance
+            self._members = [allowance.Type, allowance.KFactor]
 
     def AccessSelections(self, doc, component):
         self.app.record('AccessSelections', 'SheetMetal')
@@ -530,6 +578,20 @@ class BaseFlangeFeatureData:
         self.app.record('InitializeBaseFlange', use_material, override_allowance, relief_type, ratio)
         validate_enum('swSheetMetalReliefTypes_e', relief_type)
         self.allowance = allowance
+
+    def SetCustomBendAllowance(self, allowance):
+        if kfactor_route(self.app) not in ('data', 'baseflange_modify'):
+            raise AttributeError("Object doesn't support this property or method: SetCustomBendAllowance")
+        if not isinstance(allowance, CustomBendAllowance):
+            raise TypeError('SetCustomBendAllowance requires an ICustomBendAllowance')
+        self.app.record('SetBaseFlangeBendAllowance', allowance.Type, allowance.KFactor)
+        self.allowance = allowance
+
+    def GetCustomBendAllowance(self):
+        if kfactor_route(self.app) not in ('data', 'baseflange_modify'):
+            raise AttributeError("Object doesn't support this property or method: GetCustomBendAllowance")
+        self.app.record('GetBaseFlangeBendAllowance')
+        return self.allowance
 
     def AccessSelections(self, doc, component):
         self.app.record('AccessSelections', 'BaseFlange')
@@ -1527,6 +1589,11 @@ class FeatureManager:
         doc = self.app.currentdoc
         sheet = Feature(self.app, 'SheetMetal')
         sheet.definition = SheetMetalFeatureData(self.app, thickness, radius, allowance)
+        if kfactor_route(self.app) is not None:
+            # Round 21: IFeature.GetDefinition of the base flange feature answers its feature data; on route 'baseflange_modify' that definition is
+            # where the allowance can be put (ModifyDefinition).
+            feature.definition = data if data is not None else BaseFlangeFeatureData(self.app)
+            feature.sheet_feature = sheet
         flat = Feature(self.app, 'FlatPattern')
         flat.suppressed = True
         doc.command = [sheet, feature, flat]
@@ -1590,7 +1657,9 @@ class FeatureManager:
         if isinstance(data, BaseFlangeFeatureData):
             if getattr(self.app, 'basefeature_nothing', False) or 'Thickness' not in data.settings:
                 return None
-            return self._build_base_flange(data.settings['Thickness'], data.settings.get('BendRadius'), data.allowance,
+            # Round 21: on route 'baseflange_modify' an allowance put on the data before CreateFeature is not taken.
+            allowance = None if kfactor_route(self.app) == 'baseflange_modify' else data.allowance
+            return self._build_base_flange(data.settings['Thickness'], data.settings.get('BendRadius'), allowance,
                                            data.settings.get('ReverseThickness'), False, data)
         if isinstance(data, VariableFilletFeatureData2):
             # Round 15: the edge is the selection (mark 1); the two end vertices carry the radii.
@@ -1617,6 +1686,16 @@ class FeatureManager:
             feature = Feature(self.app, 'CornerRelief')
             self.app.currentdoc.latest = feature
             return feature
+        if isinstance(data, EdgeFlangeFeatureData) and getattr(self.app, 'sw2021_sheet_metal', False):
+            # Round 21 (field 2026.11.24.4, SolidWorks 2021): CreateFeature answered Nothing for every edge flange built from the feature data.
+            # app.edgeflange_data_nothing is how many such calls answer Nothing (all of them by default).
+            calls = getattr(self.app, 'edgeflange_data_calls', 0)
+            self.app.edgeflange_data_calls = calls + 1
+            if calls < getattr(self.app, 'edgeflange_data_nothing', 10 ** 6):
+                return None
+        return self._build_edge_flange(data)
+
+    def _build_edge_flange(self, data):
         if not data.edges:
             return None
         feature = Feature(self.app, 'EdgeFlange')
@@ -1631,6 +1710,31 @@ class FeatureManager:
             self.app.currentdoc.grow[2] = self.app.currentdoc.grow.get(2, 0) + reach - top['bbox'][1][2]
         self.app.currentdoc.latest = feature
         return feature
+
+    def InsertSheetMetalEdgeFlange2(self, *args):
+        """Round 21: the older IFeatureManager.InsertSheetMetalEdgeFlange2(FlangeEdges, SketchFeats, BooleanOptions, FlangeAngle, FlangeRadius,
+        BendPosition, FlangeOffsetDist, ReliefType, FlangeReliefRatio, FlangeReliefWidth, FlangeReliefDepth, FlangeSharpType, CustomBendAllowance)
+        (SolidWorks API Help). BooleanOptions is the swInsertEdgeFlangeOptions_e bitmask: UseDefaultRadius 0x1, UseReliefRatio 0x40, UseDefaultRelief 0x80.
+        app.edgeflange_legacy_nothing makes it answer Nothing."""
+        if len(args) != 13:
+            raise AssertionError('InsertSheetMetalEdgeFlange2 requires 13 arguments, got %d' % len(args))
+        edges, sketches, options, angle, radius, position, offset, relief_type, ratio, width, depth, sharp, allowance = args
+        for array in (edges, sketches):
+            if getattr(array, 'kind', None) != 8201:
+                raise TypeError('InsertSheetMetalEdgeFlange2 requires dispatch arrays')
+        self.app.record('InsertSheetMetalEdgeFlange2', len(edges.value), len(sketches.value), options, angle, radius, position, offset, relief_type,
+                        ratio, width, depth, sharp, None if allowance is None else ('KFactor', allowance.Type, allowance.KFactor))
+        if getattr(self.app, 'edgeflange_legacy_nothing', False) or len(edges.value) != len(sketches.value) or not edges.value:
+            return None
+        data = EdgeFlangeFeatureData(self.app)
+        data.edges, data.sketches = edges.value, sketches.value
+        data.BendAngle, data.OffsetDistance, data.OffsetDimType, data.PositionType = angle, offset, sharp, position
+        data.UseDefaultBendRadius, data.BendRadius = bool(options & 0x1), radius
+        data.UseDefaultBendAllowance = allowance is None
+        data.allowance = allowance
+        data.UseDefaultBendRelief, data.UseReliefRatio = bool(options & 0x80), bool(options & 0x40)
+        data.AutoReliefType, data.ReliefRatio, data.ReliefWidth, data.ReliefDepth = relief_type, ratio, width, depth
+        return self._build_edge_flange(data)
 
     def InsertSheetMetalHem2(self, *args):
         if not any(entity.kind == 'Edge' for entity, _ in getattr(self.app, 'selections', [])):
@@ -2048,6 +2152,13 @@ class ConfigurationManager:
         return Configuration(self.app, self.state, name)
 
 
+class DanglingComponent:
+    """Round 21: a component handle that is not usable: every Name2 read raises what SolidWorks 2021 raised in the field (Err 9)."""
+    @property
+    def Name2(self):
+        raise RuntimeError('Subscript out of range')
+
+
 class Component:
     @property
     def MaterialPropertyValues(self):
@@ -2236,6 +2347,9 @@ class Component:
     def GetChildren(self):
         self.alive()
         self.app.record('GetChildren', self.name)
+        if getattr(self.app, 'subassembly_child_handles', False):
+            # Round 21 (field 2026.11.24.4, SolidWorks 2021): the child handles of an instance belong to the subassembly document's own tree.
+            return tuple(LocalChildHandle.of(c) for c in self.children) or None
         return tuple(self.children) or None
 
     @property
@@ -2268,6 +2382,37 @@ class Component:
         if status == 2:
             self.state.suppressed[(self.state.active, self.Name2)] = state == 0
         return status
+
+
+class LocalChildHandle(Component):
+    """Round 21 (field 2026.11.24.4, A24, SolidWorks 2021): a child component taken from the subassembly DOCUMENT's own tree (what GetChildren of an
+    instance gave there). It reports the part as the subassembly has it, in the subassembly's own coordinates: its transform, total transform and
+    box are the local ones (the instance sits at X=50 in the top assembly; the pin read X=0), and SetTransformAndSolve2 / Transform2 on it answer
+    True / return without moving anything in the top assembly. The same part taken through the top assembly (GetComponentByName with the path
+    form "pair2-1/pin-1", or the top assembly's component tree) is the real Component."""
+    @classmethod
+    def of(cls, real):
+        handle = copy.copy(real)
+        handle.__class__ = cls
+        handle.real = real
+        handle.parent = None        # a root of its own document: total() is the local transform
+        return handle
+
+    def GetChildren(self):
+        self.app.record('GetChildren', self.name)
+        return tuple(LocalChildHandle.of(c) for c in self.real.children) or None
+
+    def SetTransformAndSolve2(self, transform):
+        self.app.record('SetTransformAndSolve2', self.name, tuple(transform.ArrayData))
+        return True                 # the subassembly document's own part is moved, not the one in the top assembly
+
+    @property
+    def Transform2(self):
+        return self.real.transform
+
+    @Transform2.setter
+    def Transform2(self, value):
+        self.app.record('Transform2', self.name, tuple(value.ArrayData))
 
 
 class Document:
@@ -2432,6 +2577,10 @@ class Document:
                 model.part_bodies = [Body(faces=(Face(self.app, tuple(local), (0.0, 0.0, 1.0), cylinder=(tuple(local), (0.0, 0.0, 1.0), 0.002)),))]
             made.append(component)
         self.mirror_undo.append(made)
+        if getattr(self.app, 'mirror_dangling_handles', False):
+            # Round 21 (field 2026.11.24.4, SolidWorks 2021): a component handle whose Name2 raises Err 9 "Subscript out of range" came back in the
+            # answer (and is in the top-level list); a Name2 read on it ended the recipe, with nothing in the log saying which component.
+            return (DanglingComponent(),) + tuple(made)
         if self.app.mirror_returns_single_object and len(made) == 1:
             return made[0]
         return tuple(made)
@@ -2448,6 +2597,14 @@ class Document:
     def GetComponentByName(self, name):
         self.app.record('GetComponentByName', name)
         found = next((c for c in self.state.components if c.Name2 == name), None)
+        if found is None and '/' in name:
+            # Round 21: the path form "pair2-1/pin-1" names a part of a subassembly instance, in the top assembly.
+            def walk(component):
+                yield component
+                for child in component.children:
+                    yield from walk(child)
+            found = next((c for top in self.state.components for c in walk(top) if c.Name2 == name), None)
+            return found        # the same component (a handle to the part in the top assembly), not a copy
         if found is None:
             return None
         fresh = copy.copy(found)  # a new object for the same instance, no longer stale
@@ -2457,6 +2614,8 @@ class Document:
     def GetComponents(self, top_level_only):
         self.app.record('GetComponents', top_level_only)
         if top_level_only:
+            if getattr(self.app, 'mirror_dangling_handles', False):
+                return (DanglingComponent(),) + tuple(self.state.components)
             return tuple(self.state.components)
         found = []
         def walk(component):

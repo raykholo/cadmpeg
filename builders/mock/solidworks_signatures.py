@@ -150,6 +150,11 @@ METHODS = {
         # DMiterGap, PCBA, UseDefaultRelief, ReliefType, ReliefTearTypes,
         # UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth (16).
         'InsertSheetMetalHem2': 'IIBDDDDDOBIIBDDD',
+        # Round 21 (SolidWorks API Help, IFeatureManager.InsertSheetMetalEdgeFlange2, obsolete, since 2007): FlangeEdges, SketchFeats,
+        # BooleanOptions (swInsertEdgeFlangeOptions_e), FlangeAngle, FlangeRadius, BendPosition (swFlangePositionTypes_e), FlangeOffsetDist,
+        # ReliefType (swSheetMetalReliefTypes_e), FlangeReliefRatio, FlangeReliefWidth, FlangeReliefDepth, FlangeSharpType (swFlangeDimTypes_e),
+        # CustomBendAllowance (13).
+        'InsertSheetMetalEdgeFlange2': 'OOIDDIDIDDDIO',
     },
     'IFeature': {'GetTypeName2': '', 'GetNextFeature': '', 'Select2': 'BI', 'GetSpecificFeature2': '',
                  'GetDefinition': '', 'IsSuppressed2': 'IO',
@@ -190,11 +195,13 @@ METHODS = {
     # S02j: the flange's own bend allowance. IEdgeFlangeFeatureData.GetCustomBendAllowance() -> CustomBendAllowance and
     # SetCustomBendAllowance(CustomBendAllowance) -> Void exist in both interop assemblies (25.5.0 and 32.1.0).
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO', 'SetCustomBendAllowance': 'O', 'GetCustomBendAllowance': ''},
-    'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
+    # Round 21: ISheetMetalFeatureData.SetCustomBendAllowance(CustomBendAllowance) -> Void puts the allowance back after GetCustomBendAllowance;
+    # IBaseFlangeFeatureData has the same two (tried under a guard on SolidWorks 2021, where the Sheet-Metal members did not take the K-factor).
+    'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'SetCustomBendAllowance': 'O', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
     # Round 5. IBaseFlangeFeatureData.Initialize(UseMaterialSheetMetalParameters,
     # OverrideDefaultBendAllowance, CustomBendAllowance, OverrideDefaultBendRelief,
     # ReliefType, UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth) (9), Void.
-    'IBaseFlangeFeatureData': {'Initialize': 'BBOBIBDDD', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
+    'IBaseFlangeFeatureData': {'Initialize': 'BBOBIBDDD', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': '', 'SetCustomBendAllowance': 'O', 'GetCustomBendAllowance': ''},
     # ISimpleFilletFeatureData2.Initialize(FilletType) -> Boolean; GetFilletItemAtIndex(Index);
     # SetRadius(FilletItem, Radius) is a Sub.
     'ISimpleFilletFeatureData2': {'AccessSelections': 'OO', 'ReleaseSelectionAccess': '', 'Initialize': 'I', 'GetFilletItemAtIndex': 'I', 'SetRadius': 'OD', 'GetRadius': 'O'},
@@ -292,7 +299,8 @@ VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDo
     ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
     ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'), ('IBaseFlangeFeatureData', 'ReleaseSelectionAccess'),
-    ('ISimpleFilletFeatureData2', 'SetRadius'), ('IVariableFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility'), ('IEdgeFlangeFeatureData', 'SetCustomBendAllowance')}
+    ('ISimpleFilletFeatureData2', 'SetRadius'), ('IVariableFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility'), ('IEdgeFlangeFeatureData', 'SetCustomBendAllowance'),
+    ('ISheetMetalFeatureData', 'SetCustomBendAllowance'), ('IBaseFlangeFeatureData', 'SetCustomBendAllowance')}
 
 
 def validate_call(interface, member, args, access='method'):
