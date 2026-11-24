@@ -3,6 +3,7 @@
 //   Gallery (/gallery) what Dutchman can do, in pictures: showcase models only, big pictures.
 // Cards are plain: only the title, "View progress" and "Open in browser" are links, so the rest is selectable.
 import { designPictures, renderPath } from "./scoreboard.js";
+import { headerHtml, HEADER_CSS, HEADER_JS, themeCss } from "./header.js";
 import { ICON_TAGS } from "./icons.js";
 import { socialTags, PAGE_CARDS } from "./social.js";
 import { galleryStatus, placements } from "./progress.js";
@@ -137,7 +138,7 @@ export function renderHome(cards, program = "", score = {}, designs = {}, demo =
   const s = show.filter(keep(program));
   const results = recipes.flatMap((r) => r.lines).filter((l) => l.word !== "none");
   const tally = Object.entries(results.reduce((a, l) => ({ ...a, [l.word]: (a[l.word] ?? 0) + 1 }), {})).sort((a, b) => b[1] - a[1]);
-  const body = `<h1>Designs in Dutchman</h1><p class="lead">Every public design Dutchman converts, with its numbers. Pictures: <a href="/gallery">Gallery</a>. Small test designs in every CAD program: <a href="/fixtures">Fixtures</a>.</p>${key(counts)}${filters("/", show, program)}
+  const body = `<h1 class="pg-title">Designs in Dutchman</h1>${key(counts)}${filters("/", show, program)}
 <section><h2>Showcase models <small>${s.length}</small></h2>${s.length ? `<div class="grid">${s.map(showcaseCard).join("")}</div>` : `<p class="empty">None from ${esc(program)} yet.</p>`}</section>
 <section><h2>Fixture recipes <small>${recipes.length}</small></h2><p class="note">${recipes.length} small test designs, each built in several CAD programs: ${results.length} program results so far${tally.length ? ` (${tally.map(([w, n]) => `${n} ${STATUS_WORDS[w].toLowerCase()}`).join(", ")})` : ""}. <a href="/fixtures">See every recipe →</a></p></section>
 <footer><p>This page shows Dutchman's conversion progress on designs people chose to share, plus public showcase models. Every design is private unless its owner turns sharing on.</p><p>To share yours, open your private progress page using the link on Dutchy's card or from /progress in Discord, and turn on "Show on the public tracker".</p><p>Compact table: <a href="/scoreboard/">Scoreboard</a>.</p></footer>`;
@@ -150,7 +151,7 @@ export function renderFixtures(score = {}, designs = {}, program = "") {
   const counts = {};
   for (const r of recipes) for (const l of r.lines) if (l.word !== "none") counts[l.word] = (counts[l.word] ?? 0) + 1;
   const visible = recipes.filter(keep(program));
-  const body = `<h1>Fixtures</h1><p class="lead">Every fixture recipe once: a small test design, built by volunteers in each CAD program, and how Dutchman converts each program's file. Private files count as results only; their files are never shown. Compact table: <a href="/scoreboard/">Scoreboard</a>.</p>${key(counts, true)}${filters("/fixtures", recipes, program)}${score.unavailable ? `<p class="note">Fixture results are temporarily unavailable.</p>` : ""}${visible.length ? `<div class="grid small">${visible.map(recipeCard).join("")}</div>` : `<p class="empty">No recipes${program ? ` with a ${esc(program)} result` : ""} yet.</p>`}`;
+  const body = `<h1 class="pg-title">Fixtures</h1>${key(counts, true)}${filters("/fixtures", recipes, program)}${score.unavailable ? `<p class="note">Fixture results are temporarily unavailable.</p>` : ""}${visible.length ? `<div class="grid small">${visible.map(recipeCard).join("")}</div>` : `<p class="empty">No recipes${program ? ` with a ${esc(program)} result` : ""} yet.</p>`}`;
   return page(body, "fixtures");
 }
 
@@ -173,17 +174,19 @@ export function renderShowcase(cards, program = "", designs = {}, demo = []) {
       : `<div class="shots">${shot(i.sc || i.original, `${i.title}${i.sc ? ": in SolidCraft after Dutchman" : ": the original"}`, i.pictureNote ?? (i.sc ? null : "Original · SolidCraft picture coming"))}</div>`;
     return `<article class="card wide${i.sc && i.original ? " pairwide" : ""}">${pics}<div class="body"><p class="program">${esc(i.program)}</p>${title(i)}${pill(i.status)}${i.what ? `<p class="what">${esc(i.what)}</p>` : ""}<ul class="measures">${i.measures.map((m) => `<li>${esc(m)}</li>`).join("")}</ul>${i.checked ? `<p class="checked">${esc(i.checked)}</p>` : ""}${extras(i)}${creditLine(i.credit)}${i.notice ? `<p class="credit">${esc(i.notice)}</p>` : ""}${links(i)}</div></article>`;
   }).join("");
-  const body = `<h1 id="top">Gallery</h1><p class="lead">What Dutchman can do, in pictures: real public designs converted to SolidCraft. Click a picture to enlarge it. The numbers for every design are on <a href="/">Designs</a>.</p>${key(counts)}${filters("/gallery", all, program)}${visible.length ? `<div class="grid wide">${items}</div>` : `<p class="empty">No pictures${program ? ` from ${esc(program)}` : ""} yet.</p>`}${boxes.join("")}`;
+  const body = `<h1 id="top" class="pg-title">Gallery</h1>${key(counts)}${filters("/gallery", all, program)}${visible.length ? `<div class="grid wide">${items}</div>` : `<p class="empty">No pictures${program ? ` from ${esc(program)}` : ""} yet.</p>`}${boxes.join("")}`;
   return page(body, "gallery");
 }
 
+const INFO = {
+  designs: `Every public design Dutchman converts, with its numbers. Pictures: <a href="/gallery">Gallery</a>. Small test designs in every CAD program: <a href="/fixtures">Fixtures</a>.`,
+  fixtures: `Every fixture recipe once: a small test design, built by volunteers in each CAD program, and how Dutchman converts each program's file. Private files count as results only; their files are never shown. Compact table: <a href="/scoreboard/">Scoreboard</a>.`,
+  gallery: `What Dutchman can do, in pictures: real public designs converted to SolidCraft. Click a picture to enlarge it. The numbers for every design are on <a href="/">Designs</a>.`,
+};
 export function page(body, current) {
-  const tab = (href, name, id) => `<a href="${href}"${current === id ? ' aria-current="page"' : ""}>${name}</a>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>${{ gallery: "Gallery", fixtures: "Fixtures" }[current] ?? "Designs"} · Dutchman progress</title>${ICON_TAGS}${socialTags(PAGE_CARDS[current] ?? PAGE_CARDS.designs)}<style>
-:root{color-scheme:light dark;--bg:#f6f7f5;--panel:#fff;--fg:#1d2321;--muted:#56615d;--line:#d9dfdb;--accent:#1f6f5c;--soft:#eef2ef;--full:#1e7a3c;--partial:#1f5f9e;--geometry:#8a6100;--placed:#5b4b9a;--failing:#b3261e;--pending:#56615d}
-@media(prefers-color-scheme:dark){:root{--bg:#141816;--panel:#1d2321;--fg:#e8ecea;--muted:#a3ada9;--line:#323a37;--accent:#5fbf9f;--soft:#252e29;--full:#6fd08f;--partial:#7db4ec;--geometry:#e0b44a;--placed:#b4a6f0;--failing:#ff8a80;--pending:#a3ada9}}
+${themeCss("--bg:#f6f7f5;--panel:#fff;--fg:#1d2321;--muted:#56615d;--line:#d9dfdb;--accent:#1f6f5c;--soft:#eef2ef;--full:#1e7a3c;--partial:#1f5f9e;--geometry:#8a6100;--placed:#5b4b9a;--failing:#b3261e;--pending:#56615d", "--bg:#141816;--panel:#1d2321;--fg:#e8ecea;--muted:#a3ada9;--line:#323a37;--accent:#5fbf9f;--soft:#252e29;--full:#6fd08f;--partial:#7db4ec;--geometry:#e0b44a;--placed:#b4a6f0;--failing:#ff8a80;--pending:#a3ada9")}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}main{max-width:1280px;margin:auto;padding:24px 24px 56px;overflow-wrap:anywhere}a{color:var(--accent);text-underline-offset:3px}
-.top{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding-bottom:16px;margin-bottom:28px}.brand{font-weight:750;text-decoration:none;font-size:1.15rem}.brand,.tabs a{display:inline-flex;align-items:center;min-height:44px}.tabs{display:flex;gap:18px;flex-wrap:wrap}.tabs a[aria-current]{font-weight:700;text-decoration:none;border-bottom:2px solid var(--accent)}
 h1{font-size:clamp(28px,4vw,40px);line-height:1.15;margin:8px 0 8px}h2{font-size:22px;margin:36px 0 12px}h2 small{color:var(--muted);font-weight:500;font-size:16px}.lead{color:var(--muted);font-size:18px;margin:0 0 20px;max-width:80ch}.note{color:var(--muted);max-width:80ch}
 .key{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;margin:16px 0}.key summary{font-weight:700;cursor:pointer}.keycols{display:grid;grid-template-columns:1fr 1fr;gap:8px 32px}.key ul{list-style:none;padding:0;margin:8px 0}.key li{padding:4px 0}.count{color:var(--muted);font-size:14px}
 .pill{display:inline-block;align-self:flex-start;font-weight:650;font-size:14px;line-height:1.3;padding:2px 10px;border-radius:999px;border:1.5px solid currentColor;margin-right:6px}.pill.full{color:var(--full)}.pill.partial{color:var(--partial)}.pill.geometry{color:var(--geometry)}.pill.placed{color:var(--placed)}.pill.failing{color:var(--failing)}.pill.pending{color:var(--pending)}.pill.none{color:var(--muted);border-color:transparent}
@@ -197,5 +200,7 @@ h1{font-size:clamp(28px,4vw,40px);line-height:1.15;margin:8px 0 8px}h2{font-size
 footer{border-top:1px solid var(--line);margin-top:40px;padding-top:16px;color:var(--muted);font-size:14px}
 @media(max-width:1000px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}.grid.wide{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){main{padding:16px 14px 40px}.grid{grid-template-columns:minmax(0,1fr)}.keycols{grid-template-columns:1fr}.shots.two{grid-template-columns:1fr}}
-</style></head><body><main><header class="top"><a class="brand" href="/">Dutchman / Progress</a><nav class="tabs" aria-label="Pages">${tab("/", "Designs", "designs")}${tab("/gallery", "Gallery", "gallery")}${tab("/fixtures", "Fixtures", "fixtures")}<a href="/scoreboard/">Scoreboard ↗</a></nav></header>${body}</main></body></html>`;
+${HEADER_CSS}
+main{padding-top:0}
+</style></head><body><main>${headerHtml(current, INFO[current] ?? INFO.designs)}${body}</main><script id="hdr-js">${HEADER_JS}</script></body></html>`;
 }
