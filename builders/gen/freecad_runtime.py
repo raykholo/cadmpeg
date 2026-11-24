@@ -148,6 +148,86 @@ def expected_ok(expect, volume, bbox, rel=0.02):
     return problems
 
 
+# ---------------------------------------------------------------- assemblies: joints and the self-check (no FreeCAD needed)
+# Every recipe relation becomes a real Assembly workbench joint object (App::FeaturePython with the Assembly
+# workbench's JointObject.Joint proxy, inside the assembly's Joints group), the way the GUI makes one.
+ASM_TOL_MM = 1e-6        # a solved placement must equal the expected one within this many mm ...
+ASM_TOL_RAD = 1e-9       # ... and this many radians
+ASM_TOL_SHAPE = 1e-5     # bbox of a placed component, mm
+JOINT_FOR_RELATION = {   # recipe relation -> FreeCAD 1.1 joint type
+    'mate': 'Distance',      # two planar faces: Distance, offset = the recipe offset (0 = coincident planes)
+    'flush': 'Distance',     # two planar faces, same direction: Distance with the recipe offset
+    'angle': 'Angle',        # two planar faces at an angle
+    'insert': 'Revolute',    # two circular edges: axes and centres coincide (the offset slides along the axis)
+    'tangent': 'Distance',   # cylinder face on a planar face: FreeCAD 1.1 has no tangent joint; Distance is the closest ...
+}
+EXTRA_JOINTS = {'tangent': ('Perpendicular',)}   # ... plus Perpendicular, so the cylinder lies down on the face
+
+
+def _unique(values):
+    out = []
+    for v in values:
+        if not any(abs(v - o) < 1e-12 for o in out):
+            out.append(v)
+    return out
+
+
+def joint_trials(kind, con, radius=None):
+    """The joint settings to try for a relation, most natural first. FreeCAD's joint reference frames (the
+    direction of a face's local Z, which side a distance counts to) are not knowable without solving, so each
+    trial is solved and kept only if it reproduces the expected placement."""
+    d = float(con.get('offset', 0) or 0)
+    trials = []
+    if kind in ('mate', 'flush'):
+        values = _unique([d, -d])
+        kicks = (0.0,)
+    elif kind == 'tangent':
+        values = _unique([0.0, float(radius or 0.0), -float(radius or 0.0)])
+        kicks = (0.0,)
+    elif kind == 'angle':
+        a = float(con['angle'])
+        values = _unique([a, -a, 180.0 - a, a - 180.0])
+        kicks = (0.0, 10.0, -10.0)       # the solver cannot start from parallel axes: the GUI turns one part 10 degrees
+    elif kind == 'insert':
+        values = _unique([d, -d])
+        kicks = (0.0,)
+    else:
+        raise NotScripted('assembly constraint ' + kind)
+    for kick in kicks:
+        for flip in (False, True):
+            for value in values:
+                trials.append(dict(value=value, flip=flip, kick=kick))
+    return trials
+
+
+def placement_delta(a, b):
+    """(distance in mm, angle in radians) between two placements."""
+    dist = (a.Base - b.Base).Length
+    turn = abs(a.Rotation.inverted().multiply(b.Rotation).Angle)
+    return dist, min(turn, 2 * math.pi - turn)
+
+
+def placement_matches(a, b):
+    dist, turn = placement_delta(a, b)
+    return dist <= ASM_TOL_MM and turn <= ASM_TOL_RAD
+
+
+def box_union(boxes):
+    lo = [min(b[0][k] for b in boxes) for k in range(3)]
+    hi = [max(b[1][k] for b in boxes) for k in range(3)]
+    return lo, hi
+
+
+def box_problems(label, got, want, tol=ASM_TOL_SHAPE):
+    problems = []
+    for side, name in ((0, 'min'), (1, 'max')):
+        for k in range(3):
+            if abs(got[side][k] - want[side][k]) > tol:
+                problems.append('%s bbox %s%s %.6f, expected %.6f' % (label, name, 'XYZ'[k], got[side][k], want[side][k]))
+    return problems
+
+
+
 def flat_problems(expect, flat):
     """Compare the flat pattern's two sizes (largest first) with the recipe's expected flat size."""
     want = expect.get('flat')
@@ -1152,6 +1232,9 @@ class Build:
             self.asm.Type = 'Assembly'
             self.components = {}
             self.outputs = []
+            self.copies = []           # pattern copies: links without a component entry
+            self.expected = {}         # link name -> expected Placement (what the recipe says the solved result is)
+            self.joint_log = []        # one row per relation, grounded part and pattern: goes into results.json
         return self.asm
 
     def comp(self, ref):
@@ -1184,6 +1267,7 @@ class Build:
                 link.Suppressed = True
                 link.Visibility = False
                 entry['visible'] = False
+                entry['suppressed'] = True
         else:
             raise NotScripted('assembly operation ' + ','.join(op))
 
@@ -1201,24 +1285,45 @@ class Build:
         base = (0.0, 0.0, 0.0) if at == 'default' else self.OFF_TO_SIDE if at == 'off_to_side_default' else p3(at)
         link.Placement = self.App.Placement(self.V(*base), self.App.Rotation())
         link.Label = name
-        entry = dict(link=link, body=objs[0], build=sub, recipe=rid, visible=True, name=name)
+        entry = dict(link=link, body=objs[0], build=sub, recipe=rid, visible=True, name=name, link_name=link.Name)
         self.components[name] = entry
+        self.expected[link.Name] = self.copy_placement(link.Placement)
         self.outputs.append(link)
         self.notes.extend(sub.notes)
         if ins.get('grounded'):
             self.ground(entry, True)
         self.doc.recompute()
 
+    def copy_placement(self, pl):
+        return self.App.Placement(pl.Base, pl.Rotation)
+
+    def joint_modules(self):
+        import JointObject
+        import UtilsAssembly
+        return JointObject, UtilsAssembly
+
     def ground(self, entry, on):
         entry['grounded'] = on
-        if on:
-            try:
-                import JointObject
-                group = self.doc.getObject('Joints') or self.asm.newObject('Assembly::JointGroup', 'Joints')
-                gj = group.newObject('App::FeaturePython', 'GroundedJoint')
-                JointObject.GroundedJoint(gj, entry['link'])
-            except Exception as exc:
-                self.notes.append('grounded joint not created: %s' % exc)
+        current = entry.get('ground_joint')
+        if not on:
+            if current is not None:
+                self.doc.removeObject(current.Name)
+                entry['ground_joint'] = None
+                self.joint_log = [r for r in self.joint_log if not (r['relation'] == 'ground' and r['a'] == entry['name'])]
+            return
+        if current is not None:
+            return
+        row = dict(relation='ground', joint='GroundedJoint', a=entry['name'])
+        try:
+            JointObject, UtilsAssembly = self.joint_modules()
+            group = UtilsAssembly.getJointGroup(self.asm)
+            gj = group.newObject('App::FeaturePython', 'GroundedJoint')
+            JointObject.GroundedJoint(gj, entry['link'])
+            entry['ground_joint'] = gj
+        except Exception as exc:
+            row.update(joint=None, fallback='grounded joint not created: %s' % exc)
+            self.notes.append('grounded joint not created: %s' % exc)
+        self.joint_log.append(row)
 
     def world_plane(self, entry, sel):
         """(normal, point) of a planar face of a component, in world coordinates."""
@@ -1240,10 +1345,123 @@ class Build:
 
     def constrain(self, con):
         kind = con['type']
+        if kind not in JOINT_FOR_RELATION:
+            raise NotScripted('assembly constraint ' + kind)
         ea, eb = self.comp(con['a']), self.comp(con['b'])
         moving = ea if not ea.get('grounded') else eb
         fixed = eb if moving is ea else ea
         sa, sb = (con['a'], con['b']) if moving is ea else (con['b'], con['a'])
+        link = moving['link']
+        start = self.copy_placement(link.Placement)
+        self.place_by_constraint(con, kind, moving, fixed, sa, sb)   # the expected result, by plain placement moves
+        self.expected[link.Name] = self.copy_placement(link.Placement)
+        link.Placement = start
+        row = dict(relation=kind, joint=JOINT_FOR_RELATION[kind], a=ea['name'], b=eb['name'])
+        try:
+            row.update(self.solve_with_joint(con, kind, ea, eb, con['a'], con['b'], moving))
+            self.joint_log.append(row)
+            row = None
+            for extra in EXTRA_JOINTS.get(kind, ()):
+                self.joint_log.append(dict(relation=kind, joint=extra, a=ea['name'], b=eb['name']))
+        except Exception as exc:
+            link.Placement = self.copy_placement(self.expected[link.Name])
+            row.update(joint=None, fallback=str(exc) or exc.__class__.__name__)
+            self.notes.append('%s %s/%s kept as a placement, no joint: %s' % (kind, ea['name'], eb['name'], row['fallback']))
+        if row is not None:
+            self.joint_log.append(row)
+        self.doc.recompute()
+
+    def element_name(self, entry, sel):
+        if 'edge' in sel:
+            idx, _ = self.find_edge(sel, entry['body'].Shape, 'Circle')
+            return 'Edge%d' % (idx + 1)
+        idx, _ = self.find_face(sel, entry['body'].Shape)
+        return 'Face%d' % (idx + 1)
+
+    def tangent_radius(self, moving, sel):
+        idx, face = self.find_face(sel, moving['body'].Shape)
+        return face.Surface.Radius
+
+    def new_joint(self, jtype, ea, eb, na, nb, trial, label):
+        JointObject, UtilsAssembly = self.joint_modules()
+        group = UtilsAssembly.getJointGroup(self.asm)
+        joint = group.newObject('App::FeaturePython', 'Joint')
+        joint.Label = label
+        JointObject.Joint(joint, JointObject.JointTypes.index(jtype))
+        joint.Reference1 = [ea['link'], [na, na]]
+        joint.Reference2 = [eb['link'], [nb, nb]]
+        if jtype == 'Distance':
+            joint.Distance = trial['value']
+        elif jtype == 'Angle':
+            joint.Angle = trial['value']
+        offset = self.V(0, 0, trial['value'] if jtype == 'Revolute' else 0.0)
+        turn = self.App.Rotation(self.V(1, 0, 0), 180.0 if trial['flip'] else 0.0)
+        joint.Offset2 = self.App.Placement(offset, turn)
+        self.doc.recompute()
+        joint.Placement1 = joint.Proxy.findPlacement(joint, joint.Reference1, 0)
+        joint.Placement2 = joint.Proxy.findPlacement(joint, joint.Reference2, 1)
+        return joint
+
+    def solve(self):
+        self.doc.recompute()
+        code = self.asm.solve()
+        self.doc.recompute()
+        return code
+
+    def solve_with_joint(self, con, kind, ea, eb, sel_a, sel_b, moving):
+        jtype = JOINT_FOR_RELATION[kind]
+        link = moving['link']
+        start = self.copy_placement(link.Placement)
+        na, nb = self.element_name(ea, sel_a), self.element_name(eb, sel_b)
+        radius = None
+        if kind == 'tangent':
+            radius = self.tangent_radius(moving, sel_a if moving is ea else sel_b)
+        label = '%s_%s_%s' % (kind, ea['name'], eb['name'])
+        best, tried = None, 0
+        extras = EXTRA_JOINTS.get(kind, ())
+        if extras:      # the axis lies across the face (the GUI pre-solves a joint's parts into place the same way)
+            start = self.App.Placement(start.Base, self.expected[link.Name].Rotation)
+        for trial in joint_trials(kind, con, radius):
+            tried += 1
+            made = []
+            try:
+                link.Placement = self.App.Placement(start.Base, self.App.Rotation(self.V(1, 0, 0), trial['kick']).multiply(start.Rotation))
+                for extra in extras:
+                    made.append(self.new_joint(extra, ea, eb, na, nb, dict(value=0.0, flip=False), label + '_' + extra))
+                made.append(self.new_joint(jtype, ea, eb, na, nb, trial, label))
+                code = self.solve()
+                drift = self.drift()
+                if code == 0 and drift is None:
+                    return dict(joint=jtype, value=trial['value'], flip=trial['flip'], kick=trial['kick'], elements=[na, nb],
+                                trials=tried, joint_name=made[-1].Name, extra=list(extras))
+                if best is None or (drift or (1e9, 1e9)) < best:
+                    best = drift or (1e9, 1e9)
+            except Exception as exc:
+                best = best or (1e9, 1e9)
+                self.last_joint_error = str(exc)
+            for joint in made:
+                try:
+                    self.doc.removeObject(joint.Name)
+                except Exception:
+                    pass
+            link.Placement = self.copy_placement(start)
+        raise RuntimeError('FreeCAD %s joint solves to another placement than the recipe expects in all %d trials '
+                           '(closest %.3g mm, %.3g rad)%s' % (jtype, tried, best[0], best[1],
+                                                              ': ' + self.last_joint_error if getattr(self, 'last_joint_error', None) else ''))
+
+    def drift(self):
+        """None if every component sits where the recipe expects it, else the worst (mm, rad) deviation."""
+        worst = None
+        for entry in list(self.components.values()) + self.copies:
+            want = self.expected.get(entry['link'].Name)
+            if want is None:
+                continue
+            dist, turn = placement_delta(entry['link'].Placement, want)
+            if dist > ASM_TOL_MM or turn > ASM_TOL_RAD:
+                worst = (max(worst[0], dist), max(worst[1], turn)) if worst else (dist, turn)
+        return worst
+
+    def place_by_constraint(self, con, kind, moving, fixed, sa, sb):
         d = float(con.get('offset', 0))
         if kind in ('mate', 'flush'):
             nm, qm = self.world_plane(moving, sa)
@@ -1255,8 +1473,6 @@ class Build:
             gap = (qf - qm).dot(nf) + d
             self.move(moving, nf * gap)
         elif kind == 'angle':
-            nm, qm = self.world_plane(moving, sa)
-            nf, qf = self.world_plane(fixed, sb)
             rot = self.App.Rotation(self.V(1, 0, 0), float(con['angle']))
             pl = moving['link'].Placement
             moving['link'].Placement = self.App.Placement(pl.Base, rot.multiply(pl.Rotation))
@@ -1271,7 +1487,6 @@ class Build:
             self.tangent(moving, fixed, sa, sb, con.get('solution', 'outside'))
         else:
             raise NotScripted('assembly constraint ' + kind)
-        self.doc.recompute()
 
     def circle_edge(self, entry, sel):
         idx, edge = self.find_edge(sel, entry['body'].Shape, 'Circle')
@@ -1319,6 +1534,10 @@ class Build:
                 off = self.V(*AXIS[d1['axis']]) * (i * d1['spacing']) + self.V(*AXIS[d2['axis']]) * (j * d2['spacing'])
                 link.Placement = self.App.Placement(pl.Base + off, pl.Rotation)
                 self.outputs.append(link)
+                self.copies.append(dict(link=link, body=src['body'], recipe=src['recipe'], name=link.Name, link_name=link.Name))
+                self.expected[link.Name] = self.copy_placement(link.Placement)
+        self.joint_log.append(dict(relation='pattern', joint=None, a=src['name'], fallback=(
+            'FreeCAD 1.1 has no pattern joint: the %d copies are links placed at the pattern offsets' % (n))))
         self.doc.recompute()
 
     # -- run
@@ -1333,6 +1552,111 @@ class Build:
 
     def final_objects(self):
         return [o for o in self.outputs if o is not None and getattr(o, 'Visibility', True)]
+
+    # -- the assembly's own check, from the saved file (the same standard the parts get)
+    def placed_bbox(self, shape, placement):
+        moved = shape.copy()
+        moved.transformShape(placement.toMatrix())
+        return measure_shapes([moved])[1]
+
+    def verify_assembly(self, app, path):
+        """Reopen the saved assembly and check it against what the recipe says: the components, each one's volume and
+        bbox (the source part's expected values), each Link's global placement, the assembled bbox, and the joints.
+        Returns the report that goes into results.json; any mismatch raises with every problem named."""
+        expected = []
+        for entry in list(self.components.values()) + self.copies:
+            expected.append(dict(name=entry['link_name'], label=entry['name'], recipe=entry['recipe'],
+                                 placement=self.expected[entry['link_name']], suppressed=bool(entry.get('suppressed'))))
+        doc2 = app.openDocument(str(path))
+        try:
+            problems = []
+            asm2 = next((o for o in doc2.Objects if o.TypeId == 'Assembly::AssemblyObject'), None)
+            if asm2 is None:
+                raise RuntimeError('read-back of the saved assembly: no Assembly object in the file')
+            links = [o for o in doc2.Objects if o.TypeId == 'App::Link']
+            if len(links) != len(expected):
+                problems.append('%d components after reopening, expected %d' % (len(links), len(expected)))
+            got_boxes, want_boxes, rows = [], [], []
+
+            def placement_problems(tag):
+                found = []
+                for item in expected:
+                    link2 = doc2.getObject(item['name'])
+                    if link2 is None:
+                        continue
+                    get = getattr(link2, 'getGlobalPlacement', None)
+                    pl = get() if get else link2.Placement
+                    dist, turn = placement_delta(pl, item['placement'])
+                    if dist > ASM_TOL_MM or turn > ASM_TOL_RAD:
+                        found.append('%s%s global placement is off by %.3g mm and %.3g rad from the expected one' % (item['label'], tag, dist, turn))
+                return found
+
+            problems += placement_problems('')
+            for item in expected:
+                link2 = doc2.getObject(item['name'])
+                if link2 is None:
+                    problems.append('%s (%s) is missing after reopening' % (item['label'], item['name']))
+                    continue
+                row = dict(component=item['label'], recipe=item['recipe'])
+                if item['suppressed']:
+                    row['suppressed'] = True
+                    rows.append(row)
+                    continue
+                body2 = link2.LinkedObject
+                if body2 is None or body2.Shape.isNull():
+                    problems.append('%s links to no solid after reopening' % item['label'])
+                    continue
+                if not body2.Shape.isValid():
+                    problems.append('%s: the source shape is not valid' % item['label'])
+                vol, bbox = measure_shapes([body2.Shape])
+                problems += ['%s: %s' % (item['label'], p) for p in expected_ok(BY_ID[item['recipe']].get('expect', {}), vol, bbox)]
+                placed_vol, placed_box = measure_shapes([link2.Shape])
+                if abs(placed_vol - vol) > 1e-6 * max(1.0, abs(vol)):
+                    problems.append('%s: the Link shows volume %.4f, its source %.4f' % (item['label'], placed_vol, vol))
+                want_box = self.placed_bbox(body2.Shape, item['placement'])
+                problems += box_problems(item['label'], placed_box, want_box)
+                got_boxes.append(placed_box)
+                want_boxes.append(want_box)
+                row.update(volume=round(vol, 4), bbox=[[round(c, 4) for c in bbox[0]], [round(c, 4) for c in bbox[1]]])
+                rows.append(row)
+            assembled = None
+            if got_boxes:
+                assembled = box_union(got_boxes)
+                problems += box_problems('assembled', assembled, box_union(want_boxes))
+            # joints: every relation that became a joint is in the file, with its two parts
+            want_joints = sorted((r['joint'],) + tuple(sorted([r['a'], r.get('b')])) for r in self.joint_log if r.get('joint') and r['relation'] != 'ground')
+            got_joints, got_ground = [], []
+            for o in doc2.Objects:
+                if hasattr(o, 'JointType') and hasattr(o, 'Reference1'):
+                    ref1, ref2 = o.Reference1, o.Reference2
+                    # FreeCAD may swap the two references of a Distance joint (the plane first), so the pair is compared unordered
+                    got_joints.append((o.JointType,) + tuple(sorted([ref1[0].Label if ref1 else '', ref2[0].Label if ref2 else ''])))
+                elif hasattr(o, 'ObjectToGround'):
+                    got_ground.append(o.ObjectToGround.Label if o.ObjectToGround else None)
+            if sorted(got_joints, key=str) != sorted(want_joints, key=str):
+                problems.append('joints after reopening %s, expected %s' % (sorted(got_joints, key=str), sorted(want_joints, key=str)))
+            want_ground = sorted(r['a'] for r in self.joint_log if r['relation'] == 'ground' and r.get('joint'))
+            if sorted(got_ground) != want_ground:
+                problems.append('grounded parts after reopening %s, expected %s' % (sorted(got_ground), want_ground))
+            # the saved joints must still solve to the same placements
+            if want_joints and not problems:
+                try:
+                    code = asm2.solve()
+                    doc2.recompute()
+                except Exception as exc:
+                    problems.append('re-solving the saved joints failed: %s' % exc)
+                else:
+                    if code != 0:
+                        problems.append('re-solving the saved joints returned %s' % code)
+                    problems += placement_problems(' after re-solving the saved joints')
+            if problems:
+                raise RuntimeError('read-back of the saved assembly: ' + '; '.join(problems))
+            return dict(components=len(links), joints=len(got_joints), grounded=len(got_ground), parts=rows,
+                        assembled_bbox=None if assembled is None else [[round(c, 4) for c in assembled[0]], [round(c, 4) for c in assembled[1]]],
+                        tolerance=dict(mm=ASM_TOL_MM, rad=ASM_TOL_RAD))
+        finally:
+            app.closeDocument(doc2.Name)
+
 
 
 # ---------------------------------------------------------------- sheet metal (family S): the SheetMetal add-on
@@ -3732,6 +4056,9 @@ def set_neutral_properties(doc):
             pass
 
 
+ASM_REPORTS = {}       # recipe id -> the joints written and the self-check result, for results.json
+
+
 def build_design(app, recipe, out, fc, part, sketcher, importer):
     """Build, check, save .FCStd and .step for one design; returns (native, step, notes)."""
     if recipe.get('kind') == 'drawing':
@@ -3778,6 +4105,10 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
         if hasattr(b, 'verify_saved'):
             app.closeDocument(doc.Name)
             b.verify_saved(app, out / native)
+        elif recipe.get('kind') == 'assembly' and hasattr(b, 'verify_assembly'):
+            app.closeDocument(doc.Name)
+            report = b.verify_assembly(app, out / native)
+            ASM_REPORTS[recipe['id']] = dict(joints=b.joint_log, assembly_check=report)
         clean_fcstd(out / native)
         clean_step(out / step)
         return native, step, b.notes
@@ -3827,6 +4158,7 @@ def main():
             row.update(status='ok', files=[native] + (list(step) if isinstance(step, (list, tuple)) else [step]))
             if notes:
                 row['observations'] = notes
+            row.update(ASM_REPORTS.pop(recipe['id'], {}))
         except NotScripted as exc:
             row.update(status='not_scripted', error=str(exc))
         except Exception as exc:

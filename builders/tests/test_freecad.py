@@ -1,6 +1,7 @@
 """FreeCAD Fixture Builder: emitter, capability table, contract and privacy helpers (no FreeCAD needed)."""
 import io
 import json
+import math
 import os
 import pathlib
 import sys
@@ -11,8 +12,10 @@ from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'gen'))
+sys.path.insert(0, str(ROOT / 'mock'))
 import core  # noqa: E402
 import emit_freecad  # noqa: E402
+import freecad_fake as ff  # noqa: E402
 
 FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 23, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
 
@@ -434,6 +437,225 @@ class ContractTests(unittest.TestCase):
             self.assertFalse((folder / 'P02a.FCStd').exists())
             with zipfile.ZipFile(folder / 'FreeCAD-1.1.4-20260928.zip') as z:
                 self.assertEqual(sorted(n.split('/')[-1] for n in z.namelist()), ['D05a.FCStd', 'D05a.dxf', 'D05a.pdf', 'P01a.FCStd', 'P01a.step', 'results.json'])
+
+
+class AssemblyJointTests(unittest.TestCase):
+    """Joints and the assembly self-check, on the stand-in in builders/mock/freecad_fake.py (no FreeCAD)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rt = load_runtime()
+
+    def make(self, solver=None, name='A02a'):
+        app = ff.FakeApp()
+        doc = app.newDocument(name, solver)
+        b = self.rt['Build'](doc, name, app, mock.MagicMock(), mock.MagicMock())
+        ju, ua = ff.joint_modules()
+        b.joint_modules = lambda: (ju, ua)
+        b.assembly_object()
+        b.element_name = lambda entry, sel: 'Face1'
+        b.tangent_radius = lambda moving, sel: 2.5
+        self.app, self.doc, self.b = app, doc, b
+        return b
+
+    def insert(self, name, recipe, volume, lo, hi, at=(0, 0, 0), grounded=False):
+        b = self.b
+        body = self.doc.addObject('PartDesign::Body', 'Body_' + name)
+        body.Shape = ff.Shape(volume, lo, hi)
+        link = b.asm.newObject('App::Link', name)
+        link.LinkedObject = body
+        link.Placement = ff.Placement(ff.Vector(*at))
+        entry = dict(link=link, body=body, build=None, recipe=recipe, visible=True, name=name, link_name=link.Name)
+        b.components[name] = entry
+        b.expected[link.Name] = b.copy_placement(link.Placement)
+        if grounded:
+            b.ground(entry, True)
+        return entry
+
+    def two_parts(self, solver=None, ring_at=(70, 0, 0)):
+        self.make(solver)
+        block = self.insert('block', 'P01a', 6000, (-10, -15, 0), (10, 15, 10), grounded=True)
+        ring = self.insert('ring', 'P02a', 62831.85, (-30, -30, 0), (30, 30, 40), at=ring_at)
+        return block, ring
+
+    def expected_move(self, dz):
+        def place(con, kind, moving, fixed, sa, sb):
+            pl = moving['link'].Placement
+            moving['link'].Placement = ff.Placement(pl.Base + ff.Vector(0, 0, dz), pl.Rotation)
+        return place
+
+    def test_trials_cover_both_signs_and_the_kick_for_angles(self):
+        jt = self.rt['joint_trials']
+        self.assertEqual([(t['value'], t['flip']) for t in jt('mate', {'offset': 0})], [(0.0, False), (0.0, True)])
+        self.assertEqual({t['value'] for t in jt('flush', {'offset': 5})}, {5.0, -5.0})
+        self.assertEqual({t['kick'] for t in jt('angle', {'angle': 30})}, {0.0, 10.0, -10.0})
+        self.assertEqual({t['value'] for t in jt('tangent', {}, radius=2.5)}, {0.0, 2.5, -2.5})
+        with self.assertRaises(self.rt['NotScripted']):
+            jt('weld', {})
+
+    def test_every_relation_has_a_joint_type_that_exists_in_freecad_1_1(self):
+        ju, _ = ff.joint_modules()
+        for kind, joint in self.rt['JOINT_FOR_RELATION'].items():
+            self.assertIn(joint, ju.JointTypes, kind)
+        self.assertEqual(set(self.rt['JOINT_FOR_RELATION']), {'mate', 'flush', 'angle', 'insert', 'tangent'})
+
+    def test_placement_delta(self):
+        d = self.rt['placement_delta']
+        a = ff.Placement(ff.Vector(1, 2, 3), ff.Rotation(ff.Vector(0, 0, 1), 30))
+        b = ff.Placement(ff.Vector(1, 2, 4), ff.Rotation(ff.Vector(0, 0, 1), 31))
+        dist, turn = d(a, b)
+        self.assertAlmostEqual(dist, 1.0)
+        self.assertAlmostEqual(turn, math.radians(1), places=9)
+        self.assertTrue(self.rt['placement_matches'](a, ff.Placement(ff.Vector(1, 2, 3 + 1e-7), a.Rotation)))
+        self.assertFalse(self.rt['placement_matches'](a, ff.Placement(ff.Vector(1, 2, 3 + 1e-5), a.Rotation)))
+
+    def test_a_mate_becomes_a_distance_joint_when_the_solver_reproduces_the_placement(self):
+        def solver(doc):    # the solver only honours the reversed joint with Distance -5
+            joint = next(o for o in doc.Objects if getattr(o, 'JointType', None) == 'Distance')
+            flipped = abs(joint.Offset2.Rotation.Angle - math.pi) < 1e-9
+            ring = doc.getObject('ring')
+            if flipped and joint.Distance == -5.0:
+                ring.Placement = ff.Placement(ff.Vector(70, 0, 15))
+            else:
+                ring.Placement = ff.Placement(ff.Vector(70, 0, 99))
+            return 0
+        block, ring = self.two_parts(solver)
+        self.b.place_by_constraint = self.expected_move(15)
+        self.b.constrain({'type': 'mate', 'a': 'ring', 'b': 'block', 'offset': 5})
+        rows = [r for r in self.b.joint_log if r['relation'] == 'mate']
+        self.assertEqual(len(rows), 1)
+        self.assertEqual((rows[0]['joint'], rows[0]['value'], rows[0]['flip'], rows[0]['a'], rows[0]['b']), ('Distance', -5.0, True, 'ring', 'block'))
+        joints = [o for o in self.doc.Objects if hasattr(o, 'JointType')]
+        self.assertEqual([(j.JointType, j.Reference1[0].Name, j.Reference2[0].Name) for j in joints], [('Distance', 'ring', 'block')])
+        self.assertEqual(ring['link'].Placement.Base.z, 15)
+        grounded = [o for o in self.doc.Objects if hasattr(o, 'ObjectToGround')]
+        self.assertEqual([g.ObjectToGround.Name for g in grounded], ['block'])
+
+    def test_a_relation_no_joint_reproduces_is_kept_as_a_placement_and_says_why(self):
+        block, ring = self.two_parts(lambda doc: 0)         # the solver never moves anything
+        self.b.place_by_constraint = self.expected_move(10)
+        self.b.constrain({'type': 'flush', 'a': 'ring', 'b': 'block', 'offset': 0})
+        row = [r for r in self.b.joint_log if r['relation'] == 'flush'][0]
+        self.assertIsNone(row['joint'])
+        self.assertIn('Distance joint solves to another placement', row['fallback'])
+        self.assertEqual(ring['link'].Placement.Base.z, 10)
+        self.assertFalse([o for o in self.doc.Objects if hasattr(o, 'JointType')])
+        self.assertTrue(any('kept as a placement' in n for n in self.b.notes))
+
+    def test_a_missing_assembly_workbench_falls_back_per_relation(self):
+        block, ring = self.two_parts(lambda doc: 0)
+
+        def boom():
+            raise ImportError('no JointObject')
+        self.b.joint_modules = boom
+        self.b.place_by_constraint = self.expected_move(10)
+        self.b.constrain({'type': 'mate', 'a': 'ring', 'b': 'block'})
+        row = [r for r in self.b.joint_log if r['relation'] == 'mate'][0]
+        self.assertIn('no JointObject', row['fallback'])
+
+    def test_grounding_adds_and_removes_the_grounded_joint(self):
+        block, ring = self.two_parts()
+        self.b.ground(ring, True)
+        self.b.ground(ring, True)
+        self.assertEqual(len([o for o in self.doc.Objects if hasattr(o, 'ObjectToGround')]), 2)
+        self.b.ground(block, False)
+        self.assertEqual([o.ObjectToGround.Name for o in self.doc.Objects if hasattr(o, 'ObjectToGround')], ['ring'])
+        self.assertEqual([r['a'] for r in self.b.joint_log if r['relation'] == 'ground'], ['ring'])
+
+    def test_a_tangent_adds_a_perpendicular_joint_and_starts_from_the_laid_down_pose(self):
+        starts = []
+
+        def solver(doc):
+            starts.append(doc.getObject('ring').Placement.Rotation.Angle)
+            doc.getObject('ring').Placement = ff.Placement(ff.Vector(70, 0, 12.5), ff.Rotation(ff.Vector(1, 0, 0), 90))
+            return 0
+        block, ring = self.two_parts(solver)
+
+        def place(con, kind, moving, fixed, sa, sb):
+            moving['link'].Placement = ff.Placement(ff.Vector(70, 0, 12.5), ff.Rotation(ff.Vector(1, 0, 0), 90))
+        self.b.place_by_constraint = place
+        self.b.constrain({'type': 'tangent', 'a': 'ring', 'b': 'block', 'solution': 'outside'})
+        types = sorted(o.JointType for o in self.doc.Objects if hasattr(o, 'JointType'))
+        self.assertEqual(types, ['Distance', 'Perpendicular'])
+        self.assertAlmostEqual(starts[0], math.pi / 2)
+        self.assertEqual([r['joint'] for r in self.b.joint_log if r['relation'] == 'tangent'], ['Distance', 'Perpendicular'])
+
+    def test_unknown_relation_is_not_scripted(self):
+        self.two_parts()
+        with self.assertRaises(self.rt['NotScripted']):
+            self.b.constrain({'type': 'gear', 'a': 'ring', 'b': 'block'})
+
+    def finish(self, solver=None):
+        """A saved two-part assembly (mate, ring on the block) ready for verify_assembly."""
+        def solve(doc):
+            doc.getObject('ring').Placement = ff.Placement(ff.Vector(70, 0, 10))
+            return 0
+        block, ring = self.two_parts(solver or solve)
+        self.b.place_by_constraint = self.expected_move(10)
+        self.b.constrain({'type': 'mate', 'a': 'ring', 'b': 'block'})
+        for entry in (block, ring):
+            entry['link'].Shape = entry['body'].Shape.copy()
+            entry['link'].Shape.transformShape(entry['link'].Placement)
+        return block, ring
+
+    def test_the_self_check_passes_and_reports_what_it_found(self):
+        self.finish()
+        report = self.b.verify_assembly(self.app, 'out/A02a.FCStd')
+        self.assertEqual((report['components'], report['joints'], report['grounded']), (2, 1, 1))
+        self.assertEqual([p['component'] for p in report['parts']], ['block', 'ring'])
+        self.assertEqual(report['parts'][0]['volume'], 6000)
+        self.assertEqual(report['assembled_bbox'], [[-10.0, -30.0, 0.0], [100.0, 30.0, 50.0]])
+        self.assertEqual(self.b.joint_log[1]['joint'], 'Distance')
+
+    def test_the_self_check_names_a_wrong_placement(self):
+        block, ring = self.finish()
+        ring['link'].Placement = ff.Placement(ff.Vector(70, 0, 10.001))
+        with self.assertRaisesRegex(RuntimeError, r'ring global placement is off by 0.001 mm'):
+            self.b.verify_assembly(self.app, 'out/A02a.FCStd')
+
+    def test_the_self_check_names_a_wrong_volume_and_bbox_and_count(self):
+        block, ring = self.finish()
+        block['body'].Shape = ff.Shape(5000, (-10, -15, 0), (10, 15, 12))
+        ring['link'].Shape.hi = (100, 30, 60)
+        self.doc.addObject('App::Link', 'stray')
+        with self.assertRaises(RuntimeError) as cm:
+            self.b.verify_assembly(self.app, 'out/A02a.FCStd')
+        text = str(cm.exception)
+        self.assertIn('3 components after reopening, expected 2', text)
+        self.assertIn('block: volume 5000.00, expected 6000.00', text)
+        self.assertIn('block: bbox maxZ 12.000, expected 10.000', text)
+        self.assertIn('ring bbox maxZ 60.000000, expected 50.000000', text)
+
+    def test_the_self_check_names_a_missing_joint(self):
+        block, ring = self.finish()
+        joint = next(o for o in self.doc.Objects if hasattr(o, 'JointType'))
+        self.doc.removeObject(joint.Name)
+        with self.assertRaisesRegex(RuntimeError, r'joints after reopening \[\], expected'):
+            self.b.verify_assembly(self.app, 'out/A02a.FCStd')
+
+    def test_the_self_check_fails_if_the_saved_joints_solve_elsewhere(self):
+        calls = []
+
+        def solver(doc):
+            calls.append(1)
+            doc.getObject('ring').Placement = ff.Placement(ff.Vector(70, 0, 10 if len(calls) < 2 else 11))
+            return 0
+        self.finish(solver)
+        with self.assertRaisesRegex(RuntimeError, r'after re-solving the saved joints'):
+            self.b.verify_assembly(self.app, 'out/A02a.FCStd')
+
+    def test_pattern_copies_are_checked_and_logged_without_a_joint(self):
+        block, ring = self.two_parts()
+        self.b.pattern_component({'component': 'ring', 'dir1': {'axis': 'X', 'count': 3, 'spacing': 70}})
+        row = [r for r in self.b.joint_log if r['relation'] == 'pattern'][0]
+        self.assertIsNone(row['joint'])
+        self.assertIn('no pattern joint', row['fallback'])
+        for name in ('ring', 'ring_2', 'ring_3'):
+            link = self.doc.getObject(name)
+            link.Shape = ring['body'].Shape.copy()
+            link.Shape.transformShape(link.Placement)
+        self.doc.getObject('block').Shape = block['body'].Shape.copy()
+        self.assertEqual(self.b.verify_assembly(self.app, 'out/A02a.FCStd')['components'], 4)
 
 
 @unittest.skipUnless(os.environ.get('FREECADCMD') and os.environ.get('FIXTURE_REAL_SHEETMETAL'),
