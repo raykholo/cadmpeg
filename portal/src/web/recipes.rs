@@ -611,9 +611,10 @@ header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 .recipes details.toolrows .tbl{margin-top:8px}
 .recipes .sr{position:absolute;left:-9999px}
 @media (max-width:720px){
-.recipes ul.rlist{grid-template-columns:1fr}
-.recipes .twin-grid{grid-template-columns:1fr}
-.recipes a.rl-main{grid-template-columns:56px 1fr}
+.recipes ul.rlist{grid-template-columns:minmax(0,1fr)}
+.recipes .twin-grid{grid-template-columns:minmax(0,1fr)}
+.recipes a.rl-main{grid-template-columns:56px minmax(0,1fr)}
+.recipes ul.expect li{overflow-wrap:anywhere}
 .recipes .rl-thumb{width:56px;height:44px}
 }
 </style>"#;
