@@ -1137,6 +1137,258 @@
         },
         "name": {
           "type": "string"
+        },
+        "insert": {
+          "type": "object",
+          "properties": {
+            "recipe": {
+              "type": "string"
+            },
+            "assembly": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "at": {
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "minItems": 3,
+                  "maxItems": 3,
+                  "items": {
+                    "type": "number"
+                  }
+                }
+              ]
+            },
+            "turn": {
+              "type": [
+                "array",
+                "object"
+              ],
+              "items": {
+                "type": "object",
+                "required": [
+                  "axis",
+                  "deg"
+                ],
+                "properties": {
+                  "axis": {
+                    "enum": [
+                      "X",
+                      "Y",
+                      "Z"
+                    ]
+                  },
+                  "deg": {
+                    "type": "number"
+                  }
+                }
+              }
+            },
+            "grounded": {
+              "type": "boolean"
+            },
+            "external": {
+              "type": "boolean"
+            },
+            "config": {
+              "type": "string"
+            }
+          }
+        },
+        "subassembly": {
+          "type": [
+            "object",
+            "string"
+          ],
+          "required": [
+            "ops"
+          ],
+          "properties": {
+            "file": {
+              "type": "string",
+              "minLength": 1
+            },
+            "ops": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "$ref": "#/$defs/operation"
+              }
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "anyOf": [
+            {
+              "required": [
+                "file"
+              ]
+            },
+            {
+              "required": [
+                "name"
+              ]
+            }
+          ]
+        },
+        "joint": {
+          "type": "object",
+          "required": [
+            "kind",
+            "fixed",
+            "moving"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "rigid",
+                "revolute",
+                "slider",
+                "cylindrical",
+                "planar",
+                "ball"
+              ]
+            },
+            "fixed": {
+              "type": "string"
+            },
+            "moving": {
+              "type": "string"
+            },
+            "axis": {
+              "enum": [
+                "X",
+                "Y",
+                "Z"
+              ]
+            },
+            "normal": {
+              "enum": [
+                "X",
+                "Y",
+                "Z"
+              ]
+            },
+            "point": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            },
+            "limits": {
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "pose": {
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          }
+        },
+        "mate": {
+          "type": "string"
+        },
+        "suppressed": {
+          "type": "boolean"
+        },
+        "mirror": {
+          "type": "object",
+          "required": [
+            "component",
+            "plane"
+          ],
+          "properties": {
+            "component": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "mode": {
+              "enum": [
+                "instance",
+                "new_part"
+              ]
+            },
+            "part": {
+              "type": "string"
+            },
+            "plane": {
+              "type": [
+                "object",
+                "string"
+              ],
+              "required": [
+                "offset"
+              ],
+              "properties": {
+                "normal": {
+                  "enum": [
+                    "X",
+                    "Y",
+                    "Z"
+                  ]
+                },
+                "offset": {
+                  "type": "number"
+                },
+                "base": {
+                  "enum": [
+                    "XY",
+                    "XZ",
+                    "YZ"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "make_virtual": {
+          "type": "boolean"
+        },
+        "flexible": {
+          "type": [
+            "boolean",
+            "object"
+          ]
+        },
+        "part_configuration": {
+          "type": "object",
+          "required": [
+            "recipe",
+            "name"
+          ],
+          "properties": {
+            "recipe": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "like": {
+              "type": "string"
+            },
+            "height": {
+              "type": "number"
+            },
+            "active": {
+              "type": "string"
+            }
+          }
         }
       },
       "required": [

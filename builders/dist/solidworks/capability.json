@@ -91,6 +91,174 @@
   "scripted": true,
   "why_not": ""
  },
+ "A11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A20a": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)"
+ },
+ "A20b": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)"
+ },
+ "A20c": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)"
+ },
+ "A21a": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)"
+ },
+ "A21b": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)"
+ },
+ "A21c": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)"
+ },
+ "A22a": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly)"
+ },
+ "A22b": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly)"
+ },
+ "A23a": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)"
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)"
+ },
+ "A23c": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)"
+ },
+ "A25a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A26a": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations)"
+ },
+ "A26b": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations)"
+ },
  "D04a": {
   "scripted": true,
   "why_not": ""

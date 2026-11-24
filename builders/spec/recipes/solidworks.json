@@ -4635,6 +4635,1897 @@
         "a": {
           "ops": [
             {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": [
+                  {
+                    "axis": "Z",
+                    "deg": 90
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "P01a placed twice, same part, different placements. Instance \"block\" at (0, 0, 0), grounded. Instance \"block2\" at (40, 0, 0) turned 90° about Z, not grounded. Free motion: block2 turns about X, Y and Z and moves along X, Y and Z (block is grounded).How: Place Component P01a twice (the second is another instance of the same file, not a copy). Move the second to x = 40 and rotate it 90° about Z by typing the numbers (Move/Rotate component, Component Placement, Transform)."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    40,
+                    0,
+                    20
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "X",
+                      "deg": 180
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "block2 at (40, 0, 20) turned 180° about X (upside down, still z 10…20)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    40,
+                    0,
+                    0
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Y",
+                      "deg": 90
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "block2 at (40, 0, 0) turned 90° about Y (lying on its side, z −10…10)"
+        }
+      },
+      "id": "A11",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "P01a placed twice, same part, different placements.",
+      "source_text": "P01a placed twice, same part, different placements. Instance \"block\" at (0, 0, 0), grounded. Instance \"block2\" at (40, 0, 0) turned 90° about Z, not grounded. Free motion: block2 turns about X, Y and Z and moves along X, Y and Z (block is grounded).How: Place Component P01a twice (the second is another instance of the same file, not a copy). Move the second to x = 40 and rotate it 90° about Z by typing the numbers (Move/Rotate component, Component Placement, Transform).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": {
+                "file": "A12-sub",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P01a",
+                      "name": "block",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": true
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P16a",
+                      "name": "pin",
+                      "at": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "grounded": true
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "assembly": "A12-sub",
+                "name": "sub",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            }
+          ],
+          "source_text": "A nested subassembly, 2 levels. Subassembly A12-sub = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10) (standing on the block's top face), both grounded in the sub. Top A12a = P02a \"ring\" at (0, 0, 0), grounded, + A12-sub placed at (60, 0, 0), not grounded. Free motion: the sub, as one rigid body, turns about X, Y, Z and moves along X, Y, Z (the ring is grounded). b: none.How: Make A12-sub first (new assembly, place P01a, place P16 and type its position, ground both, save). New top assembly: place P02a, then place A12-sub as a component (Insert Subassembly / Component / Part Instance). Move it to x = 60. Onshape: a subassembly is flexible by default, so make it rigid with Lock position / Group."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "insert": {
+                  "assembly": "A12-sub",
+                  "name": "sub",
+                  "at": [
+                    60,
+                    0,
+                    0
+                  ],
+                  "grounded": true
+                }
+              }
+            }
+          ],
+          "source_text": "ground the sub in the top too"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "insert": {
+                  "assembly": "A12-sub",
+                  "name": "sub",
+                  "at": [
+                    60,
+                    0,
+                    0
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Z",
+                      "deg": 90
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "the sub placed at (60, 0, 0) turned 90° about Z"
+        }
+      },
+      "id": "A12",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A nested subassembly, 2 levels.",
+      "source_text": "A nested subassembly, 2 levels. Subassembly A12-sub = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10) (standing on the block's top face), both grounded in the sub. Top A12a = P02a \"ring\" at (0, 0, 0), grounded, + A12-sub placed at (60, 0, 0), not grounded. Free motion: the sub, as one rigid body, turns about X, Y, Z and moves along X, Y, Z (the ring is grounded). b: none.How: Make A12-sub first (new assembly, place P01a, place P16 and type its position, ground both, save). New top assembly: place P02a, then place A12-sub as a component (Insert Subassembly / Component / Part Instance). Move it to x = 60. Onshape: a subassembly is flexible by default, so make it rigid with Lock position / Group.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": {
+                "file": "A13-pair",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P01a",
+                      "name": "block",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": true
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P16a",
+                      "name": "pin",
+                      "at": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "grounded": true
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "subassembly": {
+                "file": "A13-mid",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P02a",
+                      "name": "ring",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": true
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "assembly": "A13-pair",
+                      "name": "pair",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": true
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "assembly": "A13-mid",
+                "name": "mid",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            }
+          ],
+          "source_text": "A nested subassembly, 3 levels. A13-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10), both grounded. A13-mid = P02a \"ring\" at (0, 0, 0) + A13-pair at (0, 0, 0), both grounded. Top A13a = A13-mid at (0, 0, 0), grounded. The block and pin sit inside the ring (the block's corner is 18.03 from the axis, the ring's hole radius is 20). Free motion: none (everything is grounded). b: mid2, as one rigid body, turns about X, Y, Z and moves along X, Y, Z.How: Build bottom-up: pair, then mid, then the top; save each file under the name given. Onshape: make each subassembly rigid with Lock position / Group."
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "source_text": "add a second A13-mid instance \"mid2\" at (80, 0, 0) turned 90° about Z, not grounded",
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "assembly": "A13-mid",
+                "name": "mid2",
+                "at": [
+                  80,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": [
+                  {
+                    "axis": "Z",
+                    "deg": 90
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "A13",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A nested subassembly, 3 levels.",
+      "source_text": "A nested subassembly, 3 levels. A13-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10), both grounded. A13-mid = P02a \"ring\" at (0, 0, 0) + A13-pair at (0, 0, 0), both grounded. Top A13a = A13-mid at (0, 0, 0), grounded. The block and pin sit inside the ring (the block's corner is 18.03 from the axis, the ring's hole radius is 20). Free motion: none (everything is grounded). b: mid2, as one rigid body, turns about X, Y, Z and moves along X, Y, Z.How: Build bottom-up: pair, then mid, then the top; save each file under the name given. Onshape: make each subassembly rigid with Lock position / Group.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "joint": {
+                "kind": "rigid",
+                "fixed": "block",
+                "moving": "block2",
+                "limits": null
+              }
+            }
+          ],
+          "source_text": "High priorityRigid joint (no motion). P01a \"block\" at (0, 0, 0) grounded + P01a \"block2\" on top of it at (0, 0, 10), joined rigidly: block2's bottom face to block's top face, side faces aligned (x = ±10, y = ±15). 0 degrees of freedom. Free motion: none (0 degrees of freedom).How: Joint / Assemble: Rigid (Fusion, Inventor Joint, Onshape Fastened, Creo Rigid, FreeCAD Fixed). Constraint programs: three planar mates (bottom to top, then flush x = 10 and flush y = 15 between the two blocks), or Lock."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    5,
+                    0,
+                    10
+                  ],
+                  "grounded": false
+                }
+              }
+            }
+          ],
+          "source_text": "block2 shifted 5 along +X inside the joint (offset), so at (5, 0, 10)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Z",
+                      "deg": 180
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "block2 turned 180° about Z at (0, 0, 10): the shape looks the same, the matrix is kept"
+        }
+      },
+      "id": "A14",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "High priorityRigid joint (no motion).",
+      "source_text": "High priorityRigid joint (no motion). P01a \"block\" at (0, 0, 0) grounded + P01a \"block2\" on top of it at (0, 0, 10), joined rigidly: block2's bottom face to block's top face, side faces aligned (x = ±10, y = ±15). 0 degrees of freedom. Free motion: none (0 degrees of freedom).How: Joint / Assemble: Rigid (Fusion, Inventor Joint, Onshape Fastened, Creo Rigid, FreeCAD Fixed). Constraint programs: three planar mates (bottom to top, then flush x = 10 and flush y = 15 between the two blocks), or Lock.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "joint": {
+                "kind": "revolute",
+                "fixed": "ring",
+                "moving": "block",
+                "axis": "Z",
+                "point": [
+                  0,
+                  0,
+                  0
+                ],
+                "limits": {
+                  "rotation_deg": [
+                    -45,
+                    90
+                  ]
+                },
+                "pose": {
+                  "angle_deg": 0
+                }
+              }
+            }
+          ],
+          "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to −45° … +90°. Save at 0°. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits −45° and +90° where the program can; else say \"no limit\" on the card."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block",
+                  "at": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Z",
+                      "deg": 30
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "revolute",
+                  "fixed": "ring",
+                  "moving": "block",
+                  "axis": "Z",
+                  "point": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "limits": {
+                    "rotation_deg": [
+                      -45,
+                      90
+                    ]
+                  },
+                  "pose": {
+                    "angle_deg": 30
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "same, saved at +30° (block turned 30° counter-clockwise)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block",
+                  "at": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Z",
+                      "deg": 90
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "revolute",
+                  "fixed": "ring",
+                  "moving": "block",
+                  "axis": "Z",
+                  "point": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "limits": {
+                    "rotation_deg": [
+                      0,
+                      180
+                    ]
+                  },
+                  "pose": {
+                    "angle_deg": 90
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "limits 0° … 180°, saved at +90°"
+        }
+      },
+      "id": "A15",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "High priorityA turning motion with rotation limits.",
+      "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to −45° … +90°. Save at 0°. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits −45° and +90° where the program can; else say \"no limit\" on the card.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "joint": {
+                "kind": "slider",
+                "fixed": "block",
+                "moving": "block2",
+                "axis": "X",
+                "limits": {
+                  "travel_mm": [
+                    -20,
+                    20
+                  ]
+                },
+                "pose": {
+                  "travel_mm": 0
+                }
+              }
+            }
+          ],
+          "source_text": "High priorityA sliding motion with travel limits. P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" sitting on it, free to slide along X and nothing else; its bottom face stays on block's top face and the y faces stay aligned. Travel limits −20 … +20 mm, measured as block2's x offset from the aligned position. Save at 0. Free motion: block2: translation along X; no rotation.How: use your program's own tools for a one-axis slide (see the tool table) and store the travel limits −20 and 20 where the program can."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    20,
+                    0,
+                    10
+                  ],
+                  "grounded": false
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "slider",
+                  "fixed": "block",
+                  "moving": "block2",
+                  "axis": "X",
+                  "limits": {
+                    "travel_mm": [
+                      -20,
+                      20
+                    ]
+                  },
+                  "pose": {
+                    "travel_mm": 20
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "saved at +20 (block2 at (20, 0, 10), the limit)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    40,
+                    0,
+                    10
+                  ],
+                  "grounded": false
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "slider",
+                  "fixed": "block",
+                  "moving": "block2",
+                  "axis": "X",
+                  "limits": {
+                    "travel_mm": [
+                      0,
+                      40
+                    ]
+                  },
+                  "pose": {
+                    "travel_mm": 40
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "limits 0 … 40, saved at +40"
+        }
+      },
+      "id": "A16",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "High priorityA sliding motion with travel limits.",
+      "source_text": "High priorityA sliding motion with travel limits. P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" sitting on it, free to slide along X and nothing else; its bottom face stays on block's top face and the y faces stay aligned. Travel limits −20 … +20 mm, measured as block2's x offset from the aligned position. Save at 0. Free motion: block2: translation along X; no rotation.How: use your program's own tools for a one-axis slide (see the tool table) and store the travel limits −20 and 20 where the program can.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "joint": {
+                "kind": "cylindrical",
+                "fixed": "ring",
+                "moving": "block",
+                "axis": "Z",
+                "limits": {
+                  "travel_mm": [
+                    0,
+                    40
+                  ],
+                  "rotation_deg": null
+                },
+                "pose": {
+                  "travel_mm": 0,
+                  "angle_deg": 0
+                }
+              }
+            }
+          ],
+          "source_text": "A slide-and-turn motion about one axis. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it on the same Z axis, free to slide along Z and to turn about Z and nothing else. Travel limit 0 … 40 mm, turning unlimited. Save at travel 0, angle 0. Free motion: block: rotation about Z, translation along Z.How: keep the block's Z axis on the ring's Z axis and leave the slide along it and the turn about it free (see the tool table); store the travel limits 0 and 40 where the program can."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block",
+                  "at": [
+                    0,
+                    0,
+                    35
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Z",
+                      "deg": 45
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "cylindrical",
+                  "fixed": "ring",
+                  "moving": "block",
+                  "axis": "Z",
+                  "limits": {
+                    "travel_mm": [
+                      0,
+                      40
+                    ],
+                    "rotation_deg": null
+                  },
+                  "pose": {
+                    "travel_mm": 35,
+                    "angle_deg": 45
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "saved at travel 35 and turned 45° (block at (0, 0, 35) turned 45° about Z)"
+        }
+      },
+      "id": "A17",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A slide-and-turn motion about one axis.",
+      "source_text": "A slide-and-turn motion about one axis. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it on the same Z axis, free to slide along Z and to turn about Z and nothing else. Travel limit 0 … 40 mm, turning unlimited. Save at travel 0, angle 0. Free motion: block: rotation about Z, translation along Z.How: keep the block's Z axis on the ring's Z axis and leave the slide along it and the turn about it free (see the tool table); store the travel limits 0 and 40 where the program can.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "joint": {
+                "kind": "planar",
+                "fixed": "block",
+                "moving": "block2",
+                "normal": "Z",
+                "limits": {
+                  "u_mm": [
+                    -20,
+                    20
+                  ],
+                  "v_mm": [
+                    -20,
+                    20
+                  ],
+                  "rotation_deg": [
+                    -90,
+                    90
+                  ]
+                },
+                "pose": {
+                  "u_mm": 0,
+                  "v_mm": 0,
+                  "angle_deg": 0
+                }
+              }
+            }
+          ],
+          "source_text": "A motion on a plane (slides on it and turns about its normal). P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" lying on its top face, free to slide along X and Y and to turn about Z, and nothing else. Limits: X −20 … 20, Y −20 … 20, turn −90° … +90°. Save at the start pose (0, 0, 10), no turn. Free motion: block2: translation along X and Y, rotation about Z.How: keep block2's bottom face on block's top face and leave the slide in the plane and the turn about Z free (see the tool table); store the limits where the program can. Inventor: its Planar joint refuses limits, so make the pose and say \"no limit stored\" on the card (not a skip)."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    15,
+                    5,
+                    10
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Z",
+                      "deg": 30
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "planar",
+                  "fixed": "block",
+                  "moving": "block2",
+                  "normal": "Z",
+                  "limits": {
+                    "u_mm": [
+                      -20,
+                      20
+                    ],
+                    "v_mm": [
+                      -20,
+                      20
+                    ],
+                    "rotation_deg": [
+                      -90,
+                      90
+                    ]
+                  },
+                  "pose": {
+                    "u_mm": 15,
+                    "v_mm": 5,
+                    "angle_deg": 30
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "saved at (15, 5, 10) turned 30° about Z"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block2",
+                  "at": [
+                    20,
+                    -20,
+                    10
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Z",
+                      "deg": 90
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "planar",
+                  "fixed": "block",
+                  "moving": "block2",
+                  "normal": "Z",
+                  "limits": {
+                    "u_mm": [
+                      -20,
+                      20
+                    ],
+                    "v_mm": [
+                      -20,
+                      20
+                    ],
+                    "rotation_deg": [
+                      -90,
+                      90
+                    ]
+                  },
+                  "pose": {
+                    "u_mm": 20,
+                    "v_mm": -20,
+                    "angle_deg": 90
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "saved at (20, −20, 10) turned 90° about Z (the limits at their ends)"
+        }
+      },
+      "id": "A18",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A motion on a plane (slides on it and turns about its normal).",
+      "source_text": "A motion on a plane (slides on it and turns about its normal). P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" lying on its top face, free to slide along X and Y and to turn about Z, and nothing else. Limits: X −20 … 20, Y −20 … 20, turn −90° … +90°. Save at the start pose (0, 0, 10), no turn. Free motion: block2: translation along X and Y, rotation about Z.How: keep block2's bottom face on block's top face and leave the slide in the plane and the turn about Z free (see the tool table); store the limits where the program can. Inventor: its Planar joint refuses limits, so make the pose and say \"no limit stored\" on the card (not a skip).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  -10
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "joint": {
+                "kind": "ball",
+                "fixed": "block",
+                "moving": "pin",
+                "point": [
+                  0,
+                  0,
+                  0
+                ],
+                "limits": {
+                  "cone_half_angle_deg": null
+                },
+                "pose": {
+                  "tilt_about_y_deg": 0
+                }
+              }
+            }
+          ],
+          "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, −10) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 … 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip)."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P16a",
+                  "name": "pin",
+                  "at": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "X",
+                      "deg": 30
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "ball",
+                  "fixed": "block",
+                  "moving": "pin",
+                  "point": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "limits": {
+                    "cone_half_angle_deg": null
+                  },
+                  "pose": {
+                    "tilt_about_x_deg": 30
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "pin turned 30° about X (tilted toward −Y)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P16a",
+                  "name": "pin",
+                  "at": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "grounded": false,
+                  "turn": [
+                    {
+                      "axis": "Y",
+                      "deg": 45
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "joint": {
+                  "kind": "ball",
+                  "fixed": "block",
+                  "moving": "pin",
+                  "point": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "limits": {
+                    "cone_half_angle_deg": 45
+                  },
+                  "pose": {
+                    "tilt_about_y_deg": 45
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "pin turned 45° about Y, with a cone limit of 45° from Z set where the program can"
+        }
+      },
+      "id": "A19",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A turning motion about a point (any direction, no slide).",
+      "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, −10) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 … 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P04a",
+                "name": "fillet",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "mirror": {
+                "component": "fillet",
+                "name": "fillet_m",
+                "plane": {
+                  "normal": "X",
+                  "offset": 20
+                },
+                "mode": "instance"
+              }
+            }
+          ],
+          "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "mirror": {
+                  "component": "fillet",
+                  "name": "fillet_m",
+                  "plane": {
+                    "normal": "Y",
+                    "offset": 40
+                  },
+                  "mode": "instance"
+                }
+              }
+            }
+          ],
+          "source_text": "mirror plane y = 40 instead (mirror at y = 80, rounded corner at y = 65)"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "mirror": {
+                  "component": "fillet",
+                  "name": "fillet_m",
+                  "plane": {
+                    "normal": "X",
+                    "offset": 20
+                  },
+                  "mode": "new_part",
+                  "part": "P04a-mirrored"
+                }
+              }
+            }
+          ],
+          "source_text": "as a, but make the mirror as a new mirrored part file named P04a-mirrored (a new file is required here; its matrix is scored)"
+        }
+      },
+      "id": "A20",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A mirrored component.",
+      "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30.",
+      "expect": {},
+      "scripted": false,
+      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)",
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": {
+                "file": "A21-pair",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P01a",
+                      "name": "block",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": false
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P16a",
+                      "name": "pin",
+                      "at": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "grounded": false
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "assembly": "A21-pair",
+                "name": "pair",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "pair",
+                "dir1": {
+                  "axis": "X",
+                  "count": 3,
+                  "spacing": 40
+                }
+              }
+            }
+          ],
+          "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "pattern": {
+                  "component": "pair",
+                  "dir1": {
+                    "axis": "X",
+                    "count": 2,
+                    "spacing": 25
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "2 instances, spacing 25"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "pattern": {
+                  "component": "pair",
+                  "dir1": {
+                    "axis": "Y",
+                    "count": 3,
+                    "spacing": 40
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "3 instances along +Y, spacing 40"
+        }
+      },
+      "id": "A21",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A linear pattern of a subassembly.",
+      "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
+      "expect": {},
+      "scripted": false,
+      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)",
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": {
+                "file": "A21-pair",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P01a",
+                      "name": "block",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": false
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P16a",
+                      "name": "pin",
+                      "at": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "grounded": false
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "assembly": "A21-pair",
+                "name": "pair",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "pair",
+                "circular": {
+                  "axis": "Z",
+                  "count": 3,
+                  "angle": 360,
+                  "rotate": true
+                }
+              }
+            }
+          ],
+          "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbours (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\")."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "pattern": {
+                  "component": "pair",
+                  "circular": {
+                    "axis": "Z",
+                    "count": 2,
+                    "angle": 360,
+                    "rotate": true
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "2 instances, 180° between them (at (40, 0, 0) and (−40, 0, 0))"
+        }
+      },
+      "id": "A22",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A circular pattern of a subassembly.",
+      "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbours (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+      "expect": {},
+      "scripted": false,
+      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly)",
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "external": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "external": true
+              }
+            }
+          ],
+          "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break"
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "source_text": "break the link on the pin (it becomes a local copy; the block stays linked)",
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "pin",
+              "make_virtual": true
+            }
+          ]
+        },
+        "c": {
+          "from": "a",
+          "edit": [],
+          "source_text": "edit the source P01a to 12 high (= P01b) and update the reference; the block in the assembly is now 12 high",
+          "ops": [
+            {
+              "type": "assembly",
+              "source_edit": {
+                "recipe": "P01a",
+                "becomes": "P01b"
+              },
+              "update_references": true
+            }
+          ]
+        }
+      },
+      "id": "A23",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A linked (external) part.",
+      "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
+      "expect": {},
+      "scripted": false,
+      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)",
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "name": "pin_top",
+                "a": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  },
+                  "component": "pin"
+                },
+                "b": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  },
+                  "component": "block"
+                },
+                "offset": 0
+              }
+            }
+          ],
+          "source_text": "Suppressed components and an unsuppressed twin. P01a \"block\" at (0, 0, 0), grounded; P16 \"pin\" at (0, 0, 10) Mated to the block's top face (bottom to top, offset 0; 3 degrees of freedom left); P02a \"ring\" at (60, 0, 0), grounded. Nothing suppressed. Free motion: pin: turns about Z and moves along X and Y. b: none. d: the pin turns about X, Y, Z and moves along X, Y, Z.How: As A01 and A02. Place the three, ground the block and ring, add the pin's Mate."
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "source_text": "suppress the pin",
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "pin",
+              "suppressed": true
+            }
+          ]
+        },
+        "c": {
+          "from": "a",
+          "edit": [],
+          "source_text": "suppress the ring",
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "ring",
+              "suppressed": true
+            }
+          ]
+        },
+        "d": {
+          "from": "a",
+          "edit": [],
+          "source_text": "suppress the pin's Mate only (the pin stays where it is, free)",
+          "ops": [
+            {
+              "type": "assembly",
+              "mate": "pin_top",
+              "suppressed": true
+            }
+          ]
+        }
+      },
+      "id": "A25",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Suppressed components and an unsuppressed twin.",
+      "source_text": "Suppressed components and an unsuppressed twin. P01a \"block\" at (0, 0, 0), grounded; P16 \"pin\" at (0, 0, 10) Mated to the block's top face (bottom to top, offset 0; 3 degrees of freedom left); P02a \"ring\" at (60, 0, 0), grounded. Nothing suppressed. Free motion: pin: turns about Z and moves along X and Y. b: none. d: the pin turns about X, Y, Z and moves along X, Y, Z.How: As A01 and A02. Place the three, ground the block and ring, add the pin's Mate.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
+              "part_configuration": {
+                "recipe": "P01a",
+                "name": "Tall",
+                "like": "P01b",
+                "height": 12,
+                "active": "Tall"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "config": "Tall"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  12
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "name": "pin_top",
+                "a": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  },
+                  "component": "pin"
+                },
+                "b": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      12
+                    ],
+                    "normal": "+Z"
+                  },
+                  "component": "block"
+                },
+                "offset": 0
+              }
+            }
+          ],
+          "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "part_configuration": {
+                  "recipe": "P01a",
+                  "name": "Tall",
+                  "like": "P01b",
+                  "height": 12,
+                  "active": "Default"
+                }
+              }
+            },
+            {
+              "index": 1,
+              "set": {
+                "insert": {
+                  "recipe": "P01a",
+                  "name": "block",
+                  "at": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "grounded": true,
+                  "config": "Default"
+                }
+              }
+            },
+            {
+              "index": 2,
+              "set": {
+                "insert": {
+                  "recipe": "P16a",
+                  "name": "pin",
+                  "at": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "grounded": false
+                }
+              }
+            },
+            {
+              "index": 3,
+              "set": {
+                "constraint": {
+                  "type": "mate",
+                  "name": "pin_top",
+                  "a": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "normal": "-Z"
+                    },
+                    "component": "pin"
+                  },
+                  "b": {
+                    "face": {
+                      "contains": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "normal": "+Z"
+                    },
+                    "component": "block"
+                  },
+                  "offset": 0
+                }
+              }
+            }
+          ],
+          "source_text": "save with Default active (block 10 high, pin at (0, 0, 10))"
+        }
+      },
+      "id": "A26",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A part configuration switched in the assembly.",
+      "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+      "expect": {},
+      "scripted": false,
+      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations)",
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
               "type": "sketch",
               "plane": "XZ",
               "entities": [

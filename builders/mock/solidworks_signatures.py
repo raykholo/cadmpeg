@@ -141,7 +141,10 @@ METHODS = {
                  'GetDefinition': '', 'IsSuppressed2': 'IO',
                  # Round 5: IFeature.ModifyDefinition(Data, TopDoc, Component) -> Boolean;
                  # IFeature.GetFirstDisplayDimension -> IDisplayDimension (an extrusion's depth).
-                 'ModifyDefinition': 'OOO', 'GetFirstDisplayDimension': ''},
+                 'ModifyDefinition': 'OOO', 'GetFirstDisplayDimension': '',
+                 # Round 19: IFeature.SetSuppression2(SuppressionState, ConfigurationOption, ConfigurationNames) -> Boolean (a mate is
+                 # suppressed with swSuppressFeature = 0), and GetFirstSubFeature / GetNextSubFeature walk the MateGroup's mates.
+                 'SetSuppression2': 'IIO', 'GetFirstSubFeature': '', 'GetNextSubFeature': ''},
     'IMate2': {},  # AddMate5 returns IMate2, not IFeature.
     'ISketch': {'GetSketchSegments': ''},  # In particular, there is NO ISketch.GetFeature.
     'ISketchLine': {'GetStartPoint2': '', 'GetEndPoint2': ''},
@@ -154,8 +157,11 @@ METHODS = {
     'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
     # Round 6: GetBox(IncludeRefPlanes, IncludeSketches) -> double[6] (assembly coordinates, metres);
     # IsSuppressed() -> Boolean; SetVisibility(State, Config_opt, Config_names) is a Sub.
+    # Round 19 (A11 and up; interop 25.5.0 and 32.1.0): IComponent2.GetTotalTransform(IncludePresentationXform) -> IMathTransform in
+    # top assembly space; GetChildren() -> the components of a subassembly.
     'IComponent2': {'Select4': 'BOB', 'GetModelDoc2': '', 'GetCorrespondingEntity': 'O',
-                    'SetSuppression2': 'I', 'GetBox': 'BB', 'IsSuppressed': '', 'SetVisibility': 'IIO'},
+                    'SetSuppression2': 'I', 'GetBox': 'BB', 'IsSuppressed': '', 'SetVisibility': 'IIO',
+                    'GetTotalTransform': 'B', 'GetChildren': ''},
     'IEntity': {'Select4': 'BO'},
     'IMassProperty2': {'Recalculate': ''},  # Round 15
     'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},

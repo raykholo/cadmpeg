@@ -395,6 +395,22 @@ class Feature:
         self.app.record('IsSuppressed2', option)
         return (getattr(self, 'suppressed', False),)
 
+    def SetSuppression2(self, state, option, names):
+        self.app.record('FeatureSetSuppression2', self.kind, state, option)
+        if getattr(self.app, 'feature_suppression_fails', False):
+            return False
+        self.suppressed = state == 0
+        return True
+
+    def GetFirstSubFeature(self):
+        self.app.record('GetFirstSubFeature', self.kind)
+        subs = getattr(self, 'subfeatures', [])
+        return subs[0] if subs else None
+
+    def GetNextSubFeature(self):
+        self.app.record('GetNextSubFeature', self.kind)
+        return getattr(self, 'next_sub', None)
+
     def GetStartPoint2(self):
         return self.ends[0]
 
@@ -405,7 +421,7 @@ class Feature:
 def _same_entity(a, b):
     keys = ('kind', 'point', 'tangent', 'Normal')
     da, db = getattr(a, '__dict__', {}), getattr(b, '__dict__', {})
-    return da.get('kind') in ('Edge', 'Face', 'Vertex') and all(da.get(k) == db.get(k) for k in keys)
+    return da.get('kind') in ('Edge', 'Face', 'Vertex') and all(da.get(k) == db.get(k) for k in keys) and da.get('owner') is db.get('owner')
 
 
 class SketchPoint:
@@ -794,6 +810,51 @@ class HelixFeatureData:
 class MathTransform:
     def __init__(self, app, values):
         self.app, self.ArrayData = app, values
+
+
+# IMathTransform.ArrayData is row-vector (rotation 0-8 by rows, translation 9-11, scale 12): world = local * R + t, so array row i is the
+# world image of the local axis i (the emitter's matrix_point uses the same convention). Round 19 (A11 and up) composes them.
+IDENTITY16 = (1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0)
+
+
+def compose_transforms(child, parent):
+    """A component's transform in its parent assembly (child) followed by the parent's own: the total transform."""
+    rotation = [sum(child[3*i + k] * parent[3*k + j] for k in range(3)) for i in range(3) for j in range(3)]
+    translation = [sum(child[9 + k] * parent[3*k + j] for k in range(3)) + parent[9 + j] for j in range(3)]
+    return tuple(rotation + translation + [child[12] * parent[12], 0.0, 0.0, 0.0])
+
+
+def transform_point(values, point):
+    return tuple(sum(point[k] * values[3*k + j] for k in range(3)) + values[9 + j] for j in range(3))
+
+
+def transform_vector(values, vector):
+    return tuple(sum(vector[k] * values[3*k + j] for k in range(3)) for j in range(3))
+
+
+def _dot(a, b):
+    return sum(x * y for x, y in zip(a, b))
+
+
+def _cross(a, b):
+    return (a[1]*b[2] - a[2]*b[1], a[2]*b[0] - a[0]*b[2], a[0]*b[1] - a[1]*b[0])
+
+
+def _unit(v):
+    size = math.sqrt(_dot(v, v))
+    return tuple(x / size for x in v) if size else tuple(v)
+
+
+def rotate_about(values, axis, angle):
+    """The transform `values` turned by `angle` (radians) about a world axis through its own origin (Rodrigues; row-vector arrays)."""
+    axis = _unit(axis)
+    c, s = math.cos(angle), math.sin(angle)
+    x, y, z = axis
+    q = [[c + x*x*(1-c), x*y*(1-c) - z*s, x*z*(1-c) + y*s],
+         [y*x*(1-c) + z*s, c + y*y*(1-c), y*z*(1-c) - x*s],
+         [z*x*(1-c) - y*s, z*y*(1-c) + x*s, c + z*z*(1-c)]]            # column convention: v' = Q v
+    rotation = [sum(values[3*i + k] * q[j][k] for k in range(3)) for i in range(3) for j in range(3)]   # R_row * Q^T
+    return tuple(rotation) + tuple(values[9:])
 
 
 # SolidWorks' default-plane sketch axes (u, v, normal) in model space, by the
@@ -1537,8 +1598,34 @@ class Extension:
         self.app.record('MultiSelect2', len(entities), append, data.Mark)
         return len(added)
 
+    REFERENCE_PLANES = {'Front Plane': ((0.0, 0.0, 1.0)), 'Top Plane': ((0.0, 1.0, 0.0)), 'Right Plane': ((1.0, 0.0, 0.0))}
+
+    def select_reference(self, name, typ, append, mark):
+        """Round 19: Name@Instance@Assembly selects a component's default plane or origin point in the assembly's context."""
+        parts = name.split('@')
+        if typ == 'PLANE' and parts[0] in self.REFERENCE_PLANES:
+            geometry, rest = ('plane', (0.0, 0.0, 0.0), self.REFERENCE_PLANES[parts[0]]), parts[1:]
+        elif typ == 'EXTSKETCHPOINT' and parts[0] == 'Point1' and len(parts) > 1 and parts[1] == 'Origin':
+            geometry, rest = ('point', (0.0, 0.0, 0.0), None), parts[2:]
+        else:
+            return None
+        owner = None
+        if rest:
+            doc = self.app.currentdoc
+            owner = next((c for c in doc.state.components if c.Name2 == rest[0]), None)
+            title = doc.GetTitle().lower()
+            if owner is None or (len(rest) > 1 and rest[1].lower() != (title[:-7] if title.endswith('.sldasm') else title)) \
+                    or (len(rest) > 1 and self.app.reference_select_rejects_assembly_name):
+                return False
+        entity = MateRef(self.app, owner, *geometry)
+        self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(entity, mark)]
+        return True
+
     def SelectByID2(self, name, typ, x, y, z, append, mark, callout, option):
         self.app.record('SelectByID2', name, typ, x, y, z, append, mark, option)
+        reference = self.select_reference(name, typ, append, mark)
+        if reference is not None:
+            return reference and not self.app.select_by_id2_returns_false
         if typ in ('VERTEX', 'POINT', 'EXTSKETCHPOINT', 'DATUMPOINT'):
             # Round 9: a point by its coordinates (the start of a helix). Which types SolidWorks accepts is unknown.
             if typ not in self.app.point_select_types:
@@ -1644,7 +1731,8 @@ class AssemblyState:
     def snapshot(self):
         return dict(configs=list(self.configs), active=self.active, suppressed=dict(self.suppressed),
                     display_states=list(self.display_states), active_display=self.active_display,
-                    visibility=dict(self.visibility), components=[c.name for c in self.components])
+                    visibility=dict(self.visibility), components=[c.name for c in self.components],
+                    tree=[c.snapshot() for c in self.components])
 
 
 class Configuration:
@@ -1707,6 +1795,9 @@ class Component:
         self.state = state or AssemblyState()
         self.Name2 = name + '-1'
         self.stale = False
+        # Round 19: the placement (in the parent assembly), the parent and children of a subassembly's tree, grounding.
+        self.transform = MathTransform(app, IDENTITY16)
+        self.parent, self.children, self.grounded, self.local_name = None, [], False, self.Name2
         # IComponent2.GetBox: a pin standing on the origin (assembly coordinates, metres).
         self.box = (-.0025, -.0025, 0.0, .0025, .0025, .02)
         self.state.components.append(self)
@@ -1726,6 +1817,7 @@ class Component:
 
     def Select4(self, append, data, popup):
         self.app.record('ComponentSelect4', self.name, append, getattr(data, 'Mark', 0), popup)
+        self.app.selected_component = self
         return True
 
     def GetModelDoc2(self):
@@ -1735,7 +1827,37 @@ class Component:
     def GetCorrespondingEntity(self, entity):
         self.app.record('GetCorrespondingEntity', self.name, entity.kind)
         self.app.entity_owners.append(self.name)
-        return entity
+        # The same part face is a different entity in each component: a copy that remembers which one it was mapped into.
+        mapped = copy.copy(entity)
+        mapped.owner = self
+        return mapped
+
+    def snapshot(self):
+        """What a saved subassembly keeps of this component (name, placement in its own assembly, grounding, children)."""
+        return dict(name=self.name, Name2=self.local_name, transform=tuple(self.transform.ArrayData), grounded=self.grounded,
+                    children=[c.snapshot() for c in self.children])
+
+    def build_children(self, tree):
+        for node in tree:
+            child = Component(self.app, node['name'], None, AssemblyState())
+            child.local_name = node['Name2']
+            object.__setattr__(child, 'Name2', self.Name2 + '/' + node['Name2'])
+            child.transform, child.grounded, child.parent = MathTransform(self.app, node['transform']), node['grounded'], self
+            self.children.append(child)
+            child.build_children(node['children'])
+
+    def total(self):
+        """The component's transform in the top assembly (its own placement composed with every parent's)."""
+        values = tuple(self.transform.ArrayData)
+        return compose_transforms(values, self.parent.total()) if self.parent is not None else values
+
+    def GetTotalTransform(self, include_presentation):
+        self.app.record('GetTotalTransform', self.name, include_presentation)
+        return MathTransform(self.app, self.total())
+
+    def GetChildren(self):
+        self.app.record('GetChildren', self.name)
+        return tuple(self.children) or None
 
     @property
     def Transform2(self):
@@ -1794,11 +1916,21 @@ class Document:
         self.SummaryInfo = Summary(app, self)
         self._oleobj_ = self.SummaryInfo
         self.SelectionManager = SelectionManager(app)
+        # Round 19: the mates of an assembly (the MateGroup feature lists them), the one made last, and what undoes it.
+        # (api_interface hands out views that share this dict's values: keep what changes in mutable containers.)
+        self.mates, self.mate_log, self.mate_box = [], [], dict(group=None, last=None)
 
     def AddComponent5(self, path, option, new_config, use_reference, config, x, y, z):
         name = pathlib.Path(path).stem
         self.app.record('AddComponent5', name, option, new_config, use_reference, config, x, y, z)
-        return Component(self.app, name, self.app.opened[name], self.state)
+        component = Component(self.app, name, self.app.opened[name], self.state)
+        # The second instance of a file is X-2, the third X-3 (the first, made by the constructor above, is already in the list).
+        instance = '%s-%d' % (name, sum(1 for c in self.state.components if c.name == name))
+        object.__setattr__(component, 'Name2', instance)
+        component.local_name = instance
+        if str(path).endswith('.sldasm'):
+            component.build_children(getattr(self.app.opened[name], 'saved_tree', None) or [])
+        return component
 
     def GetComponentByName(self, name):
         self.app.record('GetComponentByName', name)
@@ -1811,13 +1943,26 @@ class Document:
 
     def GetComponents(self, top_level_only):
         self.app.record('GetComponents', top_level_only)
-        return tuple(self.state.components)
+        if top_level_only:
+            return tuple(self.state.components)
+        found = []
+        def walk(component):
+            found.append(component)
+            for child in component.children:
+                walk(child)
+        for component in self.state.components:
+            walk(component)
+        return tuple(found)
 
     def FixComponent(self):
         self.app.record('FixComponent')
+        if getattr(self.app, 'selected_component', None) is not None:
+            self.app.selected_component.grounded = True
 
     def UnfixComponent(self):
         self.app.record('UnfixComponent')
+        if getattr(self.app, 'selected_component', None) is not None:
+            self.app.selected_component.grounded = False
 
     def AddMate5(self, typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width, errors):
         self.app.record('AddMate5', typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width)
@@ -1827,9 +1972,115 @@ class Document:
         if self.app.distance_mate_limits_error and typ == 5 and (self.app.distance_mate_limits_error == 'always' or upper or lower):
             errors.value = 0
             return None
+        # Round 19 failure injection: a limit mate (Upper != Lower) comes back as error 0, like the A05b distance mate did.
+        if self.app.limit_mate_error and ((typ == 5 and upper != lower) or (typ == 6 and angle_upper != angle_lower)):
+            errors.value = 0
+            return None
         if typ == 4 and errors.value == 1 and self.app.entity_owners:
             self.place_tangent(align)
-        return Feature(self.app, 'Mate')
+        mate = Feature(self.app, 'Mate')
+        mate.arguments = (typ, align, flip, distance, upper, lower, angle, angle_upper, angle_lower)
+        moved = None
+        if errors.value == 1 and typ in (0, 5, 6):
+            moved = self.solve_mate(typ, align, flip, distance, angle)
+        if errors.value == 1:
+            self.add_mate_feature(mate, moved)
+        return mate
+
+    def add_mate_feature(self, mate, moved):
+        if self.mate_box['group'] is None:
+            self.mate_box['group'] = Feature(self.app, 'MateGroup')
+            self.mate_box['group'].subfeatures = []
+        group = self.mate_box['group']
+        entry = Feature(self.app, 'MateFeature')
+        entry.mate, entry.next_sub = mate, None
+        if group.subfeatures:
+            group.subfeatures[-1].next_sub = entry
+        group.subfeatures.append(entry)
+        self.mates.append(mate)
+        self.mate_log.append((mate, moved))
+        self.mate_box['last'] = mate
+
+    @staticmethod
+    def entity_geometry(entity):
+        """(kind, world point, world normal or None) of a selected mate entity, or None for one the solver does not know."""
+        owner = getattr(entity, 'owner', None)
+        total = owner.total() if owner is not None else IDENTITY16
+        if isinstance(entity, MateRef):
+            kind, point, normal = entity.geometry
+        elif isinstance(entity, Face) and entity.cylinder is None:
+            kind, point, normal = 'plane', entity.point, entity.__dict__['Normal']
+        else:
+            return None
+        return kind, transform_point(total, point), (transform_vector(total, normal) if normal is not None else None)
+
+    def solve_mate(self, typ, align, flip, distance, angle):
+        """The placement SolidWorks would solve for a coincident, distance or angle mate between two planes / points (the mock's tiny
+        solver): the free one of the two components is turned and moved so the mate holds. Returns (component, previous transform)
+        for EditUndo2, or None when nothing moved."""
+        picked = [e for e, mark in getattr(self.app, 'selections', []) if mark == 1]
+        geometry = [self.entity_geometry(e) for e in picked]
+        if len(picked) != 2 or None in geometry:
+            return None
+        owners = [getattr(e, 'owner', None) for e in picked]
+        free = [i for i, o in enumerate(owners) if o is not None and not o.grounded and o.parent is None]
+        if not free:
+            return None
+        mover = free[0]
+        component = owners[mover]
+        previous = component.transform
+        def current(i):
+            return self.entity_geometry(picked[i])
+        def shift(delta):
+            t = list(component.transform.ArrayData)
+            for k in range(3):
+                t[9 + k] += delta[k]
+            component.transform = MathTransform(self.app, tuple(t))
+        m, f = mover, 1 - mover
+        (km, pm, nm), (kf, pf, nf) = current(m), current(f)
+        if typ in (0, 5) and km == 'plane' and kf == 'plane':
+            want = {0: 1.0, 1: -1.0}.get(align, 1.0 if _dot(nm, nf) >= 0 else -1.0)
+            target = tuple(want * v for v in nf)
+            if _dot(nm, target) < 1 - 1e-9:
+                axis = _cross(nm, target)
+                if _dot(axis, axis) < 1e-18:
+                    axis = _cross(nm, (1.0, 0.0, 0.0) if abs(nm[0]) < .9 else (0.0, 1.0, 0.0))
+                component.transform = MathTransform(self.app, rotate_about(tuple(component.transform.ArrayData), axis, math.acos(max(-1.0, min(1.0, _dot(nm, target))))))
+                (km, pm, nm) = current(m)
+        if typ == 0:
+            if km == 'point' and kf == 'point':
+                delta = tuple(b - a for a, b in zip(pm, pf))
+            elif km == 'plane' and kf == 'plane':
+                delta = tuple(_dot(tuple(b - a for a, b in zip(pm, pf)), nf) * v for v in nf)
+            elif km == 'point':       # a point onto a plane
+                delta = tuple(_dot(tuple(b - a for a, b in zip(pm, pf)), nf) * v for v in nf)
+            else:                     # a plane through a point
+                delta = tuple(_dot(tuple(b - a for a, b in zip(pf, pm)), nm) * v for v in nm)
+            shift(delta)
+        elif typ == 5:
+            # The distance is signed along the normal of the plane that was picked first: dot(second - first, n) = d (Flip: -d).
+            # With a point picked first and the plane second it is dot(point - plane, n of the plane) = d.
+            wanted = -distance if flip else distance
+            if self.app.mate_distance_flipped:
+                wanted = -wanted
+            (ka, pa, na), (kb, pb, nb) = current(0), current(1)
+            plane_first = na is not None
+            normal = na if plane_first else nb
+            value = _dot(tuple(q - p for p, q in zip(pa, pb)), normal) if plane_first else _dot(tuple(p - q for p, q in zip(pa, pb)), normal)
+            error = value - wanted
+            increases = (mover == 1) if plane_first else (mover == 0)
+            shift(tuple((-error if increases else error) * v for v in normal))
+        elif typ == 6 and km == 'plane' and kf == 'plane':
+            flipped = _dot(nm, nf) < 0
+            reference = tuple(-v for v in nf) if flipped else nf
+            cosine = max(-1.0, min(1.0, _dot(nm, reference)))
+            now = math.acos(cosine)
+            if abs(now - angle) > 1e-9:
+                axis = _cross(reference, nm)
+                if _dot(axis, axis) < 1e-18:
+                    axis = _cross(nf, (1.0, 0.0, 0.0) if abs(nf[0]) < .9 else (0.0, 1.0, 0.0))
+                component.transform = MathTransform(self.app, rotate_about(tuple(component.transform.ArrayData), axis, angle - now))
+        return (component, previous) if tuple(component.transform.ArrayData) != tuple(previous.ArrayData) else None
 
     def place_tangent(self, align):
         """Move the first selected component against the second selected face, as SolidWorks would:
@@ -1870,12 +2121,21 @@ class Document:
 
     def FirstFeature(self):
         feature = None
+        group = self.mate_box['group']
+        if group is not None and group.subfeatures:
+            group.next = None
+            feature = group
         for created in reversed(self.tree):
             created.next = feature
             feature = created
-        for plane in ('YZ', 'XZ', 'XY'):
+        # Round 19: the Origin feature and the three default planes carry the names SolidWorks gives them (localised in the real
+        # program, so the emitter finds them by position and type); the planes come first: Front, Top, Right.
+        feature = Feature(self.app, 'OriginProfileFeature', feature)
+        object.__setattr__(feature, 'Name', 'Origin')
+        for plane, name in (('YZ', 'Right Plane'), ('XZ', 'Top Plane'), ('XY', 'Front Plane')):
             feature = Feature(self.app, 'RefPlane', feature)
             feature.plane = plane
+            object.__setattr__(feature, 'Name', name)
         return feature
 
     def InsertSketchForEdgeFlange(self, edge, angle, flip):
@@ -1895,6 +2155,18 @@ class Document:
 
     def EditUndo2(self, steps):
         self.app.record('EditUndo2', steps)
+        if self.mate_box['last'] is not None and self.mate_log and self.mate_log[-1][0] is self.mate_box['last']:
+            # Round 19: undo the mate made last, and put the component back where it was.
+            mate, moved = self.mate_log.pop()
+            self.mates.remove(mate)
+            group = self.mate_box['group']
+            group.subfeatures.pop()
+            if group.subfeatures:
+                group.subfeatures[-1].next_sub = None
+            if moved is not None:
+                moved[0].transform = moved[1]
+            self.mate_box['last'] = None
+            return
         for feature in self.command:
             if feature in self.tree:
                 self.tree.remove(feature)
@@ -1917,6 +2189,7 @@ class Document:
     def ClearSelection2(self, all):
         self.app.record('ClearSelection2', all)
         self.app.selections = []
+        self.app.selected_component = None
         self.app.selected_view = None
         self.app.entity_owners = []
 
@@ -2048,6 +2321,14 @@ class CentrePoint(Feature):
     @property
     def Z(self):
         return self._moved(2)
+
+
+class MateRef(Feature):
+    """A component's origin point or default plane (or the assembly's own) as SelectByID2 selects it in an assembly: its geometry in
+    the owner's own frame (metres), the owner being the component it belongs to, or None for the assembly."""
+    def __init__(self, app, owner, kind, point, normal):
+        super().__init__(app, 'MateRef')
+        self.owner, self.geometry = owner, (kind, point, normal)
 
 
 class Vertex(Feature):
@@ -2528,6 +2809,12 @@ class Application:
         self.opened = {}
         self.saved_states = {}
         self.entity_owners = []
+        # Round 19 (A11 and up) failure injection: a limit mate (Upper != Lower) returns error 0; SelectByID2 of a component's plane or
+        # origin point works only with the full Name@Instance@Assembly; IFeature.SetSuppression2 returns False.
+        self.limit_mate_error = self.reference_select_rejects_assembly_name = self.feature_suppression_fails = False
+        # Round 19: SolidWorks measures a distance mate the other way round (the Flip argument undoes it).
+        self.mate_distance_flipped = False
+        self.open_docs, self.selected_component = [], None
         # Round 6 failure injection: a tangent mate on the wrong side, no side at all, AddConfiguration
         # returning Nothing or not activating, CreateDisplayState failing, Visible ignored.
         self.tangent_inverted = self.tangent_stuck = False
@@ -2664,6 +2951,10 @@ class Application:
             # Round 12 crash guard: SolidWorks dies here. Nothing after this runs, no cleanup, no zip.
             raise ProcessDied('SolidWorks crashed in %s %s' % tuple(crash_on))
         self.currentdoc = DrawingDocument(self) if template == self.drawing_template else Document(self)
+        # Round 19: a second new document (a subassembly built while the top assembly is open) has its own title.
+        if any(d.GetTitle() == 'mock-document' for d in self.open_docs):
+            self.currentdoc.title = 'mock-document-%d' % (len(self.open_docs) + 2)
+        self.open_docs.append(self.currentdoc)
         self.chamfer_model = None
         return self.currentdoc
 
@@ -2684,15 +2975,23 @@ class Application:
             state.display_states, state.active_display = list(saved['display_states']), saved['active_display']
             for name in saved['components']:
                 Component(self, name, None, state)
+            model.saved_tree = saved.get('tree')
         self.opened[pathlib.Path(path).stem] = model
         return model
 
     def ActivateDoc3(self, title, visible, rebuild, errors):
         self.record('ActivateDoc3', title, visible, rebuild)
+        wanted = next((d for d in self.open_docs if d.GetTitle() == title), None)
+        if wanted is not None:
+            self.currentdoc = wanted
         return self.currentdoc
 
     def CloseDoc(self, title):
         self.record('CloseDoc', title)
+        for doc in self.open_docs:
+            if doc.GetTitle() == title:
+                self.open_docs.remove(doc)
+                break
 
 
 class ProcessDied(BaseException):

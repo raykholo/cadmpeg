@@ -6,6 +6,7 @@ cannot be represented by this adapter. A rejected design is never partly saved.
 import copy
 import json
 import math
+import pathlib
 import sys
 try:
     from . import version_guard
@@ -63,6 +64,9 @@ SW_CONSTANTS = {
     # swComponentVisibilityState_e Hidden 0, Visible 1; swDisplayStateOpts_e SpecifyDisplayState 3;
     # swDocumentTypes_e Assembly 2; swOpenDocOptions_e Silent 1.
     'swMateTANGENT': 4, 'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1,
+    # Round 19 (A11 and up). swconst 25.5.0 and 32.1.0 (identical): swMateType_e Coincident 0, Angle 6; swMateAlign_e Closest 2;
+    # swFeatureSuppressionAction_e SuppressFeature 0; swDocumentTypes_e Assembly 2 is swDocASSEMBLY above.
+    'swMateCOINCIDENT': 0, 'swMateANGLE': 6, 'swMateAlignCLOSEST': 2, 'swSuppressFeature': 0,
     'swComponentHidden': 0, 'swComponentVisible': 1, 'swSpecifyDisplayState': 3,
     'swDocASSEMBLY': 2, 'swOpenDocOptions_Silent': 1,
     # Round 7. swconst 25.5.0 (2017) and 32.1.0 (2024), identical: swDocumentTypes_e Part 1;
@@ -109,6 +113,146 @@ def _checked_expect(expect):
     return checked
 
 
+# A11 and up (booklet v1.80): the answer key is read at generation time and embedded in each design as `placements`; the
+# generated macro and twin never read expect.json. 'instances' are the leaf part occurrences in the TOP assembly's frame (mm).
+EXPECT_JSON = pathlib.Path(__file__).resolve().parents[2] / 'expect.json'
+_ASSEMBLY_KEY = {}
+# P01a and P01b are boxes standing on their origin (centre of the bottom face): half width x, half width y, height (mm).
+BOX_PARTS = {'P01a': (10.0, 15.0, 10.0), 'P01b': (10.0, 15.0, 12.0)}
+
+
+def assembly_key(design_id):
+    """expect.json assemblies[design_id] reduced to what the placement read-back compares, or None."""
+    if not _ASSEMBLY_KEY:
+        try:
+            _ASSEMBLY_KEY.update(json.loads(EXPECT_JSON.read_text(encoding='utf-8')).get('assemblies', {}))
+        except OSError:
+            _ASSEMBLY_KEY['-'] = None
+    entry = _ASSEMBLY_KEY.get(design_id)
+    if not entry:
+        return None
+    instances = [{k: v for k, v in item.items() if k in ('path', 'part', 't', 'R', 'grounded', 'suppressed', 'R_scored')}
+                 for item in entry['instances']]
+    return dict(instances=instances, score_R=entry.get('score_R', True), score_t=entry.get('score_t', True))
+
+
+def _turn_rows(turns):
+    """3x3 rotation, world = R * local, of turns about the world axes applied in order (the same maths as the runtime's turn_matrix)."""
+    result = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    for turn in turns or ():
+        angle = math.radians(turn['deg'])
+        c, s = math.cos(angle), math.sin(angle)
+        i = 'XYZ'.index(turn['axis'])
+        j, k = (i + 1) % 3, (i + 2) % 3
+        step = [[1.0 if a == b else 0.0 for b in range(3)] for a in range(3)]
+        step[j][j], step[j][k], step[k][j], step[k][k] = c, -s, s, c
+        result = [[sum(step[a][m] * result[m][b] for m in range(3)) for b in range(3)] for a in range(3)]
+    return [[0.0 if abs(v) < 1e-12 else round(v, 12) for v in row] for row in result]
+
+
+def _box_face(part, insertion, world_normal):
+    """The face of a box part (P01a, P01b) that points along a world axis once the part is placed (a turn about Z, X or Y by
+    multiples of 90 degrees keeps it axis aligned): a face selector in the part's own coordinates."""
+    hx, hy, height = BOX_PARTS[part]
+    rows = _turn_rows(insertion.get('turn'))
+    sign = -1 if world_normal.startswith('-') else 1
+    world = [sign if c == world_normal[-1] else 0 for c in 'XYZ']
+    local = [sum(rows[i][j] * world[i] for i in range(3)) for j in range(3)]   # R^T * world
+    index = max(range(3), key=lambda j: abs(local[j]))
+    if abs(abs(local[index]) - 1.0) > 1e-6:
+        raise ValueError('the %s face along %s is not axis aligned in a part turned %s' % (part, world_normal, insertion.get('turn')))
+    direction = 1 if local[index] > 0 else -1
+    if index == 2:
+        point = [0.0, 0.0, height if direction > 0 else 0.0]
+    else:
+        point = [0.0, 0.0, height / 2]
+        point[index] = direction * (hx, hy)[index]
+    return {'face': {'contains': point, 'normal': ('+' if direction > 0 else '-') + 'XYZ'[index]}}
+
+
+def _lower_joint(joint, before):
+    """The mates that give one joint (a motion the booklet asks for) in SolidWorks: it has no slider, cylindrical, planar or ball
+    mate, so each motion is standard Coincident / Distance / Angle mates, the travel limits being Max / Min on the Distance and
+    Angle mates (booklet tool row for A14 to A19). Returns constraint ops (kind assembly)."""
+    inserts = {o['insert'].get('name', o['insert'].get('recipe') or o['insert'].get('assembly')): o['insert']
+               for o in before if o['kind'] == 'assembly' and 'insert' in o}
+    fixed, moving = joint['fixed'], joint['moving']
+    fi, mi = inserts[fixed], inserts[moving]
+    kind, limits, pose = joint['kind'], joint.get('limits') or {}, joint.get('pose') or {}
+    def face(label, insertion, normal):
+        return dict(_box_face(insertion['recipe'], insertion, normal), component=label)
+    def bottom(label, insertion):
+        # A ring (P02a) or pin (P16a) has its bottom face on its origin; a box too (a planar face centred on the origin).
+        return {'face': {'contains': [25, 0, 0] if insertion['recipe'] == 'P02a' else [0, 0, 0], 'normal': '-Z'}, 'component': label}
+    def top(label, insertion):
+        return face(label, insertion, '+Z')
+    def origin(label=None):
+        return {'origin': True, 'component': label} if label else {'origin': True}
+    def plane(name, label=None):
+        return {'plane': name, 'component': label} if label else {'plane': name}
+    def constraint(type_, a, b, **fields):
+        return {'kind': 'assembly', 'constraint': dict(type=type_, a=a, b=b, moving=moving, joint=kind, **fields)}
+    def offset(axis_index):
+        return mi['at'][axis_index] - fi['at'][axis_index]
+    ops = []
+    if kind == 'rigid':
+        # Three planar mates: bottom to top, then the x faces and the y faces (a Distance where the pose shifts them).
+        ops.append(constraint('coincident', bottom(moving, mi), top(fixed, fi), align='anti'))
+        for axis_index, normal in ((0, '+X'), (1, '+Y')):
+            a, b = face(fixed, fi, normal), face(moving, mi, normal)
+            shift = offset(axis_index)
+            ops.append(constraint('distance', a, b, value=shift, align='aligned') if shift else constraint('coincident', a, b, align='aligned'))
+    elif kind == 'slider':
+        low, high = limits['travel_mm']
+        ops.append(constraint('coincident', bottom(moving, mi), top(fixed, fi), align='anti'))
+        ops.append(constraint('coincident', face(fixed, fi, '+Y'), face(moving, mi, '+Y'), align='aligned'))
+        ops.append(constraint('distance', face(fixed, fi, '+X'), face(moving, mi, '+X'), value=pose['travel_mm'], min=low, max=high, align='aligned'))
+    elif kind == 'revolute':
+        low, high = limits['rotation_deg']
+        ops.append(constraint('coincident', origin(moving), origin(fixed), align='closest'))
+        ops.append(constraint('coincident', bottom(moving, mi), bottom(fixed, fi), align='aligned'))
+        ops.append(constraint('limit_angle', plane('Right', moving), plane('Right', fixed), value=pose['angle_deg'], min=low, max=high))
+    elif kind == 'cylindrical':
+        low, high = limits['travel_mm']
+        # The block has no cylinder to be concentric with: its origin is held on the ring's Z axis (on its Right and Top planes) and
+        # the Distance between the two bottom faces keeps it square and carries the travel limits.
+        ops.append(constraint('coincident', origin(moving), plane('Right', fixed), align='closest'))
+        ops.append(constraint('coincident', origin(moving), plane('Top', fixed), align='closest'))
+        ops.append(constraint('distance', bottom(moving, mi), bottom(fixed, fi), value=pose['travel_mm'], min=low, max=high, align='aligned'))
+    elif kind == 'planar':
+        ops.append(constraint('coincident', bottom(moving, mi), top(fixed, fi), align='anti'))
+        for key, name in (('u_mm', 'Right'), ('v_mm', 'Top')):
+            low, high = limits[key]
+            ops.append(constraint('distance', plane(name, fixed), origin(moving), value=pose[key], min=low, max=high, align='closest'))
+        low, high = limits['rotation_deg']
+        ops.append(constraint('limit_angle', plane('Right', moving), plane('Right', fixed), value=pose['angle_deg'], min=low, max=high))
+    elif kind == 'ball':
+        ops.append(constraint('coincident', origin(moving), origin(), align='closest'))
+        cone = limits.get('cone_half_angle_deg')
+        if cone is not None:
+            tilt = next(v for k, v in pose.items() if k.startswith('tilt_about'))
+            ops.append(constraint('limit_angle', plane('Front', moving), plane('Front'), value=tilt, min=0, max=cone))
+    else:
+        raise ValueError('unknown joint kind ' + str(kind))
+    for number, op in enumerate(ops, 1):
+        op['constraint']['name'] = '%s-%s-%d' % (moving, kind, number)
+    return ops
+
+
+def _normalise_ops(ops):
+    """Add `kind` to every op (nested ones in a subassembly too) and replace joints by the mates that make them."""
+    result = []
+    for op in ops:
+        if 'joint' in op:
+            result += _lower_joint(op['joint'], result)
+            continue
+        op = dict(op, kind=_kind(op))
+        if 'subassembly' in op:
+            op['subassembly'] = dict(op['subassembly'], ops=_normalise_ops(op['subassembly']['ops']))
+        result.append(op)
+    return result
+
+
 def _designs(spec):
     try:
         from .core import iter_recipes
@@ -118,9 +262,14 @@ def _designs(spec):
         except ImportError:
             iter_recipes = None
     if iter_recipes is not None:
-        return [dict(id=d['id'], scripted=d['scripted'], why_not=d.get('why_not', ''),
-                     expect=_checked_expect(d.get('expect')),
-                     ops=[dict(o, kind=_kind(o)) for o in d['ops']]) for d in iter_recipes(spec)]
+        designs = []
+        for d in iter_recipes(spec):
+            design = dict(id=d['id'], scripted=d['scripted'], why_not=d.get('why_not', ''),
+                          expect=_checked_expect(d.get('expect')), ops=_normalise_ops(d['ops']))
+            if assembly_key(d['id']):
+                design['placements'] = assembly_key(d['id'])
+            designs.append(design)
+        return designs
     recipes = spec if isinstance(spec, list) else spec.get("recipes", [])
     if isinstance(recipes, dict):
         recipes = list(recipes.values())
@@ -1079,13 +1228,43 @@ def preflight(design):
                     inspect(item)
         inspect(op)
         if kind == 'assembly':
-            if 'insert' in op:
+            if 'subassembly' in op:
+                sub = op['subassembly']
+                if not re.fullmatch(r'[A-Za-z0-9_-]+', str(sub.get('file', ''))) or not sub.get('ops'):
+                    raise NotScripted('assembly subassembly: needs a plain file name and its own ops')
+                for inner in sub['ops']:
+                    if inner.get('kind') != 'assembly' or not any(k in inner for k in ('insert', 'subassembly', 'component')):
+                        raise NotScripted('assembly subassembly: only component inserts and grounding are implemented inside one')
+                    if 'subassembly' in inner:
+                        raise NotScripted('assembly subassembly: a subassembly is built by its own top-level op, not inside another')
+                    preflight(dict(design, ops=[inner]))
+            elif 'insert' in op:
                 insertion = op['insert']
-                if 'recipe' not in insertion:
+                if 'recipe' not in insertion and 'assembly' not in insertion:
                     raise NotScripted('assembly insert: only packaged recipe components are implemented')
+                if insertion.get('config') or insertion.get('external'):
+                    # external only says every placed part is a file link (true of SolidWorks), config needs part configurations.
+                    if insertion.get('config'):
+                        raise NotScripted('assembly insert: part configurations are not implemented')
                 position = insertion.get('at', 'default')
                 if isinstance(position, str) and position not in ('default', 'off_to_side_default'):
                     raise NotScripted('assembly insert: unsupported component placement')
+                if any(t.get('axis') not in ('X', 'Y', 'Z') or not isinstance(t.get('deg'), (int, float)) for t in insertion.get('turn', [])):
+                    raise NotScripted('assembly insert: a turn needs a world axis X, Y or Z and an angle in degrees')
+            elif 'mate' in op and 'suppressed' in op:
+                pass
+            elif any(k in op for k in ('mirror', 'make_virtual', 'part_configuration', 'source_edit', 'flexible')):
+                raise NotScripted('assembly: ' + next(k for k in ('mirror', 'make_virtual', 'part_configuration', 'source_edit', 'flexible') if k in op) + ' is not implemented')
+            elif 'constraint' in op and op['constraint']['type'] in ('coincident', 'distance', 'limit_angle'):
+                constraint = op['constraint']
+                for key in ('a', 'b'):
+                    selector = constraint[key]
+                    if not any(k in selector for k in ('face', 'plane', 'origin')):
+                        raise NotScripted('assembly ' + constraint['type'] + ': a selector is a face, a default plane or an origin point')
+                if constraint['type'] == 'limit_angle' and not all(k in constraint for k in ('value', 'min', 'max')):
+                    raise NotScripted('assembly limit_angle: needs value, min and max')
+                if constraint['type'] == 'distance' and 'value' not in constraint:
+                    raise NotScripted('assembly distance: needs a value')
             elif 'constraint' in op:
                 if op['constraint']['type'] not in ('mate', 'flush', 'angle', 'insert', 'tangent'):
                     raise NotScripted('assembly constraint: type ' + str(op['constraint']['type']) + ' is not implemented')
@@ -1103,6 +1282,8 @@ def preflight(design):
                         raise NotScripted('assembly tangent: the planar face (b) needs a world-axis normal')
             elif 'pattern' in op:
                 pattern = op['pattern']
+                if 'circular' in pattern:
+                    raise NotScripted('assembly pattern: a circular component pattern is not implemented')
                 if 'dir1' not in pattern or any(pattern[k].get('axis') not in ('X','Y','Z','-X','-Y','-Z') for k in ('dir1','dir2') if k in pattern):
                     raise NotScripted('assembly pattern: only rectangular world-axis patterns are implemented')
             elif not ('component' in op and any(k in op for k in ('grounded','visible','suppressed'))):
@@ -1482,13 +1663,40 @@ def profile_offset(m, pa, pb, height, axis_index, sign):
     return nu*height, nv*height
 
 
-def placement(value):
+def turn_matrix(turns):
+    """The 3x3 rotation R (world = R * local) of turns about the WORLD axes, applied in order, counter-clockwise seen from the
+    positive end (booklet "Placement language for A11 and up")."""
+    result = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    for turn in turns or ():
+        angle = math.radians(turn['deg'])
+        c, s = math.cos(angle), math.sin(angle)
+        i = 'XYZ'.index(turn['axis'])
+        j, k = (i + 1) % 3, (i + 2) % 3
+        step = [[1.0 if a == b else 0.0 for b in range(3)] for a in range(3)]
+        step[j][j], step[j][k], step[k][j], step[k][k] = c, -s, s, c
+        result = [[sum(step[a][m] * result[m][b] for m in range(3)) for b in range(3)] for a in range(3)]
+    return [[0.0 if abs(v) < 1e-12 else round(v, 12) for v in row] for row in result]
+
+
+def placement(value, turn=None):
     # The booklet leaves free placement to the operator; use a reproducible offset.
     if value == 'off_to_side_default':
         value = [100, 0, 0]
     elif value == 'default':
         value = [0, 0, 0]
-    return (1, 0, 0, 0, 1, 0, 0, 0, 1, *xyz(value), 1, 0, 0, 0)
+    if not turn:
+        return (1, 0, 0, 0, 1, 0, 0, 0, 1, *xyz(value), 1, 0, 0, 0)
+    # IMathTransform.ArrayData is row-vector (matrix_point): array row i is the world image of the local axis i, so the nine
+    # numbers are R transposed, row by row.
+    rotation = turn_matrix(turn)
+    return (*[rotation[j][i] for i in range(3) for j in range(3)], *xyz(value), 1, 0, 0, 0)
+
+
+def pose_of(values):
+    """(translation in mm, rotation R with world = R * local) of an IMathTransform.ArrayData."""
+    values = [float(v) for v in values]
+    check(len(values) >= 13, 'the component transform has no rotation and translation')
+    return [v * 1000.0 for v in values[9:12]], [[values[3*j + i] for j in range(3)] for i in range(3)]
 
 
 def mate_arguments(constraint, concentric=False):
@@ -1508,6 +1716,33 @@ SIDE_TOL = 5e-5  # metres: how far from the plane a tangent component's box may 
 def tangent_arguments(align):
     # IAssemblyDoc.AddMate5 for a tangent mate: no offset, no angle, no gear ratio, centred width.
     return (swMateTANGENT, align, False, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0)
+
+
+MATE_ALIGN = {'aligned': 0, 'anti': 1, 'closest': 2}
+
+
+def new_mate_plans(c, flip=False):
+    """[(label, AddMate5 arguments)] for a coincident, distance or limit_angle constraint, in the order they are tried.
+
+    AddMate5 (Type, Align, Flip, Distance, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning,
+    LockRotation, WidthType); metres and radians. A limit mate carries Upper > Lower around the value (documented encoding, API
+    doc 3.2); it is unproven (the A05b distance mate with Upper = Lower = value came back as error 0). So a limit mate has a second
+    plan that is the plain mate, and the limits are then NOT stored (logged and counted as a mitigation)."""
+    align = MATE_ALIGN[c.get('align', 'anti')]
+    plain = (1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0)
+    if c['type'] == 'coincident':
+        return [('coincident', (swMateCOINCIDENT, align, flip, 0.0, 0.0, 0.0) + plain)]
+    if c['type'] == 'distance':
+        d = float(c['value']) * MM
+        if 'min' in c:
+            low, high = float(c['min']) * MM, float(c['max']) * MM
+            return [('limits %.6g..%.6g' % (low, high), (swMateDISTANCE, align, flip, d, high, low) + plain),
+                    ('plain, limits not stored', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
+        return [('Dist=Upper=Lower', (swMateDISTANCE, align, flip, d, d, d) + plain),
+                ('limits 0', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
+    angle, low, high = (math.radians(float(c[k])) for k in ('value', 'min', 'max'))
+    return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0)),
+            ('plain, limits not stored', (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, angle, angle, False, False, 0))]
 
 
 def tangent_plane(constraint):
@@ -1805,6 +2040,12 @@ class Builder:
         self.helix_start = self.helix_tangent = self.helix_end = self.helix_end_tangent = None
         self.diag = {}
         self.circle_radius = 0.0
+        # Round 19 (A11 and up): the pose each component was inserted at (the ArrayData it was given), the subassembly file of a
+        # component that is one, the local instance names of every subassembly built (trees[file] = {label: (Name2, file or None)}),
+        # the sub files written beside the top file, named mates, and the read-back report.
+        self.poses, self.files, self.trees, self.extra_files = {}, {}, {}, []
+        self.mate_features, self.wanted_mates = {}, set()
+        self.placement_report = ''
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -3546,20 +3787,25 @@ class Builder:
                     errors.value, constraint['type'], concentric, ', '.join(repr(v) for v in arguments),
                     json.dumps(constraint['a'], sort_keys=True), json.dumps(constraint['b'], sort_keys=True), selection_summary(self.doc), retried))
             check(feature, 'mate API returned no mate')
+        if constraint.get('name') in self.wanted_mates:
+            self.mate_features[constraint['name']] = self.newest_mate()
         return feature
 
     def assembly(self, op):
         doc = self.doc
         assembly = api_interface(doc, 'AssemblyDoc')
+        if 'subassembly' in op:
+            return self.subassembly(op['subassembly'])
         if 'insert' in op:
             import pythoncom
             from win32com.client import VARIANT
             insertion = op['insert']
-            name = insertion.get('name', insertion['recipe'])
-            path = self.folder / (insertion['recipe'] + '.sldprt')
+            file = insertion.get('assembly') or insertion['recipe']
+            name = insertion.get('name', file)
+            path = self.folder / (file + ('.sldasm' if 'assembly' in insertion else '.sldprt'))
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            model = self.app.OpenDoc6(str(path), 1, 1, '', errors, warnings)
+            model = self.app.OpenDoc6(str(path), swDocASSEMBLY if 'assembly' in insertion else swDocPART, 1, '', errors, warnings)
             if errors.value:
                 raise RuntimeError('SolidWorks component OpenDoc6 error %s' % errors.value)
             model = check(model, 'component document unavailable')
@@ -3569,13 +3815,21 @@ class Builder:
             if errors.value:
                 raise RuntimeError('SolidWorks ActivateDoc3 error %s' % errors.value)
             component = check(assembly.AddComponent5(str(path), 0, '', False, '', 0, 0, 0), 'component insertion failed')
-            transform = self.app.GetMathUtility().CreateTransform(double_array(placement(insertion.get('at','default'))))
+            pose = placement(insertion.get('at','default'), insertion.get('turn'))
+            transform = self.app.GetMathUtility().CreateTransform(double_array(pose))
             component.Transform2 = check(transform, 'component transform creation failed')
             self.components[name] = component
+            self.poses[name] = pose
+            if 'assembly' in insertion:
+                self.files[name] = file
             self.component_state(component, {'grounded': insertion.get('grounded', False)})
             return component
         if 'constraint' in op:
+            if op['constraint']['type'] in ('coincident', 'distance', 'limit_angle'):
+                return self.add_assembly_mate(op['constraint'])
             return self.add_mate(op['constraint'])
+        if 'mate' in op:
+            return self.suppress_mate(op['mate'], op['suppressed'])
         if 'pattern' in op:
             pattern = op['pattern']
             directions = [pattern[k] for k in ('dir1','dir2') if k in pattern]
@@ -3593,6 +3847,209 @@ class Builder:
         component = self.components[op['component']]
         self.component_state(component, op)
         return component
+
+    def subassembly(self, p):
+        """Build one subassembly file first (its parts placed and grounded as the recipe says), save it under the recipe's name beside
+        the top file, close it, and come back to the top document. The top then inserts it like a part."""
+        import pythoncom
+        from win32com.client import VARIANT
+        file = p['file']
+        top = self.doc
+        sub_doc = check(self.app.NewDocument(resolve_template(self.app, 'assembly'), 0, 0.0, 0.0),
+                        'Template could not be opened for the subassembly ' + file)
+        sub_doc.ShowFeatureErrorDialog = False
+        inner = Builder(self.app, sub_doc, self.folder)
+        inner.trees, inner.extra_files = self.trees, self.extra_files
+        try:
+            for item in p['ops']:
+                inner.apply(item)
+            check(sub_doc.EditRebuild3(), 'subassembly rebuild failed')
+            privacy(sub_doc)
+            save(sub_doc, self.folder / (file + '.sldasm'))
+        finally:
+            for title in [sub_doc.GetTitle()] + inner.loaded:
+                self.app.CloseDoc(title)
+        self.trees[file] = {label: (str(c.Name2), inner.files.get(label)) for label, c in inner.components.items()}
+        if file + '.sldasm' not in self.extra_files:
+            self.extra_files.append(file + '.sldasm')
+        errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        check(self.app.ActivateDoc3(top.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
+        if errors.value:
+            raise RuntimeError('SolidWorks ActivateDoc3 error %s' % errors.value)
+        return top
+
+    def reference_names(self, model):
+        """(the three default plane names, the origin's name) of a part or assembly document: found by position and type, because
+        the names are localised (Front, Top, Right order)."""
+        planes, origin = [], 'Origin'
+        feature = model.FirstFeature()
+        while feature is not None:
+            kind = feature.GetTypeName2()
+            if kind == 'RefPlane' and len(planes) < 3:
+                planes.append(str(feature.Name))
+            elif kind == 'OriginProfileFeature':
+                origin = str(feature.Name)
+            feature = feature.GetNextFeature()
+        check(len(planes) == 3, 'the document has %d default reference planes, not 3' % len(planes))
+        return planes, origin
+
+    def select_reference(self, selector, append):
+        """Select a component's origin point or default plane (or the assembly's own) by name, in the assembly's context:
+        Name@Instance@Assembly with SelectByID2. The selection count must grow by one (the return value alone is not trusted)."""
+        component = self.components[selector['component']] if 'component' in selector else None
+        model = check(component.GetModelDoc2(), 'component model is not loaded') if component is not None else self.doc
+        planes, origin = self.reference_names(model)
+        if 'plane' in selector:
+            name, kind = planes[{'Front': 0, 'Top': 1, 'Right': 2}[selector['plane']]], 'PLANE'
+        else:
+            name, kind = 'Point1@' + origin, 'EXTSKETCHPOINT'
+        names = [name]
+        if component is not None:
+            title = re.sub(r'\.sldasm$', '', str(self.doc.GetTitle()), flags=re.I)
+            names = [name + '@' + str(component.Name2) + '@' + title, name + '@' + str(component.Name2)]
+        before = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
+        for number, full in enumerate(names):
+            returned = self.doc.Extension.SelectByID2(full, kind, 0.0, 0.0, 0.0, append, 1, None, 0)
+            after = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
+            if after == before + 1:
+                if number:
+                    record_mitigation('reference-select-without-assembly-name', primary_failed=True, always=True)
+                    mitigations['reference-select-without-assembly-name']['fallback_ok'] += 1
+                return
+        raise RuntimeError('selecting %s (%s) in the assembly did not select it: SelectByID2 returned %s, %d selected before and %d after (names tried: %s)'
+                           % (kind, json.dumps(selector, sort_keys=True), returned, before, after, ', '.join(names)))
+
+    def newest_mate(self):
+        """The newest mate feature: the last sub-feature of the assembly's MateGroup."""
+        group = None
+        feature = self.doc.FirstFeature()
+        while feature is not None:
+            if feature.GetTypeName2() == 'MateGroup':
+                group = feature
+            feature = feature.GetNextFeature()
+        check(group, 'the assembly has no MateGroup feature')
+        newest, item = None, group.GetFirstSubFeature()
+        while item is not None:
+            newest, item = item, item.GetNextSubFeature()
+        return check(newest, 'the MateGroup has no mate')
+
+    def suppress_mate(self, name, suppressed):
+        """Suppress (or resolve) one named mate in this configuration: IFeature.SetSuppression2(swSuppressFeature, swThisConfiguration)."""
+        feature = check(self.mate_features.get(name), 'no mate named %r was made before this step' % name)
+        if not suppressed:
+            raise NotScripted('assembly mate: only suppressing a mate is implemented')
+        check(feature.SetSuppression2(swSuppressFeature, swThisConfiguration, None), 'suppressing mate %r failed' % name)
+        states = feature.IsSuppressed2(swThisConfiguration, None)
+        if not states or not all(states):
+            raise RuntimeError('mate %r is not suppressed after SetSuppression2 (IsSuppressed2 returned %r)' % (name, states))
+        return feature
+
+    def pose_error(self, label):
+        """(mm, matrix units): how far a placed component is from the pose it was inserted at."""
+        wanted = self.poses[label]
+        values = tuple(float(v) for v in self.components[label].GetTotalTransform(True).ArrayData)
+        return (max(abs(values[9 + i] - wanted[9 + i]) for i in range(3)) * 1000.0,
+                max(abs(values[i] - wanted[i]) for i in range(9)))
+
+    def mate_once(self, c, number, label, arguments):
+        """One AddMate5 attempt: the selection is made again, the call, its inputs and its error code are logged. Returns the mate or None."""
+        import pythoncom
+        from win32com.client import VARIANT
+        assembly = api_interface(self.doc, 'AssemblyDoc')
+        self.doc.ClearSelection2(True)
+        for i, key in enumerate(('a', 'b')):
+            if 'face' in c[key] or 'edge' in c[key]:
+                select(self.doc, self.component_entity(c[key]), i > 0, 1)
+            else:
+                self.select_reference(c[key], i > 0)
+        count = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
+        if count != 2:
+            raise RuntimeError('mate %s: %d objects selected, not 2 %s' % (c['name'], count, selection_summary(self.doc)))
+        errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        feature = assembly.AddMate5(*arguments, errors)
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'mate %s plan %d (%s): AddMate5%s -> error %s, %s' % (
+                c['name'], number, label, tuple(round(v, 9) if isinstance(v, float) else v for v in arguments), errors.value,
+                'a mate' if feature is not None else 'no mate'))
+        return feature if errors.value == swAddMateError_NoError else None
+
+    def add_assembly_mate(self, c):
+        """A coincident, distance (with or without limits) or angle limit mate between faces, origin points and default planes.
+
+        The documented limit encoding is tried first; if AddMate5 refuses it (error 0, API doc risk 3) the plain mate is made once
+        and the limits are not stored (record_mitigation limit-mate-plain). A distance mate whose component ends up on the wrong side
+        of the pose it was inserted at is undone and made once more with Flip toggled (mate-flip-retry)."""
+        plans = new_mate_plans(c)
+        feature = None
+        fallback = 'limit-mate-plain' if (c['type'] == 'limit_angle' or 'min' in c) else 'distance-mate-no-limits'
+        for number, (label, arguments) in enumerate(plans):
+            feature = self.mate_once(c, number, label, arguments)
+            if feature is not None:
+                if number:
+                    mitigations[fallback]['fallback_ok'] += 1
+                break
+            if number + 1 < len(plans):
+                record_mitigation(fallback, primary_failed=True, always=True)
+        else:
+            raise RuntimeError('SolidWorks AddMate5 refused every plan of mate %s (%s): a=%s; b=%s' % (
+                c['name'], '; '.join(label for label, _ in plans), json.dumps(c['a'], sort_keys=True), json.dumps(c['b'], sort_keys=True)))
+        if c['type'] == 'distance' and c.get('moving') in self.poses and self.pose_error(c['moving'])[0] > 0.01:
+            record_mitigation('mate-flip-retry', primary_failed=True, always=True)
+            self.doc.EditUndo2(1)
+            feature = None
+            for number, (label, arguments) in enumerate(new_mate_plans(c, True)):
+                feature = self.mate_once(c, number, label + ', flip', arguments)
+                if feature is not None:
+                    break
+            if self.pose_error(c['moving'])[0] <= 0.01 and feature is not None:
+                mitigations['mate-flip-retry']['fallback_ok'] += 1
+        check(feature, 'mate API returned no mate')
+        if c.get('name') in self.wanted_mates:
+            self.mate_features[c['name']] = self.newest_mate()
+        return feature
+
+    def locate(self, path):
+        """The component an answer-key path ('mid/pair/block') names: the top-level label, then each subassembly's local instance
+        name found among IComponent2.GetChildren (the names of nested components are not looked up by GetComponentByName)."""
+        labels = path.split('/')
+        component = check(self.components.get(labels[0]), 'no component %r in the assembly' % labels[0])
+        file = self.files.get(labels[0])
+        for label in labels[1:]:
+            local, child_file = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
+            matches = [c for c in (component.GetChildren() or ()) if str(c.Name2).rsplit('/', 1)[-1] == local]
+            if len(matches) != 1:
+                raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
+            component, file = matches[0], child_file
+        return component
+
+    def check_placements(self, expected):
+        """Read every leaf instance's world transform (IComponent2.GetTotalTransform) and compare it with expect.json's answer
+        (t 0.01 mm, R 1e-4; 'R_scored' false skips R of that instance, score_R / score_t false skip them all; suppressed instances are
+        not read). The verdict goes to the log and to the row; it never fails the recipe, so a field run still saves its files."""
+        problems, checked, skipped = [], 0, 0
+        for item in expected['instances']:
+            if item.get('suppressed'):
+                skipped += 1
+                continue
+            try:
+                t, rotation = pose_of(self.locate(item['path']).GetTotalTransform(True).ArrayData)
+            except Exception as exc:
+                problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
+                continue
+            checked += 1
+            if expected.get('score_t', True) and max(abs(a - b) for a, b in zip(t, item['t'])) > 0.01:
+                problems.append('%s: t = (%s) mm, expected (%s)' % (item['path'], mm_list(t), mm_list(item['t'])))
+            if expected.get('score_R', True) and item.get('R_scored', True):
+                same = lambda m: max(abs(m[i][j] - item['R'][i][j]) for i in range(3) for j in range(3)) <= 1e-4
+                if not same(rotation):
+                    flipped = [[rotation[j][i] for j in range(3)] for i in range(3)]
+                    problems.append('%s: R = %s, expected %s%s' % (item['path'], mm_list([v for r in rotation for v in r]),
+                                    mm_list([v for r in item['R'] for v in r]), ' (it matches when read the other way round)' if same(flipped) else ''))
+        self.placement_report = ('pass (%d instances read back, %d suppressed not read)' % (checked, skipped) if not problems
+                                 else 'fail (%d of %d): %s' % (len(problems), checked + len(problems), '; '.join(problems)))
+        if self.folder is not None:
+            log_line(self.folder, 'placement check', self.placement_report)
+        return self.placement_report
 
     def suppress_in_active_configuration(self, label, config):
         """Suppress a component in the now-active new configuration.
@@ -4063,16 +4520,20 @@ def scan_crashes(parent, exclude, version, build):
     return crashed, notes
 
 
-def design_dependencies(design):
+def design_dependencies(design, assemblies_only=False):
     # Parts that a scripted assembly or drawing opens from the current output folder.
     if not design.get('scripted', True):
         return []
     found = []
-    for op in design['ops']:
-        if op['kind'] == 'drawing':
-            found.append(op['model'])
-        if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
-            found.append(op['insert']['recipe'])
+    def walk(ops):
+        for op in ops:
+            if op['kind'] == 'drawing' and not assemblies_only:
+                found.append(op['model'])
+            if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
+                found.append(op['insert']['recipe'])
+            if op['kind'] == 'assembly' and 'subassembly' in op:
+                walk(op['subassembly']['ops'])
+    walk(design['ops'])
     return found
 
 
@@ -4156,11 +4617,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
                 is_assembly = any(o['kind'] == 'assembly' for o in design['ops'])
                 drawing_op = next((o for o in design['ops'] if o['kind'] == 'drawing'), None)
                 is_drawing = drawing_op is not None
-                for op in design['ops']:
-                    if op['kind'] == 'assembly' and 'insert' in op:
-                        dependency = op['insert']['recipe']
-                        if not any(r['id'] == dependency and r['status'] == 'ok' for r in results):
-                            raise NotScripted('assembly insert: component ' + dependency + ' was not built successfully')
+                for dependency in design_dependencies(design, True):
+                    if not any(r['id'] == dependency and r['status'] == 'ok' for r in results):
+                        raise NotScripted('assembly insert: component ' + dependency + ' was not built successfully')
                 if is_drawing and not any(r['id'] == drawing_op['model'] and r['status'] == 'ok' for r in results):
                     raise NotScripted('drawing: the model ' + drawing_op['model'] + ' was not built successfully')
                 template = resolve_template(app, 'drawing' if is_drawing else 'assembly' if is_assembly else 'part')
@@ -4215,11 +4674,15 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         old_feature_errors = doc.ShowFeatureErrorDialog
                         doc.ShowFeatureErrorDialog = False
                         builder = Builder(app, doc, folder)
+                        builder.wanted_mates = {o['mate'] for o in design['ops'] if o['kind'] == 'assembly' and 'mate' in o}
                         for op in design['ops']:
                             builder.apply(op)
                         if not is_drawing:
                             check(doc.EditRebuild3(), 'rebuild failed')
                         builder.verify_equations()
+                        if design.get('placements'):
+                            set_step('placement check')
+                            builder.check_placements(design['placements'])
                         if not is_assembly and not is_drawing and design.get('expect'):
                             set_step('expect check')
                             try:
@@ -4245,7 +4708,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
                                 closing, doc = doc, None
                                 app.CloseDoc(closing.GetTitle())
                                 log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
-                            row.update(status='ok', files=[native, step_file])
+                            row.update(status='ok', files=[native, step_file] + builder.extra_files)
+                            if builder.placement_report:
+                                row['placements'] = builder.placement_report
                             if probing:
                                 row['probe_kept'] = candidate[:60]
                                 kept_mitigations = json.loads(json.dumps(mitigations))
@@ -4307,13 +4772,17 @@ def run_quiet(app, output, run_mode='left', previous=None):
             counts[r['status']] = counts.get(r['status'], 0) + 1
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built')))
+        checked = [r['placements'] for r in results if r.get('placements')]
+        if checked:
+            log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (
+                sum(p.startswith('pass') for p in checked), sum(p.startswith('fail') for p in checked)))
         archive = folder.parent / (folder.name + '.zip')
         LAST_ZIP[:] = [archive]
         log_line(folder, 'summary', finish_message(results, archive))
         # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
         with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
             # Only this run's successful files; stale or failed partial files never enter the zip.
-            names = ['results.json'] + [n for r in results for n in r['files']]
+            names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
             if (folder / 'FixtureBuilder.log').exists():
                 names.append('FixtureBuilder.log')
             for name in names:
@@ -4366,6 +4835,17 @@ Private components As Object
 Private baseRoute As String
 Private stateChecks As Collection
 Private loadedDocs As Collection
+Private poses As Object
+Private fileOfLabel As Object
+Private localNames As Object
+Private mateFeatures As Object
+Private subStack As Collection
+Private currentScope As String
+Private extraFiles As String
+Private placementProblems As String
+Private placementChecked As Long
+Private placementSkipped As Long
+Private placementReport As String
 Private step As String
 Private currentIdentity As String
 Private resultRows As String
@@ -4681,6 +5161,7 @@ PersistRow:
         ",""error"":" & Quote(CleanError(message)) & ",""files"":" & files & _
         ",""app"":""SolidWorks"",""version"":" & Quote(version) & _
         ",""build"":" & Quote(build) & ",""mitigations"":" & MitigationJson() & ",""seconds"":" & Replace(Format$(elapsed, "0.0000"), ",", ".")
+    If status = "ok" And Len(placementReport) > 0 Then resultRow = resultRow & ",""placements"":" & Quote(placementReport)
     If CandidateCount(index) > 0 And status <> "not_scripted" Then
         resultRow = resultRow & ",""probes"":[" & probesJson & "],""probe_kept"":" & IIf(Len(probeKept) > 0, Quote(probeKept), "null")
     End If
@@ -4937,6 +5418,7 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
     Set components = CreateObject("Scripting.Dictionary")
     Set stateChecks = New Collection
     Set loadedDocs = New Collection
+    ResetAssemblyState
     Set lastFeature = Nothing
     If IsDrawing(index) Then
         template = ResolveTemplate("drawing")
@@ -4960,6 +5442,7 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
     End If
     VerifyEquations
+    If IsAssembly(index) Then PlacementChecks index
     If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
     Set fs = CreateObject("Scripting.FileSystemObject")
     native = identity & IIf(IsDrawing(index), ".slddrw", IIf(IsAssembly(index), ".sldasm", ".sldprt"))
@@ -4982,7 +5465,7 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
         Set doc = Nothing
         AppendLog folder, currentIdentity, "saved-file check", 0, 0, CheckSavedStates(fs.BuildPath(folder, native))
     End If
-    attemptFiles = "[" & Quote(native) & "," & Quote(stepFile) & "]"
+    attemptFiles = "[" & Quote(native) & "," & Quote(stepFile) & extraFiles & "]"
 End Sub
 
 Private Function TryAttempt(ByVal index As Long, ByVal folder As String, ByVal saveResult As Boolean) As String
@@ -5469,9 +5952,21 @@ Private Sub StartSketch(ByVal plane As String, ByVal face As Object, ByVal offse
 End Sub
 
 Private Function InsertComponent(ByVal recipe As String, ByVal name As String, ByVal transform As Variant, ByVal grounded As Boolean) As Object
-    Dim path As String, model As Object, active As Object, component As Object, errors As Long, warnings As Long
-    path = currentFolder & "\" & recipe & ".sldprt"
-    Set model = app.OpenDoc6(path, 1, 1, "", errors, warnings)
+    Set InsertComponent = InsertFile(recipe, ".sldprt", name, transform, grounded)
+End Function
+
+Private Function InsertSubassembly(ByVal file As String, ByVal name As String, ByVal transform As Variant, ByVal grounded As Boolean) As Object
+    ' A subassembly saved earlier in this run (BeginSubassembly .. EndSubassembly) goes in like a part, from its own .sldasm file.
+    Set InsertSubassembly = InsertFile(file, ".sldasm", name, transform, grounded)
+    fileOfLabel(currentScope & "|" & name) = file
+End Function
+
+Private Function InsertFile(ByVal recipe As String, ByVal extension As String, ByVal name As String, ByVal transform As Variant, ByVal grounded As Boolean) As Object
+    Dim path As String, model As Object, active As Object, component As Object, errors As Long, warnings As Long, documentType As Long
+    path = currentFolder & "\" & recipe & extension
+    documentType = swDocPART
+    If extension = ".sldasm" Then documentType = swDocASSEMBLY
+    Set model = app.OpenDoc6(path, documentType, 1, "", errors, warnings)
     If errors <> 0 Then Err.Raise 5, , "SolidWorks component OpenDoc6 error " & CStr(errors)
     Require model, "Component unavailable"
     loadedDocs.Add model.GetTitle()
@@ -5482,8 +5977,9 @@ Private Function InsertComponent(ByVal recipe As String, ByVal name As String, B
     Require component, "Component insertion failed"
     Set component.Transform2 = app.GetMathUtility().CreateTransform(DoubleValues(transform))
     Set components(name) = component
+    poses(currentScope & "|" & name) = transform
     Ground component, grounded
-    Set InsertComponent = component
+    Set InsertFile = component
 End Function
 
 Private Sub Ground(ByVal component As Object, ByVal grounded As Boolean)
@@ -5494,6 +5990,238 @@ Private Sub Ground(ByVal component As Object, ByVal grounded As Boolean)
     Else
         AssemblyDocument(doc).UnfixComponent
     End If
+End Sub
+
+Private Sub ResetAssemblyState()
+    ' Round 19 (A11 and up): what one assembly recipe remembers about its components, subassembly files, mates and read-back.
+    Set poses = CreateObject("Scripting.Dictionary")
+    Set fileOfLabel = CreateObject("Scripting.Dictionary")
+    Set localNames = CreateObject("Scripting.Dictionary")
+    Set mateFeatures = CreateObject("Scripting.Dictionary")
+    Set subStack = New Collection
+    currentScope = ""
+    extraFiles = ""
+    placementProblems = ""
+    placementChecked = 0
+    placementSkipped = 0
+    placementReport = ""
+End Sub
+
+Private Sub BeginSubassembly(ByVal file As String)
+    ' The subassembly is built first, in a document of its own; the top assembly's state is put aside until EndSubassembly.
+    subStack.Add Array(doc, components, loadedDocs, currentScope)
+    Set components = CreateObject("Scripting.Dictionary")
+    Set loadedDocs = New Collection
+    currentScope = file
+    Set doc = app.NewDocument(ResolveTemplate("assembly"), 0, 0#, 0#)
+    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the subassembly " & file
+    doc.ShowFeatureErrorDialog = False
+End Sub
+
+Private Sub EndSubassembly(ByVal file As String)
+    ' Save the subassembly under its recipe name beside the top file, close it, and activate the top assembly again.
+    Dim saved As Variant, name As Variant, title As Variant, errors As Long, active As Object
+    If Not doc.EditRebuild3() Then Err.Raise 5, , "Subassembly rebuild failed"
+    For Each name In components.Keys
+        localNames(file & "|" & CStr(name)) = CStr(components(name).Name2)
+    Next name
+    BlankProperties
+    SaveFile currentFolder & "\" & file & ".sldasm"
+    app.CloseDoc doc.GetTitle()
+    For Each title In loadedDocs
+        app.CloseDoc CStr(title)
+    Next title
+    saved = subStack(subStack.Count)
+    subStack.Remove subStack.Count
+    Set doc = saved(0)
+    Set components = saved(1)
+    Set loadedDocs = saved(2)
+    currentScope = CStr(saved(3))
+    If InStr(extraFiles, Quote(file & ".sldasm")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldasm")
+    Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+    Require active, "Assembly activation failed"
+    If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
+End Sub
+
+Private Sub PickReference(ByVal componentName As String, ByVal which As String, ByVal append As Boolean)
+    ' A component's origin point or default plane (Front, Top, Right), or the assembly's own when componentName is empty: SelectByID2 of
+    ' Name@Instance@Assembly. The names are localised, so the planes and the origin are found by position and type. The selection count
+    ' must grow by one; the return value alone is not trusted.
+    Dim model As Object, component As Object, feature As Object, planes(2) As String, origin As String, count As Long
+    Dim baseName As String, kind As String, title As String, fullName As String, returned As Boolean
+    Dim before As Long, after As Long, attempts As Long, i As Long
+    If Len(componentName) > 0 Then
+        Set component = components(componentName)
+        Set model = component.GetModelDoc2()
+        Require model, "Component model is not loaded"
+    Else
+        Set model = doc
+    End If
+    origin = "Origin"
+    Set feature = model.FirstFeature()
+    Do While Not feature Is Nothing
+        If feature.GetTypeName2() = "RefPlane" And count < 3 Then
+            planes(count) = CStr(feature.Name)
+            count = count + 1
+        ElseIf feature.GetTypeName2() = "OriginProfileFeature" Then
+            origin = CStr(feature.Name)
+        End If
+        Set feature = feature.GetNextFeature()
+    Loop
+    If count <> 3 Then Err.Raise 5, , "The document has " & CStr(count) & " default reference planes, not 3"
+    If which = "Origin" Then
+        baseName = "Point1@" & origin
+        kind = "EXTSKETCHPOINT"
+    Else
+        baseName = planes(IIf(which = "Front", 0, IIf(which = "Top", 1, 2)))
+        kind = "PLANE"
+    End If
+    title = doc.GetTitle()
+    If LCase$(Right$(title, 7)) = ".sldasm" Then title = Left$(title, Len(title) - 7)
+    attempts = 1
+    If Len(componentName) > 0 Then attempts = 2
+    before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    For i = 0 To attempts - 1
+        If Len(componentName) = 0 Then
+            fullName = baseName
+        ElseIf i = 0 Then
+            fullName = baseName & "@" & component.Name2 & "@" & title
+        Else
+            fullName = baseName & "@" & component.Name2
+        End If
+        returned = doc.Extension.SelectByID2(fullName, kind, 0#, 0#, 0#, append, 1, Nothing, 0)
+        after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        If after = before + 1 Then
+            If i > 0 Then
+                RecordMitigation "reference-select-without-assembly-name", True, True
+                fallbackSuccesses("reference-select-without-assembly-name") = fallbackSuccesses("reference-select-without-assembly-name") + 1
+            End If
+            Exit Sub
+        End If
+    Next i
+    Err.Raise 5, , "Selecting " & kind & " " & which & " of " & componentName & " in the assembly did not select it: SelectByID2 returned " & CStr(returned) & ", " & CStr(before) & " selected before and " & CStr(after) & " after (last name tried: " & fullName & ")"
+End Sub
+
+Private Function TryMate(ByVal mateName As String, ByVal number As Long, ByVal planLabel As String, ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
+    ' One AddMate5 attempt of a coincident, distance or angle limit mate: its inputs and its error code go to the log. Nothing when refused.
+    Dim errors As Long, made As Object, selected As Long
+    selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    If selected <> 2 Then Err.Raise 5, , "Mate " & mateName & ": " & CStr(selected) & " objects selected, not 2" & SelectionSummary()
+    Set made = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "mate " & mateName & " plan " & CStr(number) & " (" & planLabel & "): AddMate5" & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, angle, angleUpper, angleLower)) & " -> error " & CStr(errors) & ", " & IIf(made Is Nothing, "no mate", "a mate")
+    If errors = swAddMateError_NoError Then Set TryMate = made
+End Function
+
+Private Function PoseError(ByVal label As String) As Double
+    ' How far (metres) a placed component is from the pose it was inserted at.
+    Dim wanted As Variant, values As Variant, i As Long, worst As Double
+    wanted = poses(currentScope & "|" & label)
+    values = components(label).GetTotalTransform(True).ArrayData
+    For i = 9 To 11
+        If Abs(CDbl(values(i)) - CDbl(wanted(i))) > worst Then worst = Abs(CDbl(values(i)) - CDbl(wanted(i)))
+    Next i
+    PoseError = worst
+End Function
+
+Private Sub RememberMate(ByVal mateName As String)
+    ' The newest mate feature is the last sub-feature of the assembly's MateGroup.
+    Dim group As Object, feature As Object, newest As Object
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing
+        If feature.GetTypeName2() = "MateGroup" Then Set group = feature
+        Set feature = feature.GetNextFeature()
+    Loop
+    Require group, "The assembly has no MateGroup feature"
+    Set feature = group.GetFirstSubFeature()
+    Do While Not feature Is Nothing
+        Set newest = feature
+        Set feature = feature.GetNextSubFeature()
+    Loop
+    Require newest, "The MateGroup has no mate"
+    Set mateFeatures(mateName) = newest
+End Sub
+
+Private Sub SuppressMate(ByVal mateName As String)
+    Dim feature As Object, states As Variant
+    If Not mateFeatures.Exists(mateName) Then Err.Raise 5, , "No mate named " & mateName & " was made before this step"
+    Set feature = mateFeatures(mateName)
+    If Not feature.SetSuppression2(swSuppressFeature, swThisConfiguration, Empty) Then Err.Raise 5, , "Suppressing mate " & mateName & " failed"
+    states = feature.IsSuppressed2(swThisConfiguration, Empty)
+    If Not IsArray(states) Then Err.Raise 5, , "Mate " & mateName & ": IsSuppressed2 returned no array after SetSuppression2"
+    If Not states(LBound(states)) Then Err.Raise 5, , "Mate " & mateName & " is not suppressed after SetSuppression2"
+End Sub
+
+Private Function LocateComponent(ByVal path As String) As Object
+    ' The component an answer-key path ("mid/pair/block") names: the top-level label, then each subassembly's local instance name
+    ' found among IComponent2.GetChildren.
+    Dim labels As Variant, i As Long, component As Object, file As String, local As String, children As Variant, child As Variant
+    Dim matches As Long, found As Object, suffix As String, topLabel As String
+    labels = Split(path, "/")
+    topLabel = CStr(labels(0))
+    If Not components.Exists(topLabel) Then Err.Raise 5, , "No component " & topLabel & " in the assembly"
+    Set component = components(topLabel)
+    If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
+    For i = 1 To UBound(labels)
+        If Not localNames.Exists(file & "|" & CStr(labels(i))) Then Err.Raise 5, , "Subassembly " & file & " has no component " & CStr(labels(i))
+        local = localNames(file & "|" & CStr(labels(i)))
+        matches = 0
+        children = component.GetChildren()
+        If IsArray(children) Then
+            For Each child In children
+                suffix = CStr(child.Name2)
+                If InStrRev(suffix, "/") > 0 Then suffix = Mid$(suffix, InStrRev(suffix, "/") + 1)
+                If suffix = local Then
+                    matches = matches + 1
+                    Set found = child
+                End If
+            Next child
+        End If
+        If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & local
+        Set component = found
+        If fileOfLabel.Exists(file & "|" & CStr(labels(i))) Then file = fileOfLabel(file & "|" & CStr(labels(i))) Else file = ""
+    Next i
+    Set LocateComponent = component
+End Function
+
+Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotation As Variant, ByVal scoreT As Boolean, ByVal scoreR As Boolean)
+    ' Round 19: the world transform of one leaf instance against expect.json (t 0.01 mm, R 1e-4). ArrayData is row-vector: array row i is
+    ' the world image of local axis i, so R(i, j) = values(3 * j + i). A mismatch is a problem for the report, never an error.
+    Dim component As Object, values As Variant, i As Long, j As Long, worst As Double, worstSame As Double, worstFlipped As Double, reason As String
+    On Error Resume Next
+    Set component = LocateComponent(path)
+    If Err.Number = 0 Then values = component.GetTotalTransform(True).ArrayData
+    If Err.Number <> 0 Then reason = Err.Description
+    On Error GoTo 0
+    If Len(reason) > 0 Or component Is Nothing Then
+        placementProblems = placementProblems & IIf(Len(placementProblems) > 0, "; ", "") & path & ": cannot read it (" & reason & ")"
+        Exit Sub
+    End If
+    placementChecked = placementChecked + 1
+    If scoreT Then
+        For i = 0 To 2
+            If Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i))) > worst Then worst = Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i)))
+        Next i
+        If worst > 0.01 Then placementProblems = placementProblems & IIf(Len(placementProblems) > 0, "; ", "") & path & ": t = (" & NoteList(Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)) & ") mm, expected (" & NoteList(t) & ")"
+    End If
+    If scoreR Then
+        For i = 0 To 2
+            For j = 0 To 2
+                If Abs(CDbl(values(3 * j + i)) - CDbl(rotation(3 * i + j))) > worstSame Then worstSame = Abs(CDbl(values(3 * j + i)) - CDbl(rotation(3 * i + j)))
+                If Abs(CDbl(values(3 * i + j)) - CDbl(rotation(3 * i + j))) > worstFlipped Then worstFlipped = Abs(CDbl(values(3 * i + j)) - CDbl(rotation(3 * i + j)))
+            Next j
+        Next i
+        If worstSame > 0.0001 Then placementProblems = placementProblems & IIf(Len(placementProblems) > 0, "; ", "") & path & ": R differs from expect.json by " & NoteNumber(worstSame) & IIf(worstFlipped <= 0.0001, " (it matches when read the other way round)", "")
+    End If
+End Sub
+
+Private Sub FinishPlacements()
+    If placementChecked + placementSkipped = 0 And Len(placementProblems) = 0 Then Exit Sub
+    If Len(placementProblems) = 0 Then
+        placementReport = "pass (" & CStr(placementChecked) & " instances read back, " & CStr(placementSkipped) & " suppressed not read)"
+    Else
+        placementReport = "fail (" & CStr(UBound(Split(placementProblems, "; ")) + 1) & " of " & CStr(placementChecked) & "): " & placementProblems
+    End If
+    AppendLog currentFolder, currentIdentity, "placement check", 0, 0, placementReport
 End Sub
 
 Private Function ComponentGeom(ByVal componentName As String, ByVal kind As String, ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double) As Object
@@ -8497,6 +9225,7 @@ def equation_rhs(expression):
 
 def _vb_ops(ops, helpers):
     lines = []
+    wanted_mates = {o['mate'] for o in ops if o['kind'] == 'assembly' and 'mate' in o}
     parameters = {}
     curves = set()
     for index, op in enumerate(ops):
@@ -8599,12 +9328,50 @@ def _vb_ops(ops, helpers):
                 _vb(op['model']), ', '.join(map(_vb, low)), ', '.join(map(_vb, high)), dims, ', '.join(map(_vb, layout))))
             lines.append('    Set feature = doc')
         elif kind == 'assembly':
-            if 'insert' in op:
+            if 'subassembly' in op:
+                sub = op['subassembly']
+                lines.append('    BeginSubassembly ' + _vb(sub['file']))
+                lines.append(_vb_ops(sub['ops'], helpers))
+                lines += ['    EndSubassembly ' + _vb(sub['file']), '    Set feature = doc']
+            elif 'insert' in op:
                 insertion = op['insert']
-                name = insertion.get('name', insertion['recipe'])
-                values = helpers['placement'](insertion.get('at','default'))
+                file = insertion.get('assembly') or insertion['recipe']
+                name = insertion.get('name', file)
+                values = helpers['placement'](insertion.get('at','default'), insertion.get('turn'))
                 lines.append('    transform = Array(' + ', '.join(map(_vb, values)) + ')')
-                lines.append('    Set feature = InsertComponent(' + _vb(insertion['recipe']) + ', ' + _vb(name) + ', transform, ' + _vb(insertion.get('grounded', False)) + ')')
+                lines.append('    Set feature = ' + ('InsertSubassembly(' if 'assembly' in insertion else 'InsertComponent(') + _vb(file) + ', ' + _vb(name) + ', transform, ' + _vb(insertion.get('grounded', False)) + ')')
+            elif 'mate' in op and 'suppressed' in op:
+                lines += ['    SuppressMate ' + _vb(op['mate']), '    Set feature = mateFeatures(' + _vb(op['mate']) + ')']
+            elif 'constraint' in op and op['constraint']['type'] in ('coincident', 'distance', 'limit_angle'):
+                constraint = op['constraint']
+                def pick(indent):
+                    picked = [indent + 'doc.ClearSelection2 True']
+                    for i, key in enumerate(('a', 'b')):
+                        selector = constraint[key]
+                        if 'face' in selector:
+                            picked.append(indent + 'Pick ' + _vb_geom(selector) + ', ' + _vb(i > 0) + ', 1')
+                        else:
+                            picked.append(indent + 'PickReference ' + _vb(selector.get('component', '')) + ', ' + _vb(selector.get('plane', 'Origin')) + ', ' + _vb(i > 0))
+                    return picked
+                def attempt(indent, plans, number, suffix):
+                    label, arguments = plans[number]
+                    return [indent + 'Set feature = TryMate(' + ', '.join([_vb(constraint['name']), str(number), _vb(label + suffix)] + [_vb(a) for a in arguments]) + ')']
+                plans = helpers['new_mate_plans'](constraint)
+                flipped = helpers['new_mate_plans'](constraint, True)
+                fallback = 'limit-mate-plain' if (constraint['type'] == 'limit_angle' or 'min' in constraint) else 'distance-mate-no-limits'
+                lines.append('    callInputs = ' + _vb('mate ' + constraint['name'] + ' ' + constraint['type'] + ' a=' + json.dumps(constraint['a'], sort_keys=True) + ' b=' + json.dumps(constraint['b'], sort_keys=True)))
+                lines += pick('    ') + attempt('    ', plans, 0, '')
+                if len(plans) > 1:
+                    lines += ['    If feature Is Nothing Then', '        RecordMitigation ' + _vb(fallback) + ', True, True'] + pick('        ') + attempt('        ', plans, 1, '')
+                    lines += ['        If Not feature Is Nothing Then fallbackSuccesses(' + _vb(fallback) + ') = fallbackSuccesses(' + _vb(fallback) + ') + 1', '    End If']
+                lines.append('    Require feature, ' + _vb('SolidWorks AddMate5 refused every plan of mate ' + constraint['name'] + ' (see the option lines of the log)'))
+                if constraint['type'] == 'distance' and constraint.get('moving'):
+                    lines += ['    If PoseError(' + _vb(constraint['moving']) + ') > 0.00001 Then', '        RecordMitigation "mate-flip-retry", True, True', '        doc.EditUndo2 1'] + pick('        ') + attempt('        ', flipped, 0, ', flip')
+                    lines += ['        If feature Is Nothing Then'] + pick('            ') + attempt('            ', flipped, 1, ', flip') + ['        End If',
+                              '        Require feature, ' + _vb('SolidWorks AddMate5 refused the flipped mate ' + constraint['name']),
+                              '        If PoseError(' + _vb(constraint['moving']) + ') <= 0.00001 Then fallbackSuccesses("mate-flip-retry") = fallbackSuccesses("mate-flip-retry") + 1', '    End If']
+                if constraint['name'] in wanted_mates:
+                    lines.append('    RememberMate ' + _vb(constraint['name']))
             elif 'constraint' in op and op['constraint']['type'] == 'tangent':
                 constraint = op['constraint']
                 normal, point, outside = helpers['tangent_plane'](constraint)
@@ -8644,6 +9411,8 @@ def _vb_ops(ops, helpers):
                     if probed:
                         mate_args[1], mate_args[2] = 'ProbeMateAlign()', 'ProbeMateFlip()'
                     lines.append('    Set feature = CreateMate(' + ', '.join(mate_args) + ')')
+                if constraint.get('name') in wanted_mates:
+                    lines.append('    RememberMate ' + _vb(constraint['name']))
             elif 'pattern' in op:
                 pattern = op['pattern']
                 directions = [pattern[k] for k in ('dir1','dir2') if k in pattern]
@@ -8985,6 +9754,19 @@ def emit(spec):
         for k, name in enumerate(names, 1):
             vb += '        Case %d\n            If number = %d Then CandidateName = %s\n' % (i, k, _vb(name)) if k == 1 else '            If number = %d Then CandidateName = %s\n' % (k, _vb(name))
     vb += '    End Select\nEnd Function\n'
+    vb += '\nPrivate Sub PlacementChecks(ByVal index As Long)\n    placementProblems = "": placementChecked = 0: placementSkipped = 0\n    Select Case index\n'
+    for i, design in enumerate(designs):
+        if design['scripted'] and design.get('placements'):
+            key = design['placements']
+            vb += '        Case %d\n' % i
+            for item in key['instances']:
+                if item.get('suppressed'):
+                    vb += '            placementSkipped = placementSkipped + 1\n'
+                    continue
+                vb += '            CheckPlacement %s, Array(%s), Array(%s), %s, %s\n' % (
+                    _vb(item['path']), ', '.join(_vb(float(v)) for v in item['t']), ', '.join(_vb(float(v)) for row in item['R'] for v in row),
+                    _vb(bool(key['score_t'])), _vb(bool(key['score_R'] and item.get('R_scored', True))))
+    vb += '    End Select\n    FinishPlacements\nEnd Sub\n'
     vb += '\nPrivate Function IsAssembly(ByVal index As Long) As Boolean\n    Select Case index\n'
     for i, design in enumerate(designs):
         vb += '        Case %d: IsAssembly = %s\n' % (i, _vb(any(o['kind'] == 'assembly' for o in design['ops'])))
@@ -9002,19 +9784,12 @@ def emit(spec):
         for op in design['ops']:
             if op['kind'] == 'drawing' and design['scripted']:
                 vb += '            If Len(Dir$(folder & "\\" & %s)) = 0 Then MissingDependency = %s\n' % (_vb(op['model']+'.sldprt'), _vb('drawing: the model '+op['model']+' was not built successfully'))
-            if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
-                dependency = op['insert']['recipe']
-                vb += '            If Len(Dir$(folder & "\\" & %s)) = 0 Then MissingDependency = %s\n' % (_vb(dependency+'.sldprt'), _vb('assembly insert: component '+dependency+' was not built successfully'))
+        for dependency in (scope['design_dependencies'](design, True) if design['scripted'] else []):
+            vb += '            If Len(Dir$(folder & "\\" & %s)) = 0 Then MissingDependency = %s\n' % (_vb(dependency+'.sldprt'), _vb('assembly insert: component '+dependency+' was not built successfully'))
     vb += '    End Select\nEnd Function\n'
     vb += '\nPrivate Function DependencyIds(ByVal index As Long) As String\n    Select Case index\n'
     for i, design in enumerate(designs):
-        ids_needed = []
-        if design['scripted']:
-            for op in design['ops']:
-                if op['kind'] == 'drawing':
-                    ids_needed.append(op['model'])
-                if op['kind'] == 'assembly' and 'insert' in op and 'recipe' in op['insert']:
-                    ids_needed.append(op['insert']['recipe'])
+        ids_needed = scope['design_dependencies'](design) if design['scripted'] else []
         if ids_needed:
             vb += '        Case %d: DependencyIds = %s\n' % (i, _vb(','.join(ids_needed)))
     vb += '    End Select\nEnd Function\n'

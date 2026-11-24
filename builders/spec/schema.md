@@ -90,3 +90,22 @@ from the preceding result and report ambiguous geometry explicitly.
 A multi-point hole's `at` is a list of XYZ points and remains one Hole feature.
 Variant `base: null` starts from an empty design instead of the recipe base.
 No F31 row is present in the booklet; numbering gaps are intentional.
+
+SolidWorks assembly vocabulary for A11 and up (booklet v1.80); the Inventor and Fusion specs use the forms listed above (`place`, `subassembly.name`, `mirror.plane.base`, `flexible: {component, on}`), Solid Edge writes `turn` as one `{axis, deg}`, `subassembly` as the file name with the ops beside it and `mirror.plane` as an axis letter, and the schema accepts each form. In the SolidWorks spec every assembly op has exactly one of these keys:
+`insert` = `{recipe|assembly, name, at, turn, grounded}`: `recipe` is a part design id (P01a), `assembly` the file name of a
+subassembly built earlier by a `subassembly` op (A12-sub); `name` is the label the later ops and the answer key use;
+`at` is where the part's own origin goes in the assembly (mm), `turn` a list of `{axis, deg}` turns about the WORLD axes,
+applied in order, counter-clockwise seen from the positive end (so R = R(last) ... R(first)); `grounded` fixes it.
+`subassembly` = `{file, ops}`: the nested ops build one assembly file, saved under that name beside the top file,
+before the next op runs (A13 builds A13-pair, then A13-mid which inserts it). `joint` = `{kind, fixed, moving, axis|normal,
+point, limits, pose}` with `kind` rigid, revolute, slider, cylindrical, planar or ball: the MOTION the booklet asks for,
+not the mates; each program composes it from its own tools (SolidWorks: coincident/concentric mates plus limit mates). `limits`
+and `pose` are the answer key's numbers (rotation_deg, travel_mm, u_mm, v_mm, cone_half_angle_deg; pose angle_deg, travel_mm
+...). The moving part's `insert` already sits at the pose. `constraint` keeps the older mate, flush, angle, insert and tangent
+types and may carry a `name`; `mate` + `suppressed` suppresses that named mate; `component` + `suppressed` / `grounded` /
+`visible` as before. `pattern` takes `dir1`/`dir2` (linear) or `circular` = `{axis, count, angle, rotate}`.
+`mirror` = `{component, name, plane: {normal, offset}, mode: instance|new_part, part}`, `make_virtual` and
+`source_edit` + `update_references` (A23), `flexible` (A24), `part_configuration` = `{recipe, name, like, height, active}` (A26)
+are specified for every program; a program that has no emitter for one marks the design `scripted: false` with `why_not`.
+The answer key (expect.json `assemblies`) is not copied into the spec: `expect` stays empty for A11 and up, and an emitter
+that checks placements reads expect.json when it generates.
