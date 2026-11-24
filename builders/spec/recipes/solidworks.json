@@ -5939,8 +5939,7 @@
       "title": "A mirrored component.",
       "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30.",
       "expect": {},
-      "scripted": false,
-      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)",
+      "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
@@ -6054,8 +6053,7 @@
       "title": "A linear pattern of a subassembly.",
       "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
       "expect": {},
-      "scripted": false,
-      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)",
+      "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
@@ -6152,8 +6150,7 @@
       "title": "A circular pattern of a subassembly.",
       "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbours (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
       "expect": {},
-      "scripted": false,
-      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly)",
+      "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
@@ -6226,8 +6223,7 @@
       "title": "A linked (external) part.",
       "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
       "expect": {},
-      "scripted": false,
-      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)",
+      "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
@@ -6374,8 +6370,7 @@
       "title": "A flexible subassembly.",
       "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: the subassembly's Flexible setting (to verify in the builder run). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
       "expect": {},
-      "scripted": false,
-      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly)",
+      "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
@@ -6664,8 +6659,7 @@
       "title": "A part configuration switched in the assembly.",
       "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
       "expect": {},
-      "scripted": false,
-      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations)",
+      "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {

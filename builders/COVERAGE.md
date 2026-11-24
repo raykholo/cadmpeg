@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 211 | 201 | 10 |
-| SolidWorks | 152 | 126 | 26 |
+| SolidWorks | 152 | 141 | 11 |
 | Fusion | 391 | 318 | 73 |
 | Solid Edge | 242 | 233 | 9 |
 | Onshape | 161 | 111 | 50 |
@@ -203,25 +203,25 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A19a | scripted | scripted | scripted | scripted | — | scripted |
 | A19b | scripted | scripted | scripted | scripted | — | scripted |
 | A19c | scripted | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | — | scripted |
-| A20a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3) | scripted | scripted | — | scripted |
-| A20b | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3) | scripted | scripted | — | scripted |
-| A20c | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3) | scripted | scripted | — | scripted |
-| A21a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly) | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21b | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly) | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21c | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly) | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly) | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22b | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly) | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A23a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit) | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
-| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit) | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
-| A23c | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit) | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
-| A24a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly) | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A24b | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly) | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A20a | scripted | scripted | scripted | scripted | — | scripted |
+| A20b | scripted | scripted | scripted | scripted | — | scripted |
+| A20c | scripted | scripted | scripted | scripted | — | scripted |
+| A21a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21c | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A23a | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
+| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
+| A23c | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
+| A24a | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A24b | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
 | A25a | scripted | scripted | scripted | scripted | — | scripted |
 | A25b | scripted | scripted | scripted | scripted | — | scripted |
 | A25c | scripted | scripted | scripted | scripted | — | scripted |
 | A25d | scripted | scripted | scripted | scripted | — | scripted |
-| A26a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations) | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
-| A26b | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations) | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
+| A26a | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
+| A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |

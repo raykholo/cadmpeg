@@ -192,56 +192,56 @@
   "why_not": ""
  },
  "A20a": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)"
+  "scripted": true,
+  "why_not": ""
  },
  "A20b": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)"
+  "scripted": true,
+  "why_not": ""
  },
  "A20c": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: MirrorComponents3)"
+  "scripted": true,
+  "why_not": ""
  },
  "A21a": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)"
+  "scripted": true,
+  "why_not": ""
  },
  "A21b": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)"
+  "scripted": true,
+  "why_not": ""
  },
  "A21c": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: linear pattern of a subassembly)"
+  "scripted": true,
+  "why_not": ""
  },
  "A22a": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly)"
+  "scripted": true,
+  "why_not": ""
  },
  "A22b": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: circular pattern of a subassembly)"
+  "scripted": true,
+  "why_not": ""
  },
  "A23a": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)"
+  "scripted": true,
+  "why_not": ""
  },
  "A23b": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)"
+  "scripted": true,
+  "why_not": ""
  },
  "A23c": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)"
+  "scripted": true,
+  "why_not": ""
  },
  "A24a": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly)"
+  "scripted": true,
+  "why_not": ""
  },
  "A24b": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly)"
+  "scripted": true,
+  "why_not": ""
  },
  "A25a": {
   "scripted": true,
@@ -260,12 +260,12 @@
   "why_not": ""
  },
  "A26a": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations)"
+  "scripted": true,
+  "why_not": ""
  },
  "A26b": {
-  "scripted": false,
-  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: part configurations)"
+  "scripted": true,
+  "why_not": ""
  },
  "D04a": {
   "scripted": true,
