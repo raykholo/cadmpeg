@@ -5590,7 +5590,7 @@ Private Function CylinderFace(ByVal x As Double, ByVal y As Double, ByVal z As D
     Dim close As Variant, params As Variant, surface As Object, count As Long
     Dim length As Double, along As Double, ax As Double, ay As Double, az As Double
     Dim rx As Double, ry As Double, rz As Double, size As Double
-    callInputs = "cylindrical face point(m)=" & CStr(x) & "," & CStr(y) & "," & CStr(z) & " direction=" & CStr(nx) & "," & CStr(ny) & "," & CStr(nz)
+    callInputs = "cylindrical face point(m)=" & NumberList(Array(x, y, z)) & " direction=" & NumberList(Array(nx, ny, nz))
     bodies = PartDocument(doc).GetBodies2(0, False)
     If Not IsEmpty(bodies) Then
         For Each body In bodies

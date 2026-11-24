@@ -29,6 +29,7 @@ class Pre2026Revisions(Round4Base):
     def test_logged_coordinates_use_a_point_whatever_the_locale(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertNotIn('"coordinates(m)=" & CStr(', macro)
+        self.assertNotIn('point(m)=" & CStr(', macro)
         self.assertIn('callInputs = "coordinates(m)=" & NumberList(Array(', macro)
 
     def test_wrong_but_not_zero_points_are_corrected_by_the_matrix_on_2023(self):
@@ -39,3 +40,14 @@ class Pre2026Revisions(Round4Base):
         for identity in ids:
             self.assertEqual(rows[identity]['status'], 'ok', (identity, rows[identity].get('error')))
         self.assertTrue(any('localpoint-arraydata-mismatch' in e['Err.Description'] for e in entries), 'no matrix correction logged')
+
+    def test_a_point_off_the_plane_only_in_z_is_corrected(self):
+        # x and y right, z off by cvl's -7.93e-4 m: only a three-coordinate cross-check catches it.
+        ids = ('P02a', 'W01a', 'W01f')
+        reference, _, _ = self.build(ids, '31.5.0')
+        rows, app, entries = self.build(ids, '31.5.0', z_off_math_points=True)
+        for identity in ids:
+            self.assertEqual(rows[identity]['status'], 'ok', (identity, rows[identity].get('error')))
+            self.assertEqual(rows[identity].get('volume'), reference[identity].get('volume'), identity)
+        mismatches = [e['Err.Description'] for e in entries if 'localpoint-arraydata-mismatch' in e['Err.Description']]
+        self.assertTrue(mismatches, 'the z-only error was not detected')

@@ -867,6 +867,9 @@ class MathPoint:
         # detected): in-plane coordinates zero while the normal one is not.
         if getattr(self.app, 'partial_zero_math_points', False):
             local = (0.0, 0.0, 0.001)
+        # cvl's revision 31.5.0 W01f: plausible in-plane values but off the sketch plane in z.
+        if getattr(self.app, 'z_off_math_points', False):
+            local = (local[0], local[1], local[2] - 7.93266968436604e-4)
         return MathPoint(self.app, local)
 
 
