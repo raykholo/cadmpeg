@@ -121,7 +121,7 @@ class NativeRound2Tests(unittest.TestCase):
         self.app.bodies = [Body(edges=[Edge(self.app)])]
         selector = {'edge':{'through':[0,0,0],'dir':'X'}}
         self.apply(kind='chamfer', edge=selector, mode='two_distances', d1=1, d2=2, flip=True)
-        self.assertIn(('InsertFeatureChamfer',5,2,0,0,0,.001,.002,0), self.app.calls)
+        self.assertIn(('InsertFeatureChamfer',5,2,.001,0,.002,.001,.002,0), self.app.calls)
         self.apply(kind='chamfer', edge=selector, mode='distance_angle', d1=2, angle=30)
         call = self.app.calls[-2]
         self.assertEqual(call[:4], ('InsertFeatureChamfer',4,1,.002))

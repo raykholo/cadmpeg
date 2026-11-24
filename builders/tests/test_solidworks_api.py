@@ -121,7 +121,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertEqual(len(METHODS['IModelDocExtension']['SaveAs']), 6)
         self.assertEqual(len(METHODS['IAssemblyDoc']['AddMate5']), 15)
 
-    def test_2026_creation_bypasses_inference_and_preserves_2024_2025_geometry(self):
+    def test_creation_bypasses_inference_on_every_revision_and_preserves_geometry(self):
         ids = {'P02a', 'P02b', 'P07a', 'P07b', 'P10a', 'P10b', 'D04a'}
         self.scope['DESIGNS'] = [d for d in self.scope['DESIGNS'] if d['id'] in ids]
         geometry = []
@@ -136,7 +136,7 @@ class ApiContractTests(unittest.TestCase):
                     if in_2d_recipe_sketch:
                         observed_modes.append(manager.AddToDB)
                     # Model the suspected UI/inference hazard, not a claimed SW emulator.
-                    if major == 34 and in_2d_recipe_sketch and not manager.AddToDB:
+                    if in_2d_recipe_sketch and not manager.AddToDB:
                         return None
                     return original[name](manager, *args)
                 return create
@@ -149,8 +149,9 @@ class ApiContractTests(unittest.TestCase):
             self.assertFalse(app.currentdoc.SketchManager.AddToDB)
             modes = [args[0] for owner, member, args, access in app.dispatch_calls
                      if owner == 'ISketchManager' and member == 'AddToDB' and access == 'put']
-            self.assertEqual(bool(modes), major == 34)
-            self.assertTrue(all(observed_modes) if major == 34 else not any(observed_modes))
+            # AddToDB is set on every revision (SolidWorks 2023, revision 31, failed the same way).
+            self.assertTrue(modes)
+            self.assertTrue(observed_modes and all(observed_modes))
             geometry.append([c for c in app.calls if c[0] in original])
         self.assertEqual(geometry[0], geometry[1])
         self.assertEqual(geometry[0], geometry[2])
@@ -161,7 +162,7 @@ class ApiContractTests(unittest.TestCase):
         for call in geometry[2]:
             self.assertNotEqual(call[1:4], call[4:7])
 
-    def test_2026_topology_fallback_preserves_marks_append_and_unique_resolution(self):
+    def test_topology_fallback_on_every_revision_preserves_marks_append_and_unique_resolution(self):
         for major in (32, 33, 34):
             self.scope['sw_major'] = major
             app = sw.Application('%d.4.0' % major)
@@ -171,23 +172,18 @@ class ApiContractTests(unittest.TestCase):
                 app.selections = [(sentinel, 16)]
                 entity = cls(app)
                 with patch.object(cls, 'Select4', return_value=False):
-                    if major < 34:
-                        with self.assertRaisesRegex(RuntimeError, 'entity selection failed'):
-                            self.scope['select'](doc, entity, True, 4)
-                    else:
-                        self.scope['select'](doc, entity, True, 4)
-                        self.assertIs(app.selections[0][0], sentinel)
-                        self.assertEqual(app.selections[-1][1], 4)
-                        self.assertEqual(app.selections[-1][0].point, entity.point)
-                        self.scope['select'](doc, entity, False, 1)
-                        self.assertEqual(len(app.selections), 1)
-                        self.assertEqual(app.selections[0][1], 1)
-                if major == 34:
-                    with patch.object(cls, 'Select4', return_value=False), \
-                         patch.object(sw.Extension, 'MultiSelect2', return_value=0):
-                        with self.assertRaisesRegex(RuntimeError, 'entity selection failed'):
-                            self.scope['select'](doc, entity)
-            self.assertEqual(any(c[0] == 'MultiSelect2' for c in app.calls), major == 34)
+                    self.scope['select'](doc, entity, True, 4)
+                    self.assertIs(app.selections[0][0], sentinel)
+                    self.assertEqual(app.selections[-1][1], 4)
+                    self.assertEqual(app.selections[-1][0].point, entity.point)
+                    self.scope['select'](doc, entity, False, 1)
+                    self.assertEqual(len(app.selections), 1)
+                    self.assertEqual(app.selections[0][1], 1)
+                with patch.object(cls, 'Select4', return_value=False), \
+                     patch.object(sw.Extension, 'MultiSelect2', return_value=0):
+                    with self.assertRaisesRegex(RuntimeError, 'entity selection failed'):
+                        self.scope['select'](doc, entity)
+            self.assertTrue(any(c[0] == 'MultiSelect2' for c in app.calls))
         app.bodies = [sw.Body(faces=[sw.Face(app), sw.Face(app)])]
         with self.assertRaisesRegex(RuntimeError, 'matched 2 entities'):
             self.scope['resolve'](doc, {'face': {'contains': [0, 0, 0], 'normal': '+Z'}})
@@ -199,13 +195,13 @@ class ApiContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
             with patch.object(sw.SketchManager, 'CreateCornerRectangle', return_value=None):
                 rows = self.scope['run'](app, output)
-            entries = [json.loads(line) for line in (Path(output)/'FixtureBuilder-SolidWorks-2026.11.24.1'/'FixtureBuilder.log').read_text().splitlines()]
+            entries = [json.loads(line) for line in (Path(output)/'FixtureBuilder-SolidWorks-2026.11.24.2'/'FixtureBuilder.log').read_text().splitlines()]
         self.assertTrue(all(r['status'] == 'failed' for r in rows))
         self.assertFalse(app.currentdoc.SketchManager.AddToDB)
         error = rows[0]['error']
         for value in ('CreateCornerRectangle', 'XZ', 'p1', 'p2', '0.02', '0.03', '0.04'):
             self.assertIn(value, error)
-        self.assertEqual(entries[0]['builder'], '2026.11.24.1')
+        self.assertEqual(entries[0]['builder'], '2026.11.24.2')
         # Restoration also covers exceptions, and preserves a pre-existing True setting.
         self.scope['sw_major'] = 34
         manager = app.currentdoc.SketchManager
@@ -236,7 +232,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertIn(('MultiSelect2', 1, True, 1), calls)  # appended mate entity
         self.assertIn(('MultiSelect2', 1, False, 0), calls)  # face sketch support
 
-    def test_mitigation_summaries_persist_for_ok_failed_and_older_recipes(self):
+    def test_mitigation_summaries_persist_for_ok_and_failed_recipes_on_every_revision(self):
         for major in (32, 33, 34):
             with self.subTest(major=major):
                 self.scope['DESIGNS'] = [d for d in self.scope['DESIGNS'] if d['id'] in ('P02a', 'P02b')]
@@ -250,22 +246,18 @@ class ApiContractTests(unittest.TestCase):
                 with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
                     with patch.dict(self.scope, save=save):
                         rows = self.scope['run'](app, output)
-                    folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.1'
+                    folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.2'
                     self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
                     entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
                 self.assertEqual([r['status'] for r in rows], ['ok', 'failed'])
                 summaries = [e for e in entries if e['Err.Description'].startswith('mitigations: ')]
                 self.assertEqual([e['recipe'] for e in summaries], ['P02a', 'P02b'])
                 for row, entry in zip(rows, summaries):
-                    if major < 34:
-                        self.assertEqual(row['mitigations'], {})
-                        self.assertEqual(entry['Err.Description'], 'mitigations: none')
-                    else:
-                        # Each revolve profile has one rectangle from two local points.
-                        self.assertEqual(row['mitigations'], {
-                            'arraydata-copy-always': {'count': 2}, 'addtodb-always': {'count': 1}})
-                        self.assertIn('arraydata-copy-always=2', entry['Err.Description'])
-                        self.assertIn('addtodb-always=1', entry['Err.Description'])
+                    # Each revolve profile has one rectangle from two local points.
+                    self.assertEqual(row['mitigations'], {
+                        'arraydata-copy-always': {'count': 2}, 'addtodb-always': {'count': 1}})
+                    self.assertIn('arraydata-copy-always=2', entry['Err.Description'])
+                    self.assertIn('addtodb-always=1', entry['Err.Description'])
 
     def test_selection_fallback_counts_primary_failure_and_outcome_per_recipe(self):
         designs = [d for d in self.scope['DESIGNS'] if d['id'] in ('P04a', 'P04b')]
@@ -291,7 +283,7 @@ class ApiContractTests(unittest.TestCase):
                     with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
                         with patch.object(sw.Edge, 'Select4', select), patch.object(sw.Extension, 'MultiSelect2', multi):
                             rows = self.scope['run'](app, output)
-                        folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.1'
+                        folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.2'
                         self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
                         entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
                     summaries = [e for e in entries if e['Err.Description'].startswith('mitigations: ')]
@@ -330,18 +322,24 @@ class ApiContractTests(unittest.TestCase):
             body = macro.split(('Private Sub ' if helper == 'RecordMitigation' else 'Private Function ') + helper + '(', 1)[1].split('End ', 1)[0]
             self.assertNotIn('stepLabel =', body)
 
-    def test_2026_vba_guards_array_ownership_and_creation_diagnostics(self):
+    def test_vba_owns_arrays_and_guards_creation_and_selection_on_every_revision(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
-        self.assertIn('If swMajor >= 34 Then', local)
+        self.assertNotIn('swMajor', local)
+        self.assertIn('RecordMitigation "arraydata-copy-always"', local)
         self.assertIn('LocalPoint = CheckedLocalPoint(x, y, z, values, sketchTransform)', local)
         self.assertIn('CheckedLocalPoint = Array(CDbl(values(0)), CDbl(values(1)), CDbl(values(2)))', macro)
-        self.assertIn('LocalPoint = point.ArrayData', local)  # legacy branch retained
+        self.assertNotIn('LocalPoint = point.ArrayData', local)  # no legacy branch
         for helper in ('BeginEntity', 'EndEntity'):
             body = macro.split('Private Sub ' + helper + '(', 1)[1].split('End Sub', 1)[0]
             self.assertNotIn('stepLabel =', body)
-        self.assertIn('If swMajor < 34 Then Exit Sub', macro)
-        self.assertIn('If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"', macro)
+        begin = macro.split('Private Sub BeginEntity(', 1)[1].split('End Sub', 1)[0]
+        self.assertIn('doc.SketchManager.AddToDB = True', begin)
+        self.assertNotIn('swMajor', begin)
+        self.assertNotIn('If swMajor < 34 Then Exit Sub', macro)
+        self.assertNotIn('If swMajor < 34 Then Err.Raise 5, , "Entity selection failed"', macro)
+        self.assertNotIn('swMajor >= 34', macro)
+        self.assertNotIn('swMajor < 34', macro)
         self.assertIn('doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1', macro)
         self.assertIn('builder=" & BUILDER_VERSION', macro)
         self.assertIn('stepLabel = currentIdentity & ": ActiveSketch" & " " & apiInputs', macro)
@@ -489,7 +487,7 @@ class SwRevolveResultsTests(unittest.TestCase):
         app = sw.Application('31.5.0')
         sw.prepare_topology(scope, app)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
-            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.1'
+            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.2'
             original_new = app.NewDocument
             original_close = app.CloseDoc
             original_revolve = sw.FeatureManager.FeatureRevolve2
@@ -609,7 +607,7 @@ class SwRevolveResultsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
             with patch.object(app, 'CloseDoc', side_effect=close_document):
                 rows = scope['run'](app, output)
-            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.1'
+            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.2'
             self.assertEqual([r['status'] for r in rows], ['failed', 'ok'])
             self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
             entry = next(e for e in map(json.loads, (folder / 'FixtureBuilder.log').read_text().splitlines()) if e['Err.Number'] or 'CloseDoc' in e['step'])
@@ -642,7 +640,7 @@ class Sw2026Round3Tests(unittest.TestCase):
         sw.prepare_topology(self.scope, app)
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
             rows = self.scope['run'](app, output)
-            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.1'
+            folder = Path(output) / 'FixtureBuilder-SolidWorks-2026.11.24.2'
             self.assertEqual(json.loads((folder / 'results.json').read_text()), rows)
             entries = [json.loads(line) for line in (folder / 'FixtureBuilder.log').read_text().splitlines()]
         geometry = [c for c in app.calls if c[0] in self.CREATE]
@@ -727,17 +725,20 @@ class Sw2026Round3Tests(unittest.TestCase):
         self.assertEqual(rows['P09a']['status'], 'ok')
         self.assertEqual(rows['P09a']['mitigations']['localpoint-matrix'], {'count': 1})
 
-    def test_pre_34_math_path_is_unchanged(self):
+    def test_pre_34_math_path_now_recovers_like_34(self):
         _, current, _ = self.build(self.SKETCH_IDS)
         for major in (32, 33):
             rows, geometry, entries = self.build(self.SKETCH_IDS, '%d.4.0' % major)
             self.assertEqual(geometry, current)
-            self.assertTrue(all(r['mitigations'] == {} for r in rows.values()))
-            # The legacy path trusts MathPoint.ArrayData exactly as before.
+            self.assertTrue(all('arraydata-copy-always' in r['mitigations'] for r in rows.values()))
+            # Zero MathPoint results are recovered on every revision, not trusted.
+            _, reference, _ = self.build(('P07a',))
             rows, geometry, entries = self.build(('P07a',), '%d.4.0' % major, zero_math_points=True)
-            self.assertIn(('CreateCornerRectangle', 0., 0., 0., 0., 0., 0.), geometry)
-            self.assertEqual(rows['P07a']['mitigations'], {})
-            self.assertFalse(any(e['step'] == 'LocalPoint' for e in entries))
+            self.assertEqual(rows['P07a']['status'], 'ok', rows)
+            self.assertEqual(geometry, reference)
+            self.assertNotIn(('CreateCornerRectangle', 0., 0., 0., 0., 0., 0.), geometry)
+            self.assertEqual(rows['P07a']['mitigations']['localpoint-matrix'], {'count': 1})
+            self.assertTrue(any(e['step'] == 'LocalPoint' for e in entries))
 
     def test_appended_multiselect2_may_report_the_total_selection(self):
         def total(extension, objects, append, data):
@@ -771,22 +772,24 @@ class Sw2026Round3Tests(unittest.TestCase):
         self.assertEqual(rows['P04c']['mitigations']['multiselect2-append-count'],
                          {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
 
-    def test_distance_distance_chamfer_fills_width_and_other_distance_on_34(self):
+    def test_distance_distance_chamfer_fills_width_and_other_distance_on_every_revision(self):
         rows, _, _ = self.build(('P05c', 'P05d', 'P05a'))
         self.assertTrue(all(r['status'] == 'ok' for r in rows.values()), rows)
         self.assertEqual(rows['P05c']['mitigations']['chamfer-dd-both-slots'], {'count': 1})
         self.assertNotIn('chamfer-dd-both-slots', rows['P05a']['mitigations'])
         arguments = self.scope['chamfer_arguments']
         op = dict(mode='two_distances', d1=1, d2=2)
-        self.assertEqual(arguments(op, 34), (4, 2, .001, 0, .002, .001, .002, 0))
-        self.assertEqual(arguments(op), (4, 2, 0, 0, 0, .001, .002, 0))  # pre-34 unchanged
-        self.assertEqual(arguments(op, 33), arguments(op))
+        self.assertEqual(arguments(op), (4, 2, .001, 0, .002, .001, .002, 0))
+        for major in (32, 33, 34):
+            rows, _, _ = self.build(('P05c',), '%d.4.0' % major)
+            self.assertEqual(rows['P05c']['status'], 'ok', rows)
+            self.assertEqual(rows['P05c']['mitigations']['chamfer-dd-both-slots'], {'count': 1})
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         index = [d['id'] for d in self.designs].index('P05c')
         body = macro.split('Private Sub Build%d()' % index, 1)[1].split('End Sub', 1)[0]
         self.assertIn('RecordMitigation "chamfer-dd-both-slots"', body)
         self.assertIn('InsertFeatureChamfer(4, 2, 0.001#, 0, 0.002#, 0.001#, 0.002#, 0)', body)
-        self.assertIn('InsertFeatureChamfer(4, 2, 0, 0, 0, 0.001#, 0.002#, 0)', body)
+        self.assertNotIn('InsertFeatureChamfer(4, 2, 0, 0, 0, 0.001#, 0.002#, 0)', body)  # no legacy layout
 
     def test_feature_that_returns_nothing_reports_the_selection(self):
         with patch.object(sw.FeatureManager, 'FeatureFillet3', return_value=None):
@@ -797,16 +800,22 @@ class Sw2026Round3Tests(unittest.TestCase):
             # revision, so its failure reports both attempts there too.
             rows, _, _ = self.build(('P04d',), '33.4.0', fillet_featuredata_nothing=True)
             self.assertIn('first call: options=33 arrays=Empty', rows['P04d']['error'])
+            rows, _, _ = self.build(('P04d',), '32.4.0', fillet_featuredata_nothing=True)
+            self.assertIn('fillet_variable API returned no feature', rows['P04d']['error'])
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('If swMajor >= 34 And feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()', macro)
+        self.assertIn('If feature Is Nothing Then Err.Raise 5, , "Feature API returned no feature" & SelectionSummary()', macro)
+        self.assertNotIn('If swMajor >= 34 And feature Is Nothing', macro)
 
     def test_vba_local_point_recovery_paths(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.1"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.2"', macro)
         local = macro.split('Private Function LocalPoint(', 1)[1].split('End Function', 1)[0]
         self.assertIn('And (x <> 0# Or y <> 0# Or z <> 0#) Then', local)
         self.assertIn('LocalPoint = RecoverLocalPoint(x, y, z, sketchTransform)', local)
-        self.assertLess(local.index('Else\n'), local.index('LocalPoint = point.ArrayData'))
+        # Every revision copies ArrayData first, then recovers or checks the copy.
+        self.assertLess(local.index('values = point.ArrayData'), local.index('RecoverLocalPoint('))
+        self.assertLess(local.index('Else\n'), local.index('CheckedLocalPoint('))
+        self.assertNotIn('LocalPoint = point.ArrayData', local)
         recover = macro.split('Private Function RecoverLocalPoint(', 1)[1].split('End Function', 1)[0]
         order = ['RecordMitigation "localpoint-zero-detected"', 'MatrixUsable(matrix)', 'RecordMitigation "localpoint-matrix-mismatch"',
                  'RecordMitigation "localpoint-matrix"', 'RecordMitigation "localpoint-planemap"', 'refusing to draw at the sketch origin']
