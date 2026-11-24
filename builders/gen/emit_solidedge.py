@@ -44,7 +44,7 @@ COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
 _R_SPIRAL = ('Only the flat spiral about +Y with no taper is measured on Solid Edge 2026 (z87, 2026-11-24: Constructions.HelicalCurves.'
-             'AddSpiralCurve about the base coordinate system Y axis, then a sweep); this one asks for another axis, direction, taper or ends')
+             'AddSpiralCurve about the base coordinate system Y axis, then a sweep, of one circle on XY centred on +X, default rotation, wire radius under half the pitch); this one asks for something else')
 _R_FLIP = 'The reference index that puts the original hole at the far end of a direction was measured on a 3 x 2 pattern with one direction flipped; other counts and both directions flipped are not mapped'
 _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, trim, split face) and an extruded surface tool (split solid)'
 # Drawings (Draft documents): the part or assembly a drawing shows is a model recipe of another program (Fusion F01a,
@@ -231,8 +231,17 @@ def reason(design):
             if o['op'] not in ('mirror', 'work_plane','appearance','model_state','view_representation','parameter','sketch3d','split','coil'):
                 return 'Solid Edge mapping not implemented for '+o['op']+'; preserve requested '+('expression history' if o['op']=='parameter' else 'application semantics')
             if o['op']=='coil' and o['params']['size_type']=='spiral':
-                q=o['params']
-                if q.get('axis')!='Y' or q.get('direction','+')!='+' or q.get('taper',0) or q.get('ends','default')!='default':return _R_SPIRAL
+                q=o['params'];ops_list=ops_of(design)
+                sk=next((x for x in reversed(ops_list[:index]) if x['type']=='sketch'),None)
+                ents=(sk or {}).get('entities',[])
+                circle=ents[0] if len(ents)==1 and ents[0]['type']=='circle' else None
+                # Measured: one circle on XY at (r0, 0, 0), r0 > 0, swept about +Y, default rotation, no taper;
+                # the quarter-turn check needs the wire radius under half the pitch.
+                if (q.get('axis')!='Y' or q.get('direction','+')!='+' or q.get('taper',0) or q.get('ends','default')!='default'
+                        or q.get('rotation','default')!='default' or not (q.get('pitch',0)>0 and q.get('revolutions',0)>0)
+                        or sk is None or sk.get('plane','XY')!='XY' or circle is None
+                        or not (circle['c'][0]>0 and circle['c'][1]==0 and (len(circle['c'])<3 or circle['c'][2]==0))
+                        or not circle['r']<q['pitch']/2):return _R_SPIRAL
             if o['op']=='split':
                 q=o['params']
                 if not ((isinstance(q['tool'],dict) and (q['method'] in ('solid','face') or (q['method']=='trim' and q['remove'] in ('+X','-X')))) or (isinstance(q['tool'],str) and q['method']=='solid')):return _R_SPLIT

@@ -480,11 +480,17 @@ class SolidEdgeTests(unittest.TestCase):
     def test_flat_spiral_variants_not_measured_are_refused(self):
         import copy
         from builders.gen.emit_solidedge import reason
-        for key,value in (('axis','X'),('direction','-'),('taper',5)):
+        for key,value in (('axis','X'),('direction','-'),('taper',5),('ends','flat'),('rotation','opposite_default'),('pitch',2)):
             d=copy.deepcopy(self.by_id['X10f'])
             coil=next(o for o in d['ops'] if o['type']=='app_specific' and o['op']=='coil')
             coil['params'][key]=value
             self.assertIn('AddSpiralCurve',reason(d),key)
+        # the sketch: another plane, a circle off the XY axis line or on the axis, or not a single circle
+        for change in (lambda s:s.update(plane='XZ'),lambda s:s['entities'][0].update(c=[10,3,0]),lambda s:s['entities'][0].update(c=[0,0,0]),
+                       lambda s:s['entities'].append({'type':'circle','c':[20,0,0],'r':1})):
+            d=copy.deepcopy(self.by_id['X10f']);change(d['ops'][0])
+            self.assertIn('AddSpiralCurve',reason(d))
+        self.assertEqual(reason(self.by_id['X10f']),'')
         # the mock's oracle against the closed form: an Archimedean spiral r = k theta (k = 5/2pi mm) from r 10 to r 30 is
         # (k/2)[theta sqrt(1+theta^2) + asinh theta] between theta = 10/k and 30/k = 503.09 mm; the circle area is pi mm2
         import math
