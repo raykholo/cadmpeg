@@ -4797,6 +4797,3689 @@
       "scripted": true,
       "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                }
+              }
+            }
+          ],
+          "source_text": "P01a placed twice, same part, different placements. Instance \"block\" at (0, 0, 0), grounded. Instance \"block2\" at (40, 0, 0) turned 90\u00b0 about Z, not grounded. Free motion: block2 turns about X, Y and Z and moves along X, Y and Z (block is grounded).How: Place Component P01a twice (the second is another instance of the same file, not a copy). Move the second to x = 40 and rotate it 90\u00b0 about Z by typing the numbers (Move/Rotate component, Component Placement, Transform).",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  20
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "X",
+                  "deg": 180
+                }
+              }
+            }
+          ],
+          "source_text": "block2 at (40, 0, 20) turned 180\u00b0 about X (upside down, still z 10\u202620)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Y",
+                  "deg": 90
+                }
+              }
+            }
+          ],
+          "source_text": "block2 at (40, 0, 0) turned 90\u00b0 about Y (lying on its side, z \u221210\u202610)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A11",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "P01a placed twice, same part, different placements.",
+      "source_text": "P01a placed twice, same part, different placements. Instance \"block\" at (0, 0, 0), grounded. Instance \"block2\" at (40, 0, 0) turned 90\u00b0 about Z, not grounded. Free motion: block2 turns about X, Y and Z and moves along X, Y and Z (block is grounded).How: Place Component P01a twice (the second is another instance of the same file, not a copy). Move the second to x = 40 and rotate it 90\u00b0 about Z by typing the numbers (Move/Rotate component, Component Placement, Transform).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A12-sub",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A12-sub",
+                "name": "sub",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "kind": "sub"
+              }
+            }
+          ],
+          "source_text": "A nested subassembly, 2 levels. Subassembly A12-sub = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10) (standing on the block's top face), both grounded in the sub. Top A12a = P02a \"ring\" at (0, 0, 0), grounded, + A12-sub placed at (60, 0, 0), not grounded. Free motion: the sub, as one rigid body, turns about X, Y, Z and moves along X, Y, Z (the ring is grounded). b: none.How: Make A12-sub first (new assembly, place P01a, place P16 and type its position, ground both, save). New top assembly: place P02a, then place A12-sub as a component (Insert Subassembly / Component / Part Instance). Move it to x = 60. Onshape: a subassembly is flexible by default, so make it rigid with Lock position / Group.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A12-sub",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A12-sub",
+                "name": "sub",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            }
+          ],
+          "source_text": "ground the sub in the top too",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A12-sub",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A12-sub",
+                "name": "sub",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                },
+                "kind": "sub"
+              }
+            }
+          ],
+          "source_text": "the sub placed at (60, 0, 0) turned 90\u00b0 about Z",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A12",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A nested subassembly, 2 levels.",
+      "source_text": "A nested subassembly, 2 levels. Subassembly A12-sub = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10) (standing on the block's top face), both grounded in the sub. Top A12a = P02a \"ring\" at (0, 0, 0), grounded, + A12-sub placed at (60, 0, 0), not grounded. Free motion: the sub, as one rigid body, turns about X, Y, Z and moves along X, Y, Z (the ring is grounded). b: none.How: Make A12-sub first (new assembly, place P01a, place P16 and type its position, ground both, save). New top assembly: place P02a, then place A12-sub as a component (Insert Subassembly / Component / Part Instance). Move it to x = 60. Onshape: a subassembly is flexible by default, so make it rigid with Lock position / Group.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A13-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "subassembly": "A13-mid",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P02a",
+                    "name": "ring",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "A13-pair",
+                    "name": "pair",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true,
+                    "kind": "sub"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A13-mid",
+                "name": "mid",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            }
+          ],
+          "source_text": "A nested subassembly, 3 levels. A13-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10), both grounded. A13-mid = P02a \"ring\" at (0, 0, 0) + A13-pair at (0, 0, 0), both grounded. Top A13a = A13-mid at (0, 0, 0), grounded. The block and pin sit inside the ring (the block's corner is 18.03 from the axis, the ring's hole radius is 20). Free motion: none (everything is grounded). b: mid2, as one rigid body, turns about X, Y, Z and moves along X, Y, Z.How: Build bottom-up: pair, then mid, then the top; save each file under the name given. Onshape: make each subassembly rigid with Lock position / Group.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A13-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "subassembly": "A13-mid",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P02a",
+                    "name": "ring",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "A13-pair",
+                    "name": "pair",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true,
+                    "kind": "sub"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A13-mid",
+                "name": "mid",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A13-mid",
+                "name": "mid2",
+                "at": [
+                  80,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                },
+                "kind": "sub"
+              }
+            }
+          ],
+          "source_text": "add a second A13-mid instance \"mid2\" at (80, 0, 0) turned 90\u00b0 about Z, not grounded",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A13",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A nested subassembly, 3 levels.",
+      "source_text": "A nested subassembly, 3 levels. A13-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10), both grounded. A13-mid = P02a \"ring\" at (0, 0, 0) + A13-pair at (0, 0, 0), both grounded. Top A13a = A13-mid at (0, 0, 0), grounded. The block and pin sit inside the ring (the block's corner is 18.03 from the axis, the ring's hole radius is 20). Free motion: none (everything is grounded). b: mid2, as one rigid body, turns about X, Y, Z and moves along X, Y, Z.How: Build bottom-up: pair, then mid, then the top; save each file under the name given. Onshape: make each subassembly rigid with Lock position / Group.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "offset": 0
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      15,
+                      5
+                    ],
+                    "normal": "+Y"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      15,
+                      5
+                    ],
+                    "normal": "+Y"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "High priorityRigid joint (no motion). P01a \"block\" at (0, 0, 0) grounded + P01a \"block2\" on top of it at (0, 0, 10), joined rigidly: block2's bottom face to block's top face, side faces aligned (x = \u00b110, y = \u00b115). 0 degrees of freedom. Free motion: none (0 degrees of freedom).How: Joint / Assemble: Rigid (Fusion, Inventor Joint, Onshape Fastened, Creo Rigid, FreeCAD Fixed). Constraint programs: three planar mates (bottom to top, then flush x = 10 and flush y = 15 between the two blocks), or Lock.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  5,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "offset": -5
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      15,
+                      5
+                    ],
+                    "normal": "+Y"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      15,
+                      5
+                    ],
+                    "normal": "+Y"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "block2 shifted 5 along +X inside the joint (offset), so at (5, 0, 10)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 180
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      -10,
+                      0,
+                      5
+                    ],
+                    "normal": "-X"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      10,
+                      0,
+                      5
+                    ],
+                    "normal": "+X"
+                  }
+                },
+                "offset": 0
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      -15,
+                      5
+                    ],
+                    "normal": "-Y"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      15,
+                      5
+                    ],
+                    "normal": "+Y"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "block2 turned 180\u00b0 about Z at (0, 0, 10): the shape looks the same, the matrix is kept",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A14",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Rigid joint (no motion).",
+      "source_text": "High priorityRigid joint (no motion). P01a \"block\" at (0, 0, 0) grounded + P01a \"block2\" on top of it at (0, 0, 10), joined rigidly: block2's bottom face to block's top face, side faces aligned (x = \u00b110, y = \u00b115). 0 degrees of freedom. Free motion: none (0 degrees of freedom).How: Joint / Assemble: Rigid (Fusion, Inventor Joint, Onshape Fastened, Creo Rigid, FreeCAD Fixed). Constraint programs: three planar mates (bottom to top, then flush x = 10 and flush y = 15 between the two blocks), or Lock.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "axial",
+                "a": {
+                  "component": "block",
+                  "axis": "Z"
+                },
+                "b": {
+                  "component": "ring",
+                  "axis": "Z"
+                },
+                "rotate": "free"
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "ring",
+                  "face": {
+                    "contains": [
+                      25,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "limit": {
+                "component": "block",
+                "rotation_deg": [
+                  -45,
+                  90
+                ],
+                "stored": false
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 30
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "axial",
+                "a": {
+                  "component": "block",
+                  "axis": "Z"
+                },
+                "b": {
+                  "component": "ring",
+                  "axis": "Z"
+                },
+                "rotate": "free"
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "ring",
+                  "face": {
+                    "contains": [
+                      25,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "limit": {
+                "component": "block",
+                "rotation_deg": [
+                  -45,
+                  90
+                ],
+                "stored": false
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "turn": {
+                  "axis": "Z",
+                  "deg": 30
+                }
+              }
+            }
+          ],
+          "source_text": "same, saved at +30\u00b0 (block turned 30\u00b0 counter-clockwise)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "axial",
+                "a": {
+                  "component": "block",
+                  "axis": "Z"
+                },
+                "b": {
+                  "component": "ring",
+                  "axis": "Z"
+                },
+                "rotate": "free"
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "flush",
+                "a": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "ring",
+                  "face": {
+                    "contains": [
+                      25,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "limit": {
+                "component": "block",
+                "rotation_deg": [
+                  0,
+                  180
+                ],
+                "stored": false
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                }
+              }
+            }
+          ],
+          "source_text": "limits 0\u00b0 \u2026 180\u00b0, saved at +90\u00b0",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A15",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A turning motion with rotation limits.",
+      "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block2",
+                  "plane": "XZ"
+                },
+                "b": {
+                  "component": "block",
+                  "plane": "XZ"
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block2",
+                  "plane": "YZ"
+                },
+                "b": {
+                  "component": "block",
+                  "plane": "YZ"
+                },
+                "offset": 0,
+                "range": [
+                  -20,
+                  20
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ]
+              }
+            }
+          ],
+          "source_text": "High priorityA sliding motion with travel limits. P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" sitting on it, free to slide along X and nothing else; its bottom face stays on block's top face and the y faces stay aligned. Travel limits \u221220 \u2026 +20 mm, measured as block2's x offset from the aligned position. Save at 0. Free motion: block2: translation along X; no rotation.How: use your program's own tools for a one-axis slide (see the tool table) and store the travel limits \u221220 and 20 where the program can.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  20,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block2",
+                  "plane": "XZ"
+                },
+                "b": {
+                  "component": "block",
+                  "plane": "XZ"
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block2",
+                  "plane": "YZ"
+                },
+                "b": {
+                  "component": "block",
+                  "plane": "YZ"
+                },
+                "offset": 20,
+                "range": [
+                  -20,
+                  20
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block2",
+                "at": [
+                  20,
+                  0,
+                  10
+                ]
+              }
+            }
+          ],
+          "source_text": "saved at +20 (block2 at (20, 0, 10), the limit)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  40,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block2",
+                  "plane": "XZ"
+                },
+                "b": {
+                  "component": "block",
+                  "plane": "XZ"
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block2",
+                  "plane": "YZ"
+                },
+                "b": {
+                  "component": "block",
+                  "plane": "YZ"
+                },
+                "offset": 40,
+                "range": [
+                  0,
+                  40
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block2",
+                "at": [
+                  40,
+                  0,
+                  10
+                ]
+              }
+            }
+          ],
+          "source_text": "limits 0 \u2026 40, saved at +40",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A16",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A sliding motion with travel limits.",
+      "source_text": "High priorityA sliding motion with travel limits. P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" sitting on it, free to slide along X and nothing else; its bottom face stays on block's top face and the y faces stay aligned. Travel limits \u221220 \u2026 +20 mm, measured as block2's x offset from the aligned position. Save at 0. Free motion: block2: translation along X; no rotation.How: use your program's own tools for a one-axis slide (see the tool table) and store the travel limits \u221220 and 20 where the program can.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "axial",
+                "a": {
+                  "component": "block",
+                  "axis": "Z"
+                },
+                "b": {
+                  "component": "ring",
+                  "axis": "Z"
+                },
+                "rotate": "free"
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block",
+                  "plane": "XY"
+                },
+                "b": {
+                  "component": "ring",
+                  "plane": "XY"
+                },
+                "offset": 0,
+                "range": [
+                  0,
+                  40
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "source_text": "A slide-and-turn motion about one axis. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it on the same Z axis, free to slide along Z and to turn about Z and nothing else. Travel limit 0 \u2026 40 mm, turning unlimited. Save at travel 0, angle 0. Free motion: block: rotation about Z, translation along Z.How: keep the block's Z axis on the ring's Z axis and leave the slide along it and the turn about it free (see the tool table); store the travel limits 0 and 40 where the program can.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  35
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 45
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "axial",
+                "a": {
+                  "component": "block",
+                  "axis": "Z"
+                },
+                "b": {
+                  "component": "ring",
+                  "axis": "Z"
+                },
+                "rotate": "free"
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "plane_align",
+                "a": {
+                  "component": "block",
+                  "plane": "XY"
+                },
+                "b": {
+                  "component": "ring",
+                  "plane": "XY"
+                },
+                "offset": 35,
+                "range": [
+                  0,
+                  40
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block",
+                "at": [
+                  0,
+                  0,
+                  35
+                ],
+                "turn": {
+                  "axis": "Z",
+                  "deg": 45
+                }
+              }
+            }
+          ],
+          "source_text": "saved at travel 35 and turned 45\u00b0 (block at (0, 0, 35) turned 45\u00b0 about Z)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A17",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A slide-and-turn motion about one axis.",
+      "source_text": "A slide-and-turn motion about one axis. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it on the same Z axis, free to slide along Z and to turn about Z and nothing else. Travel limit 0 \u2026 40 mm, turning unlimited. Save at travel 0, angle 0. Free motion: block: rotation about Z, translation along Z.How: keep the block's Z axis on the ring's Z axis and leave the slide along it and the turn about it free (see the tool table); store the travel limits 0 and 40 where the program can.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "limit": {
+                "component": "block2",
+                "u_mm": [
+                  -20,
+                  20
+                ],
+                "v_mm": [
+                  -20,
+                  20
+                ],
+                "rotation_deg": [
+                  -90,
+                  90
+                ],
+                "stored": false
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block2",
+                "at": [
+                  0,
+                  0,
+                  10
+                ]
+              }
+            }
+          ],
+          "source_text": "A motion on a plane (slides on it and turns about its normal). P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" lying on its top face, free to slide along X and Y and to turn about Z, and nothing else. Limits: X \u221220 \u2026 20, Y \u221220 \u2026 20, turn \u221290\u00b0 \u2026 +90\u00b0. Save at the start pose (0, 0, 10), no turn. Free motion: block2: translation along X and Y, rotation about Z.How: keep block2's bottom face on block's top face and leave the slide in the plane and the turn about Z free (see the tool table); store the limits where the program can. Inventor: its Planar joint refuses limits, so make the pose and say \"no limit stored\" on the card (not a skip).",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  15,
+                  5,
+                  10
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 30
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "limit": {
+                "component": "block2",
+                "u_mm": [
+                  -20,
+                  20
+                ],
+                "v_mm": [
+                  -20,
+                  20
+                ],
+                "rotation_deg": [
+                  -90,
+                  90
+                ],
+                "stored": false
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block2",
+                "at": [
+                  15,
+                  5,
+                  10
+                ],
+                "turn": {
+                  "axis": "Z",
+                  "deg": 30
+                }
+              }
+            }
+          ],
+          "source_text": "saved at (15, 5, 10) turned 30\u00b0 about Z",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block2",
+                "at": [
+                  20,
+                  -20,
+                  10
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "block2",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "limit": {
+                "component": "block2",
+                "u_mm": [
+                  -20,
+                  20
+                ],
+                "v_mm": [
+                  -20,
+                  20
+                ],
+                "rotation_deg": [
+                  -90,
+                  90
+                ],
+                "stored": false
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "block2",
+                "at": [
+                  20,
+                  -20,
+                  10
+                ],
+                "turn": {
+                  "axis": "Z",
+                  "deg": 90
+                }
+              }
+            }
+          ],
+          "source_text": "saved at (20, \u221220, 10) turned 90\u00b0 about Z (the limits at their ends)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A18",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A motion on a plane (slides on it and turns about its normal).",
+      "source_text": "A motion on a plane (slides on it and turns about its normal). P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" lying on its top face, free to slide along X and Y and to turn about Z, and nothing else. Limits: X \u221220 \u2026 20, Y \u221220 \u2026 20, turn \u221290\u00b0 \u2026 +90\u00b0. Save at the start pose (0, 0, 10), no turn. Free motion: block2: translation along X and Y, rotation about Z.How: keep block2's bottom face on block's top face and leave the slide in the plane and the turn about Z free (see the tool table); store the limits where the program can. Inventor: its Planar joint refuses limits, so make the pose and say \"no limit stored\" on the card (not a skip).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  -10
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "ball",
+                "a": {
+                  "component": "pin",
+                  "edge": {
+                    "through": [
+                      2.5,
+                      0,
+                      0
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "point": [
+                    0,
+                    0,
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "pin",
+                "at": [
+                  0,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  -10
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "X",
+                  "deg": 30
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "ball",
+                "a": {
+                  "component": "pin",
+                  "edge": {
+                    "through": [
+                      2.5,
+                      0,
+                      0
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "point": [
+                    0,
+                    0,
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "pin",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "turn": {
+                  "axis": "X",
+                  "deg": 30
+                }
+              }
+            }
+          ],
+          "source_text": "pin turned 30\u00b0 about X (tilted toward \u2212Y)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  -10
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "turn": {
+                  "axis": "Y",
+                  "deg": 45
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "ball",
+                "a": {
+                  "component": "pin",
+                  "edge": {
+                    "through": [
+                      2.5,
+                      0,
+                      0
+                    ],
+                    "tangent": [
+                      0,
+                      1,
+                      0
+                    ]
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "point": [
+                    0,
+                    0,
+                    10
+                  ]
+                }
+              }
+            },
+            {
+              "type": "assembly",
+              "limit": {
+                "component": "pin",
+                "cone_half_angle_deg": 45,
+                "stored": false
+              }
+            },
+            {
+              "type": "assembly",
+              "pose": {
+                "component": "pin",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "turn": {
+                  "axis": "Y",
+                  "deg": 45
+                }
+              }
+            }
+          ],
+          "source_text": "pin turned 45\u00b0 about Y, with a cone limit of 45\u00b0 from Z set where the program can",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A19",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A turning motion about a point (any direction, no slide).",
+      "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P04a",
+                "name": "fillet",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "mirror": {
+                "component": "fillet",
+                "name": "fillet_m",
+                "plane": "X",
+                "offset": 20
+              }
+            }
+          ],
+          "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P04a",
+                "name": "fillet",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "mirror": {
+                "component": "fillet",
+                "name": "fillet_m",
+                "plane": "Y",
+                "offset": 40
+              }
+            }
+          ],
+          "source_text": "mirror plane y = 40 instead (mirror at y = 80, rounded corner at y = 65)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P04a",
+                "name": "fillet",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P04a-mirrored",
+                "name": "fillet_m",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false,
+                "kind": "mirrored_part",
+                "source": "P04a",
+                "plane": "YZ"
+              }
+            }
+          ],
+          "source_text": "as a, but make the mirror as a new mirrored part file named P04a-mirrored (a new file is required here; its matrix is scored)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A20",
+      "rev": 1,
+      "app": "solidedge",
+      "title": ", not on the placement matrix.",
+      "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A21-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A21-pair",
+                "name": "pair",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "pair",
+                "kind": "linear",
+                "count": 3,
+                "spacing": 40,
+                "direction": "X"
+              }
+            }
+          ],
+          "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A21-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A21-pair",
+                "name": "pair",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "pair",
+                "kind": "linear",
+                "count": 2,
+                "spacing": 25,
+                "direction": "X"
+              }
+            }
+          ],
+          "source_text": "2 instances, spacing 25",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A21-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A21-pair",
+                "name": "pair",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "pair",
+                "kind": "linear",
+                "count": 3,
+                "spacing": 40,
+                "direction": "Y"
+              }
+            }
+          ],
+          "source_text": "3 instances along +Y, spacing 40",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A21",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A linear pattern of a subassembly.",
+      "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A21-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A21-pair",
+                "name": "pair",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "pair",
+                "kind": "circular",
+                "count": 3,
+                "angle_deg": 120.0,
+                "axis": "Z"
+              }
+            }
+          ],
+          "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbours (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A21-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": true
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A21-pair",
+                "name": "pair",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "pattern": {
+                "component": "pair",
+                "kind": "circular",
+                "count": 2,
+                "angle_deg": 180.0,
+                "axis": "Z"
+              }
+            }
+          ],
+          "source_text": "2 instances, 180\u00b0 between them (at (40, 0, 0) and (\u221240, 0, 0))",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A22",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A circular pattern of a subassembly.",
+      "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbours (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            }
+          ],
+          "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "break_link": {
+                "component": "pin"
+              }
+            }
+          ],
+          "source_text": "break the link on the pin (it becomes a local copy; the block stays linked)",
+          "scripted": false,
+          "why_not": "Solid Edge keeps every part as its own file: there is no link to break"
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A23c-P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "copy",
+                "source": "P01a"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  40,
+                  0,
+                  0
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "edit_source": {
+                "component": "block",
+                "height": 12
+              }
+            }
+          ],
+          "source_text": "edit the source P01a to 12 high (= P01b) and update the reference; the block in the assembly is now 12 high",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A23",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A linked (external) part.",
+      "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A24-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "constraint": {
+                    "type": "mate",
+                    "a": {
+                      "component": "pin",
+                      "face": {
+                        "contains": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "normal": "-Z"
+                      }
+                    },
+                    "b": {
+                      "component": "block",
+                      "face": {
+                        "contains": [
+                          0,
+                          0,
+                          10
+                        ],
+                        "normal": "+Z"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A24-pair",
+                "name": "pair1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A24-pair",
+                "name": "pair2",
+                "at": [
+                  50,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "flexible": {
+                "component": "pair2"
+              }
+            },
+            {
+              "type": "assembly",
+              "move_in": {
+                "component": "pair2",
+                "child": "pin",
+                "by": [
+                  6,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: the subassembly's Flexible setting (to verify in the builder run). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "subassembly": "A24-pair",
+              "ops": [
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P01a",
+                    "name": "block",
+                    "at": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "grounded": true
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "insert": {
+                    "recipe": "P16a",
+                    "name": "pin",
+                    "at": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "grounded": false
+                  }
+                },
+                {
+                  "type": "assembly",
+                  "constraint": {
+                    "type": "mate",
+                    "a": {
+                      "component": "pin",
+                      "face": {
+                        "contains": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "normal": "-Z"
+                      }
+                    },
+                    "b": {
+                      "component": "block",
+                      "face": {
+                        "contains": [
+                          0,
+                          0,
+                          10
+                        ],
+                        "normal": "+Z"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A24-pair",
+                "name": "pair1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A24-pair",
+                "name": "pair2",
+                "at": [
+                  50,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "sub"
+              }
+            },
+            {
+              "type": "assembly",
+              "flexible": {
+                "component": "pair1"
+              }
+            },
+            {
+              "type": "assembly",
+              "move_in": {
+                "component": "pair1",
+                "child": "pin",
+                "by": [
+                  -6,
+                  0,
+                  0
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "flexible": {
+                "component": "pair2"
+              }
+            },
+            {
+              "type": "assembly",
+              "move_in": {
+                "component": "pair2",
+                "child": "pin",
+                "by": [
+                  6,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "source_text": "both instances flexible: pair1's pin moved 6 along \u2212X (centre (\u22126, 0, 10)), pair2's pin at (56, 0, 10)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A24",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A flexible subassembly.",
+      "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: the subassembly's Flexible setting (to verify in the builder run). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "pin",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "name": "pin_mate"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            }
+          ],
+          "source_text": "Suppressed components and an unsuppressed twin. P01a \"block\" at (0, 0, 0), grounded; P16 \"pin\" at (0, 0, 10) Mated to the block's top face (bottom to top, offset 0; 3 degrees of freedom left); P02a \"ring\" at (60, 0, 0), grounded. Nothing suppressed. Free motion: pin: turns about Z and moves along X and Y. b: none. d: the pin turns about X, Y, Z and moves along X, Y, Z.How: As A01 and A02. Place the three, ground the block and ring, add the pin's Mate.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "pin",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "name": "pin_mate"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "component": "pin",
+              "suppressed": true
+            }
+          ],
+          "source_text": "suppress the pin",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "pin",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "name": "pin_mate"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "component": "ring",
+              "suppressed": true
+            }
+          ],
+          "source_text": "suppress the ring",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P01a",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "pin",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                },
+                "name": "pin_mate"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P02a",
+                "name": "ring",
+                "at": [
+                  60,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "suppress_relation": "pin_mate"
+            }
+          ],
+          "source_text": "suppress the pin's Mate only (the pin stays where it is, free)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A25",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "Suppressed components and an unsuppressed twin.",
+      "source_text": "Suppressed components and an unsuppressed twin. P01a \"block\" at (0, 0, 0), grounded; P16 \"pin\" at (0, 0, 10) Mated to the block's top face (bottom to top, offset 0; 3 degrees of freedom left); P02a \"ring\" at (60, 0, 0), grounded. Nothing suppressed. Free motion: pin: turns about Z and moves along X and Y. b: none. d: the pin turns about X, Y, Z and moves along X, Y, Z.How: As A01 and A02. Place the three, ground the block and ring, add the pin's Mate.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "family_part": {
+                "name": "A26-block",
+                "base": "P01a",
+                "members": [
+                  "Default",
+                  "Tall"
+                ],
+                "extra_height": 2,
+                "suppressed_in": "Default"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A26-block",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "family",
+                "member": "Tall"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  12
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "pin",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      12
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "base": null,
+          "ops": [
+            {
+              "type": "assembly",
+              "family_part": {
+                "name": "A26-block",
+                "base": "P01a",
+                "members": [
+                  "Default",
+                  "Tall"
+                ],
+                "extra_height": 2,
+                "suppressed_in": "Default"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "A26-block",
+                "name": "block",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true,
+                "kind": "family",
+                "member": "Default"
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "recipe": "P16a",
+                "name": "pin",
+                "at": [
+                  0,
+                  0,
+                  10
+                ],
+                "grounded": false
+              }
+            },
+            {
+              "type": "assembly",
+              "constraint": {
+                "type": "mate",
+                "a": {
+                  "component": "pin",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "normal": "-Z"
+                  }
+                },
+                "b": {
+                  "component": "block",
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      10
+                    ],
+                    "normal": "+Z"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "save with Default active (block 10 high, pin at (0, 0, 10))",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "A26",
+      "rev": 1,
+      "app": "solidedge",
+      "title": "A part configuration switched in the assembly.",
+      "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "why_not": ""
     }
   ]
 }

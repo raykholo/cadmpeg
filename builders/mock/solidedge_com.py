@@ -76,6 +76,13 @@ SIGNATURES['Unbends']={'Add':(2,'Unbend',())}
 SIGNATURES['Rebends']={'Add':(1,'Rebend',())}
 SIGNATURES['MultiEdgeFlanges']={'Add':(26,'Flange',())}
 SIGNATURES['helpers'].update({'ApplyAppearance':(4,None,()),'MultiFlange':(6,'CloseCorner',()),'MakeHem':(8,'Hem',()),'PartialFlange':(5,None,()),'MakeFlatPattern':(2,None,()),'ParametricPlate':(6,'Model',()),'FlangeRelief':(4,None,()),'CheckJoint':(5,None,()),'CheckAssembly':(4,None,()),'CurvedEdgeAt':(7,'Edge',()),'SuppressOccurrence':(2,None,()),'AssemblyState':(5,None,(1,)),'ValidateLoftSections':(2,None,(0,1)),'ExtrudeTwoSided':(4,'Model',()),'NewBody':(2,None,()),'SurfaceBody':(4,'Surface',()),'TrimBody':(3,None,()),'SplitFaceBy':(3,None,()),'CheckHolePattern':(6,None,()),'IntersectBodies':(3,None,()),'SplitBody':(3,None,()),'FromToFace':(6,'ExtrudedProtrusion',()),'TaperExtrusion':(4,None,()),'BodyVolume':(1,'Double',()),'CheckContourBase':(7,None,()),'BendFace':(1,'Face',()),'FlatBendFace':(2,'Face',()),'CheckFeature':(6,None,()),'FlangeDiagnostic':(8,None,()),'FlangeExtent':(2,'Int32',()),'FlangeWidth1':(4,'Double',()),'FlangeWidth2':(4,'Double',()),'Dependency':(1,'String',()),'ClearInitialRelations':(1,None,()),'ComponentFile':(2,'String',()),'FusionJoint':(5,None,()),'DriveJoint':(4,None,())})
+# Assemblies A11 and up: the emitted helpers wrap the measured Solid Edge routes (subassembly files, family members,
+# mirror and pattern of occurrences, flexible subassemblies, base-plane and point relations, free-motion and placement checks).
+SIGNATURES['helpers'].update({'SubAssemblyFile':(3,'String',()),'FamilyPartFile':(6,'String',()),'PlaceFamilyMember':(3,'Occurrence',()),
+    'CopyPartFile':(2,'String',()),'EditPartHeight':(3,None,()),'MirroredPartFile':(4,'String',()),'MirrorOccurrence':(4,'Occurrence',()),
+    'PatternOccurrence':(6,None,()),'SetFlexible':(2,None,()),'MoveSubOccurrence':(5,None,()),'SuppressRelation':(1,None,()),
+    'AxialZ':(4,'AxialRelation',()),'PlaneAlign':(10,'PlanarRelation',()),'BallJoint':(9,None,()),'CheckFree':(4,None,()),
+    'CheckPlacements':(2,None,(1,)),'CardNote':(1,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})
@@ -158,6 +165,7 @@ ARRAY_TYPES={
  ('Thinwalls','Add'):{2:'Face'}, ('Relations3d','AddPlanar'):{3:'Double',4:'Double'}, ('Patterns','AddByCircular'):{5:'Double'},
 }
 ARRAY_TYPES[('BSplineCurves2d','AddByPointsWithCloseOption')]={2:'Double'}
+ARRAY_TYPES[('helpers','CheckPlacements')]={1:'Double'}
 FEATURE_TYPES={'MultiEdgeFlange','ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
     key=(kind,name)
@@ -468,7 +476,7 @@ class Node:
             doc,components,relations,joints=args
             actual=sum(not o.values.get('suppressed',False) for o in doc.values.get('occurrences',[]))
             measured_relations=len(doc.values.get('relations',[]))
-            if actual!=components or measured_relations!=relations:
+            if (components>=0 and actual!=components) or measured_relations!=relations:
                 ex=RuntimeError(f'assembly components: measured {actual}, expected {components}; relationships: measured {measured_relations}, expected {relations}')
                 ex.expectation_mismatch=True
                 raise ex
@@ -549,6 +557,32 @@ class Node:
             if not filename.exists():
                 filename.write_text('recording fixture');filename.with_suffix('.step').write_text(step_text(1))
             return str(filename)
+        if self.kind == 'helpers' and name in ('SubAssemblyFile','FamilyPartFile','MirroredPartFile','CopyPartFile'):
+            # Built (or copied) beside the assembly: <name>.asm for a subassembly, <name>.par for a part.
+            stem=args[2] if name in ('MirroredPartFile','SubAssemblyFile') else args[1]
+            filename=self.app.folder/(stem+('.asm' if name=='SubAssemblyFile' else '.par'))
+            if name=='CopyPartFile' and not Path(args[0]).is_file():raise RuntimeError('Missing source part '+str(args[0]))
+            if not filename.exists():filename.write_text('recording fixture')
+            return str(filename)
+        if self.kind == 'helpers' and name in ('PlaceFamilyMember','MirrorOccurrence'):
+            occurrence=Node(self.app,'Occurrence');occurrence.parent=args[0]
+            args[0].values.setdefault('occurrences',[]).append(occurrence)
+            return occurrence
+        if self.kind == 'helpers' and name == 'PatternOccurrence':
+            doc,occurrence,kind,count,step,direction=args
+            if kind not in ('linear','circular') or count<2 or step<=0:raise TypeError('pattern '+str(kind)+' x'+str(count))
+            # Measured on z87: Occurrences lists every pattern copy twice.
+            for _ in range(2*(count-1)):
+                copy=Node(self.app,'Occurrence');copy.parent=doc;doc.values.setdefault('occurrences',[]).append(copy)
+            return None
+        if self.kind == 'helpers' and name in ('AxialZ','PlaneAlign'):
+            relation=Node(self.app,result);relation.parent=args[0]
+            args[0].values.setdefault('relations',[]).append(relation)
+            return relation
+        if self.kind == 'helpers' and name == 'BallJoint':
+            args[0].values.setdefault('relations',[]).extend(['point']*3)
+            for _ in range(3):self.app.record('Joint.measured','point',self.app.joint_status,self.app.joint_detailed_status,self.app.joint_references)
+            return None
         if self.kind == 'helpers' and name == 'FusionJoint':
             doc,block,pin,kind,offset=args
             if kind not in ('rigid','revolute','slider'):raise TypeError('joint kind '+str(kind))
