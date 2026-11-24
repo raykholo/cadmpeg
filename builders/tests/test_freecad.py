@@ -419,6 +419,10 @@ class FakeFreeCAD:
     def Version():
         return ['1', '1', '4', '20260928 (Git shallow)']
 
+    @staticmethod
+    def listDocuments():
+        return {}
+
 
 class ContractTests(unittest.TestCase):
     def test_main_writes_the_output_contract(self):
@@ -920,6 +924,40 @@ class AsmV2CompareTests(unittest.TestCase):
                 self.assertIn(exp['joint'], self.rt['ASM2_JOINT'], rid)
 
 
+class DetailViewSettleTests(unittest.TestCase):
+    """D01e crashed FreeCAD 1.1.4 (SIGSEGV, intermittent) when a document with a detail view was closed while TechDraw's
+    worker thread was still cutting the detail; the builder now lets the views settle first."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rt = load_runtime()
+
+    def test_a_document_without_a_detail_view_is_left_alone(self):
+        doc = mock.MagicMock()
+        doc.Objects = [mock.MagicMock(TypeId='TechDraw::DrawViewPart', State=['Touched'])]
+        self.rt['settle_techdraw'](doc)
+        doc.recompute.assert_not_called()
+
+    def test_a_detail_view_is_recomputed_until_nothing_is_touched(self):
+        detail = mock.MagicMock(TypeId='TechDraw::DrawViewDetail')
+        states = [['Touched'], ['Touched'], []]
+        type(detail).State = mock.PropertyMock(side_effect=lambda: states.pop(0) if states else [])
+        doc = mock.MagicMock()
+        doc.Objects = [detail]
+        with mock.patch.dict(self.rt, {'time': mock.MagicMock(monotonic=mock.Mock(side_effect=iter(range(0, 1000))), sleep=lambda s: None)}):
+            self.rt['settle_techdraw'](doc, seconds=500)
+        self.assertGreaterEqual(doc.recompute.call_count, 1)
+
+    def test_every_drawing_document_settles_before_it_is_saved_read_or_closed(self):
+        import re
+        source = pathlib.Path(__file__).resolve().parents[1].joinpath('gen', 'freecad_runtime.py').read_text(encoding='utf-8')
+        body = source[source.index('def build_drawing_design'):source.index('def check_dxf')]
+        self.assertLess(body.index('settle_techdraw(doc)'), body.index('doc.saveAs'))
+        self.assertLess(body.index('settle_techdraw(doc)', body.index('finally:')), body.index('app.closeDocument(doc.Name)', body.index('finally:')))
+        read = source[source.index('def read_back_document'):source.index('# -- the PDF of a sheet')]
+        self.assertEqual(len(re.findall('settle_techdraw', read)), 2)
+
+
 class AsmV2BuildFlowTests(unittest.TestCase):
     """build_asm2_design and external_body on stand-ins (no FreeCAD): preferences, backups, failures, stale sources."""
 
@@ -1065,13 +1103,43 @@ class AsmV2BuildFlowTests(unittest.TestCase):
             out = pathlib.Path(d)
             other = mock.MagicMock(FileName=str(out / 'P01a.FCStd'))
             b, doc, app = self.external(out, listed={'P01a': other})
-            self.rt['CURRENT_OUT'] = out
+            self.rt['CURRENT_OUT'], self.rt['STARTUP_DOCS'] = out, {'P01a'}
             try:
                 with self.assertRaisesRegex(RuntimeError, 'already open'):
                     b.external_body(dict(recipe='P01a', external='P01a.FCStd'))
             finally:
-                self.rt['CURRENT_OUT'] = None
+                self.rt['CURRENT_OUT'], self.rt['STARTUP_DOCS'] = None, None
             self.assertEqual(b.extra_docs, [])
+            app.closeDocument.assert_not_called()
+
+    def test_a_link_target_an_earlier_design_left_open_is_ours_to_close_and_rewrite(self):
+        # the run of 2026.11.24.2: A23a reopened its saved file, FreeCAD loaded P01a and P16a as link targets and left them
+        # open, so A23b and A23c refused to write them again
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            out = pathlib.Path(d)
+            (out / 'P01a.FCStd').write_text('from A23a')
+            left = mock.MagicMock(FileName=str(out / 'P01a.FCStd'))
+            b, doc, app = self.external(out, listed={'P01a': left, 'Unnamed': mock.MagicMock(FileName='')})
+            self.rt['CURRENT_OUT'], self.rt['STARTUP_DOCS'] = out, {'Unnamed'}
+            try:
+                body, _ = b.external_body(dict(recipe='P01a', external='P01a.FCStd'))
+            finally:
+                self.rt['CURRENT_OUT'], self.rt['STARTUP_DOCS'] = None, None
+            app.closeDocument.assert_called_once_with('P01a')
+            self.assertEqual((out / 'P01a.FCStd').read_text(), 'fresh')
+            self.assertEqual(b.extra_docs, [doc])
+
+    def test_a_finished_design_closes_the_link_targets_it_loaded_and_only_those(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            out = pathlib.Path(d)
+            app = self.App(self.Params(True), out)
+            app.docs = {'Mine': object(), 'P01a': object(), 'P16a': object()}
+            self.rt['STARTUP_DOCS'] = {'Mine'}
+            try:
+                self.rt['close_run_docs'](app)
+            finally:
+                self.rt['STARTUP_DOCS'] = None
+            self.assertEqual(sorted(app.closed), ['P01a', 'P16a'])
 
 
 if __name__ == '__main__':

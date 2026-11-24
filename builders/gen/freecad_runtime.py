@@ -437,6 +437,7 @@ def asm2_leaves(container, prefix, parent_pl, out, via_link=False, depth=1, ance
             asm2_leaves(child, prefix + child.Label + '/', parent_pl.multiply(child.Placement), out, via_link, depth + 1, ancestors + (child,))
 
 
+STARTUP_DOCS = None    # names of the documents open when the run started (main): foreign, never reused or closed; None = unknown, all foreign
 CURRENT_OUT = None     # the output folder of the design being built: file links point to .FCStd files next to the assembly
 
 
@@ -1871,8 +1872,12 @@ class Build:
         same = lambda d: d.FileName and Path(d.FileName).resolve() == path.resolve()
         doc = next((d for d in self.extra_docs if same(d)), None)       # written earlier by this very design
         if doc is None:
-            if any(same(d) for d in self.App.listDocuments().values()):
-                raise RuntimeError('%s is already open in this FreeCAD session and was not opened by this builder: close it and run again' % ins['external'])
+            for name, other in list(self.App.listDocuments().items()):
+                if not same(other):
+                    continue
+                if STARTUP_DOCS is None or name in STARTUP_DOCS:
+                    raise RuntimeError('%s is already open in this FreeCAD session and was not opened by this builder: close it and run again' % ins['external'])
+                self.App.closeDocument(name)       # opened by this run (an earlier design's link target): ours, so close it and write fresh
             if path.exists():
                 path.unlink()
             doc = self.write_source_part(ins['recipe'], path, ins)
@@ -4375,6 +4380,7 @@ def read_back_document(app, path, build):
     doc = app.openDocument(str(path))
     try:
         doc.recompute()
+        settle_techdraw(doc)
         pages = [o for o in doc.Objects if o.TypeId == 'TechDraw::DrawPage']
         ops = [op for op in build.recipe['ops'] if op.get('type') == 'drawing' and not op.get('update')]
         sheets = []
@@ -4420,6 +4426,7 @@ def read_back_document(app, path, build):
                 problems.append('the centre lines are missing')
         return problems
     finally:
+        settle_techdraw(doc)
         app.closeDocument(doc.Name)
 
 
@@ -4680,6 +4687,28 @@ def render_pdf(build, path):
     pdf.save(path)
 
 
+def settle_techdraw(doc, seconds=5.0):
+    """TechDraw 1.1 cuts a detail view on a worker thread ("Detail A is waiting for detail cut to finish") and delivers the
+    result through the Qt event loop, which headless FreeCAD never runs by itself; closing a document while that thread
+    is still running is a SIGSEGV of the whole process (D01e, intermittent). So after any recompute of a document with a
+    detail view, pump the events until the views have settled, before the document is saved, read or closed."""
+    if not any(o.TypeId == 'TechDraw::DrawViewDetail' for o in doc.Objects):
+        return
+    try:
+        from PySide import QtCore
+        pump = QtCore.QCoreApplication.processEvents
+    except Exception:
+        pump = lambda: None
+    end = time.monotonic() + seconds
+    quiet = 0
+    while time.monotonic() < end and quiet < 10:
+        pump()
+        time.sleep(0.05)
+        quiet = quiet + 1 if not [o for o in doc.Objects if 'Touched' in o.State] else 0
+        if quiet == 0:
+            doc.recompute()
+
+
 def build_drawing_design(app, recipe, out, fc, part, sketcher, importer):
     """A drawing recipe: the model(s) and the TechDraw sheet(s) in one document, saved native plus PDF (and DXF)."""
     import TechDraw
@@ -4693,6 +4722,7 @@ def build_drawing_design(app, recipe, out, fc, part, sketcher, importer):
         b.check_dimensions()
         finish_title_blocks(b)
         doc.recompute()
+        settle_techdraw(doc)
         native, pdf_name = recipe['id'] + '.FCStd', recipe['id'] + '.pdf'
         set_neutral_properties(doc)
         doc.saveAs(str(out / native))
@@ -4730,6 +4760,10 @@ def build_drawing_design(app, recipe, out, fc, part, sketcher, importer):
                         n, view.Label, view.TypeId.split('::')[-1], _num(view.X), _num(view.Y), float(view.Scale),
                         max(p[0] for p in pts) - min(p[0] for p in pts), max(p[1] for p in pts) - min(p[1] for p in pts)))
     finally:
+        try:
+            settle_techdraw(doc)
+        except Exception:
+            pass
         try:
             app.closeDocument(doc.Name)
         except Exception:
@@ -4854,6 +4888,24 @@ def close_extra_docs(app, b):
         except Exception:
             pass
     b.extra_docs = []
+    close_run_docs(app)
+
+
+def close_run_docs(app):
+    """Close every document this run caused to be opened (reopening a saved assembly loads its link targets and FreeCAD
+    leaves them open). Documents open before the run started are foreign and are never touched."""
+    if STARTUP_DOCS is None:
+        return
+    try:
+        names = list(app.listDocuments().keys())
+    except Exception:
+        return
+    for name in names:
+        if name not in STARTUP_DOCS:
+            try:
+                app.closeDocument(name)
+            except Exception:
+                pass
 
 
 def build_design(app, recipe, out, fc, part, sketcher, importer):
@@ -4932,6 +4984,8 @@ def main():
     import Part
     import Sketcher
     import Import
+    global STARTUP_DOCS
+    STARTUP_DOCS = set(fc.listDocuments().keys())
     wanted = [x for x in os.environ.get('FIXTURE_FILTER', '').replace(' ', '').split(',') if x]
     recipes = [r for r in RECIPES if r['id'] in set(wanted)] if wanted else RECIPES
     if wanted and not recipes:
