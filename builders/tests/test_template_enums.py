@@ -93,6 +93,10 @@ class TemplateTests(unittest.TestCase):
                   'swVariablePitchHelixRegionParameter_Pitch': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Pitch'),
                   'swVariablePitchHelixRegionParameter_Height': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Height'),
                   'swVariablePitchHelixRegionParameter_Diameter': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Diameter'),
+                  # Round 19
+                  'swMateCOINCIDENT': ('swMateType_e', 'swMateCOINCIDENT'), 'swMateANGLE': ('swMateType_e', 'swMateANGLE'),
+                  'swMateAlignCLOSEST': ('swMateAlign_e', 'swMateAlignCLOSEST'),
+                  'swSuppressFeature': ('swFeatureSuppressionAction_e', 'swSuppressFeature'),
                   # Round 10
                   'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve')}
         for name, source in round4.items():

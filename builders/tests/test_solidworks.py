@@ -127,6 +127,11 @@ class SolidWorksTests(unittest.TestCase):
                     while app.calls[cursor][0] != 'NewDocument':
                         cursor += 1
                     end = next(i for i in range(cursor, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
+                    if any(o['kind'] == 'assembly' and 'subassembly' in o for o in design['ops']):
+                        # Round 19: a subassembly is built and closed (its own NewDocument .. SaveAs .. CloseDoc) inside the top
+                        # recipe's window; the window ends at the first CloseDoc after the top assembly is saved.
+                        saved = next(i for i in range(cursor, len(app.calls)) if app.calls[i][:2] == ('SaveAs', design['id'] + '.sldasm'))
+                        end = next(i for i in range(saved, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
                     windows.append(app.calls[cursor:end])
                     cursor = end + 1
                 calls = next((w for w in windows if any(c[0] == 'SaveAs' for c in w)), windows[0])
@@ -168,6 +173,12 @@ class SolidWorksTests(unittest.TestCase):
                             name = 'AddMate5'
                         elif 'pattern' in op:
                             name = 'FeatureLinearPattern3'
+                        elif 'subassembly' in op:
+                            # Round 19: the subassembly's own parts go in first (one AddComponent5 per insert), then it is saved.
+                            sub_inserts = [o for o in op['subassembly']['ops'] if 'insert' in o]
+                            expected += ['AddComponent5'] * len(sub_inserts)
+                            feature_ops += sub_inserts
+                            continue
                         elif 'insert' not in op:
                             continue
                     feature_ops.append(op)
@@ -188,7 +199,8 @@ class SolidWorksTests(unittest.TestCase):
                     elif op['kind'] == 'revolve':
                         self.assertAlmostEqual(call[9],op.get('angle',360)*3.141592653589793/180)
                 saves = [i for i,c in enumerate(calls) if c[0] == 'SaveAs']
-                self.assertEqual([calls[i][1] for i in saves], [design['id']+('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt'),
+                sub_files = [o['subassembly']['file'] + '.sldasm' for o in design['ops'] if o['kind'] == 'assembly' and 'subassembly' in o]
+                self.assertEqual([calls[i][1] for i in saves], sub_files + [design['id']+('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt'),
                                                                 design['id']+('.dxf' if is_drawing else '.step')])
                 start = 0
                 # A drawing is saved once with its properties blanked, then copied out as DXF.
@@ -216,7 +228,8 @@ class SolidWorksTests(unittest.TestCase):
             stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.24.2/results.json'))
             self.assertEqual(stored, rows)
             self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.2/FixtureBuilder.log', names)
-            self.assertEqual(len(names),2+sum(len(r['files']) for r in rows))
+            # A subassembly file (A12-sub.sldasm) is listed by every recipe that builds it and zipped once.
+            self.assertEqual(len(names),2+len({name for r in rows for name in r['files']}))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
 
     def test_dimension_prompt_guard_and_restore_on_recipe_error(self):

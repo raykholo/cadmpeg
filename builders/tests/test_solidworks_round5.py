@@ -377,12 +377,13 @@ class SignaturesAndRegressionTests(Round4Base):
     def test_everything_scripted_before_round_5_still_builds(self):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')
         ok = {i for i, r in rows.items() if r['status'] == 'ok'}
-        self.assertEqual(len(ok), 104)
-        self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b'}), 93)
+        self.assertEqual(len(ok), 133)
+        self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b'}), 122)
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
         still = {i for i, r in rows.items() if r['status'] == 'not_scripted'}
         # Round 9 scripted W01a to W01h (helix and spiral); four sheet-metal recipes remain.
-        self.assertEqual(still, {'S02i', 'S04c', 'S04d', 'S04e'})
+        # Round 19: A20 to A23 and A26 (13 designs) are specified and wait for lane 2.
+        self.assertEqual(still, {'S02i', 'S04c', 'S04d', 'S04e'} | set('A20a A20b A20c A21a A21b A21c A22a A22b A23a A23b A23c A26a A26b'.split()))
 
 
 if __name__ == '__main__':
