@@ -337,7 +337,7 @@ class MirroredComponent(Round19bBase):
         with patch.object(sw.Document, 'MirrorComponents3', lambda *args: None):
             rows, app, entries = self.build_asm(('A20a',))
         self.assertEqual(rows['A20a']['status'], 'failed')
-        self.assertIn('MirrorComponents3 returned nothing with empty arrays and with Nothing for them', rows['A20a']['error'])
+        self.assertIn('MirrorComponents3 made no component in any of its forms (orientation 0): form 0 returned nothing; no new component', rows['A20a']['error'])
 
 
 class ComponentPatterns(Round19bBase):
@@ -569,9 +569,13 @@ class GeneratedMacro(Round19bBase):
         self.assertIn('MirrorComponent "fillet", "fillet_m", "X", 0.02#, True, "P04a-mirrored", Array(10.0#, 15.0#, 5.0#), Array(0, 3, 2, 1)', c)
         self.assertIn('Array(3, 0, 2, 1)', self.body('A20b'))
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('MirrorComponents3(plane, instance, orientations, True, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, 1, False, False, False)', macro)
-        for name in ('mirror-orientation-next', 'mirror-empty-array-nothing', 'mirror-part-saved'):
+        self.assertIn('MirrorComponents3(planeArgument, instance, orientations, aboutCenter, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, importOptions, False, False, False)', macro)
+        for name in ('mirror-orientation-next', 'mirror-part-saved'):
             self.assertIn('RecordMitigation "%s", True, True' % name, macro)
+        # Round 20: the form ladder records the mitigation of the form it enters (MirrorFormName), one name per form.
+        self.assertIn('RecordMitigation MirrorFormName(form), True, True', macro)
+        for name in ('mirror-empty-array-nothing', 'mirror-empty-variant', 'mirror-plane-selected', 'mirror-refplane-object'):
+            self.assertIn('MirrorFormName = "%s"' % name, macro)
         self.assertIn('CheckBox Array(-10.0#, -15.0#, 0.0#, 50.0#, 15.0#, 10.0#)', self.macro_checks('A20a'))
         self.assertIn('CheckState "fillet_m", Empty, Empty, Empty, "P04a-mirrored"', self.macro_checks('A20c'))
 

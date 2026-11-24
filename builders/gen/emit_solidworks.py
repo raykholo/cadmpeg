@@ -402,6 +402,8 @@ SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
 LAST_ZIP = []
+LAST_FINISH = []
+LAST_FOLDER = []
 BUILDER_VERSION = '@@BUILDER_VERSION@@'
 sw_major = 26
 api_inputs = ''
@@ -1217,15 +1219,76 @@ def log_line(folder, label, text):
         stream.write(json.dumps(entry) + '\n')
 
 
-def finish_message(rows, zip_path):
-    """The outcome and the next step, in plain words."""
+def finish_message(rows, zip_path, zip_made=True, folder=None):
+    """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
     def count(status):
         return sum(1 for row in rows if row['status'] == status)
     earlier = count('skipped_built')
-    return ('%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).\n'
-            'Next: send this zip to Dutchy in a Discord direct message:\n%s'
-            % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
-               ', %d already built in an earlier run' % earlier if earlier else '', zip_path))
+    counts = ('%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).'
+              % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
+                 ', %d already built in an earlier run' % earlier if earlier else ''))
+    if zip_made:
+        return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
+    return (counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\n'
+            'Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s'
+            % (folder, folder))
+
+
+def zip_ready(archive):
+    """The zip exists and holds something (an empty zip is 22 bytes)."""
+    try:
+        return pathlib.Path(archive).is_file() and pathlib.Path(archive).stat().st_size > 22
+    except OSError:
+        return False
+
+
+def make_zip(app, folder, results, archive):
+    """The run's zip, checked by looking for the file. A second try after closing every document (zip-verify-retry, its error text kept
+    in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the macro's Shell.Application route). Never raises."""
+    # Only this run's successful files; stale or failed partial files never enter the zip.
+    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    if (folder / 'FixtureBuilder.log').exists():
+        names.append('FixtureBuilder.log')
+    error_file = folder.parent / (folder.name + '-zip-error.txt')
+
+    def attempt(method):
+        try:
+            with zipfile.ZipFile(archive, 'w', method) as bundle:
+                for name in names:
+                    bundle.write(folder / name, folder.name + '/' + name)
+        except Exception as exc:
+            try:
+                error_file.write_text(safe_error(exc), encoding='ascii', errors='replace')
+            except Exception:
+                pass
+        return zip_ready(archive)
+
+    def error_head():
+        try:
+            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+        except Exception:
+            return 'no error text'
+
+    if attempt(zipfile.ZIP_DEFLATED):
+        return True
+    log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
+    record_mitigation('zip-verify-retry', primary_failed=True, always=True)
+    try:
+        app.CloseAllDocuments(True)
+    except Exception:
+        pass
+    if attempt(zipfile.ZIP_DEFLATED):
+        mitigations['zip-verify-retry']['fallback_ok'] += 1
+        log_line(folder, 'zip', 'zip-verify-retry: the second attempt wrote the zip')
+        return True
+    log_line(folder, 'zip', 'zip-verify-retry: still no zip; ' + error_head())
+    record_mitigation('zip-shell-application', primary_failed=True, always=True)
+    if attempt(zipfile.ZIP_STORED):
+        mitigations['zip-shell-application']['fallback_ok'] += 1
+        log_line(folder, 'zip', 'zip-shell-application: the stored zip was written')
+        return True
+    log_line(folder, 'zip', 'zip-shell-application: no zip either; the folder is complete, the person zips it by hand')
+    return False
 
 
 def unattended():
@@ -1800,6 +1863,19 @@ def tangent_arguments(align):
 MATE_ALIGN = {'aligned': 0, 'anti': 1, 'closest': 2}
 
 
+def limit_mate_frame(c):
+    """The frame a limit mate is asked and read back in (mm for a distance, degrees for an angle).
+
+    IMate2.MinimumVariation / MaximumVariation are relative to the mate's own value, not absolute (field 2026.11.24.3: -20..20 mm asked with
+    the distance 20 came back -40..0). `pose` is the value passed to AddMate5, so read-back = stored + pose. AddMate5 refused a distance limit
+    mate whose value is negative (A18c: -0.02 error 0, +0.02 accepted, negative lower limits accepted): then |value| is passed with Flip
+    toggled and the limits [min, max] become [-max, -min] (limit-mate-negative-flip); the read-back is compared in that same frame."""
+    value, low, high = float(c['value']), float(c['min']), float(c['max'])
+    if c['type'] == 'distance' and value < 0:
+        return dict(pose=-value, low=-high, high=-low, negative=True)
+    return dict(pose=value, low=low, high=high, negative=False)
+
+
 def new_mate_plans(c, flip=False, align=None):
     """[(label, AddMate5 arguments)] for a coincident, distance or limit_angle constraint, in the order they are tried.
 
@@ -1816,12 +1892,26 @@ def new_mate_plans(c, flip=False, align=None):
     if c['type'] == 'distance':
         d = float(c['value']) * MM
         if 'min' in c:
-            low, high = float(c['min']) * MM, float(c['max']) * MM
-            return [('limits %.6g..%.6g' % (low, high), (swMateDISTANCE, align, flip, d, high, low) + plain)]
+            frame = limit_mate_frame(c)
+            d, low, high = frame['pose'] * MM, frame['low'] * MM, frame['high'] * MM
+            flip = flip != frame['negative']
+            return [('limits %.6g..%.6g%s' % (low, high, ', |value| with Flip toggled (negative value)' if frame['negative'] else ''),
+                     (swMateDISTANCE, align, flip, d, high, low) + plain)]
         return [('Dist=Upper=Lower', (swMateDISTANCE, align, flip, d, d, d) + plain),
                 ('limits 0', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
     angle, low, high = (math.radians(float(c[k])) for k in ('value', 'min', 'max'))
     return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0))]
+
+
+# Round 20 (field 2026.11.24.3, A20 a/b/c): MirrorComponents3 with empty arrays answered an EMPTY array and made no component. The ladder of
+# call forms, (what is passed, mitigation of the form); form 0 is the first try. The macro has the same five, in the same order.
+MIRROR_FORMS = (
+    ('empty arrays', None),
+    ('Nothing for the unused arrays', 'mirror-empty-array-nothing'),
+    ('Empty for the unused arrays', 'mirror-empty-variant'),
+    ('empty arrays, the plane selected, ImportOptions 0, not about the centre of mass', 'mirror-plane-selected'),
+    ('the plane as the IRefPlane object', 'mirror-refplane-object'),
+)
 
 
 def mate_limit_text(c):
@@ -2186,6 +2276,8 @@ class Builder:
         # Round 19c: the pose each top-level component must have (the answer key's, {label: (t mm, R or None)}; where there is none, the pose it
         # was inserted at), what each limit mate stored (limit_notes) and whether one could not be stored (limit_degraded).
         self.expected, self.limit_notes, self.limit_degraded, self.final_mates = {}, [], False, set()
+        # Round 20: the form of MirrorComponents3 that made a component last (the next call starts there).
+        self.mirror_form = 0
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -4169,6 +4261,8 @@ class Builder:
         plans = new_mate_plans(c, flip, align)
         limit = c['type'] == 'limit_angle' or 'min' in c
         fallback = 'limit-mate-plain' if limit else 'distance-mate-no-limits'
+        if limit and limit_mate_frame(c)['negative']:
+            record_mitigation('limit-mate-negative-flip')
         for number, (label, arguments) in enumerate(plans):
             feature = self.mate_once(c, number, label + suffix, arguments)
             if feature is not None:
@@ -4195,17 +4289,24 @@ class Builder:
                 low, high = float(info.MinimumVariation), float(info.MaximumVariation)
         except Exception as exc:
             self.note_option('mate %s: IMate2 read-back failed (%s)' % (c['name'], diagnostic_error(exc)))
-        unit = math.degrees if c['type'] == 'limit_angle' else (lambda v: v / MM)
+        angular = c['type'] == 'limit_angle'
+        unit = math.degrees if angular else (lambda v: v / MM)
         if low is None:
             self.limit_notes.append('%s: limits %s requested, limits not read back' % (c['name'], mate_limit_text(c)))
             return
-        want_low, want_high = float(c['min']), float(c['max'])
-        stored = '%.6g..%.6g %s' % (unit(low), unit(high), 'deg' if c['type'] == 'limit_angle' else 'mm')
-        if abs(unit(low) - want_low) > 1e-6 or abs(unit(high) - want_high) > 1e-6:
+        # The values read are relative to the mate's own value (the one passed to AddMate5): add it back, in the frame the mate was asked in.
+        frame = limit_mate_frame(c)
+        got_low, got_high = unit(low) + frame['pose'], unit(high) + frame['pose']
+        mine, theirs = (-got_high, -got_low) if frame['negative'] else (got_low, got_high)
+        stored = '%.6g..%.6g %s' % (mine, theirs, 'deg' if angular else 'mm')
+        pose = '%.6g %s' % (float(c['value']), 'deg' if angular else 'mm')
+        if frame['negative']:
+            pose += ', passed as %.6g mm with Flip toggled' % frame['pose']
+        if abs(got_low - frame['low']) > 1e-6 or abs(got_high - frame['high']) > 1e-6:
             self.limit_degraded = True
-            self.limit_notes.append('%s: limits %s requested but %s stored (read back)' % (c['name'], mate_limit_text(c), stored))
+            self.limit_notes.append('%s: limits %s requested but %s stored (read back relative to the pose %s)' % (c['name'], mate_limit_text(c), stored, pose))
             return
-        self.limit_notes.append('%s: limits %s stored (read back)' % (c['name'], stored))
+        self.limit_notes.append('%s: limits %s stored (read back relative to the pose %s)' % (c['name'], stored, pose))
 
     def add_assembly_mate(self, c):
         """A coincident, distance (with or without limits) or angle limit mate between faces, origin points and default planes.
@@ -4622,34 +4723,85 @@ class Builder:
     def mirror_plane(self, plane):
         return self.reference_plane({'base': {'X': 'YZ', 'Y': 'XZ', 'Z': 'XY'}[plane['normal']], 'offset': plane['offset']})
 
-    def mirror_call(self, assembly, plane, p, source, path, orientation):
-        """One MirrorComponents3 call, with empty array arguments as empty arrays and, if SolidWorks refuses that, as Nothing."""
+    def last_feature_type(self):
+        """GetTypeName2 of the last feature of the FeatureManager tree ('none' for an empty tree, 'unreadable' if the walk fails)."""
+        try:
+            feature, last = self.doc.FirstFeature(), None
+            for _ in range(5000):
+                if feature is None:
+                    break
+                last, feature = feature, feature.GetNextFeature()
+            return 'none' if last is None else str(last.GetTypeName2())
+        except Exception:
+            return 'unreadable'
+
+    @staticmethod
+    def mirror_result_text(result):
+        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects)."""
+        if result is None:
+            return 'nothing'
+        if isinstance(result, (tuple, list)):
+            return 'an array of %d item(s), %d object(s)' % (len(result), sum(1 for r in result if hasattr(r, 'Name2')))
+        return 'an object' if hasattr(result, 'Name2') else 'a %s' % type(result).__name__
+
+    def mirror_call(self, assembly, plane, p, source, path, orientation, before):
+        """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
+        component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an EMPTY
+        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component."""
+        import pythoncom
         new_part = p.get('mode') == 'new_part'
-        for form in (0, 1):
-            arrays = form == 0
-            empty = object_array(()) if arrays else None
-            instance = empty if new_part else object_array([source])
-            mirrored = object_array([source]) if new_part else empty
-            names = string_array([str(path)]) if new_part else (string_array(()) if arrays else None)
-            orientations = (int_array(()) if arrays else None) if new_part else int_array([orientation])
+        start, summaries = self.mirror_form, []
+        for form in range(start, len(MIRROR_FORMS)):
+            text, name = MIRROR_FORMS[form]
+            if form > start:
+                record_mitigation(name, primary_failed=True, always=True)
+
+            def unused(kind):
+                if form == 1:
+                    return None
+                if form == 2:
+                    return pythoncom.Empty
+                return {'object': object_array, 'int': int_array, 'string': string_array}[kind](())
+            instance = unused('object') if new_part else object_array([source])
+            mirrored = object_array([source]) if new_part else unused('object')
+            names = string_array([str(path)]) if new_part else unused('string')
+            orientations = unused('int') if new_part else int_array([orientation])
+            about_center, import_options = (False, 0) if form == 3 else (True, 1)
             self.doc.ClearSelection2(True)
-            result = assembly.MirrorComponents3(plane, instance, orientations, True, mirrored, False, names,
-                                                swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), 1, False, False, False)
-            self.note_option('MirrorComponents3 (%s arrays, orientation %s) returned %s' % ('empty' if arrays else 'Nothing for the empty', orientation, 'a result' if result else 'nothing'))
-            if result:
-                if form:
-                    mitigations['mirror-empty-array-nothing']['fallback_ok'] += 1
-                return result
-            if arrays:
-                record_mitigation('mirror-empty-array-nothing', primary_failed=True, always=True)
-        raise RuntimeError('MirrorComponents3 returned nothing with empty arrays and with Nothing for them (orientation %s)' % orientation)
+            if form == 3:
+                plane.Select2(False, 0)
+            argument = plane
+            if form == 4:
+                argument = plane.GetSpecificFeature2()
+                if argument is None:
+                    self.note_option('MirrorComponents3 form %d (%s): the plane feature gave no IRefPlane' % (form, text))
+                    summaries.append('form %d: no IRefPlane' % form)
+                    continue
+            result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names,
+                                                swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
+            made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
+            if made is None:
+                check(self.doc.EditRebuild3(), 'rebuild after MirrorComponents3 failed')
+                made = next((c for c in (assembly.GetComponents(True) or ()) if str(c.Name2) not in before), None)
+            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % made.Name2 if made is not None else 'no new component',
+                                                            self.last_feature_type())
+            self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
+            summaries.append('form %d %s' % (form, summary))
+            if made is not None:
+                if form > start:
+                    mitigations[name]['fallback_ok'] += 1
+                self.mirror_form = form
+                return made
+        raise RuntimeError('MirrorComponents3 made no component in %s (orientation %s): %s' % (
+            'any of its forms' if start == 0 else 'the forms from %d on' % start, orientation, '; '.join(summaries)))
 
     def mirror(self, p):
         """A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset, once as a same-file
         instance (a/b) and once as a new part file saved beside the top file (c). For an instance the component orientation (an enum
         whose axes depend on the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next);
-        an empty array argument that is refused is passed as Nothing (mirror-empty-array-nothing); a mirrored part file that is not on disk is
-        saved from its document (mirror-part-saved)."""
+        a call that makes no component (an empty answer is not one) is made again in the next form of MIRROR_FORMS (mirror-empty-array-nothing,
+        mirror-empty-variant, mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document
+        (mirror-part-saved)."""
         assembly = api_interface(self.doc, 'AssemblyDoc')
         source = self.components[p['component']]
         normal, offset = p['plane']['normal'], float(p['plane']['offset'])
@@ -4667,10 +4819,7 @@ class Builder:
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
                 self.doc.EditUndo2(1)
-            result = self.mirror_call(assembly, plane, p, source, path, orientation)
-            made = [r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')]
-            fresh = [c for c in (assembly.GetComponents(True) or ()) if str(c.Name2) not in before]
-            created = check(made[0] if made else (fresh[0] if fresh else None), 'MirrorComponents3 made no new component')
+            created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             # The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own
             # geometry) lands against the mirror image of the original's.
             problem = self.mirror_geometry_problem(created, source, normal, offset)
@@ -5571,16 +5720,12 @@ def run_quiet(app, output, run_mode='left', previous=None):
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (
                 sum(p.startswith('pass') for p in checked), sum(p.startswith('fail') for p in checked)))
         archive = folder.parent / (folder.name + '.zip')
-        LAST_ZIP[:] = [archive]
-        log_line(folder, 'summary', finish_message(results, archive))
+        zip_made = make_zip(app, folder, results, archive)
         # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
-        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-            # Only this run's successful files; stale or failed partial files never enter the zip.
-            names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
-            if (folder / 'FixtureBuilder.log').exists():
-                names.append('FixtureBuilder.log')
-            for name in names:
-                bundle.write(folder / name, folder.name + '/' + name)
+        LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_FOLDER[:] = [folder]
+        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
+        log_line(folder, 'summary', LAST_FINISH[0])
     except Exception as exc:
         log_error(folder, exc)
         raise
@@ -5594,11 +5739,10 @@ if __name__ == '__main__':
     application = win32com.client.Dispatch('SldWorks.Application')
     application.Visible = True
     outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
-    if LAST_ZIP:
-        message = finish_message(outcome, LAST_ZIP[0])
-        print(message)
+    if LAST_FINISH:
+        print(LAST_FINISH[0])
         if not unattended():
-            reveal_file(LAST_ZIP[0])
+            reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])
 '''
 
 
@@ -5646,6 +5790,7 @@ Private placementReport As String
 Private placementProblemCount As Long
 Private limitNotes As String
 Private limitDegraded As Boolean
+Private mirrorFormStart As Long
 Private keepFiles As Boolean
 Private step As String
 Private currentIdentity As String
@@ -5716,7 +5861,7 @@ Private attemptErrorsSaved As Boolean
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
     Dim target As String, folder As String, i As Long, attempt As Long
-    Dim oldStep As Long, fs As Object, shell As Object, command As String, preferenceSet As Boolean
+    Dim oldStep As Long, fs As Object, preferenceSet As Boolean
     Dim oldInput As Boolean, inputSaved As Boolean, oldRebuild As Boolean, rebuildSaved As Boolean
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
@@ -5800,14 +5945,10 @@ Public Sub main()
     Next i
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
-    Set shell = CreateObject("WScript.Shell")
-    command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
-        "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
-        "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
-    If shell.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
-    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
+    zipMade = MakeZip(folder)
+    If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
     finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped_built"), _
-        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip")
+        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip", zipMade, folder)
     AppendLog folder, "setup", "finish", 0, 0, finishText
     SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastFinish", finishText
     GoTo Cleanup
@@ -5841,7 +5982,11 @@ Cleanup:
         If Not IsUnattended() Then MsgBox finalMessage
     ElseIf Len(finishText) > 0 And Not launched And Not IsUnattended() Then
         ' A person is at the screen: show the zip in Explorer (never waits, errors ignored), then the message.
-        CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
+        If zipMade Then
+            CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
+        Else
+            CreateObject("WScript.Shell").Run "explorer.exe """ & folder & """", 1, False
+        End If
         Err.Clear
         MsgBox finishText, vbInformation, "SolidWorks fixtures"
     End If
@@ -5851,13 +5996,135 @@ Private Function IsUnattended() As Boolean
     IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
 End Function
 
-Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String) As String
-    Dim noun As String, earlier As String
+Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String, ByVal zipMade As Boolean, ByVal folder As String) As String
+    Dim noun As String, earlier As String, counts As String
     noun = "recipes"
     If total = 1 Then noun = "recipe"
     If alreadyBuilt > 0 Then earlier = ", " & CStr(alreadyBuilt) & " already built in an earlier run"
-    FinishMessage = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
-        " not scripted" & earlier & " (details in FixtureBuilder.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+    counts = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
+        " not scripted" & earlier & " (details in FixtureBuilder.log)."
+    If zipMade Then
+        FinishMessage = counts & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+    Else
+        FinishMessage = counts & vbLf & "The zip could not be made (the reason is in FixtureBuilder.log and " & folder & "-zip-error.txt)." & vbLf & _
+            "Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:" & vbLf & folder
+    End If
+End Function
+
+Private Function ZipReady(ByVal zipPath As String) As Boolean
+    ' The zip exists and holds something (an empty zip is 22 bytes).
+    Dim fs As Object
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    ZipReady = fs.FileExists(zipPath)
+    If ZipReady Then ZipReady = (fs.GetFile(zipPath).Size > 22)
+    If Err.Number <> 0 Then ZipReady = False
+    Err.Clear
+End Function
+
+Private Function ZipErrorHead(ByVal errorFile As String) As String
+    ' The first 300 characters of the PowerShell error file, one line, or "no error text".
+    Dim fs As Object, stream As Object, text As String
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If fs.FileExists(errorFile) Then
+        Set stream = fs.OpenTextFile(errorFile, 1)
+        text = stream.ReadAll
+        stream.Close
+    End If
+    text = Trim$(Replace(Replace(text, vbCr, " "), vbLf, " "))
+    If Len(text) > 300 Then text = Left$(text, 300)
+    If Len(text) = 0 Then text = "no error text"
+    ZipErrorHead = text
+    Err.Clear
+End Function
+
+Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Long
+    ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. Returns the exit code.
+    Dim command As String, quotedFolder As String, quotedZip As String, quotedError As String
+    quotedFolder = Replace(folder, "'", "''")
+    quotedZip = Replace(folder & ".zip", "'", "''")
+    quotedError = Replace(errorFile, "'", "''")
+    command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
+        "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
+        "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
+    ZipPowerShell = CreateObject("WScript.Shell").Run(command, 0, True)
+End Function
+
+Private Function ZipWithShell(ByVal folder As String) As Boolean
+    ' In-process zip: an empty zip file, then Shell.Application copies the folder into it. The copy is asynchronous: wait until the
+    ' folder's items are all inside, the zip stops growing, or about 120 seconds pass.
+    Dim fs As Object, stream As Object, shellObject As Object, zipSpace As Object, parentSpace As Object, innerSpace As Object
+    Dim zipPath As String, wanted As Long, started As Date, size As Double, lastSize As Double, steady As Long, pause As Double
+    On Error GoTo Failed
+    zipPath = folder & ".zip"
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If fs.FileExists(zipPath) Then fs.DeleteFile zipPath, True
+    Set stream = fs.CreateTextFile(zipPath, True)
+    stream.Write "PK" & Chr(5) & Chr(6) & String(18, 0)
+    stream.Close
+    Set shellObject = CreateObject("Shell.Application")
+    Set parentSpace = shellObject.Namespace(CVar(fs.GetParentFolderName(folder)))
+    wanted = shellObject.Namespace(CVar(folder)).Items.Count
+    Set zipSpace = shellObject.Namespace(CVar(zipPath))
+    zipSpace.CopyHere parentSpace.ParseName(fs.GetFileName(folder))
+    started = Now
+    lastSize = -1
+    Do While DateDiff("s", started, Now) < 120
+        pause = Timer + 0.25
+        Do While Timer >= pause - 0.25 And Timer < pause
+            DoEvents
+        Loop
+        size = 0
+        If fs.FileExists(zipPath) Then size = fs.GetFile(zipPath).Size
+        If zipSpace.Items.Count >= 1 Then
+            Set innerSpace = zipSpace.Items.Item(0).GetFolder
+            If Not innerSpace Is Nothing Then
+                If innerSpace.Items.Count >= wanted And size > 22 Then
+                    If size = lastSize Then steady = steady + 1 Else steady = 0
+                    If steady >= 8 Then Exit Do
+                End If
+            End If
+        End If
+        lastSize = size
+    Loop
+    ZipWithShell = ZipReady(zipPath)
+    Exit Function
+Failed:
+    ZipWithShell = False
+End Function
+
+Private Function MakeZip(ByVal folder As String) As Boolean
+    ' folder & ".zip" for the run. Compress-Archive is checked by looking for the file, not by its exit code (field 2026.11.24.3: exit
+    ' code 0 and no zip). Then: all documents closed and a second Compress-Archive with its error text kept (zip-verify-retry), then a zip
+    ' written in-process (zip-shell-application). Never raises: the finish message tells the person what to do by hand.
+    Dim zipPath As String, errorFile As String, code As Long
+    zipPath = folder & ".zip"
+    errorFile = folder & "-zip-error.txt"
+    On Error Resume Next
+    code = ZipPowerShell(folder, errorFile)
+    If ZipReady(zipPath) Then MakeZip = True: Exit Function
+    Err.Clear
+    AppendLog folder, "setup", "zip", 0, 0, "zip: Compress-Archive returned " & CStr(code) & " but no zip was written; " & ZipErrorHead(errorFile)
+    RecordMitigation "zip-verify-retry", True, True
+    app.CloseAllDocuments True
+    Err.Clear
+    code = ZipPowerShell(folder, errorFile)
+    If ZipReady(zipPath) Then
+        fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
+        AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
+        MakeZip = True: Exit Function
+    End If
+    Err.Clear
+    AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip (Compress-Archive returned " & CStr(code) & "); " & ZipErrorHead(errorFile)
+    RecordMitigation "zip-shell-application", True, True
+    If ZipWithShell(folder) Then
+        fallbackSuccesses("zip-shell-application") = fallbackSuccesses("zip-shell-application") + 1
+        AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: Shell.Application wrote the zip"
+        MakeZip = True: Exit Function
+    End If
+    Err.Clear
+    AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
 End Function
 
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
@@ -6831,6 +7098,7 @@ Private Sub ResetAssemblyState()
     placementProblemCount = 0
     limitNotes = ""
     limitDegraded = False
+    mirrorFormStart = 0
 End Sub
 
 Private Sub NoteOption(ByVal text As String)
@@ -7299,50 +7567,172 @@ Private Function MirrorGeometryProblem(ByVal newComponent As Object, ByVal origi
     If worst > 0.0005 Then MirrorGeometryProblem = "the rounded corner of " & CStr(newComponent.Name2) & " is at (" & NoteList(Array(CDbl(after(0)) * 1000#, CDbl(after(1)) * 1000#, CDbl(after(2)) * 1000#)) & ") mm, the mirror image of the original is at (" & NoteList(Array(wanted(0) * 1000#, wanted(1) * 1000#, wanted(2) * 1000#)) & ")"
 End Function
 
-Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Object, ByVal newPart As Boolean, ByVal path As String, ByVal orientation As Long) As Variant
-    ' One MirrorComponents3 call, with empty array arguments as empty arrays and, if SolidWorks refuses that, as Nothing.
-    Dim form As Long, arrays As Boolean, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
-    For form = 0 To 1
-        arrays = (form = 0)
-        If arrays Then
-            instance = Array()
-            mirrored = Array()
-            names = Array()
-            orientations = Array()
-        Else
-            Set instance = Nothing
-            Set mirrored = Nothing
-            Set names = Nothing
-            Set orientations = Nothing
-        End If
+Private Function MirrorFormText(ByVal form As Long) As String
+    Select Case form
+        Case 0: MirrorFormText = "empty arrays"
+        Case 1: MirrorFormText = "Nothing for the unused arrays"
+        Case 2: MirrorFormText = "Empty for the unused arrays"
+        Case 3: MirrorFormText = "empty arrays, the plane selected, ImportOptions 0, not about the centre of mass"
+        Case Else: MirrorFormText = "the plane as the IRefPlane object"
+    End Select
+End Function
+
+Private Function MirrorFormName(ByVal form As Long) As String
+    Select Case form
+        Case 1: MirrorFormName = "mirror-empty-array-nothing"
+        Case 2: MirrorFormName = "mirror-empty-variant"
+        Case 3: MirrorFormName = "mirror-plane-selected"
+        Case Else: MirrorFormName = "mirror-refplane-object"
+    End Select
+End Function
+
+Private Function LastFeatureType() As String
+    ' GetTypeName2 of the last feature of the FeatureManager tree.
+    Dim feature As Object, lastOne As Object, guard As Long
+    On Error Resume Next
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing And guard < 5000
+        Set lastOne = feature
+        Set feature = Nothing
+        Set feature = lastOne.GetNextFeature()
+        If Err.Number <> 0 Then Exit Do
+        guard = guard + 1
+    Loop
+    If lastOne Is Nothing Then
+        LastFeatureType = "none"
+    Else
+        LastFeatureType = CStr(lastOne.GetTypeName2())
+    End If
+    If Err.Number <> 0 Then LastFeatureType = "unreadable"
+    Err.Clear
+End Function
+
+Private Function MirrorResultText(ByVal result As Variant) As String
+    ' What MirrorComponents3 answered: its type, UBound and how many of the items are objects.
+    Dim upper As Long, objects As Long, item As Variant
+    On Error Resume Next
+    If IsArray(result) Then
+        upper = UBound(result)
+        If Err.Number <> 0 Then upper = -1
+        Err.Clear
+        For Each item In result
+            If IsObject(item) Then objects = objects + 1
+        Next item
+        Err.Clear
+        MirrorResultText = "an array (UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
+    ElseIf IsObject(result) Then
+        If result Is Nothing Then MirrorResultText = "nothing" Else MirrorResultText = "an object"
+    Else
+        MirrorResultText = "a " & TypeName(result)
+    End If
+    Err.Clear
+End Function
+
+Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As Object
+    ' The component a MirrorComponents3 answer yields: an object in it, else a top-level component that is new after a rebuild.
+    Dim item As Variant, fresh As Variant, found As Object
+    If IsArray(result) Then
+        For Each item In result
+            If IsObject(item) And found Is Nothing Then Set found = item
+        Next item
+    ElseIf IsObject(result) Then
+        Set found = result
+    End If
+    If found Is Nothing Then
+        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after MirrorComponents3 failed"
+        fresh = NewComponents(before)
+        If UBound(fresh) >= 0 Then Set found = fresh(0)
+    End If
+    Set MirrorMade = found
+End Function
+
+Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Object, ByVal newPart As Boolean, ByVal path As String, ByVal orientation As Long, ByVal before As Object) As Object
+    ' MirrorComponents3 in the five forms in turn (MirrorFormText), starting from the one that made a component last. A form succeeds only if it
+    ' yields a component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an
+    ' EMPTY array and made nothing, which was taken for success). Nothing is undone between forms.
+    Dim form As Long, startForm As Long, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
+    Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String
+    Dim emptyObjects() As Object, emptyLongs() As Long, emptyStrings() As String
+    ReDim emptyObjects(0 To -1)
+    ReDim emptyLongs(0 To -1)
+    ReDim emptyStrings(0 To -1)
+    startForm = mirrorFormStart
+    For form = startForm To 4
+        If form > startForm Then RecordMitigation MirrorFormName(form), True, True
+        Select Case form
+            Case 1
+                Set instance = Nothing
+                Set mirrored = Nothing
+                Set names = Nothing
+                Set orientations = Nothing
+            Case 2
+                instance = Empty
+                mirrored = Empty
+                names = Empty
+                orientations = Empty
+            Case 3
+                instance = emptyObjects
+                mirrored = emptyObjects
+                names = emptyStrings
+                orientations = emptyLongs
+            Case Else
+                instance = Array()
+                mirrored = Array()
+                names = Array()
+                orientations = Array()
+        End Select
         If newPart Then
             mirrored = ObjectArray1(sourceComponent)
             names = StringArray1(path)
         Else
             instance = ObjectArray1(sourceComponent)
             orientations = LongArray1(orientation)
-            If arrays Then names = Array() Else Set names = Nothing
         End If
+        aboutCenter = (form <> 3)
+        importOptions = 1
+        If form = 3 Then importOptions = 0
         doc.ClearSelection2 True
-        result = AssemblyDocument(doc).MirrorComponents3(plane, instance, orientations, True, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, 1, False, False, False)
-        NoteOption "MirrorComponents3 (" & IIf(arrays, "empty", "Nothing for the empty") & " arrays, orientation " & CStr(orientation) & ") returned " & IIf(IsArray(result) Or IsObject(result), "a result", "nothing")
-        If IsArray(result) Or IsObject(result) Then
-            If form = 1 Then fallbackSuccesses("mirror-empty-array-nothing") = fallbackSuccesses("mirror-empty-array-nothing") + 1
-            MirrorCall = result
-            Exit Function
+        If form = 3 Then plane.Select2 False, 0
+        Set planeArgument = plane
+        If form = 4 Then
+            On Error Resume Next
+            Set planeArgument = Nothing
+            Set planeArgument = plane.GetSpecificFeature2()
+            Err.Clear
+            On Error GoTo 0
         End If
-        If arrays Then RecordMitigation "mirror-empty-array-nothing", True, True
+        If planeArgument Is Nothing Then
+            NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & "): the plane feature gave no IRefPlane"
+            summaries = summaries & "; form " & CStr(form) & ": no IRefPlane"
+        Else
+            result = AssemblyDocument(doc).MirrorComponents3(planeArgument, instance, orientations, aboutCenter, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, importOptions, False, False, False)
+            Set madeComponent = MirrorMade(result, before)
+            If madeComponent Is Nothing Then
+                summary = "no new component"
+            Else
+                summary = "made " & CStr(madeComponent.Name2)
+            End If
+            summary = "returned " & MirrorResultText(result) & "; " & summary & "; last feature " & LastFeatureType()
+            NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & ") " & summary
+            summaries = summaries & "; form " & CStr(form) & " " & summary
+            If Not madeComponent Is Nothing Then
+                If form > startForm Then fallbackSuccesses(MirrorFormName(form)) = fallbackSuccesses(MirrorFormName(form)) + 1
+                mirrorFormStart = form
+                Set MirrorCall = madeComponent
+                Exit Function
+            End If
+        End If
     Next form
-    Err.Raise 5, , "MirrorComponents3 returned nothing with empty arrays and with Nothing for them (orientation " & CStr(orientation) & ")"
+    Err.Raise 5, , "MirrorComponents3 made no component in " & IIf(startForm = 0, "any of its forms", "the forms from " & CStr(startForm) & " on") & " (orientation " & CStr(orientation) & ")" & Mid$(summaries, 2)
 End Function
 
 Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As String, ByVal normal As String, ByVal offset As Double, ByVal newPart As Boolean, ByVal partFile As String, ByVal corner As Variant, ByVal orientationList As Variant)
     ' A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset (metres), once as a same-file instance
     ' (a/b) and once as a new part file saved beside the top file (c). For an instance the component orientation (an enum whose axes depend on
     ' the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next); an empty array argument
-    ' that is refused is passed as Nothing (mirror-empty-array-nothing); a mirrored part file that is not on disk is saved from its document
-    ' (mirror-part-saved).
-    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, result As Variant, item As Variant, madeComponent As Object
+    ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
+    ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
+    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
     Dim values As Variant, point(2) As Double, wanted(2) As Double, axisIndex As Long, r As Long, c As Long, worst As Double, path As String, problem As String
     Set sourceComponent = components(sourceLabel)
     axisIndex = InStr(1, "XYZ", normal, vbBinaryCompare) - 1
@@ -7359,20 +7749,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
             RecordMitigation "mirror-orientation-next", True, True
             doc.EditUndo2 1
         End If
-        result = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(number)))
-        Set madeComponent = Nothing
-        If IsArray(result) Then
-            For Each item In result
-                If IsObject(item) And madeComponent Is Nothing Then Set madeComponent = item
-            Next item
-        ElseIf IsObject(result) Then
-            Set madeComponent = result
-        End If
-        If madeComponent Is Nothing Then
-            result = NewComponents(before)
-            If UBound(result) >= 0 Then Set madeComponent = result(0)
-        End If
-        Require madeComponent, "MirrorComponents3 made no new component"
+        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(number)), before)
         ' The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own geometry)
         ' lands against the mirror image of the original's.
         problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
@@ -7854,10 +8231,11 @@ Private Sub LimitNotStored(ByVal mateName As String, ByVal limitText As String)
     NoteOption "mate " & mateName & ": SolidWorks refused the limits; no plain mate is made (it would lock the motion): limits not stored"
 End Sub
 
-Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, ByVal wantedLow As Double, ByVal wantedHigh As Double, ByVal limitText As String)
+Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, ByVal wantedLow As Double, ByVal wantedHigh As Double, ByVal limitText As String, ByVal poseValue As Double, ByVal flipped As Boolean, ByVal poseText As String)
     ' The limits SolidWorks stored for the mate just made: IMate2.MinimumVariation / MaximumVariation of the newest mate (via IFeature.GetSpecificFeature2),
-    ' in metres or radians. Said on the row; "limits not read back" where the API gives none.
-    Dim info As Object, low As Double, high As Double, haveLimits As Boolean, storedText As String, unitName As String
+    ' in metres or radians, RELATIVE to the mate's own value (field 2026.11.24.3): poseValue (mm or degrees, the value passed to AddMate5) is added back.
+    ' wantedLow / wantedHigh are in the frame the mate was asked in (flipped: a negative distance passed as |value| with Flip toggled, limits [-max, -min]).
+    Dim info As Object, low As Double, high As Double, haveLimits As Boolean, storedText As String, unitName As String, shownLow As Double, shownHigh As Double
     On Error Resume Next
     Set info = NewestMate().GetSpecificFeature2()
     If Err.Number = 0 Then
@@ -7882,13 +8260,21 @@ Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, B
         low = low * 1000#
         high = high * 1000#
     End If
-    storedText = NoteNumber(low) & ".." & NoteNumber(high) & " " & unitName
+    low = low + poseValue
+    high = high + poseValue
+    shownLow = low
+    shownHigh = high
+    If flipped Then
+        shownLow = -high
+        shownHigh = -low
+    End If
+    storedText = NoteNumber(shownLow) & ".." & NoteNumber(shownHigh) & " " & unitName
     If Abs(low - wantedLow) > 0.000001 Or Abs(high - wantedHigh) > 0.000001 Then
         limitDegraded = True
-        AddLimitNote mateName & ": limits " & limitText & " requested but " & storedText & " stored (read back)"
+        AddLimitNote mateName & ": limits " & limitText & " requested but " & storedText & " stored (read back relative to the pose " & poseText & ")"
         Exit Sub
     End If
-    AddLimitNote mateName & ": limits " & storedText & " stored (read back)"
+    AddLimitNote mateName & ": limits " & storedText & " stored (read back relative to the pose " & poseText & ")"
 End Sub
 
 Private Sub SuppressMate(ByVal mateName As String)
@@ -11210,6 +11596,8 @@ def _vb_ops(ops, helpers):
                 final = constraint['name'] in helpers['final_mates'](ops)
                 retry = helpers['mate_retry_plan'](constraint)
                 lines.append('    callInputs = ' + _vb('mate ' + constraint['name'] + ' ' + constraint['type'] + ' a=' + json.dumps(constraint['a'], sort_keys=True) + ' b=' + json.dumps(constraint['b'], sort_keys=True)))
+                if limit and helpers['limit_mate_frame'](constraint)['negative']:
+                    lines.append('    RecordMitigation ' + _vb('limit-mate-negative-flip'))
                 lines += make('    ', plans, '', fallback, limit)
                 if limit:
                     # No plain mate: it would drive and lock the motion. The limits are reported as not stored.
@@ -11227,6 +11615,8 @@ def _vb_ops(ops, helpers):
                         lines.append('            Err.Raise 5, , ' + _vb('Mate %s left %s ' % (constraint['name'], moving)) + ' & mateFirst & ' + _vb('; there is no other alignment to try'))
                     else:
                         again = helpers['new_mate_plans'](constraint, **{k: v for k, v in retry.items() if k != 'suffix'})
+                        if limit and helpers['limit_mate_frame'](constraint)['negative']:
+                            lines.append('            RecordMitigation ' + _vb('limit-mate-negative-flip'))
                         lines += make('            ', again, retry['suffix'], fallback, limit)
                         lines += ['            If feature Is Nothing Then Err.Raise 5, , ' + _vb('Mate %s left %s ' % (constraint['name'], moving)) + ' & mateFirst & ' + _vb('; the other way of asking was refused'),
                                   '            If ' + off % 'mateSecond' + ' Then',
@@ -11236,8 +11626,13 @@ def _vb_ops(ops, helpers):
                                   '            fallbackSuccesses("mate-flip-retry") = fallbackSuccesses("mate-flip-retry") + 1']
                     lines += ['        End If', '    End If']
                 if limit:
-                    lines.append('    If Not feature Is Nothing Then ReadBackLimits ' + ', '.join([_vb(constraint['name']), _vb(constraint['type'] == 'limit_angle'), _vb(float(constraint['min'])), _vb(float(constraint['max'])),
-                                                                                                    _vb(helpers['mate_limit_text'](constraint))]))
+                    frame = helpers['limit_mate_frame'](constraint)
+                    angular = constraint['type'] == 'limit_angle'
+                    pose_text = '%.6g %s' % (float(constraint['value']), 'deg' if angular else 'mm')
+                    if frame['negative']:
+                        pose_text += ', passed as %.6g mm with Flip toggled' % frame['pose']
+                    lines.append('    If Not feature Is Nothing Then ReadBackLimits ' + ', '.join([_vb(constraint['name']), _vb(angular), _vb(frame['low']), _vb(frame['high']),
+                                                                                                    _vb(helpers['mate_limit_text'](constraint)), _vb(frame['pose']), _vb(frame['negative']), _vb(pose_text)]))
                 if constraint['name'] in wanted_mates:
                     lines.append('    If Not feature Is Nothing Then RememberMate ' + _vb(constraint['name']))
                 lines.append('    If feature Is Nothing Then Set feature = doc')

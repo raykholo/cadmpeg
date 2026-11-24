@@ -238,6 +238,30 @@ PROPERTY_ENUMS = {('ICustomBendAllowance', 'Type'): 'swBendAllowanceTypes_e',
                   ('IEdgeFlangeFeatureData', 'AutoReliefType'): 'swSheetMetalReliefTypes_e'}
 
 
+class EmptyVariant:
+    """pythoncom.Empty: a VT_EMPTY argument (VBA's unassigned Variant). Behaves as an empty sequence where a mock reads it as one."""
+    def __len__(self):
+        return 0
+
+    def __iter__(self):
+        return iter(())
+
+    def __bool__(self):
+        return False
+
+    def __repr__(self):
+        return 'Empty'
+
+
+EMPTY_VARIANT = EmptyVariant()
+
+
+class RefPlaneObject:
+    """The IRefPlane of a reference plane feature (IFeature.GetSpecificFeature2), not the IFeature."""
+    def __init__(self, feature):
+        self.feature = feature
+
+
 class Variant:
     def __init__(self, kind, value):
         self.kind, self.value = kind, value
@@ -252,6 +276,7 @@ def install_pywin32():
     pythoncom.VT_DISPATCH = 9
     pythoncom.VT_VARIANT = 12
     pythoncom.VT_BSTR = 8
+    pythoncom.Empty = EMPTY_VARIANT
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
     client.Dispatch = lambda obj: obj
@@ -353,6 +378,8 @@ class Feature:
         self.app.record('GetSpecificFeature2', self.kind)
         if self.kind == 'MateFeature' and not self.app.mate_variation_unreadable:
             return MateInfo(self.app, self.mate)
+        if self.kind == 'RefPlane' and isinstance(getattr(self, 'plane', None), tuple):
+            return RefPlaneObject(self)
         return ReferenceCurve(self.app, self) if self.kind == 'Helix' else None
 
     def GetNextFeature(self):
@@ -442,7 +469,16 @@ class MateInfo:
     def __init__(self, app, mate):
         typ, align, flip, distance, upper, lower, angle, angle_upper, angle_lower = mate.arguments
         self.app, self.Type, self.Alignment = app, typ, align
-        self.MaximumVariation, self.MinimumVariation = (angle_upper, angle_lower) if typ == 6 else (upper, lower)
+        # Round 20 (field 2026.11.24.3): the variations are RELATIVE to the mate's own value (its distance or angle), not absolute:
+        # -20..20 mm asked with the distance 20 mm read back -40..0, 0..45 deg with the angle 45 read -45..0. Set app.mate_variation_absolute
+        # for the earlier (wrong) model.
+        if self.app.mate_variation_absolute:
+            pose = 0.0
+        else:
+            pose = angle if typ == 6 else (distance if typ == 5 else 0.0)
+        self.MaximumVariation, self.MinimumVariation = ((angle_upper, angle_lower) if typ == 6 else (upper, lower))
+        self.MaximumVariation -= pose
+        self.MinimumVariation -= pose
 
 
 def _same_entity(a, b):
@@ -2236,11 +2272,32 @@ class Document:
         file is turned by the component orientation (the right one for the plane's normal is shifted by app.mirror_orientation_shift) about its
         centre of mass; a mirrored part is a new part file and document placed at the mirror image of the origin."""
         raw = lambda v: getattr(v, 'value', v)
-        size = lambda v: None if raw(v) is None else len(raw(v))
-        self.app.record('MirrorComponents3', 'plane' if isinstance(plane, Feature) else repr(plane), size(instances), size(orientations), about_com,
-                        size(to_mirror), derived, size(names), name_type, modifier, pathlib.Path(location).name, import_options, break_links,
-                        preserve_z, sync)
+        size = lambda v: None if raw(v) is None else ('Empty' if raw(v) is EMPTY_VARIANT else len(raw(v)))
+        as_object = isinstance(plane, RefPlaneObject)
+        self.app.record('MirrorComponents3', 'refplane' if as_object else ('plane' if isinstance(plane, Feature) else repr(plane)), size(instances),
+                        size(orientations), about_com, size(to_mirror), derived, size(names), name_type, modifier, pathlib.Path(location).name,
+                        import_options, break_links, preserve_z, sync)
         listed = [raw(instances), raw(orientations), raw(to_mirror), raw(names)]
+        # Round 20 (field 2026.11.24.3, A20): with app.mirror_only_form set, the call makes a component only in that form of the builder's ladder
+        # (0 empty arrays, 1 Nothing, 2 Empty, 3 empty arrays with the plane selected and ImportOptions 0, 4 the plane as IRefPlane); in every
+        # other form it answers an EMPTY array and makes nothing, as SolidWorks did.
+        if self.app.mirror_only_form is not None:
+            selected = any(e is plane for e, _ in getattr(self.app, 'selections', []))
+            if as_object:
+                form = 4
+            elif any(v is EMPTY_VARIANT for v in listed):
+                form = 2
+            elif any(v is None for v in listed):
+                form = 1
+            elif selected and import_options == 0 and not about_com:
+                form = 3
+            else:
+                form = 0
+            self.app.mirror_forms_seen.append(form)
+            if form != self.app.mirror_only_form:
+                return ()
+        if as_object:
+            plane = plane.feature
         if self.app.mirror_returns_nothing_for_empty_arrays and any(v is not None and len(v) == 0 for v in listed):
             return None
         if not isinstance(plane, Feature) or plane.kind != 'RefPlane' or not isinstance(getattr(plane, 'plane', None), tuple):
@@ -2341,6 +2398,11 @@ class Document:
             return None
         # Round 19 failure injection: a limit mate (Upper != Lower) comes back as error 0, like the A05b distance mate did.
         if self.app.limit_mate_error and ((typ == 5 and upper != lower) or (typ == 6 and angle_upper != angle_lower)):
+            errors.value = 0
+            return None
+        # Round 20 field (A18c): a distance limit mate whose distance is negative came back error 0 with no mate; the same with the distance
+        # positive (and Flip toggled) was accepted, and negative limits are accepted. Set app.negative_limit_distance_ok for the earlier model.
+        if typ == 5 and upper != lower and distance < 0 and not self.app.negative_limit_distance_ok:
             errors.value = 0
             return None
         if typ == 4 and errors.value == 1 and self.app.entity_owners:
@@ -3245,6 +3307,8 @@ class Application:
         # mate rejects non-zero limits; ShowConfiguration2 is False for the active configuration; the variable fillet
         # data object disconnects at AccessSelections.
         self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
+        self.mate_variation_absolute = self.negative_limit_distance_ok = False
+        self.mirror_only_form, self.mirror_forms_seen = None, []
         self.distance_mate_limits_error = self.show_configuration_false_when_active = False
         self.fillet_access_selections_disconnects = False
         # Round 11 failure injection (P04d/e): every variable-radius fillet call returns no feature; only the ones without the
@@ -3415,6 +3479,11 @@ class Application:
                     self.lost_changes.append(title)
                 doc.state.closed = True
                 break
+
+    def CloseAllDocuments(self, include_unsaved):
+        self.record('CloseAllDocuments', include_unsaved)
+        for doc in list(self.open_docs) + list(self.file_docs):
+            self.CloseDoc(doc.GetTitle())
 
 
 class ProcessDied(BaseException):

@@ -99,6 +99,8 @@ SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
 LAST_ZIP = []
+LAST_FINISH = []
+LAST_FOLDER = []
 BUILDER_VERSION = '2026.11.24.3'
 sw_major = 26
 api_inputs = ''
@@ -812,13 +814,70 @@ def log_line(folder, label, text):
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
-def finish_message(rows, zip_path):
-    """The outcome and the next step, in plain words."""
+def finish_message(rows, zip_path, zip_made=True, folder=None):
+    """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
 
     def count(status):
         return sum((1 for row in rows if row['status'] == status))
     earlier = count('skipped_built')
-    return '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).\nNext: send this zip to Dutchy in a Discord direct message:\n%s' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '', zip_path)
+    counts = '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '')
+    if zip_made:
+        return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
+    return counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s' % (folder, folder)
+
+def zip_ready(archive):
+    """The zip exists and holds something (an empty zip is 22 bytes)."""
+    try:
+        return pathlib.Path(archive).is_file() and pathlib.Path(archive).stat().st_size > 22
+    except OSError:
+        return False
+
+def make_zip(app, folder, results, archive):
+    """The run's zip, checked by looking for the file. A second try after closing every document (zip-verify-retry, its error text kept
+    in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the macro's Shell.Application route). Never raises."""
+    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    if (folder / 'FixtureBuilder.log').exists():
+        names.append('FixtureBuilder.log')
+    error_file = folder.parent / (folder.name + '-zip-error.txt')
+
+    def attempt(method):
+        try:
+            with zipfile.ZipFile(archive, 'w', method) as bundle:
+                for name in names:
+                    bundle.write(folder / name, folder.name + '/' + name)
+        except Exception as exc:
+            try:
+                error_file.write_text(safe_error(exc), encoding='ascii', errors='replace')
+            except Exception:
+                pass
+        return zip_ready(archive)
+
+    def error_head():
+        try:
+            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+        except Exception:
+            return 'no error text'
+    if attempt(zipfile.ZIP_DEFLATED):
+        return True
+    log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
+    record_mitigation('zip-verify-retry', primary_failed=True, always=True)
+    try:
+        set_step('CloseAllDocuments')
+        app.CloseAllDocuments(True)
+    except Exception:
+        pass
+    if attempt(zipfile.ZIP_DEFLATED):
+        mitigations['zip-verify-retry']['fallback_ok'] += 1
+        log_line(folder, 'zip', 'zip-verify-retry: the second attempt wrote the zip')
+        return True
+    log_line(folder, 'zip', 'zip-verify-retry: still no zip; ' + error_head())
+    record_mitigation('zip-shell-application', primary_failed=True, always=True)
+    if attempt(zipfile.ZIP_STORED):
+        mitigations['zip-shell-application']['fallback_ok'] += 1
+        log_line(folder, 'zip', 'zip-shell-application: the stored zip was written')
+        return True
+    log_line(folder, 'zip', 'zip-shell-application: no zip either; the folder is complete, the person zips it by hand')
+    return False
 
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
@@ -1314,6 +1373,18 @@ def tangent_arguments(align):
     return (swMateTANGENT, align, False, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0)
 MATE_ALIGN = {'aligned': 0, 'anti': 1, 'closest': 2}
 
+def limit_mate_frame(c):
+    """The frame a limit mate is asked and read back in (mm for a distance, degrees for an angle).
+
+    IMate2.MinimumVariation / MaximumVariation are relative to the mate's own value, not absolute (field 2026.11.24.3: -20..20 mm asked with
+    the distance 20 came back -40..0). `pose` is the value passed to AddMate5, so read-back = stored + pose. AddMate5 refused a distance limit
+    mate whose value is negative (A18c: -0.02 error 0, +0.02 accepted, negative lower limits accepted): then |value| is passed with Flip
+    toggled and the limits [min, max] become [-max, -min] (limit-mate-negative-flip); the read-back is compared in that same frame."""
+    value, low, high = (float(c['value']), float(c['min']), float(c['max']))
+    if c['type'] == 'distance' and value < 0:
+        return dict(pose=-value, low=-high, high=-low, negative=True)
+    return dict(pose=value, low=low, high=high, negative=False)
+
 def new_mate_plans(c, flip=False, align=None):
     """[(label, AddMate5 arguments)] for a coincident, distance or limit_angle constraint, in the order they are tried.
 
@@ -1330,11 +1401,14 @@ def new_mate_plans(c, flip=False, align=None):
     if c['type'] == 'distance':
         d = float(c['value']) * MM
         if 'min' in c:
-            low, high = (float(c['min']) * MM, float(c['max']) * MM)
-            return [('limits %.6g..%.6g' % (low, high), (swMateDISTANCE, align, flip, d, high, low) + plain)]
+            frame = limit_mate_frame(c)
+            d, low, high = (frame['pose'] * MM, frame['low'] * MM, frame['high'] * MM)
+            flip = flip != frame['negative']
+            return [('limits %.6g..%.6g%s' % (low, high, ', |value| with Flip toggled (negative value)' if frame['negative'] else ''), (swMateDISTANCE, align, flip, d, high, low) + plain)]
         return [('Dist=Upper=Lower', (swMateDISTANCE, align, flip, d, d, d) + plain), ('limits 0', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
     angle, low, high = (math.radians(float(c[k])) for k in ('value', 'min', 'max'))
     return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0))]
+MIRROR_FORMS = (('empty arrays', None), ('Nothing for the unused arrays', 'mirror-empty-array-nothing'), ('Empty for the unused arrays', 'mirror-empty-variant'), ('empty arrays, the plane selected, ImportOptions 0, not about the centre of mass', 'mirror-plane-selected'), ('the plane as the IRefPlane object', 'mirror-refplane-object'))
 
 def mate_limit_text(c):
     unit = 'deg' if c['type'] == 'limit_angle' else 'mm'
@@ -1675,6 +1749,7 @@ class Builder:
         self.placement_report = ''
         self.patterns, self.config_of, self.part_files, self.recipe_of = ({}, {}, {}, {})
         self.expected, self.limit_notes, self.limit_degraded, self.final_mates = ({}, [], False, set())
+        self.mirror_form = 0
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -3908,6 +3983,8 @@ class Builder:
         plans = new_mate_plans(c, flip, align)
         limit = c['type'] == 'limit_angle' or 'min' in c
         fallback = 'limit-mate-plain' if limit else 'distance-mate-no-limits'
+        if limit and limit_mate_frame(c)['negative']:
+            record_mitigation('limit-mate-negative-flip')
         for number, (label, arguments) in enumerate(plans):
             feature = self.mate_once(c, number, label + suffix, arguments)
             if feature is not None:
@@ -3935,17 +4012,23 @@ class Builder:
                 low, high = (float(info.MinimumVariation), float(info.MaximumVariation))
         except Exception as exc:
             self.note_option('mate %s: IMate2 read-back failed (%s)' % (c['name'], diagnostic_error(exc)))
-        unit = math.degrees if c['type'] == 'limit_angle' else lambda v: v / MM
+        angular = c['type'] == 'limit_angle'
+        unit = math.degrees if angular else lambda v: v / MM
         if low is None:
             self.limit_notes.append('%s: limits %s requested, limits not read back' % (c['name'], mate_limit_text(c)))
             return
-        want_low, want_high = (float(c['min']), float(c['max']))
-        stored = '%.6g..%.6g %s' % (unit(low), unit(high), 'deg' if c['type'] == 'limit_angle' else 'mm')
-        if abs(unit(low) - want_low) > 1e-06 or abs(unit(high) - want_high) > 1e-06:
+        frame = limit_mate_frame(c)
+        got_low, got_high = (unit(low) + frame['pose'], unit(high) + frame['pose'])
+        mine, theirs = (-got_high, -got_low) if frame['negative'] else (got_low, got_high)
+        stored = '%.6g..%.6g %s' % (mine, theirs, 'deg' if angular else 'mm')
+        pose = '%.6g %s' % (float(c['value']), 'deg' if angular else 'mm')
+        if frame['negative']:
+            pose += ', passed as %.6g mm with Flip toggled' % frame['pose']
+        if abs(got_low - frame['low']) > 1e-06 or abs(got_high - frame['high']) > 1e-06:
             self.limit_degraded = True
-            self.limit_notes.append('%s: limits %s requested but %s stored (read back)' % (c['name'], mate_limit_text(c), stored))
+            self.limit_notes.append('%s: limits %s requested but %s stored (read back relative to the pose %s)' % (c['name'], mate_limit_text(c), stored, pose))
             return
-        self.limit_notes.append('%s: limits %s stored (read back)' % (c['name'], stored))
+        self.limit_notes.append('%s: limits %s stored (read back relative to the pose %s)' % (c['name'], stored, pose))
 
     def add_assembly_mate(self, c):
         """A coincident, distance (with or without limits) or angle limit mate between faces, origin points and default planes.
@@ -4436,35 +4519,93 @@ class Builder:
     def mirror_plane(self, plane):
         return self.reference_plane({'base': {'X': 'YZ', 'Y': 'XZ', 'Z': 'XY'}[plane['normal']], 'offset': plane['offset']})
 
-    def mirror_call(self, assembly, plane, p, source, path, orientation):
-        """One MirrorComponents3 call, with empty array arguments as empty arrays and, if SolidWorks refuses that, as Nothing."""
+    def last_feature_type(self):
+        """GetTypeName2 of the last feature of the FeatureManager tree ('none' for an empty tree, 'unreadable' if the walk fails)."""
+        try:
+            set_step('FirstFeature')
+            feature, last = (self.doc.FirstFeature(), None)
+            for _ in range(5000):
+                if feature is None:
+                    break
+                set_step('GetNextFeature')
+                last, feature = (feature, feature.GetNextFeature())
+            set_step('GetTypeName2')
+            return 'none' if last is None else str(last.GetTypeName2())
+        except Exception:
+            return 'unreadable'
+
+    @staticmethod
+    def mirror_result_text(result):
+        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects)."""
+        if result is None:
+            return 'nothing'
+        if isinstance(result, (tuple, list)):
+            return 'an array of %d item(s), %d object(s)' % (len(result), sum((1 for r in result if hasattr(r, 'Name2'))))
+        return 'an object' if hasattr(result, 'Name2') else 'a %s' % type(result).__name__
+
+    def mirror_call(self, assembly, plane, p, source, path, orientation, before):
+        """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
+        component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an EMPTY
+        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component."""
+        import pythoncom
         new_part = p.get('mode') == 'new_part'
-        for form in (0, 1):
-            arrays = form == 0
-            empty = object_array(()) if arrays else None
-            instance = empty if new_part else object_array([source])
-            mirrored = object_array([source]) if new_part else empty
-            names = string_array([str(path)]) if new_part else string_array(()) if arrays else None
-            orientations = (int_array(()) if arrays else None) if new_part else int_array([orientation])
+        start, summaries = (self.mirror_form, [])
+        for form in range(start, len(MIRROR_FORMS)):
+            text, name = MIRROR_FORMS[form]
+            if form > start:
+                record_mitigation(name, primary_failed=True, always=True)
+
+            def unused(kind):
+                if form == 1:
+                    return None
+                if form == 2:
+                    set_step('Empty')
+                    return pythoncom.Empty
+                return {'object': object_array, 'int': int_array, 'string': string_array}[kind](())
+            instance = unused('object') if new_part else object_array([source])
+            mirrored = object_array([source]) if new_part else unused('object')
+            names = string_array([str(path)]) if new_part else unused('string')
+            orientations = unused('int') if new_part else int_array([orientation])
+            about_center, import_options = (False, 0) if form == 3 else (True, 1)
             set_step('ClearSelection2')
             self.doc.ClearSelection2(True)
+            if form == 3:
+                set_step('Select2')
+                plane.Select2(False, 0)
+            argument = plane
+            if form == 4:
+                set_step('GetSpecificFeature2')
+                argument = plane.GetSpecificFeature2()
+                if argument is None:
+                    self.note_option('MirrorComponents3 form %d (%s): the plane feature gave no IRefPlane' % (form, text))
+                    summaries.append('form %d: no IRefPlane' % form)
+                    continue
             set_step('MirrorComponents3')
-            result = assembly.MirrorComponents3(plane, instance, orientations, True, mirrored, False, names, swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), 1, False, False, False)
-            self.note_option('MirrorComponents3 (%s arrays, orientation %s) returned %s' % ('empty' if arrays else 'Nothing for the empty', orientation, 'a result' if result else 'nothing'))
-            if result:
-                if form:
-                    mitigations['mirror-empty-array-nothing']['fallback_ok'] += 1
-                return result
-            if arrays:
-                record_mitigation('mirror-empty-array-nothing', primary_failed=True, always=True)
-        raise RuntimeError('MirrorComponents3 returned nothing with empty arrays and with Nothing for them (orientation %s)' % orientation)
+            result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names, swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
+            made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
+            if made is None:
+                set_step('EditRebuild3')
+                check(self.doc.EditRebuild3(), 'rebuild after MirrorComponents3 failed')
+                set_step('GetComponents')
+                made = next((c for c in assembly.GetComponents(True) or () if str(c.Name2) not in before), None)
+            set_step('Name2')
+            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % made.Name2 if made is not None else 'no new component', self.last_feature_type())
+            self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
+            summaries.append('form %d %s' % (form, summary))
+            if made is not None:
+                if form > start:
+                    mitigations[name]['fallback_ok'] += 1
+                self.mirror_form = form
+                return made
+        raise RuntimeError('MirrorComponents3 made no component in %s (orientation %s): %s' % ('any of its forms' if start == 0 else 'the forms from %d on' % start, orientation, '; '.join(summaries)))
 
     def mirror(self, p):
         """A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset, once as a same-file
         instance (a/b) and once as a new part file saved beside the top file (c). For an instance the component orientation (an enum
         whose axes depend on the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next);
-        an empty array argument that is refused is passed as Nothing (mirror-empty-array-nothing); a mirrored part file that is not on disk is
-        saved from its document (mirror-part-saved)."""
+        a call that makes no component (an empty answer is not one) is made again in the next form of MIRROR_FORMS (mirror-empty-array-nothing,
+        mirror-empty-variant, mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document
+        (mirror-part-saved)."""
         assembly = api_interface(self.doc, 'AssemblyDoc')
         source = self.components[p['component']]
         normal, offset = (p['plane']['normal'], float(p['plane']['offset']))
@@ -4484,11 +4625,7 @@ class Builder:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
                 set_step('EditUndo2')
                 self.doc.EditUndo2(1)
-            result = self.mirror_call(assembly, plane, p, source, path, orientation)
-            made = [r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')]
-            set_step('GetComponents')
-            fresh = [c for c in assembly.GetComponents(True) or () if str(c.Name2) not in before]
-            created = check(made[0] if made else fresh[0] if fresh else None, 'MirrorComponents3 made no new component')
+            created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             problem = self.mirror_geometry_problem(created, source, normal, offset)
             set_step('ArrayData')
             world = pose_of(created.GetTotalTransform(True).ArrayData)
@@ -5404,14 +5541,11 @@ def run_quiet(app, output, run_mode='left', previous=None):
         if checked:
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (sum((p.startswith('pass') for p in checked)), sum((p.startswith('fail') for p in checked))))
         archive = folder.parent / (folder.name + '.zip')
-        LAST_ZIP[:] = [archive]
-        log_line(folder, 'summary', finish_message(results, archive))
-        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-            names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
-            if (folder / 'FixtureBuilder.log').exists():
-                names.append('FixtureBuilder.log')
-            for name in names:
-                bundle.write(folder / name, folder.name + '/' + name)
+        zip_made = make_zip(app, folder, results, archive)
+        LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_FOLDER[:] = [folder]
+        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
+        log_line(folder, 'summary', LAST_FINISH[0])
     except Exception as exc:
         log_error(folder, exc)
         raise
@@ -5426,8 +5560,7 @@ if __name__ == '__main__':
     set_step('Visible')
     application.Visible = True
     outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
-    if LAST_ZIP:
-        message = finish_message(outcome, LAST_ZIP[0])
-        print(message)
+    if LAST_FINISH:
+        print(LAST_FINISH[0])
         if not unattended():
-            reveal_file(LAST_ZIP[0])
+            reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])

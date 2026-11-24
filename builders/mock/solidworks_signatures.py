@@ -47,6 +47,8 @@ METHODS = {
         'SetUserPreferenceIntegerValue': 'II', 'GetExecutablePath': '',
         'GetCurrentLanguage': '', 'NewDocument': 'SIDD', 'RevisionNumber': '',
         'GetMathUtility': '', 'OpenDoc6': 'SIISLL', 'ActivateDoc3': 'SBIL', 'CloseDoc': 'S',
+        # Round 20: ISldWorks.CloseAllDocuments(IncludeUnsaved As Boolean) closes every open document (the zip retry, so no file is held open).
+        'CloseAllDocuments': 'B',
     },
     'IModelDoc2': {
         'GetEquationMgr': '', 'FirstFeature': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
@@ -279,7 +281,7 @@ PROPERTIES = {
         ('AutoReliefType', 'I'), ('UseReliefRatio', 'B'), ('ReliefRatio', 'D'), ('ReliefWidth', 'D'),
         ('ReliefDepth', 'D'), ('GapDistance', 'D'))},
 }
-VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'),
+VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'), ('ISldWorks', 'CloseAllDocuments'),
     ('IModelDoc2', 'ClearSelection2'), ('IModelDoc2', 'InsertFeatureShell'),
     ('IModelDoc2', 'EditSketch'), ('IModelDoc2', 'GraphicsRedraw2'),
     ('IModelDoc2', 'InsertHelix'), ('IModelDoc2', 'SketchAddConstraints'),

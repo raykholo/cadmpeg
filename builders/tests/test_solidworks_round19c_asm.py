@@ -136,8 +136,8 @@ class LimitsNotStored(Round19Base):
     def test_the_limits_the_mate_stored_are_read_back_onto_the_row(self):
         rows, app, entries = self.build_asm(('A16b', 'A15c'))
         self.assertNotIn('degraded', rows['A16b'])
-        self.assertEqual(rows['A16b']['limits'], 'block2-slider-3: limits -20..20 mm stored (read back)')
-        self.assertEqual(rows['A15c']['limits'], 'block-revolute-3: limits 0..180 deg stored (read back)')
+        self.assertEqual(rows['A16b']['limits'], 'block2-slider-3: limits -20..20 mm stored (read back relative to the pose 20 mm)')
+        self.assertEqual(rows['A15c']['limits'], 'block-revolute-3: limits 0..180 deg stored (read back relative to the pose 90 deg)')
 
     def test_where_the_api_gives_no_limits_the_row_says_they_were_not_read_back(self):
         rows, app, entries = self.build_asm(('A16b',), mate_variation_unreadable=True)
@@ -385,8 +385,9 @@ class MirroredPartGeometry(Round19bBase):
         for design_id in ('A20c', 'A20a'):
             self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('If IsArray(result) Or IsObject(result) Then', macro)
-        self.assertRegex(macro, r'ElseIf IsObject\(result\) Then\n(\d+ +)?\s*Set madeComponent = result')
+        # Round 20: an answer is a success only if it yields a component; MirrorMade reads the one object (or the first of an array) from it.
+        self.assertNotIn('If IsArray(result) Or IsObject(result) Then', macro)
+        self.assertRegex(macro, r'ElseIf IsObject\(result\) Then\n(\d+ +)?\s*Set found = result')
         self.assertIn('problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)', macro)
 
     def options(self, entries, recipe):
