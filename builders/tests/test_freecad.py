@@ -17,7 +17,7 @@ import core  # noqa: E402
 import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
-FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 23, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
+FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -102,6 +102,27 @@ class EmitterTests(unittest.TestCase):
     def test_n_spec_file_is_what_the_generator_writes(self):
         import freecad_n_spec
         self.assertEqual(emit_freecad.N_SPEC.read_text(encoding='utf-8'), freecad_n_spec.render())
+
+    def test_asm_spec_file_is_what_the_generator_writes(self):
+        import freecad_asm_spec
+        self.assertEqual(emit_freecad.ASM_SPEC.read_text(encoding='utf-8'), freecad_asm_spec.render())
+
+    def test_a11_to_a26_are_scripted_except_the_flexible_subassembly(self):
+        rows = {rid: row for rid, row in self.cap.items() if rid[0] == 'A' and int(rid[1:3]) >= 11}
+        self.assertEqual(len(rows), 44)
+        self.assertEqual(sorted(rid for rid, row in rows.items() if not row['scripted']), ['A24a', 'A24b'])
+        for rid in ('A24a', 'A24b'):
+            self.assertIn('no flexible subassembly', rows[rid]['why_not'])
+
+    def test_every_scripted_a11_to_a26_row_carries_the_shared_expectation(self):
+        rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
+        shared = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
+        for rid, want in shared.items():
+            row = rt['BY_ID'][rid]
+            if row['scripted']:
+                self.assertEqual(row['kind'], 'assembly', rid)
+                self.assertEqual(row['asm_expect'], want, rid)
+                self.assertTrue(row['ops'], rid)
 
     def test_n_expected_values_follow_the_recipe_text(self):
         rt = load_runtime(emit_freecad.emit(self.specs)['builders/dist/freecad/build_freecad.py'])
@@ -679,6 +700,378 @@ class RealSheetMetalRun(unittest.TestCase):
         for rid in ids:
             want = 'ok' if cap[rid]['scripted'] else 'not_scripted'
             self.assertEqual(by_id[rid]['status'], want, '%s: %s' % (rid, by_id[rid]['error']))
+
+
+class AsmV2CompareTests(unittest.TestCase):
+    """The expectation compare of the A11 to A26 assemblies (pure data, no FreeCAD)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rt = load_runtime()
+        cls.shared = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
+
+    def found_like(self, rid):
+        """A reopened assembly that is exactly what the expectation says."""
+        exp = self.shared[rid]
+        found = dict(solids=exp['solids'], bbox=[list(exp['bbox'][0]), list(exp['bbox'][1])],
+                     instances={i['path']: dict(t=list(i['t']), R=[list(r) for r in i['R']], suppressed=bool(i.get('suppressed')), part=i['part'],
+                                                grounded=bool(i['grounded']), external=bool(i.get('external')))
+                                for i in exp['instances']},
+                     probes=[p[3] == 'in' for p in exp.get('probes', [])],
+                     free={k: dict(rot=list(v['rot']), trans=list(v['trans'])) for k, v in exp.get('free', {}).items()}, joints=[],
+                     external_refs=sorted(exp.get('external_refs', [])), levels=exp.get('levels'), leaf_bbox={})
+        if exp.get('joint'):
+            jtype = self.rt['ASM2_JOINT'][exp['joint']]
+            keep = self.rt['ASM2_LIMIT_KEYS'].get(jtype, ())
+            found['joints'] = [dict(type=jtype, suppressed=False, limits={k: list(v) for k, v in (exp.get('limits') or {}).items() if k in keep and v is not None})]
+        if exp.get('mate_suppressed'):
+            found['joints'] = found['joints'] + [dict(type='Distance', suppressed=True, limits={})]
+        if 'pattern' in exp:
+            found['pattern'] = self.rt['asm2_pattern']([dict(t=i['t'], R=i['R']) for i in exp['instances'] if i['path'].endswith('/block')], exp['pattern'].get('axis', 'Z')[0])
+        if 'mirror_plane' in exp:
+            axis, value = exp['mirror_plane'].replace(' ', '').split('=')
+            a, c = 'xyz'.index(axis), float(value)
+            one = ([0.0, 0.0, 0.0], [10.0, 20.0, 5.0])
+            two = ([0.0, 0.0, 0.0], [10.0, 20.0, 5.0])
+            two[0][a], two[1][a] = 2 * c - one[1][a], 2 * c - one[0][a]
+            found['leaf_bbox'] = {'fillet': one, 'fillet_m': two}
+        return found
+
+    def test_a_result_equal_to_the_expectation_has_no_problems(self):
+        for rid in ('A11a', 'A12c', 'A20b', 'A21b', 'A22a', 'A25b'):
+            problems, _ = self.rt['asm2_problems'](self.shared[rid], self.found_like(rid))
+            self.assertEqual(problems, [], rid)
+
+    def test_wrong_solids_bbox_origin_and_matrix_are_named(self):
+        found = self.found_like('A11a')
+        found['solids'] = 3
+        found['bbox'][1][0] += 0.02
+        found['instances']['block2']['t'][1] = 1.0
+        found['instances']['block2']['R'][0][0] = 1.0
+        problems, _ = self.rt['asm2_problems'](self.shared['A11a'], found)
+        text = ' | '.join(problems)
+        for part in ('3 solids, expected 2', 'bbox maxX', 'instance block2 at', 'instance block2 matrix'):
+            self.assertIn(part, text)
+
+    def test_the_twin_tolerance_and_unscored_matrices_are_honoured(self):
+        found = self.found_like('A19b')
+        found['bbox'][1][0] += 0.05                       # inside A19b's 0.1 mm
+        found['instances']['pin']['R'] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]     # pin: R_scored false
+        found['joints'] = [dict(type='Ball', suppressed=False, limits={})]
+        problems, _ = self.rt['asm2_problems'](self.shared['A19b'], found)
+        self.assertEqual(problems, [])
+        found = self.found_like('A20a')                   # score_R false: a rotated copy is fine
+        found['instances']['fillet_m']['R'] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A20a'], found)[0], [])
+
+    def test_score_t_false_skips_the_origin_but_not_the_bbox(self):
+        found = self.found_like('A20a')
+        found['instances']['fillet_m']['t'] = [0.0, 0.0, 0.0]
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A20a'], found)[0], [])
+        found['bbox'][1][0] = 40.0
+        self.assertTrue(any('bbox' in p for p in self.rt['asm2_problems'](self.shared['A20a'], found)[0]))
+
+    def test_probes_and_free_motion_are_compared(self):
+        found = self.found_like('A20a')
+        found['probes'][2] = False
+        problems, _ = self.rt['asm2_problems'](self.shared['A20a'], found)
+        self.assertTrue(any('probe' in p for p in problems))
+        found = self.found_like('A15a')
+        found['free']['block'] = dict(rot=['Z', 'X'], trans=[])
+        problems, _ = self.rt['asm2_problems'](self.shared['A15a'], found)
+        self.assertTrue(any('block free rotations' in p for p in problems))
+        found = self.found_like('A14a')
+        found['joints'] = [dict(type='Fixed', suppressed=False, limits={})]
+        found['free']['block2'] = dict(rot=[], trans=[])   # measured and fixed: fine
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A14a'], found)[0], [])
+        found['free']['block2'] = dict(rot=[], trans=['X'])
+        self.assertTrue(self.rt['asm2_problems'](self.shared['A14a'], found)[0])
+
+    def test_limits_are_compared_where_freecad_stores_them_and_skipped_elsewhere(self):
+        found = self.found_like('A15a')
+        found['joints'] = [dict(type='Revolute', suppressed=False, limits={'rotation_deg': [-45.0, 90.0]})]
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A15a'], found), ([], []))
+        found['joints'][0]['limits'] = {'rotation_deg': [-45.0, 80.0]}
+        self.assertTrue(any('rotation_deg limit' in p for p in self.rt['asm2_problems'](self.shared['A15a'], found)[0]))
+        found = self.found_like('A18b')
+        found['joints'] = [dict(type='Distance', suppressed=False, limits={})]
+        problems, skipped = self.rt['asm2_problems'](self.shared['A18b'], found)
+        self.assertEqual(problems, [])
+        self.assertEqual(len(skipped), 3)
+        found = self.found_like('A19c')
+        found['joints'] = [dict(type='Ball', suppressed=False, limits={})]
+        problems, skipped = self.rt['asm2_problems'](self.shared['A19c'], found)
+        self.assertEqual((problems, len(skipped)), ([], 1))
+        self.assertIn('cone_half_angle_deg', skipped[0])
+
+    def test_a_suppressed_mate_must_be_suppressed_in_the_file(self):
+        found = self.found_like('A25d')
+        found['joints'] = [dict(type='Distance', suppressed=False, limits={})]
+        self.assertTrue(any('not suppressed' in p for p in self.rt['asm2_problems'](self.shared['A25d'], found)[0]))
+        found['joints'][0]['suppressed'] = True
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A25d'], found)[0], [])
+
+    # -- the review round: part ids, grounding, file links, levels, patterns, mirror planes, mate suppression
+    def test_every_twin_equal_to_its_expectation_has_no_problems(self):
+        for rid in sorted(self.shared):
+            problems, _ = self.rt['asm2_problems'](self.shared[rid], self.found_like(rid))
+            self.assertEqual(problems, [], rid)
+
+    def test_wrong_part_grounding_and_file_link_flags_are_named(self):
+        found = self.found_like('A23b')
+        found['instances']['pin']['part'] = 'P02a'
+        found['instances']['block']['grounded'] = False
+        found['instances']['pin']['external'] = True
+        problems = ' | '.join(self.rt['asm2_problems'](self.shared['A23b'], found)[0])
+        for part in ('instance pin is part P02a, expected P16a', 'instance block grounded=False, expected True', 'instance pin links a file'):
+            self.assertIn(part, problems)
+
+    def test_a_broken_link_is_told_from_a_kept_one(self):
+        found = self.found_like('A23b')
+        self.assertEqual(found['external_refs'], ['P01a'])
+        found['external_refs'] = ['P01a', 'P16a']       # the link of the pin was not broken
+        self.assertTrue(any('file links to' in p for p in self.rt['asm2_problems'](self.shared['A23b'], found)[0]))
+        found['external_refs'] = []
+        self.assertTrue(any('file links to' in p for p in self.rt['asm2_problems'](self.shared['A23b'], found)[0]))
+
+    def test_levels_are_compared(self):
+        found = self.found_like('A13a')
+        found['levels'] = 2
+        self.assertTrue(any('assembly levels' in p for p in self.rt['asm2_problems'](self.shared['A13a'], found)[0]))
+
+    def test_patterns_are_compared_by_kind_count_spacing_and_step(self):
+        for rid, tweak, text in (('A21a', lambda p: p.update(count=2), 'pattern has 2 instances'),
+                                 ('A21a', lambda p: p.update(spacing_mm=41.0), 'pattern spacing'),
+                                 ('A21c', lambda p: p.update(direction=[1.0, 0.0, 0.0]), 'pattern direction'),
+                                 ('A22a', lambda p: p.update(step_deg=90.0), 'pattern step'),
+                                 ('A22a', lambda p: p.update(kind='linear'), 'pattern is linear')):
+            found = self.found_like(rid)
+            tweak(found['pattern'])
+            self.assertTrue(any(text in p for p in self.rt['asm2_problems'](self.shared[rid], found)[0]), rid + ' ' + text)
+        found = self.found_like('A21a')
+        found['pattern'] = None
+        self.assertTrue(any('no pattern copies' in p for p in self.rt['asm2_problems'](self.shared['A21a'], found)[0]))
+
+    def test_the_pattern_reader_sees_linear_and_circular_copies(self):
+        pat = self.rt['asm2_pattern']
+        eye = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        lin = pat([dict(t=[k * 40.0, 0, 0], R=eye) for k in range(3)], 'Z')
+        self.assertEqual((lin['kind'], lin['count'], round(lin['spacing_mm'], 6), lin['direction']), ('linear', 3, 40.0, [1.0, 0.0, 0.0]))
+        uneven = pat([dict(t=[0, 0, 0], R=eye), dict(t=[40.0, 0, 0], R=eye), dict(t=[90.0, 0, 0], R=eye)], 'Z')
+        self.assertEqual(uneven['kind'], 'irregular')
+        circ = pat([dict(t=[40.0, 0, 0], R=eye), dict(t=[-40.0, 1e-13, 0], R=[[-1, 0, 0], [0, -1, 0], [0, 0, 1]])], 'Z')
+        self.assertEqual((circ['kind'], round(circ['step_deg'], 6)), ('circular', 180.0))
+        off = pat([dict(t=[40.0, 0, 0], R=eye), dict(t=[-30.0, 0, 0], R=[[-1, 0, 0], [0, -1, 0], [0, 0, 1]])], 'Z')
+        self.assertEqual(off['kind'], 'irregular')       # turned, but not about the origin
+
+    def test_a_mirror_twin_needs_two_instances_that_are_reflections(self):
+        found = self.found_like('A20a')
+        found['leaf_bbox']['fillet_m'][1][0] += 1.0
+        self.assertTrue(any('not mirror images' in p for p in self.rt['asm2_problems'](self.shared['A20a'], found)[0]))
+        found = self.found_like('A20b')
+        found['leaf_bbox'] = {'fillet': ([0, 0, 0], [1, 1, 1])}
+        self.assertTrue(any('has 1 instances' in p for p in self.rt['asm2_problems'](self.shared['A20b'], found)[0]))
+
+    def test_a_mate_suppressed_false_means_no_suppressed_joint(self):
+        found = self.found_like('A25a')
+        found['joints'] = [dict(type='Distance', suppressed=True, limits={})]
+        self.assertTrue(any('suppresses none' in p for p in self.rt['asm2_problems'](self.shared['A25a'], found)[0]))
+        found['joints'][0]['suppressed'] = False
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A25a'], found)[0], [])
+
+    def test_the_spec_agrees_with_expect_on_part_and_grounding(self):
+        """The recipe text and the answer key must say the same about which part every instance is and what is grounded."""
+        spec = json.loads((ROOT / 'spec' / 'recipes' / 'freecad-asm.json').read_text(encoding='utf-8'))['recipes']
+        for row in spec:
+            if not row['scripted']:
+                continue
+            got = {}
+            subs = {}
+            for op in row['ops']:
+                if 'subassembly' in op:
+                    d = op['subassembly']
+                    subs[(d['in'] + '/' if d.get('in') else '') + d['name']] = bool(d.get('grounded'))
+            ins = [op['insert'] for op in row['ops'] if 'insert' in op]
+            for i in ins:
+                if i.get('sub_instance'):
+                    continue
+                path = (i['in'] + '/' if i.get('in') else '') + i['name']
+                chain = [] if not i.get('in') else [subs[i['in'].rsplit('/', k)[0]] for k in range(i['in'].count('/') + 1)]
+                got[path] = ('%s-mirrored' % i['recipe'] if i.get('mirror_part') else i.get('part_id', i['recipe']), bool(i.get('grounded')) and all(chain))
+            for m in (op['mirror'] for op in row['ops'] if 'mirror' in op):
+                got[m['name']] = (got[m['component']][0], False)
+            want = {i['path']: (i['part'], bool(i['grounded'])) for i in row['asm_expect']['instances']}
+            # copies of a subassembly (second instance, pattern copies) are not in the spec's inserts: compare the originals only; grounded in the top = the part and every subassembly above it
+            for path, value in got.items():
+                self.assertEqual(want.get(path), value, '%s %s' % (row['id'], path))
+
+    def test_the_check_script_knows_every_joint_kind_the_runtime_does(self):
+        import ast
+        tree = ast.parse((ROOT / 'ci' / 'freecad_asm_v2_check.py').read_text(encoding='utf-8'))
+        kind = next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'KIND')
+        self.assertEqual(kind['rigid'], 'Fixed')
+        for name, ftype in self.rt['ASM2_JOINT'].items():
+            if name != 'planar':
+                self.assertEqual(kind[name], ftype)
+        self.assertEqual(kind['planar'], self.rt['ASM2_JOINT']['planar'])
+        for rid, exp in self.shared.items():
+            if exp.get('joint'):
+                self.assertIn(exp['joint'], kind, rid)
+                self.assertIn(exp['joint'], self.rt['ASM2_JOINT'], rid)
+
+
+class AsmV2BuildFlowTests(unittest.TestCase):
+    """build_asm2_design and external_body on stand-ins (no FreeCAD): preferences, backups, failures, stale sources."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rt = load_runtime()
+
+    class Params:
+        def __init__(self, value):
+            self.value, self.log = value, []
+
+        def GetBool(self, key, default):
+            return self.value if self.value is not None else default
+
+        def SetBool(self, key, value):
+            self.log.append(value)
+            self.value = value
+
+    class App:
+        def __init__(self, params, out):
+            self.params, self.out, self.closed, self.docs = params, out, [], {}
+
+        def ParamGet(self, path):
+            return self.params
+
+        def newDocument(self, name):
+            doc = mock.MagicMock()
+            doc.Name = name
+            doc.saveAs.side_effect = lambda p: pathlib.Path(p).write_text('x')
+            return doc
+
+        def closeDocument(self, name):
+            self.closed.append(name)
+
+        def listDocuments(self):
+            return self.docs
+
+    def run_design(self, out, params, fail_in=None, builder=None):
+        rt = self.rt
+        app = self.App(params, out)
+        b = builder or mock.MagicMock()
+        b.extra_docs, b.pending_edits, b.written, b.notes, b.joint_log = [], [], [], [], []
+        b.step_shapes = [mock.MagicMock()]
+        b.verify_asm2.return_value = dict(skipped=[])
+        if fail_in == 'run':
+            def boom(ops):
+                b.extra_docs.append(mock.MagicMock(Name='src'))
+                (out / 'half.FCBak').write_text('x')
+                raise RuntimeError('boom')
+            b.run.side_effect = boom
+        if fail_in == 'verify':
+            b.verify_asm2.side_effect = RuntimeError('mismatch')
+        old = {k: rt[k] for k in ('make_builder', 'set_neutral_properties', 'clean_fcstd', 'clean_step')}
+        rt['make_builder'] = lambda *a: b
+        rt['set_neutral_properties'] = lambda d: None
+        rt['clean_fcstd'] = lambda p: None
+        rt['clean_step'] = lambda p: None
+        part = mock.MagicMock()
+        part.makeCompound.return_value.exportStep.side_effect = lambda p: pathlib.Path(p).write_text('s')
+        recipe = dict(id='A99a', ops=[], asm_expect={})
+        try:
+            return app, b, rt['build_asm2_design'](app, recipe, out, None, part, None, None)
+        finally:
+            rt.update(old)
+
+    def test_the_backup_preference_is_restored_and_only_new_backups_are_deleted(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            out = pathlib.Path(d)
+            (out / 'mine.FCBak').write_text('keep')
+            params = self.Params(True)
+            self.run_design(out, params)
+            self.assertEqual(params.log, [False, True])
+            self.assertTrue((out / 'mine.FCBak').exists())
+            params = self.Params(False)
+            with self.assertRaises(RuntimeError):
+                self.run_design(out, params, fail_in='run')
+            self.assertEqual(params.log, [False, False])         # restored to what it was, also on failure
+            self.assertTrue((out / 'mine.FCBak').exists())
+            self.assertFalse((out / 'half.FCBak').exists())
+
+    def test_a_failed_build_leaves_no_half_built_files_and_closes_its_sources(self):
+        for stage in ('run', 'verify'):
+            with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+                out = pathlib.Path(d)
+                b = mock.MagicMock()
+                with self.assertRaises(RuntimeError):
+                    app, _, _ = self.run_design(out, self.Params(True), fail_in=stage, builder=b)
+                self.assertFalse((out / 'A99a.FCStd').exists(), stage)
+                self.assertFalse((out / 'A99a.step').exists(), stage)
+
+    def test_the_sources_of_a_failed_build_are_closed(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            out = pathlib.Path(d)
+            apps = []
+            orig = self.App.__init__
+            def keep(app, *a):
+                orig(app, *a)
+                apps.append(app)
+            with mock.patch.object(self.App, '__init__', keep), self.assertRaises(RuntimeError):
+                self.run_design(out, self.Params(True), fail_in='run')
+            self.assertIn('src', apps[0].closed)
+
+    def test_a_good_build_keeps_its_files(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            out = pathlib.Path(d)
+            _, _, result = self.run_design(out, self.Params(True))
+            self.assertEqual(result[:2], ('A99a.FCStd', 'A99a.step'))
+            self.assertTrue((out / 'A99a.FCStd').exists() and (out / 'A99a.step').exists())
+
+    def external(self, out, listed=None):
+        rt = self.rt
+        written = []
+        doc = mock.MagicMock()
+        doc.FileName = str(out / 'P01a.FCStd')
+        doc.Objects = [mock.MagicMock(TypeId='PartDesign::Body')]
+        app = mock.MagicMock()
+        app.listDocuments.return_value = listed or {}
+        b = rt['Build'].__new__(rt['Build'])
+        b.App, b.extra_docs, b.written = app, [], written
+
+        def write(rid, path, ins):
+            pathlib.Path(path).write_text('fresh')
+            return doc
+        b.write_source_part = write
+        return b, doc, app
+
+    def test_a_stale_source_file_is_never_linked(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            out = pathlib.Path(d)
+            (out / 'P01a.FCStd').write_text('stale, from an older builder')
+            b, doc, app = self.external(out)
+            self.rt['CURRENT_OUT'] = out
+            try:
+                body, _ = b.external_body(dict(recipe='P01a', external='P01a.FCStd'))
+            finally:
+                self.rt['CURRENT_OUT'] = None
+            self.assertEqual((out / 'P01a.FCStd').read_text(), 'fresh')
+            self.assertEqual(b.extra_docs, [doc])
+            app.openDocument.assert_not_called()
+
+    def test_a_document_someone_else_has_open_is_neither_reused_nor_closed(self):
+        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as d:
+            out = pathlib.Path(d)
+            other = mock.MagicMock(FileName=str(out / 'P01a.FCStd'))
+            b, doc, app = self.external(out, listed={'P01a': other})
+            self.rt['CURRENT_OUT'] = out
+            try:
+                with self.assertRaisesRegex(RuntimeError, 'already open'):
+                    b.external_body(dict(recipe='P01a', external='P01a.FCStd'))
+            finally:
+                self.rt['CURRENT_OUT'] = None
+            self.assertEqual(b.extra_docs, [])
 
 
 if __name__ == '__main__':

@@ -1,0 +1,7714 @@
+{
+ "app": "freecad",
+ "family": "A",
+ "recipes": [
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      55.0,
+      15.0,
+      10.0
+     ]
+    ],
+    "dof": 6,
+    "free": {
+     "block2": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A11a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a",
+      "rot": [
+       "Z",
+       90
+      ]
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "P01a twice, block2 at (40, 0, 0) turned Z 90",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      50.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 6,
+    "free": {
+     "block2": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        -1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       40.0,
+       0.0,
+       20.0
+      ]
+     }
+    ],
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A11b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       20
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a",
+      "rot": [
+       "X",
+       180
+      ]
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "P01a twice, block2 at (40, 0, 20) turned X 180",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      -10.0
+     ],
+     [
+      50.0,
+      15.0,
+      10.0
+     ]
+    ],
+    "dof": 6,
+    "free": {
+     "block2": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        0.0,
+        1.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        -1.0,
+        0.0,
+        0.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A11c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a",
+      "rot": [
+       "Y",
+       90
+      ]
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "P01a twice, block2 at (40, 0, 0) turned Y 90",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      70.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 6,
+    "free": {
+     "sub": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "sub/block",
+      "t": [
+       60.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "sub/pin",
+      "t": [
+       60.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "levels": 2,
+    "solids": 3
+   },
+   "expect": {},
+   "id": "A12a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subassembly": {
+      "at": [
+       60,
+       0,
+       0
+      ],
+      "name": "sub"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "sub",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "sub",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Ring + sub(block, pin) at (60, 0, 0)",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      70.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "sub/block",
+      "t": [
+       60.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "sub/pin",
+      "t": [
+       60.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "levels": 2,
+    "solids": 3
+   },
+   "expect": {},
+   "id": "A12b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subassembly": {
+      "at": [
+       60,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "sub"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "sub",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "sub",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Same, the sub grounded in the top too",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      75.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 6,
+    "free": {
+     "sub": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "sub/block",
+      "t": [
+       60.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "sub/pin",
+      "t": [
+       60.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "levels": 2,
+    "solids": 3
+   },
+   "expect": {},
+   "id": "A12c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subassembly": {
+      "at": [
+       60,
+       0,
+       0
+      ],
+      "name": "sub",
+      "rot": [
+       "Z",
+       90
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "sub",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "sub",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Same as a, the sub turned 90 about Z",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      30.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "mid/ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "mid/pair/block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "mid/pair/pin",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "levels": 3,
+    "solids": 3
+   },
+   "expect": {},
+   "id": "A13a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "subassembly": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "mid"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "mid",
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subassembly": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "mid",
+      "name": "pair"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "mid/pair",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "mid/pair",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "mid(ring + pair(block, pin)) grounded at the origin",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      110.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 6,
+    "free": {
+     "mid2": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "mid/ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "mid/pair/block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "mid/pair/pin",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P02a",
+      "path": "mid2/ring",
+      "t": [
+       80.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "mid2/pair/block",
+      "t": [
+       80.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "mid2/pair/pin",
+      "t": [
+       80.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "levels": 3,
+    "solids": 6
+   },
+   "expect": {},
+   "id": "A13b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "subassembly": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "mid"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "mid",
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subassembly": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "mid",
+      "name": "pair"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "mid/pair",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "mid/pair",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       80,
+       0,
+       0
+      ],
+      "name": "mid2",
+      "rot": [
+       "Z",
+       90
+      ],
+      "sub_instance": "mid"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Same plus a second instance mid2 at (80, 0, 0) turned 90 about Z",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "rigid",
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A14a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "b": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "type": "fixed"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 on block, Fixed",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      15.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       5.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "rigid",
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A14b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       5,
+       0,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "b": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "type": "fixed"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 shifted 5 along +X inside the joint",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "rigid",
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A14c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a",
+      "rot": [
+       "Z",
+       180
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "b": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "type": "fixed"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 turned 180 about Z",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      30.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 1,
+    "free": {
+     "block": {
+      "rot": [
+       "Z"
+      ],
+      "trans": []
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "joint": "revolute",
+    "joint_axis": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": [
+      -45,
+      90
+     ]
+    },
+    "pose": {
+     "angle_deg": 0
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A15a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "ring",
+       "edge": {
+        "through": [
+         30,
+         0,
+         0
+        ]
+       }
+      },
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "limits": {
+       "rotation_deg": [
+        -45,
+        90
+       ]
+      },
+      "type": "revolute"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Ring + block free to turn about Z, limits [-45, 90], saved at 0",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      30.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 1,
+    "free": {
+     "block": {
+      "rot": [
+       "Z"
+      ],
+      "trans": []
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.866025,
+        -0.5,
+        0.0
+       ],
+       [
+        0.5,
+        0.866025,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "joint": "revolute",
+    "joint_axis": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": [
+      -45,
+      90
+     ]
+    },
+    "pose": {
+     "angle_deg": 30
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A15b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a",
+      "rot": [
+       "Z",
+       30
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "ring",
+       "edge": {
+        "through": [
+         30,
+         0,
+         0
+        ]
+       }
+      },
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "limits": {
+       "rotation_deg": [
+        -45,
+        90
+       ]
+      },
+      "type": "revolute"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Ring + block free to turn about Z, limits [-45, 90], saved at 30",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      30.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 1,
+    "free": {
+     "block": {
+      "rot": [
+       "Z"
+      ],
+      "trans": []
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "joint": "revolute",
+    "joint_axis": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": [
+      0,
+      180
+     ]
+    },
+    "pose": {
+     "angle_deg": 90
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A15c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a",
+      "rot": [
+       "Z",
+       90
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "ring",
+       "edge": {
+        "through": [
+         30,
+         0,
+         0
+        ]
+       }
+      },
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "limits": {
+       "rotation_deg": [
+        0,
+        180
+       ]
+      },
+      "type": "revolute"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Ring + block free to turn about Z, limits [0, 180], saved at 90",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 1,
+    "free": {
+     "block2": {
+      "rot": [],
+      "trans": [
+       "X"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "slider",
+    "joint_axis": [
+     1,
+     0,
+     0
+    ],
+    "limits": {
+     "travel_mm": [
+      -20,
+      20
+     ]
+    },
+    "pose": {
+     "travel_mm": 0
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A16a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         10,
+         0,
+         5
+        ],
+        "normal": "+X"
+       }
+      },
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "b": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         10,
+         0,
+         5
+        ],
+        "normal": "+X"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        10
+       ]
+      },
+      "limits": {
+       "travel_mm": [
+        -20,
+        20
+       ]
+      },
+      "type": "slider"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 on block, slides along X [-20, 20], saved at 0",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      30.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 1,
+    "free": {
+     "block2": {
+      "rot": [],
+      "trans": [
+       "X"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       20.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "slider",
+    "joint_axis": [
+     1,
+     0,
+     0
+    ],
+    "limits": {
+     "travel_mm": [
+      -20,
+      20
+     ]
+    },
+    "pose": {
+     "travel_mm": 20
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A16b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       20,
+       0,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         10,
+         0,
+         5
+        ],
+        "normal": "+X"
+       }
+      },
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "b": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         10,
+         0,
+         5
+        ],
+        "normal": "+X"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        10
+       ]
+      },
+      "limits": {
+       "travel_mm": [
+        -20,
+        20
+       ]
+      },
+      "type": "slider"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 on block, slides along X [-20, 20], saved at 20",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      50.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 1,
+    "free": {
+     "block2": {
+      "rot": [],
+      "trans": [
+       "X"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       40.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "slider",
+    "joint_axis": [
+     1,
+     0,
+     0
+    ],
+    "limits": {
+     "travel_mm": [
+      0,
+      40
+     ]
+    },
+    "pose": {
+     "travel_mm": 40
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A16c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         10,
+         0,
+         5
+        ],
+        "normal": "+X"
+       }
+      },
+      "axis": [
+       1,
+       0,
+       0
+      ],
+      "b": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         10,
+         0,
+         5
+        ],
+        "normal": "+X"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        10
+       ]
+      },
+      "limits": {
+       "travel_mm": [
+        0,
+        40
+       ]
+      },
+      "type": "slider"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 on block, slides along X [0, 40], saved at 40",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      30.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 2,
+    "free": {
+     "block": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "joint": "cylindrical",
+    "joint_axis": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": null,
+     "travel_mm": [
+      0,
+      40
+     ]
+    },
+    "pose": {
+     "angle_deg": 0,
+     "travel_mm": 0
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A17a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "ring",
+       "edge": {
+        "through": [
+         30,
+         0,
+         0
+        ]
+       }
+      },
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "limits": {
+       "travel_mm": [
+        0,
+        40
+       ]
+      },
+      "type": "cylindrical"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Ring + block, slide 0..40 and turn about Z, saved at 0 / 0 deg",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -30.0,
+      -30.0,
+      0.0
+     ],
+     [
+      30.0,
+      30.0,
+      45.0
+     ]
+    ],
+    "dof": 2,
+    "free": {
+     "block": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.707107,
+        -0.707107,
+        0.0
+       ],
+       [
+        0.707107,
+        0.707107,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       35.0
+      ]
+     }
+    ],
+    "joint": "cylindrical",
+    "joint_axis": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": null,
+     "travel_mm": [
+      0,
+      40
+     ]
+    },
+    "pose": {
+     "angle_deg": 45,
+     "travel_mm": 35
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A17b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       35
+      ],
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a",
+      "rot": [
+       "Z",
+       45
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "ring",
+       "edge": {
+        "through": [
+         30,
+         0,
+         0
+        ]
+       }
+      },
+      "axis": [
+       0,
+       0,
+       1
+      ],
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "limits": {
+       "travel_mm": [
+        0,
+        40
+       ]
+      },
+      "type": "cylindrical"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Ring + block, slide 0..40 and turn about Z, saved at 35 / 45 deg",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "block2": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "planar",
+    "joint_normal": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": [
+      -90,
+      90
+     ],
+     "u_mm": [
+      -20,
+      20
+     ],
+     "v_mm": [
+      -20,
+      20
+     ]
+    },
+    "pose": {
+     "angle_deg": 0,
+     "u_mm": 0,
+     "v_mm": 0
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A18a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 on block, slides in X and Y and turns about Z, saved at (0, 0, 10) / 0 deg",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      31.160254,
+      22.990381,
+      20.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "block2": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.866025,
+        -0.5,
+        0.0
+       ],
+       [
+        0.5,
+        0.866025,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       15.0,
+       5.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "planar",
+    "joint_normal": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": [
+      -90,
+      90
+     ],
+     "u_mm": [
+      -20,
+      20
+     ],
+     "v_mm": [
+      -20,
+      20
+     ]
+    },
+    "pose": {
+     "angle_deg": 30,
+     "u_mm": 15,
+     "v_mm": 5
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A18b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       15,
+       5,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a",
+      "rot": [
+       "Z",
+       30
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 on block, slides in X and Y and turns about Z, saved at (15, 5, 10) / 30 deg",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -30.0,
+      0.0
+     ],
+     [
+      35.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "block2": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "block2",
+      "t": [
+       20.0,
+       -20.0,
+       10.0
+      ]
+     }
+    ],
+    "joint": "planar",
+    "joint_normal": [
+     0,
+     0,
+     1
+    ],
+    "limits": {
+     "rotation_deg": [
+      -90,
+      90
+     ],
+     "u_mm": [
+      -20,
+      20
+     ],
+     "v_mm": [
+      -20,
+      20
+     ]
+    },
+    "pose": {
+     "angle_deg": 90,
+     "u_mm": 20,
+     "v_mm": -20
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A18c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       20,
+       -20,
+       10
+      ],
+      "instance": true,
+      "name": "block2",
+      "recipe": "P01a",
+      "rot": [
+       "Z",
+       90
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "block2",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block2 on block, slides in X and Y and turns about Z, saved at (20, -20, 10) / 90 deg",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      -10.0
+     ],
+     [
+      10.0,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "pin": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": []
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       -10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "joint": "ball",
+    "joint_point": [
+     0,
+     0,
+     0
+    ],
+    "limits": {
+     "cone_half_angle_deg": null
+    },
+    "pose": {
+     "tilt_about_y_deg": 0
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A19a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       -10
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "b": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "type": "ball"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Pin held on the origin, turned None",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      -10.0
+     ],
+     [
+      10.0,
+      15.0,
+      18.570508
+     ]
+    ],
+    "bbox_tol": 0.1,
+    "dof": 3,
+    "free": {
+     "pin": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": []
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       -10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.866025,
+        -0.5
+       ],
+       [
+        0.0,
+        0.5,
+        0.866025
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "joint": "ball",
+    "joint_point": [
+     0,
+     0,
+     0
+    ],
+    "limits": {
+     "cone_half_angle_deg": null
+    },
+    "pose": {
+     "tilt_about_x_deg": 30
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A19b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       -10
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a",
+      "rot": [
+       "X",
+       30
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "b": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "type": "ball"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Pin held on the origin, turned ('X', 30)",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      -10.0
+     ],
+     [
+      15.909903,
+      15.0,
+      15.909903
+     ]
+    ],
+    "bbox_tol": 0.1,
+    "dof": 3,
+    "free": {
+     "pin": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": []
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       -10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        0.707107,
+        0.0,
+        0.707107
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        -0.707107,
+        0.0,
+        0.707107
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "joint": "ball",
+    "joint_point": [
+     0,
+     0,
+     0
+    ],
+    "limits": {
+     "cone_half_angle_deg": 45
+    },
+    "pose": {
+     "tilt_about_y_deg": 45
+    },
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A19c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       -10
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a",
+      "rot": [
+       "Y",
+       45
+      ]
+     },
+     "type": "assembly"
+    },
+    {
+     "joint": {
+      "a": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "b": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "base": {
+       "at": [
+        0,
+        0,
+        0
+       ]
+      },
+      "type": "ball"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Pin held on the origin, turned ('Y', 45)",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      50.0,
+      15.0,
+      10.0
+     ]
+    ],
+    "dof": 0,
+    "dof_scored": false,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P04a",
+      "path": "fillet",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P04a",
+      "path": "fillet_m",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "mirror_plane": "x = 20",
+    "probes": [
+     [
+      9.9,
+      14.9,
+      5,
+      "out"
+     ],
+     [
+      30.1,
+      14.9,
+      5,
+      "out"
+     ],
+     [
+      49.9,
+      14.9,
+      5,
+      "in"
+     ]
+    ],
+    "score_R": false,
+    "score_t": false,
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A20a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "fillet",
+      "recipe": "P04a"
+     },
+     "type": "assembly"
+    },
+    {
+     "mirror": {
+      "component": "fillet",
+      "name": "fillet_m",
+      "normal": "X",
+      "offset": 20
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "P04a mirrored across the plane x = 20",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      95.0,
+      10.0
+     ]
+    ],
+    "dof": 0,
+    "dof_scored": false,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P04a",
+      "path": "fillet",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P04a",
+      "path": "fillet_m",
+      "t": [
+       0.0,
+       80.0,
+       0.0
+      ]
+     }
+    ],
+    "mirror_plane": "y = 40",
+    "probes": [
+     [
+      9.9,
+      14.9,
+      5,
+      "out"
+     ],
+     [
+      9.9,
+      65.1,
+      5,
+      "out"
+     ],
+     [
+      9.9,
+      94.9,
+      5,
+      "in"
+     ]
+    ],
+    "score_R": false,
+    "score_t": false,
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A20b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "fillet",
+      "recipe": "P04a"
+     },
+     "type": "assembly"
+    },
+    {
+     "mirror": {
+      "component": "fillet",
+      "name": "fillet_m",
+      "normal": "Y",
+      "offset": 40
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "P04a mirrored across the plane y = 40",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      50.0,
+      15.0,
+      10.0
+     ]
+    ],
+    "dof": 0,
+    "dof_scored": false,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P04a",
+      "path": "fillet",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "mirrored_part": true,
+      "part": "P04a-mirrored",
+      "path": "fillet_m",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "mirror_plane": "x = 20",
+    "probes": [
+     [
+      9.9,
+      14.9,
+      5,
+      "out"
+     ],
+     [
+      30.1,
+      14.9,
+      5,
+      "out"
+     ],
+     [
+      49.9,
+      14.9,
+      5,
+      "in"
+     ]
+    ],
+    "score_R": true,
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A20c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "fillet",
+      "recipe": "P04a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "external": "P04a-mirrored.FCStd",
+      "instance": true,
+      "mirror_part": "X",
+      "name": "fillet_m",
+      "recipe": "P04a"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "P04a plus the new mirrored part file P04a-mirrored at (40, 0, 0)",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      90.0,
+      15.0,
+      30.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair#1/block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "pair#1/pin",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#2/block",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#2/pin",
+      "t": [
+       40.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#3/block",
+      "t": [
+       80.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#3/pin",
+      "t": [
+       80.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "pattern": {
+     "count": 3,
+     "direction": [
+      1,
+      0,
+      0
+     ],
+     "kind": "linear",
+     "spacing_mm": 40
+    },
+    "solids": 6
+   },
+   "expect": {},
+   "id": "A21a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "subassembly": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "pair#1"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subpattern": {
+      "axis": "X",
+      "component": "pair#1",
+      "count": 3,
+      "kind": "linear",
+      "spacing": 40
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "pair pattern, 3 along +X, spacing 40",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      35.0,
+      15.0,
+      30.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair#1/block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "pair#1/pin",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#2/block",
+      "t": [
+       25.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#2/pin",
+      "t": [
+       25.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "pattern": {
+     "count": 2,
+     "direction": [
+      1,
+      0,
+      0
+     ],
+     "kind": "linear",
+     "spacing_mm": 25
+    },
+    "solids": 4
+   },
+   "expect": {},
+   "id": "A21b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "subassembly": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "pair#1"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subpattern": {
+      "axis": "X",
+      "component": "pair#1",
+      "count": 2,
+      "kind": "linear",
+      "spacing": 25
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "pair pattern, 2 along +X, spacing 25",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      95.0,
+      30.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair#1/block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "pair#1/pin",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#2/block",
+      "t": [
+       0.0,
+       40.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#2/pin",
+      "t": [
+       0.0,
+       40.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#3/block",
+      "t": [
+       0.0,
+       80.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#3/pin",
+      "t": [
+       0.0,
+       80.0,
+       10.0
+      ]
+     }
+    ],
+    "pattern": {
+     "count": 3,
+     "direction": [
+      0,
+      1,
+      0
+     ],
+     "kind": "linear",
+     "spacing_mm": 40
+    },
+    "solids": 6
+   },
+   "expect": {},
+   "id": "A21c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "subassembly": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "pair#1"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subpattern": {
+      "axis": "Y",
+      "component": "pair#1",
+      "count": 3,
+      "kind": "linear",
+      "spacing": 40
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "pair pattern, 3 along +Y, spacing 40",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -37.990381,
+      -50.80127,
+      0.0
+     ],
+     [
+      50.0,
+      50.80127,
+      30.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair#1/block",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "pair#1/pin",
+      "t": [
+       40.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -0.5,
+        -0.866025,
+        0.0
+       ],
+       [
+        0.866025,
+        -0.5,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#2/block",
+      "t": [
+       -20.0,
+       34.641016,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -0.5,
+        -0.866025,
+        0.0
+       ],
+       [
+        0.866025,
+        -0.5,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#2/pin",
+      "t": [
+       -20.0,
+       34.641016,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -0.5,
+        0.866025,
+        0.0
+       ],
+       [
+        -0.866025,
+        -0.5,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#3/block",
+      "t": [
+       -20.0,
+       -34.641016,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -0.5,
+        0.866025,
+        0.0
+       ],
+       [
+        -0.866025,
+        -0.5,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#3/pin",
+      "t": [
+       -20.0,
+       -34.641016,
+       10.0
+      ]
+     }
+    ],
+    "pattern": {
+     "axis": "Z through origin",
+     "count": 3,
+     "kind": "circular",
+     "step_deg": 120
+    },
+    "solids": 6
+   },
+   "expect": {},
+   "id": "A22a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "subassembly": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "pair#1"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subpattern": {
+      "axis": "Z",
+      "component": "pair#1",
+      "count": 3,
+      "kind": "circular",
+      "step_deg": 120
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "pair at (40, 0, 0), circular pattern about Z, 3 x 120 degrees",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -50.0,
+      -15.0,
+      0.0
+     ],
+     [
+      50.0,
+      15.0,
+      30.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair#1/block",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P16a",
+      "path": "pair#1/pin",
+      "t": [
+       40.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": false,
+      "part": "P01a",
+      "path": "pair#2/block",
+      "t": [
+       -40.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        -1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        -1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair#2/pin",
+      "t": [
+       -40.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "pattern": {
+     "axis": "Z through origin",
+     "count": 2,
+     "kind": "circular",
+     "step_deg": 180
+    },
+    "solids": 4
+   },
+   "expect": {},
+   "id": "A22b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "subassembly": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "grounded": true,
+      "name": "pair#1"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       10
+      ],
+      "grounded": true,
+      "in": "pair#1",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "subpattern": {
+      "axis": "Z",
+      "component": "pair#1",
+      "count": 2,
+      "kind": "circular",
+      "step_deg": 180
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "pair at (40, 0, 0), circular pattern about Z, 2 x 180 degrees",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      42.5,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 6,
+    "external_refs": [
+     "P01a",
+     "P16a"
+    ],
+    "free": {
+     "pin": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "external": true,
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "external": true,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A23a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "external": "P01a.FCStd",
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "external": "P16a.FCStd",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block and pin linked from P01a.FCStd and P16a.FCStd",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      42.5,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 6,
+    "external_refs": [
+     "P01a"
+    ],
+    "free": {
+     "pin": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "external": true,
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "external": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A23b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "external": "P01a.FCStd",
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "external": "P16a.FCStd",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "break_link": "pin",
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "The link on the pin is broken: a local copy",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      42.5,
+      15.0,
+      20.0
+     ]
+    ],
+    "dof": 6,
+    "external_refs": [
+     "P01a",
+     "P16a"
+    ],
+    "free": {
+     "pin": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "external": true,
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "external": true,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       40.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "probes": [
+     [
+      0,
+      0,
+      11,
+      "in"
+     ],
+     [
+      0,
+      0,
+      13,
+      "out"
+     ]
+    ],
+    "solids": 2,
+    "source_edit": "the P01a part file edited to height 12 (= P01b) before the update"
+   },
+   "expect": {},
+   "id": "A23c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "external": "A23c-P01a.FCStd",
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       40,
+       0,
+       0
+      ],
+      "external": "P16a.FCStd",
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "edit_external": {
+      "file": "A23c-P01a.FCStd",
+      "height": 12
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "The source of the block edited to 12 high, the link updated",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      60.0,
+      15.0,
+      30.0
+     ]
+    ],
+    "dof": 3,
+    "flexible_instances": [
+     "pair2"
+    ],
+    "free": {
+     "pair2/pin": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "flexible": false,
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair1/block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "flexible": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair1/pin",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "flexible": true,
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair2/block",
+      "t": [
+       50.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "flexible": true,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair2/pin",
+      "t": [
+       56.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "solids": 4
+   },
+   "expect": {},
+   "id": "A24a",
+   "kind": "assembly",
+   "ops": [],
+   "scripted": false,
+   "title": "Flexible subassembly, one instance",
+   "why_not": "FreeCAD 1.1 has no flexible subassembly state: a nested Assembly object is either one rigid body of its own (its parts keep the placements inside it) or its parts are placed in the parent directly; there is no setting that lets one instance of the same subassembly solve its parts against the parent while another stays rigid (the AssemblyLink Rigid flag exists only for an assembly linked from another file, and it switches the whole link, not one instance of a part inside it)"
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      60.0,
+      15.0,
+      30.0
+     ]
+    ],
+    "dof": 6,
+    "flexible_instances": [
+     "pair1",
+     "pair2"
+    ],
+    "free": {
+     "pair1/pin": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     },
+     "pair2/pin": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "flexible": true,
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair1/block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "flexible": true,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair1/pin",
+      "t": [
+       -6.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "flexible": true,
+      "grounded": true,
+      "part": "P01a",
+      "path": "pair2/block",
+      "t": [
+       50.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "flexible": true,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pair2/pin",
+      "t": [
+       56.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "solids": 4
+   },
+   "expect": {},
+   "id": "A24b",
+   "kind": "assembly",
+   "ops": [],
+   "scripted": false,
+   "title": "Flexible subassembly, both instances",
+   "why_not": "FreeCAD 1.1 has no flexible subassembly state: a nested Assembly object is either one rigid body of its own (its parts keep the placements inside it) or its parts are placed in the parent directly; there is no setting that lets one instance of the same subassembly solve its parts against the parent while another stays rigid (the AssemblyLink Rigid flag exists only for an assembly linked from another file, and it switches the whole link, not one instance of a part inside it)"
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -30.0,
+      0.0
+     ],
+     [
+      90.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "pin": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "suppressed": false,
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "suppressed": false,
+      "t": [
+       60.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "mate_suppressed": false,
+    "solids": 3
+   },
+   "expect": {},
+   "id": "A25a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       60,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "block, pin mated on it, ring: nothing suppressed",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -30.0,
+      0.0
+     ],
+     [
+      90.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 0,
+    "free": {},
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "suppressed": true,
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "suppressed": false,
+      "t": [
+       60.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "mate_suppressed": false,
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A25b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       60,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    },
+    {
+     "component": "pin",
+     "suppressed": true,
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "The pin suppressed",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      15.0,
+      30.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "pin": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "suppressed": false,
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "suppressed": true,
+      "t": [
+       60.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "mate_suppressed": false,
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A25c",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       60,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    },
+    {
+     "component": "ring",
+     "suppressed": true,
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "The ring suppressed",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -30.0,
+      0.0
+     ],
+     [
+      90.0,
+      30.0,
+      40.0
+     ]
+    ],
+    "dof": 6,
+    "free": {
+     "pin": {
+      "rot": [
+       "X",
+       "Y",
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y",
+       "Z"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "suppressed": false,
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": true,
+      "part": "P02a",
+      "path": "ring",
+      "suppressed": false,
+      "t": [
+       60.0,
+       0.0,
+       0.0
+      ]
+     }
+    ],
+    "mate_suppressed": true,
+    "solids": 3
+   },
+   "expect": {},
+   "id": "A25d",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       60,
+       0,
+       0
+      ],
+      "grounded": true,
+      "instance": true,
+      "name": "ring",
+      "recipe": "P02a"
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    },
+    {
+     "joint_suppressed": {
+      "a": "pin",
+      "b": "block"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "The pin's mate suppressed",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      15.0,
+      32.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "pin": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "config": "Tall",
+      "grounded": true,
+      "part": "P01b",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       0.0,
+       0.0,
+       12.0
+      ]
+     }
+    ],
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A26a",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "config": {
+       "active": "Tall",
+       "table": {
+        "Default": 10,
+        "Tall": 12
+       }
+      },
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "part_id": "P01b",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         12
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Part with Default (10) and Tall (12) configurations, Tall active",
+   "why_not": ""
+  },
+  {
+   "asm_expect": {
+    "bbox": [
+     [
+      -10.0,
+      -15.0,
+      0.0
+     ],
+     [
+      10.0,
+      15.0,
+      30.0
+     ]
+    ],
+    "dof": 3,
+    "free": {
+     "pin": {
+      "rot": [
+       "Z"
+      ],
+      "trans": [
+       "X",
+       "Y"
+      ]
+     }
+    },
+    "instances": [
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "config": "Default",
+      "grounded": true,
+      "part": "P01a",
+      "path": "block",
+      "t": [
+       0.0,
+       0.0,
+       0.0
+      ]
+     },
+     {
+      "R": [
+       [
+        1.0,
+        0.0,
+        0.0
+       ],
+       [
+        0.0,
+        1.0,
+        0.0
+       ],
+       [
+        0.0,
+        0.0,
+        1.0
+       ]
+      ],
+      "R_scored": false,
+      "grounded": false,
+      "part": "P16a",
+      "path": "pin",
+      "t": [
+       0.0,
+       0.0,
+       10.0
+      ]
+     }
+    ],
+    "solids": 2
+   },
+   "expect": {},
+   "id": "A26b",
+   "kind": "assembly",
+   "ops": [
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "config": {
+       "active": "Default",
+       "table": {
+        "Default": 10,
+        "Tall": 12
+       }
+      },
+      "grounded": true,
+      "instance": true,
+      "name": "block",
+      "recipe": "P01a"
+     },
+     "type": "assembly"
+    },
+    {
+     "insert": {
+      "at": [
+       0,
+       0,
+       0
+      ],
+      "instance": true,
+      "name": "pin",
+      "recipe": "P16a"
+     },
+     "type": "assembly"
+    },
+    {
+     "constraint": {
+      "a": {
+       "component": "pin",
+       "face": {
+        "contains": [
+         0,
+         0,
+         0
+        ],
+        "normal": "-Z"
+       }
+      },
+      "b": {
+       "component": "block",
+       "face": {
+        "contains": [
+         0,
+         0,
+         10
+        ],
+        "normal": "+Z"
+       }
+      },
+      "offset": 0,
+      "type": "mate"
+     },
+     "type": "assembly"
+    }
+   ],
+   "scripted": true,
+   "title": "Part with Default (10) and Tall (12) configurations, Default active",
+   "why_not": ""
+  }
+ ],
+ "schema_version": 1,
+ "units": "mm"
+}

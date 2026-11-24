@@ -228,6 +228,218 @@ def box_problems(label, got, want, tol=ASM_TOL_SHAPE):
 
 
 
+# ---------------------------------------------------------------- assemblies A11 and up: the expectation compare (no FreeCAD needed)
+ASM2_TOL_T = 0.01        # mm, instance origin
+ASM2_TOL_R = 1e-4        # rotation matrix entries
+ASM2_TOL_BBOX = 0.01     # mm, unless the twin says bbox_tol
+ASM2_TOL_LIMIT = 1e-6    # joint limits: degrees or mm
+ASM2_JOINT = {'rigid': 'Fixed', 'revolute': 'Revolute', 'slider': 'Slider', 'cylindrical': 'Cylindrical', 'planar': 'Distance', 'ball': 'Ball'}
+# Limits FreeCAD 1.1 stores per joint type (JointObject limit properties the solver reads): the planar contact (a Distance
+# joint) has none and the Ball joint has no cone limit, so those expectation keys are skipped, not failed.
+ASM2_LIMIT_KEYS = {'Revolute': ('rotation_deg',), 'Slider': ('travel_mm',), 'Cylindrical': ('travel_mm', 'rotation_deg')}
+
+
+def asm2_problems(expect, found):
+    """(problems, skipped) comparing a reopened assembly (`found`) with one twin of the shared expectation file.
+    found: solids, bbox [[lo], [hi]], instances {path: {t, R, suppressed}}, probes [bool per expected probe],
+    free {path: {rot: [...], trans: [...]}}, joints [{type, suppressed, limits}]."""
+    problems, skipped = [], []
+    if found['solids'] != expect['solids']:
+        problems.append('%d solids, expected %d' % (found['solids'], expect['solids']))
+    tol = expect.get('bbox_tol', ASM2_TOL_BBOX)
+    for side, name in ((0, 'min'), (1, 'max')):
+        for k in range(3):
+            got, want = found['bbox'][side][k], expect['bbox'][side][k]
+            if abs(got - want) > tol:
+                problems.append('bbox %s%s %.4f, expected %.4f (tolerance %g)' % (name, 'XYZ'[k], got, want, tol))
+    score_r = expect.get('score_R', True)
+    score_t = expect.get('score_t', True)
+    wanted = set()
+    for inst in expect['instances']:
+        wanted.add(inst['path'])
+        got = found['instances'].get(inst['path'])
+        if got is None:
+            problems.append('instance %s is missing' % inst['path'])
+            continue
+        if bool(got.get('suppressed')) != bool(inst.get('suppressed')):
+            problems.append('instance %s suppressed=%s, expected %s' % (inst['path'], bool(got.get('suppressed')), bool(inst.get('suppressed'))))
+        if 'part' in inst and got.get('part') != inst['part']:
+            problems.append('instance %s is part %s, expected %s' % (inst['path'], got.get('part'), inst['part']))
+        if 'grounded' in inst and bool(got.get('grounded')) != bool(inst['grounded']):
+            problems.append('instance %s grounded=%s, expected %s' % (inst['path'], bool(got.get('grounded')), bool(inst['grounded'])))
+        if 'external' in inst and bool(got.get('external')) != bool(inst['external']):
+            problems.append('instance %s %s, expected %s' % (inst['path'], 'links a file' if got.get('external') else 'is local', 'a file link' if inst['external'] else 'a local part'))
+        if score_t and any(abs(got['t'][k] - inst['t'][k]) > ASM2_TOL_T for k in range(3)):
+            problems.append('instance %s at %s, expected %s' % (inst['path'], [round(v, 4) for v in got['t']], inst['t']))
+        if score_r and inst.get('R_scored', True):
+            if any(abs(got['R'][i][j] - inst['R'][i][j]) > ASM2_TOL_R for i in range(3) for j in range(3)):
+                problems.append('instance %s matrix %s, expected %s' % (inst['path'], [[round(v, 5) for v in r] for r in got['R']], inst['R']))
+    for path in found['instances']:
+        if path not in wanted:
+            problems.append('unexpected instance %s' % path)
+    for probe, got in zip(expect.get('probes', []), found.get('probes', [])):
+        if got != (probe[3] == 'in'):
+            problems.append('probe %s is %s, expected %s' % (probe[:3], 'inside' if got else 'outside', probe[3]))
+    if len(found.get('probes', [])) != len(expect.get('probes', [])):
+        problems.append('%d probes read, expected %d' % (len(found.get('probes', [])), len(expect.get('probes', []))))
+    if expect.get('dof_scored', True) and 'free' in expect:
+        for path, want in expect['free'].items():
+            got = found.get('free', {}).get(path)
+            if got is None:
+                problems.append('free motion of %s not measured' % path)
+            elif sorted(got['rot']) != sorted(want['rot']) or sorted(got['trans']) != sorted(want['trans']):
+                problems.append('%s free rotations %s translations %s, expected %s and %s' % (
+                    path, sorted(got['rot']), sorted(got['trans']), sorted(want['rot']), sorted(want['trans'])))
+        for path in found.get('free', {}):
+            if path not in expect['free'] and (found['free'][path]['rot'] or found['free'][path]['trans']):
+                problems.append('%s is free (%s) but the recipe fixes it' % (path, found['free'][path]))
+    if 'external_refs' in expect and sorted(found.get('external_refs', [])) != sorted(expect['external_refs']):
+        problems.append('file links to %s, expected %s' % (sorted(found.get('external_refs', [])), sorted(expect['external_refs'])))
+    if 'levels' in expect and found.get('levels') != expect['levels']:
+        problems.append('%s assembly levels, expected %s' % (found.get('levels'), expect['levels']))
+    if 'pattern' in expect:
+        problems += asm2_pattern_problems(expect['pattern'], found.get('pattern'))
+    if 'mirror_plane' in expect:
+        problems += asm2_mirror_problems(expect['mirror_plane'], found.get('leaf_bbox', {}), expect.get('bbox_tol', ASM2_TOL_BBOX))
+    kind = expect.get('joint')
+    if kind:
+        want_type = ASM2_JOINT[kind]
+        live = [j for j in found.get('joints', []) if j['type'] == want_type and not j.get('suppressed')]
+        if not live:
+            problems.append('no %s joint in the file for the %s motion' % (want_type, kind))
+        elif expect.get('limits'):
+            stored = ASM2_LIMIT_KEYS.get(want_type, ())
+            for key, want in expect['limits'].items():
+                if key not in stored:
+                    if want is None:
+                        continue
+                    skipped.append('limit %s: FreeCAD stores no %s limit on a %s joint' % (key, key, want_type))
+                    continue
+                got = live[0].get('limits', {}).get(key)
+                if want is None:
+                    if got is not None:
+                        problems.append('%s limit %s stored, expected none' % (key, got))
+                elif got is None or any(abs(a - b) > ASM2_TOL_LIMIT for a, b in zip(got, want)):
+                    problems.append('%s limit %s, expected %s' % (key, got, want))
+    if 'mate_suppressed' in expect:
+        any_suppressed = any(j.get('suppressed') for j in found.get('joints', []))
+        if expect['mate_suppressed'] and not any_suppressed:
+            problems.append('the mate is not suppressed')
+        elif not expect['mate_suppressed'] and any_suppressed:
+            problems.append('a mate is suppressed, the recipe suppresses none')
+    return problems, skipped
+
+
+def asm2_pattern(members, axis):
+    """What a pattern of placed copies is, from the placements read back from the file. members: [{t, R}] source first, then
+    the copies in order (R a row-major 3x3). Returns kind ('linear', 'circular' or 'irregular'), count, spacing_mm, direction,
+    step_deg and axis (a letter); a copy that does not sit where the first step puts it makes the kind 'irregular'."""
+    n = len(members)
+    out = dict(kind='irregular', count=n, spacing_mm=None, direction=None, step_deg=None, axis=axis)
+    if n < 2:
+        return out
+    r0, t0 = members[0]['R'], members[0]['t']
+    r1, t1 = members[1]['R'], members[1]['t']
+    same_r = all(abs(members[k]['R'][i][j] - r0[i][j]) < 1e-6 for k in range(n) for i in range(3) for j in range(3))
+    if same_r:
+        d = [t1[i] - t0[i] for i in range(3)]
+        length = math.sqrt(sum(c * c for c in d))
+        out.update(spacing_mm=length, direction=[c / length for c in d] if length > 1e-9 else None)
+        even = all(abs(members[k]['t'][i] - (t0[i] + k * d[i])) < 1e-6 for k in range(n) for i in range(3))
+        if even and length > 1e-9:
+            out['kind'] = 'linear'
+        return out
+    a = 'XYZ'.index(axis)
+    i, j = (a + 1) % 3, (a + 2) % 3
+    rel = [[sum(r1[r][m] * r0[c][m] for m in range(3)) for c in range(3)] for r in range(3)]       # R1 * R0^T
+    step = math.degrees(math.atan2(rel[j][i], rel[i][i]))
+    if step < -179.999:
+        step = 180.0
+    out['step_deg'] = step
+    if abs(rel[a][a] - 1.0) > 1e-6:
+        return out
+    ok = True
+    for k in range(n):
+        ang = math.radians(k * step)
+        c, s_ = math.cos(ang), math.sin(ang)
+        turned = [0.0, 0.0, 0.0]
+        turned[a] = t0[a]
+        turned[i] = c * t0[i] - s_ * t0[j]
+        turned[j] = s_ * t0[i] + c * t0[j]
+        if any(abs(members[k]['t'][m] - turned[m]) > 1e-4 for m in range(3)):
+            ok = False
+    out['kind'] = 'circular' if ok else 'irregular'
+    return out
+
+
+def asm2_pattern_problems(want, got):
+    if got is None:
+        return ['no pattern copies in the file, expected a %s pattern' % want['kind']]
+    problems = []
+    if got['kind'] != want['kind']:
+        problems.append('pattern is %s, expected %s' % (got['kind'], want['kind']))
+    if got['count'] != want['count']:
+        problems.append('pattern has %d instances, expected %d' % (got['count'], want['count']))
+    if want['kind'] == 'linear' and got['kind'] == 'linear':
+        if abs(got['spacing_mm'] - want['spacing_mm']) > ASM2_TOL_T:
+            problems.append('pattern spacing %.4f mm, expected %g' % (got['spacing_mm'], want['spacing_mm']))
+        if any(abs(a - b) > 1e-4 for a, b in zip(got['direction'], want['direction'])):
+            problems.append('pattern direction %s, expected %s' % ([round(v, 4) for v in got['direction']], want['direction']))
+    if want['kind'] == 'circular' and got['kind'] == 'circular':
+        if abs((got['step_deg'] - want['step_deg'] + 180.0) % 360.0 - 180.0) > 1e-3:
+            problems.append('pattern step %.4f degrees, expected %g' % (got['step_deg'], want['step_deg']))
+        if got['axis'] != want['axis'][0].upper():
+            problems.append('pattern about %s, expected %s' % (got['axis'], want['axis']))
+    return problems
+
+
+def asm2_mirror_problems(plane, boxes, tol):
+    """The two instances of a mirror twin must be reflections of one another across the plane ('x = 20'): the box of one,
+    reflected, is the box of the other. boxes: {path: [[lo], [hi]]} of every live instance."""
+    m = re.match(r'^\s*([xyz])\s*=\s*(-?[0-9.]+)\s*$', plane)
+    if not m:
+        return ['mirror plane %r is not understood' % plane]
+    a, c = 'xyz'.index(m.group(1)), float(m.group(2))
+    if len(boxes) != 2:
+        return ['a mirror twin has %d instances, expected 2' % len(boxes)]
+    (_, one), (_, two) = sorted(boxes.items())
+    lo, hi = list(one[0]), list(one[1])
+    lo[a], hi[a] = 2 * c - one[1][a], 2 * c - one[0][a]
+    if any(abs(lo[k] - two[0][k]) > tol or abs(hi[k] - two[1][k]) > tol for k in range(3)):
+        return ['the two instances are not mirror images across %s' % plane]
+    return []
+
+
+def asm2_part_id(obj):
+    """The part id the builder stamped on a body or mirror feature (Label2 'part:P01a'); None if it carries none."""
+    label = getattr(obj, 'Label2', '') or ''
+    return label[5:] if label.startswith('part:') else None
+
+
+def asm2_leaves(container, prefix, parent_pl, out, via_link=False, depth=1, ancestors=()):
+    """Every part occurrence under an Assembly object: path (names joined with /), the linked body and its placement in the
+    top frame, its part id (the stamp on the body), whether the body lives in another file, whether the link is one of
+    the assembly's own (not reached through a link to a subassembly: a copy of a subassembly is never grounded in the top)
+    and how many Assembly objects deep it sits, the top one counted, and the Assembly objects above it (grounded in the top
+    needs the leaf and every one of them grounded). A link to a subassembly (a pattern copy, a second
+    instance) is walked with the link's own placement."""
+    for child in container.Group:
+        if child.TypeId == 'App::Link':
+            target = child.LinkedObject
+            pl = parent_pl.multiply(child.Placement)
+            if target is not None and target.TypeId == 'Assembly::AssemblyObject':
+                asm2_leaves(target, prefix + child.Label + '/', pl, out, True, depth + 1, ancestors + (child,))
+            else:
+                external = target is not None and target.Document.Name != child.Document.Name
+                out.append(dict(path=prefix + child.Label, body=target, pl=pl, suppressed=bool(getattr(child, 'Suppressed', False)),
+                                link=child, via_link=via_link, depth=depth, part=asm2_part_id(target), external=external, ancestors=ancestors))
+        elif child.TypeId == 'Assembly::AssemblyObject':
+            asm2_leaves(child, prefix + child.Label + '/', parent_pl.multiply(child.Placement), out, via_link, depth + 1, ancestors + (child,))
+
+
+CURRENT_OUT = None     # the output folder of the design being built: file links point to .FCStd files next to the assembly
+
+
 def flat_problems(expect, flat):
     """Compare the flat pattern's two sizes (largest first) with the recipe's expected flat size."""
     want = expect.get('flat')
@@ -1235,6 +1447,12 @@ class Build:
             self.copies = []           # pattern copies: links without a component entry
             self.expected = {}         # link name -> expected Placement (what the recipe says the solved result is)
             self.joint_log = []        # one row per relation, grounded part and pattern: goes into results.json
+            self.part_cache = {}       # recipe id -> (body, build): every instance of one part shares one body
+            self.extra_docs = []       # part files written or opened for a file link
+            self.pending_edits = []    # edits of a linked source file, applied after the assembly is saved
+            self.config = None         # the spreadsheet that drives a part configuration
+            self.step_shapes = []      # the placed solids read back from the saved file, for the STEP
+            self.written = []          # source part files this design wrote (cleaned of identity values with the assembly)
         return self.asm
 
     def comp(self, ref):
@@ -1254,6 +1472,20 @@ class Build:
             self.constrain(op['constraint'])
         elif 'pattern' in op:
             self.pattern_component(op['pattern'])
+        elif 'subassembly' in op:
+            self.subassembly(op['subassembly'])
+        elif 'joint' in op:
+            self.do_joint(op['joint'])
+        elif 'subpattern' in op:
+            self.subpattern(op['subpattern'])
+        elif 'mirror' in op:
+            self.mirror_component(op['mirror'])
+        elif 'joint_suppressed' in op:
+            self.suppress_joint(op['joint_suppressed'])
+        elif 'break_link' in op:
+            self.break_link(op['break_link'])
+        elif 'edit_external' in op:
+            self.pending_edits.append(op['edit_external'])
         elif 'component' in op:
             entry = self.comp(op['component'])
             if 'visible' in op:
@@ -1272,6 +1504,8 @@ class Build:
             raise NotScripted('assembly operation ' + ','.join(op))
 
     def insert_component(self, ins):
+        if 'sub_instance' in ins or ins.get('instance') or ins.get('in') or ins.get('rot'):
+            return self.insert_component_v2(ins)
         rid = ins['recipe']
         sub = Build(self.doc, rid, self.App, self.Part, self.Sketcher)
         sub.run(BY_ID[rid]['ops'])
@@ -1316,7 +1550,7 @@ class Build:
         row = dict(relation='ground', joint='GroundedJoint', a=entry['name'])
         try:
             JointObject, UtilsAssembly = self.joint_modules()
-            group = UtilsAssembly.getJointGroup(self.asm)
+            group = UtilsAssembly.getJointGroup(entry.get('parent') or self.asm)
             gj = group.newObject('App::FeaturePython', 'GroundedJoint')
             JointObject.GroundedJoint(gj, entry['link'])
             entry['ground_joint'] = gj
@@ -1539,6 +1773,467 @@ class Build:
         self.joint_log.append(dict(relation='pattern', joint=None, a=src['name'], fallback=(
             'FreeCAD 1.1 has no pattern joint: the %d copies are links placed at the pattern offsets' % (n))))
         self.doc.recompute()
+
+    # -- assemblies A11 and up: placements with a turn, nested subassemblies, joints with limits, patterns, mirror, file links
+    def rotation_of(self, spec):
+        if not spec:
+            return self.App.Rotation()
+        return self.App.Rotation(self.V(*AXIS[spec[0]]), float(spec[1]))
+
+    def placement_of(self, at, rot=None):
+        return self.App.Placement(self.V(*p3(at)), self.rotation_of(rot))
+
+    def container_of(self, path):
+        return self.asm if not path else self.components[path]['link']
+
+    def register(self, key, name, link, body, recipe, parent, **extra):
+        entry = dict(link=link, body=body, build=None, recipe=recipe, visible=True, name=name, link_name=link.Name, parent=parent, path=key)
+        entry.update(extra)
+        self.components[key] = entry
+        self.expected[link.Name] = self.copy_placement(link.Placement)
+        if parent is self.asm:
+            self.outputs.append(link)
+        return entry
+
+    def subassembly(self, spec):
+        """A nested Assembly object: one rigid body of its own, its parts grounded inside it by the recipe."""
+        path = spec.get('in')
+        parent = self.container_of(path)
+        obj = parent.newObject('Assembly::AssemblyObject', 'Sub')
+        obj.Type = 'Assembly'
+        obj.Label = spec['name']
+        obj.Placement = self.placement_of(spec.get('at', (0, 0, 0)), spec.get('rot'))
+        key = (path + '/' + spec['name']) if path else spec['name']
+        entry = self.register(key, spec['name'], obj, None, None, parent, kind='sub')
+        if spec.get('grounded'):
+            self.ground(entry, True)
+        self.doc.recompute()
+
+    def apply_config(self, sub, config):
+        """A part configuration: a spreadsheet holds the named heights and the active one; the pad length reads it."""
+        sheet = self.doc.addObject('Spreadsheet::Sheet', 'Config')
+        sheet.set('A1', 'Active')
+        sheet.set('B1', config['active'])
+        names = sorted(config['table'], key=lambda n: (config['table'][n], n))
+        for i, name in enumerate(names):
+            sheet.set('A%d' % (3 + i), name)
+            sheet.set('B%d' % (3 + i), '%g mm' % config['table'][name])
+        formula = '0 mm'
+        for i, name in reversed(list(enumerate(names))):
+            formula = 'B1 == <<%s>> ? B%d : (%s)' % (name, 3 + i, formula)
+        height_cell = 'B%d' % (4 + len(names))
+        sheet.set('A%d' % (4 + len(names)), 'Height')
+        sheet.set(height_cell, '=' + formula)
+        sheet.setAlias(height_cell, 'Height')
+        self.doc.recompute()
+        pad = next((o for o in sub.body.Group if o.TypeId == 'PartDesign::Pad'), None)
+        if pad is None:
+            raise RuntimeError('the part has no pad to drive from the configuration table')
+        pad.setExpression('Length', 'Config.Height')
+        self.config = dict(sheet=sheet.Name, table=dict(config['table']), active=config['active'])
+        self.doc.recompute()
+
+    def write_source_part(self, rid, path, ins):
+        """A part as its own .FCStd (the file a link points to), built from the part's recipe."""
+        src = self.App.newDocument(Path(path).stem)
+        try:
+            set_neutral_properties(src)
+            sub = Build(src, rid, self.App, self.Part, self.Sketcher)
+            sub.run(BY_ID[rid]['ops'])
+            body = sub.final_objects()[0]
+            body.Label2 = 'part:' + rid
+            if ins.get('mirror_part'):
+                mir = src.addObject('Part::Mirroring', 'Mirrored')
+                mir.Source = body
+                mir.Base = self.V(0, 0, 0)
+                mir.Normal = self.V(*AXIS[ins['mirror_part']])
+                mir.Label2 = 'part:%s-mirrored' % rid
+                body.Visibility = False
+                src.recompute()
+                if mir.Shape.isNull() or not mir.Shape.isValid():
+                    raise RuntimeError('the mirrored part has no valid solid')
+            src.recompute()
+            set_neutral_properties(src)
+            src.saveAs(str(path))
+        except BaseException:
+            try:
+                self.App.closeDocument(src.Name)
+            except Exception:
+                pass
+            raise
+        self.written.append(path)
+        return src
+
+    def external_body(self, ins):
+        """The linked source part. Always written fresh by this run: a file left in the folder by an older builder is never
+        linked, and a document some other code holds open on that path is never reused or closed (it is an error)."""
+        path = CURRENT_OUT / ins['external']
+        same = lambda d: d.FileName and Path(d.FileName).resolve() == path.resolve()
+        doc = next((d for d in self.extra_docs if same(d)), None)       # written earlier by this very design
+        if doc is None:
+            if any(same(d) for d in self.App.listDocuments().values()):
+                raise RuntimeError('%s is already open in this FreeCAD session and was not opened by this builder: close it and run again' % ins['external'])
+            if path.exists():
+                path.unlink()
+            doc = self.write_source_part(ins['recipe'], path, ins)
+            self.extra_docs.append(doc)
+        wanted = 'Part::Mirroring' if ins.get('mirror_part') else 'PartDesign::Body'
+        found = [o for o in doc.Objects if o.TypeId == wanted]
+        if len(found) != 1:
+            raise RuntimeError('%s holds %d %s objects, expected 1' % (ins['external'], len(found), wanted))
+        return found[0], None
+
+    def part_object(self, ins):
+        rid = ins['recipe']
+        if ins.get('external'):
+            return self.external_body(ins)
+        if ins.get('instance') and rid in self.part_cache:
+            return self.part_cache[rid]
+        sub = Build(self.doc, rid, self.App, self.Part, self.Sketcher)
+        sub.run(BY_ID[rid]['ops'])
+        objs = sub.final_objects()
+        if len(objs) != 1:
+            raise RuntimeError('component %s made %d objects' % (rid, len(objs)))
+        if ins.get('config'):
+            self.apply_config(sub, ins['config'])
+        objs[0].Visibility = False
+        objs[0].Label2 = 'part:' + ins.get('part_id', rid)
+        self.notes.extend(sub.notes)
+        if ins.get('instance'):
+            self.part_cache[rid] = (objs[0], sub)
+        return objs[0], sub
+
+    def insert_component_v2(self, ins):
+        if 'sub_instance' in ins:
+            return self.insert_sub_instance(ins)
+        path = ins.get('in')
+        parent = self.container_of(path)
+        name = ins['name']
+        key = (path + '/' + name) if path else name
+        body, sub = self.part_object(ins)
+        link = parent.newObject('App::Link', name)
+        link.LinkedObject = body
+        link.Label = name
+        link.Placement = self.placement_of(ins.get('at', (0, 0, 0)), ins.get('rot'))
+        entry = self.register(key, name, link, body, ins['recipe'], parent, kind='part')
+        entry['build'] = sub
+        if ins.get('grounded'):
+            self.ground(entry, True)
+        self.doc.recompute()
+
+    def insert_sub_instance(self, ins):
+        src = self.comp(ins['sub_instance'])
+        link = self.asm.newObject('App::Link', ins['name'])
+        link.LinkedObject = src['link']
+        link.Label = ins['name']
+        link.Placement = self.placement_of(ins.get('at', (0, 0, 0)), ins.get('rot'))
+        self.register(ins['name'], ins['name'], link, None, None, self.asm, kind='sub_instance')
+        self.doc.recompute()
+
+    def subpattern(self, pat):
+        """A pattern of a subassembly: one link per instance, at the pattern placements (FreeCAD 1.1 has no pattern feature)."""
+        src = self.comp(pat['component'])
+        base = src['link'].Placement
+        axis = self.V(*AXIS[pat['axis']])
+        label = src['name'].split('#')[0]
+        for k in range(1, int(pat['count'])):
+            if pat['kind'] == 'linear':
+                place = self.App.Placement(base.Base + axis * (k * float(pat['spacing'])), base.Rotation)
+            else:
+                turn = self.App.Rotation(axis, k * float(pat['step_deg']))
+                place = self.App.Placement(turn.multVec(base.Base), turn.multiply(base.Rotation))
+            link = self.asm.newObject('App::Link', '%s_%d' % (label, k + 1))
+            link.LinkedObject = src['link']
+            link.Label = '%s#%d' % (label, k + 1)
+            link.Label2 = 'pattern copy'
+            link.Placement = place
+            self.outputs.append(link)
+            self.copies.append(dict(link=link, body=None, recipe=None, name=link.Label, link_name=link.Name))
+            self.expected[link.Name] = self.copy_placement(place)
+        self.joint_log.append(dict(relation='pattern', joint=None, a=src['name'], fallback=(
+            'FreeCAD 1.1 has no pattern feature for a subassembly: the %d copies are App::Link objects to it at the pattern placements' % (int(pat['count']) - 1))))
+        self.doc.recompute()
+
+    def mirror_component(self, m):
+        """A mirrored component: Part::Mirroring of the source body across the plane, linked into the assembly (det -1 is in the shape)."""
+        src = self.comp(m['component'])
+        axis = self.V(*AXIS[m['normal']])
+        mir = self.doc.addObject('Part::Mirroring', 'Mirrored')
+        mir.Source = src['body']
+        mir.Base = self.V(0, 0, 0)       # mirrored across the part's own plane through its origin, then placed 2 x offset away
+        mir.Normal = axis
+        self.doc.recompute()
+        if mir.Shape.isNull() or not mir.Shape.isValid():
+            raise RuntimeError('the mirror made no valid solid')
+        mir.Visibility = False
+        mir.Label2 = 'part:' + str(src['recipe'])
+        link = self.asm.newObject('App::Link', m['name'])
+        link.LinkedObject = mir
+        link.Label = m['name']
+        link.Placement = self.App.Placement(src['link'].Placement.Base + axis * (2.0 * float(m['offset'])), src['link'].Placement.Rotation)
+        self.register(m['name'], m['name'], link, mir, src['recipe'], self.asm, kind='mirror')
+        self.joint_log.append(dict(relation='mirror', joint=None, a=m['name'], fallback=(
+            'a Part::Mirroring feature of the source body across its own plane through the origin, linked %g mm along %s (the mirror plane at '
+            '%g): the mirror is baked into the feature, so the link matrix is a plain move, not a det -1 matrix' % (2 * float(m['offset']), m['normal'], float(m['offset'])))))
+        self.doc.recompute()
+
+    def break_link(self, name):
+        """Break the file link of a component: its body becomes a local copy in this document."""
+        entry = self.comp(name)
+        copy = self.doc.copyObject(entry['body'], True)
+        copy = copy if isinstance(copy, (list, tuple)) else [copy]
+        bodies = [o for o in copy if o.TypeId == 'PartDesign::Body']
+        if len(bodies) != 1:
+            raise RuntimeError('breaking the link copied %d bodies' % len(bodies))
+        bodies[0].Visibility = False
+        bodies[0].Label2 = entry['body'].Label2
+        entry['link'].LinkedObject = bodies[0]
+        entry['body'] = bodies[0]
+        self.doc.recompute()
+
+    def suppress_joint(self, spec):
+        ea, eb = self.comp(spec['a']), self.comp(spec['b'])
+        wanted = {ea['link'].Name, eb['link'].Name}
+        count = 0
+        for o in self.doc.Objects:
+            if hasattr(o, 'JointType') and hasattr(o, 'Reference1') and o.Reference1 and o.Reference2:
+                if {o.Reference1[0].Name, o.Reference2[0].Name} == wanted:
+                    o.Suppressed = True
+                    count += 1
+        if not count:
+            raise RuntimeError('no joint between %s and %s to suppress' % (spec['a'], spec['b']))
+        self.joint_log = [r for r in self.joint_log if not (r.get('joint') and {r['a'], r.get('b')} == {ea['name'], eb['name']})]
+        self.doc.recompute()
+
+    JOINT_V2 = {'fixed': 'Fixed', 'revolute': 'Revolute', 'slider': 'Slider', 'cylindrical': 'Cylindrical', 'ball': 'Ball'}
+
+    def apply_limits(self, joint, jtype, limits, axis, jcs1):
+        """Store the recipe's limits in the joint's own limit properties. The joint measures them along its frame's Z:
+        when that points against the recipe's axis the range is mirrored (lo, hi -> -hi, -lo)."""
+        if not limits:
+            return
+        sign = 1.0 if jcs1.Rotation.multVec(self.V(0, 0, 1)).dot(self.V(*axis)) > 0 else -1.0
+        for key, prefix in (('rotation_deg', 'Angle'), ('travel_mm', 'Length')):
+            rng = limits.get(key)
+            if rng is None:
+                continue
+            if key not in ASM2_LIMIT_KEYS.get(jtype, ()):
+                raise NotScripted('FreeCAD stores no %s limit on a %s joint' % (key, jtype))
+            lo, hi = (float(rng[0]), float(rng[1])) if sign > 0 else (-float(rng[1]), -float(rng[0]))
+            setattr(joint, 'Enable%sMin' % prefix, True)
+            setattr(joint, 'Enable%sMax' % prefix, True)
+            setattr(joint, '%sMin' % prefix, lo)
+            setattr(joint, '%sMax' % prefix, hi)
+
+    def do_joint(self, j):
+        """A joint of the recipe's motion (Fixed, Revolute, Slider, Cylindrical, Ball) between two components.
+        The joint's offset is computed at the BASE pose (the recipe's zero of the free motion) from the two connector
+        frames, then the part is put at its saved pose; the solver must leave it there and the placements must not drift."""
+        kind = j['type']
+        jtype = self.JOINT_V2[kind]
+        ea, eb = self.comp(j['a']), self.comp(j['b'])
+        moving = ea if not ea.get('grounded') else eb
+        link = moving['link']
+        final = self.copy_placement(link.Placement)
+        base = self.placement_of(j['base']['at'], j['base'].get('rot')) if j.get('base') else self.copy_placement(final)
+        link.Placement = self.copy_placement(base)
+        self.expected[link.Name] = self.copy_placement(base)
+        na, nb = self.element_name(ea, j['a']), self.element_name(eb, j['b'])
+        label = '%s_%s_%s' % (kind, ea['name'], eb['name'])
+        joint = self.new_joint(jtype, ea, eb, na, nb, dict(value=0.0, flip=False), label)
+        # creating the joint pre-solves (moves) the moving part, so the two frames are taken at the base pose, not from where it is now
+        j1 = (base if moving is ea else ea['link'].Placement).multiply(joint.Placement1)
+        j2 = (base if moving is eb else eb['link'].Placement).multiply(joint.Placement2)
+        self.apply_limits(joint, jtype, j.get('limits'), j.get('axis', (0, 0, 1)), j1)
+        row = None
+        code = None
+        trace = []
+        for offset in (j2.inverse().multiply(j1), j1.inverse().multiply(j2)):
+            joint.Offset2 = offset
+            link.Placement = self.copy_placement(base)
+            code = self.solve()
+            trace.append('offset %s -> solver %s, drift %s, part at %s' % (offset, code, self.drift(), link.Placement))
+            if code == 0 and self.drift() is None:
+                row = dict(relation=kind, joint=jtype, a=ea['name'], b=eb['name'], elements=[na, nb], joint_name=joint.Name)
+                break
+        if row is None:
+            raise RuntimeError('FreeCAD %s joint does not hold the part at the recipe\'s base pose: %s' % (jtype, '; '.join(trace)))
+        link.Placement = self.copy_placement(final)
+        self.expected[link.Name] = self.copy_placement(final)
+        code = self.solve()
+        if code != 0 or self.drift() is not None:
+            raise RuntimeError('FreeCAD %s joint moved the part away from the recipe\'s saved pose (solver code %s, drift %s)' % (jtype, code, self.drift()))
+        self.joint_log.append(row)
+        self.doc.recompute()
+
+    # -- reading the saved assembly back (A11 and up)
+    def read_asm2(self, app, doc2, asm2, expect):
+        """Everything the expectation compares, measured from the REOPENED document."""
+        leaves = []
+        asm2_leaves(asm2, '', asm2.Placement, leaves)
+        live = [x for x in leaves if not x['suppressed']]
+        shapes = []
+        for x in live:
+            shape = x['body'].Shape.copy()
+            shape.transformShape(x['pl'].toMatrix())
+            shapes.append(shape)
+        found = dict(solids=len(shapes), instances={}, probes=[], free={}, joints=[], leaf_bbox={})
+        _, found['bbox'] = measure_shapes(shapes)
+        grounded = self.grounded_objects(asm2)
+        for x in leaves:
+            found['instances'][x['path']] = dict(t=self.base_of(x['pl']), suppressed=x['suppressed'], R=self.matrix_of(x['pl']), part=x['part'],
+                                                 grounded=(not x['via_link']) and x['link'].Name in grounded and all(a.Name in grounded for a in x['ancestors']), external=x['external'])
+        for x, shape in zip(live, shapes):
+            found['leaf_bbox'][x['path']] = measure_shapes([shape])[1]
+        found['external_refs'] = sorted({x['part'] for x in leaves if x['external']})
+        found['levels'] = max([x['depth'] for x in leaves] or [0])
+        found['pattern'] = self.read_pattern(asm2, expect)
+        for px, py, pz, _ in expect.get('probes', []):
+            pt = self.V(px, py, pz)
+            found['probes'].append(any(s.isInside(pt, 1e-6, True) for s in shapes))
+        for o in doc2.Objects:
+            if hasattr(o, 'JointType') and hasattr(o, 'Reference1') and o.Reference1 and o.Reference2:
+                found['joints'].append(self.read_joint(o, expect))
+        found['free'] = self.measure_free(asm2)
+        found['leaf_shapes'] = shapes
+        return found
+
+    def base_of(self, pl):
+        return [pl.Base.x, pl.Base.y, pl.Base.z]
+
+    def matrix_of(self, pl):
+        cols = [pl.Rotation.multVec(self.V(*AXIS[a])) for a in 'XYZ']
+        return [[cols[c][r] for c in range(3)] for r in range(3)]
+
+    def read_pattern(self, asm2, expect):
+        """The pattern copies of the saved file (links labelled 'pattern copy' to the source subassembly), read as the source
+        placement followed by the copies in label order; None when the file has no copy."""
+        copies = [o for o in asm2.Group if o.TypeId == 'App::Link' and o.Label2 == 'pattern copy']
+        if not copies:
+            return None
+        src = copies[0].LinkedObject
+        order = sorted(copies, key=lambda o: int(o.Label.rsplit('#', 1)[1]))
+        members = [asm2.Placement.multiply(src.Placement)] + [asm2.Placement.multiply(o.Placement) for o in order]
+        axis = (expect.get('pattern') or {}).get('axis', 'Z')[0].upper()
+        return asm2_pattern([dict(t=self.base_of(pl), R=self.matrix_of(pl)) for pl in members], axis)
+
+    def read_joint(self, o, expect):
+        row = dict(type=o.JointType, suppressed=bool(getattr(o, 'Suppressed', False)), a=o.Reference1[0].Label, b=o.Reference2[0].Label, limits={})
+        axis = expect.get('joint_axis')
+        if axis and o.JointType in ASM2_LIMIT_KEYS:
+            jcs1 = o.Reference1[0].Placement.multiply(o.Placement1)
+            sign = 1.0 if jcs1.Rotation.multVec(self.V(0, 0, 1)).dot(self.V(*axis)) > 0 else -1.0
+            for key, prefix in (('rotation_deg', 'Angle'), ('travel_mm', 'Length')):
+                if getattr(o, 'Enable%sMin' % prefix, False) and getattr(o, 'Enable%sMax' % prefix, False):
+                    lo, hi = float(getattr(o, prefix + 'Min')), float(getattr(o, prefix + 'Max'))
+                    row['limits'][key] = [lo, hi] if sign > 0 else [-hi, -lo]
+        return row
+
+    def grounded_objects(self, asm2):
+        grounded = set()
+        for o in asm2.Document.Objects:
+            if hasattr(o, 'ObjectToGround') and o.ObjectToGround is not None:
+                grounded.add(o.ObjectToGround.Name)
+        return grounded
+
+    def measure_free(self, asm2):
+        """The free motion of every ungrounded top-level body, measured with the solver: nudge it along or about each world
+        axis through its own origin, solve, and see whether it stays (free) or is pulled back (fixed by a joint)."""
+        doc = asm2.Document
+        grounded = self.grounded_objects(asm2)
+        out = {}
+        for child in list(asm2.Group):
+            is_body = child.TypeId == 'App::Link' or child.TypeId == 'Assembly::AssemblyObject'
+            if not is_body or child.Name in grounded or child.Label2 == 'pattern copy' or getattr(child, 'Suppressed', False):
+                continue
+            start = self.copy_placement(child.Placement)
+            rot, trans = [], []
+            for axis in 'XYZ':
+                vec = self.V(*AXIS[axis])
+                for kind in ('trans', 'rot'):
+                    if kind == 'trans':
+                        child.Placement = self.App.Placement(start.Base + vec * 1.0, start.Rotation)
+                    else:
+                        child.Placement = self.App.Placement(start.Base, self.App.Rotation(vec, 3.0).multiply(start.Rotation))
+                    doc.recompute()
+                    asm2.solve()
+                    doc.recompute()
+                    now = child.Placement
+                    if kind == 'trans':
+                        free = (now.Base - start.Base).dot(vec) > 0.5
+                    else:
+                        delta = now.Rotation.multiply(start.Rotation.inverted())
+                        angle = math.degrees(delta.Angle)
+                        about = delta.Axis.dot(vec) * (angle if angle < 180 else angle - 360)
+                        free = abs(about) > 1.5
+                    if free:
+                        (trans if kind == 'trans' else rot).append(axis)
+                    child.Placement = self.copy_placement(start)
+                    doc.recompute()
+                    asm2.solve()
+                    doc.recompute()
+            out[child.Label] = dict(rot=rot, trans=trans)
+        return out
+
+    def stability_problems(self, doc2, asm2):
+        """Re-solve the saved joints: no part may move."""
+        before = {o.Name: self.copy_placement(o.Placement) for o in asm2.Group if o.TypeId in ('App::Link', 'Assembly::AssemblyObject')}
+        code = asm2.solve()
+        doc2.recompute()
+        problems = []
+        if code != 0:
+            problems.append('re-solving the saved joints returned %s' % code)
+        for o in asm2.Group:
+            if o.Name in before and not placement_matches(o.Placement, before[o.Name]):
+                problems.append('%s moved by %.3g mm when the saved joints were solved again' % (o.Label, placement_delta(o.Placement, before[o.Name])[0]))
+        return problems
+
+    def configuration_problems(self, doc2, asm2):
+        """Switch the configuration in the reopened file and check the pin rides with the block's top face, then switch back."""
+        if self.config is None:
+            return []
+        problems = []
+        sheet = doc2.getObject(self.config['sheet'])
+        pin = next((o for o in asm2.Group if o.TypeId == 'App::Link' and o.Label == 'pin'), None)
+        if sheet is None or pin is None:
+            return ['the configuration sheet or the pin is missing after reopening']
+        start = sheet.B1
+        for name, height in sorted(self.config['table'].items()):
+            sheet.set('B1', name)
+            doc2.recompute()
+            asm2.solve()
+            doc2.recompute()
+            if abs(pin.Placement.Base.z - height) > 1e-6:
+                problems.append('configuration %s: the pin is at z %.4f, expected %g' % (name, pin.Placement.Base.z, height))
+        sheet.set('B1', start)
+        doc2.recompute()
+        asm2.solve()
+        doc2.recompute()
+        return problems
+
+    def verify_asm2(self, app, path, expect):
+        """Reopen the saved assembly and check it against the shared expectation (solids, bbox, instance placements,
+        probes, free motion, joint limits). Returns the report that goes into results.json; any mismatch raises."""
+        doc2 = app.openDocument(str(path))
+        try:
+            asm2 = next((o for o in doc2.Objects if o.TypeId == 'Assembly::AssemblyObject' and not o.getParentGeoFeatureGroup()), None)
+            if asm2 is None:
+                raise RuntimeError('read-back of the saved assembly: no Assembly object in the file')
+            found = self.read_asm2(app, doc2, asm2, expect)
+            problems, skipped = asm2_problems(expect, found)
+            for x in found['leaf_shapes']:
+                if not x.isValid():
+                    problems.append('a placed solid is not valid')
+            problems += self.stability_problems(doc2, asm2)
+            problems += self.configuration_problems(doc2, asm2)
+            if problems:
+                raise RuntimeError('read-back of the saved assembly: ' + '; '.join(problems))
+            self.step_shapes = [s.copy() for s in found['leaf_shapes']]
+            return dict(solids=found['solids'], bbox=[[round(c, 4) for c in found['bbox'][0]], [round(c, 4) for c in found['bbox'][1]]],
+                        free=found['free'], joints=[dict(type=r['type'], suppressed=r['suppressed'], limits=r['limits']) for r in found['joints']],
+                        skipped=skipped)
+        finally:
+            app.closeDocument(doc2.Name)
 
     # -- run
     def run(self, ops):
@@ -2708,8 +3403,12 @@ class NBuild(Build):
 
 
 
+def make_builder(doc, recipe, fc, part, sketcher):
+    return {'S': SheetMetalBuild, 'N': NBuild}.get(recipe['id'][0], Build)(doc, recipe['id'], fc, part, sketcher)
+
+
 def build_recipe(doc, recipe, fc, part, sketcher):
-    b = {'S': SheetMetalBuild, 'N': NBuild}.get(recipe['id'][0], Build)(doc, recipe['id'], fc, part, sketcher)
+    b = make_builder(doc, recipe, fc, part, sketcher)
     b.run(recipe['ops'])
     return b
 
@@ -4059,8 +4758,108 @@ def set_neutral_properties(doc):
 ASM_REPORTS = {}       # recipe id -> the joints written and the self-check result, for results.json
 
 
+def apply_source_edit(app, out, edit):
+    """The recipe's edit of a linked source file (A23c): open the file, set the pad height, recompute, save, close."""
+    doc = app.openDocument(str(out / edit['file']))
+    try:
+        pads = [o for o in doc.Objects if o.TypeId == 'PartDesign::Pad']
+        if len(pads) != 1:
+            raise RuntimeError('%s has %d pads, expected 1' % (edit['file'], len(pads)))
+        pads[0].Length = float(edit['height'])
+        doc.recompute()
+        if not pads[0].isValid():
+            raise RuntimeError('the edited source did not recompute')
+        doc.save()
+    finally:
+        app.closeDocument(doc.Name)
+
+
+BACKUP_PREF = 'User parameter:BaseApp/Preferences/Document'
+
+
+def build_asm2_design(app, recipe, out, fc, part, sketcher, importer):
+    """An assembly of A11 and up: build, save, close the linked sources, apply the recipe's source edit, reopen the saved
+    file and check it against the shared expectation, write the STEP from the reopened placements. A failed build leaves
+    no half-built file of its own behind, and every document this run opened is closed on every path."""
+    global CURRENT_OUT
+    CURRENT_OUT = out
+    params, old_backup = None, None
+    try:
+        params = app.ParamGet(BACKUP_PREF)
+        old_backup = params.GetBool('CreateBackupFiles', True)
+        params.SetBool('CreateBackupFiles', False)   # the second save would leave a .FCBak
+    except Exception:
+        params = None
+    backups_before = {p.name for p in out.glob('*.FCBak')}
+    native, step = recipe['id'] + '.FCStd', recipe['id'] + '.step'
+    doc = app.newDocument(recipe['id'])
+    b = None
+    done = False
+    try:
+        set_neutral_properties(doc)
+        doc.saveAs(str(out / native))        # a link to another file needs its owner document saved first
+        b = make_builder(doc, recipe, fc, part, sketcher)
+        b.run(recipe['ops'])
+        doc.recompute()
+        set_neutral_properties(doc)
+        doc.saveAs(str(out / native))
+        app.closeDocument(doc.Name)
+        doc = None
+        close_extra_docs(app, b)
+        for edit in b.pending_edits:
+            apply_source_edit(app, out, edit)
+        report = b.verify_asm2(app, out / native, recipe['asm_expect'])
+        if not b.step_shapes:
+            raise RuntimeError('nothing to export to STEP')
+        part.makeCompound(b.step_shapes).exportStep(str(out / step))
+        clean_fcstd(out / native)
+        for written in b.written:
+            clean_fcstd(written)
+        clean_step(out / step)
+        ASM_REPORTS[recipe['id']] = dict(joints=b.joint_log, assembly_check=report)
+        notes = list(b.notes)
+        notes += ['not stored by FreeCAD: ' + x for x in report['skipped']]
+        done = True
+        return native, step, notes
+    finally:
+        CURRENT_OUT = None
+        if doc is not None:
+            try:
+                app.closeDocument(doc.Name)
+            except Exception:
+                pass
+        if b is not None:
+            close_extra_docs(app, b)
+        for backup in out.glob('*.FCBak'):       # only the backups this run made
+            if backup.name not in backups_before:
+                backup.unlink()
+        if params is not None:
+            try:
+                params.SetBool('CreateBackupFiles', old_backup)
+            except Exception:
+                pass
+        if not done:       # never leave a half-built assembly that looks like a result (the shared source files stay: other twins link them)
+            for leftover in (out / native, out / step):
+                try:
+                    leftover.unlink()
+                except OSError:
+                    pass
+
+
+def close_extra_docs(app, b):
+    """Close the source part documents this builder opened (only those: b.extra_docs holds nothing else)."""
+    for extra in b.extra_docs:
+        try:
+            app.closeDocument(extra.Name)
+        except Exception:
+            pass
+    b.extra_docs = []
+
+
 def build_design(app, recipe, out, fc, part, sketcher, importer):
     """Build, check, save .FCStd and .step for one design; returns (native, step, notes)."""
+    if recipe.get('asm_expect') is not None:
+        return build_asm2_design(app, recipe, out, fc, part, sketcher, importer)
     if recipe.get('kind') == 'drawing':
         return build_drawing_design(app, recipe, out, fc, part, sketcher, importer)
     doc = app.newDocument(recipe['id'])
