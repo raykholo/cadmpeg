@@ -21,6 +21,9 @@ const MAX_WAIT: Duration = Duration::from_secs(3 * 3600 + 45 * 60);
 /// GitHub refuses release assets of 2 GiB and more.
 const ASSET_CAP: u64 = 2_000_000_000;
 const PUBLIC_RESULT_DISK_CAP: u64 = REPORT_DISK_CAP;
+/// How long an input stays on the `check-inputs` release when its check did not succeed, so a
+/// failed check can be run again. A successful check deletes its inputs at once.
+const KEEP_FAILED_INPUTS: u64 = 7 * 24 * 3600;
 const GH_CALL_LIMIT: Duration = Duration::from_secs(30 * 60);
 const TOO_BIG_FOR_RUNNER: &str =
     "Too big to check for now: the design is larger than the public runner accepts.";
@@ -32,6 +35,8 @@ pub(super) trait Gh {
 /// Time since the worker started waiting, and sleeping.
 pub(super) trait Clock {
     fn elapsed(&self) -> Duration;
+    /// Seconds since the Unix epoch, to age the inputs a failed check left behind.
+    fn unix_now(&self) -> u64;
     async fn sleep(&self, duration: Duration);
 }
 
@@ -117,6 +122,11 @@ impl Clock for RealClock {
     fn elapsed(&self) -> Duration {
         self.0.elapsed()
     }
+    fn unix_now(&self) -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    }
     async fn sleep(&self, duration: Duration) {
         tokio::time::sleep(duration).await;
     }
@@ -178,9 +188,32 @@ pub(super) struct Checked {
     pub(super) renderer: String,
 }
 
-/// The draft release that holds inputs, created when missing. Anything left on it is from a run
-/// that died before cleaning up (one worker runs at a time), so it is removed first.
-async fn ensure_release<G: Gh>(gh: &G) -> Result<u64> {
+/// Seconds since the Unix epoch of a GitHub timestamp such as `2026-11-24T20:41:07Z`.
+pub(super) fn unix_of(stamp: &str) -> Option<u64> {
+    let b = stamp.as_bytes();
+    if b.len() < 19 || b[4] != b'-' || b[7] != b'-' || b[13] != b':' || b[16] != b':' {
+        return None;
+    }
+    let n = |r: std::ops::Range<usize>| stamp.get(r)?.parse::<i64>().ok();
+    let (y, m, d) = (n(0..4)?, n(5..7)?, n(8..10)?);
+    let (h, mi, s) = (n(11..13)?, n(14..16)?, n(17..19)?);
+    if !(1..=12).contains(&m) || !(1..=31).contains(&d) || h > 23 || mi > 59 || s > 60 {
+        return None;
+    }
+    // Days from the civil date (Howard Hinnant's algorithm).
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    u64::try_from(days * 86_400 + h * 3600 + mi * 60 + s).ok()
+}
+
+/// The draft release that holds inputs, created when missing. A successful check deletes its own
+/// inputs, and a failed one keeps them for `KEEP_FAILED_INPUTS` so it can be run again; only
+/// inputs older than that (or with no readable date) are removed here.
+async fn ensure_release<G: Gh, C: Clock>(gh: &G, clock: &C) -> Result<u64> {
     let listing = gh
         .run(&args(&[
             "api",
@@ -224,7 +257,11 @@ async fn ensure_release<G: Gh>(gh: &G) -> Result<u64> {
     }
     for asset in release["assets"].as_array().into_iter().flatten() {
         if let (Some(id), Some(name)) = (asset["id"].as_u64(), asset["name"].as_str()) {
-            if name.starts_with("pair-") {
+            let age = asset["created_at"]
+                .as_str()
+                .and_then(unix_of)
+                .map(|t| clock.unix_now().saturating_sub(t));
+            if name.starts_with("pair-") && age.is_none_or(|a| a >= KEEP_FAILED_INPUTS) {
                 let _ = delete_asset(gh, id).await;
             }
         }
@@ -480,20 +517,27 @@ fn verify(req: &Request<'_>, dir: &Path) -> Result<Checked> {
 }
 
 /// Hand the pair's files to GitHub, wait for the run, and verify its result. The uploaded assets
-/// are deleted afterwards, whatever happened. An `Err` posts nothing and leaves the portal's
-/// lease to expire, like the large-file worker's retry path.
+/// are deleted after a successful check only. After an `Err` they stay on the release for
+/// `KEEP_FAILED_INPUTS`, so the check can be run again (`ensure_release` removes old ones). An
+/// `Err` posts nothing and leaves the portal's lease to expire, like the large-file worker's
+/// retry path.
 pub(super) async fn check_pair<G: Gh, C: Clock>(
     gh: &G,
     clock: &C,
     req: &Request<'_>,
     work: &Path,
 ) -> Result<Checked> {
-    let release = ensure_release(gh).await?;
+    let release = ensure_release(gh, clock).await?;
     let mut assets = Vec::new();
     let result = run_on_github(gh, clock, req, release, work, &mut assets).await;
-    for id in assets {
-        if delete_asset(gh, id).await.is_err() {
-            eprintln!("fixture-check: could not delete an uploaded input; the next run removes it");
+    if result.is_ok() {
+        for id in assets {
+            if delete_asset(gh, id).await.is_err() {
+                eprintln!(
+                    "fixture-check: could not delete an uploaded input; a later run removes it after {} days",
+                    KEEP_FAILED_INPUTS / 86_400
+                );
+            }
         }
     }
     result

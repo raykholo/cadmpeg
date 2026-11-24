@@ -788,7 +788,8 @@ from the `public` queue and:
 3. downloads the files, uploads them as `pair-<id>-<request>.<ext>` and
    `pair-<id>-<request>-step.step` to the **draft** release `check-inputs` of
    dutchman-cad/fixtures (created as a draft when missing; a published release with that tag is
-   refused), with the signed-in `gh` command, so there is no extra secret;
+   refused), with the signed-in `gh` command, so there is no extra secret. A successful check deletes its inputs; a failed one keeps them for 7 days so it can
+   be run again, and each run removes inputs older than that;
 4. dispatches `pair-check.yml` with a fresh random `request_id`, finds the run by that id in its
    name, and looks at it **no more often than every 120 seconds** (the GitHub API limit is shared),
    for at most three tool limits plus an hour, never past 3 hours 45 minutes;
