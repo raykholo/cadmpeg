@@ -12,6 +12,8 @@ import zipfile
 
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT))
+# test_spec (booklet rows) is imported by name, also when this file runs alone
+sys.path.insert(0,str(Path(__file__).resolve().parent))
 from builders.gen import core
 from builders.gen.emit_solidedge import designs,emit,module_source,plan,reason,array
 from builders.mock.solidedge_com import step_text,step_solid_count,merge_step_solids,measure_part,Application,Node,TypedArray,execute,run,SIGNATURES,box_topology,select_face,select_edge,adjacent_faces,section_shapes,try_section_shapes,ShapeDispatchError,MEASURED_FEATURE_CONSTANTS,compare_expected,compare_twin

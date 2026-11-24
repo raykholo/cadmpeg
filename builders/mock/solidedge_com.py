@@ -82,7 +82,7 @@ SIGNATURES['helpers'].update({'SubAssemblyFile':(3,'String',()),'FamilyPartFile'
     'CopyPartFile':(2,'String',()),'EditPartHeight':(3,None,()),'MirroredPartFile':(4,'String',()),'MirrorOccurrence':(4,'Occurrence',()),
     'PatternOccurrence':(6,None,()),'SetFlexible':(2,None,()),'MoveSubOccurrence':(5,None,()),'SuppressRelation':(1,None,()),
     'AxialZ':(4,'AxialRelation',()),'PlaneAlign':(10,'PlanarRelation',()),'BallJoint':(9,None,()),'CheckFree':(4,None,()),
-    'CheckPlacements':(2,None,(1,)),'CardNote':(1,None,())})
+    'CheckPlacements':(2,None,(1,)),'CardNote':(1,None,()),'CheckFreeInSub':(5,None,()),'CheckProbes':(2,None,(1,)),'CheckDistinctOccurrences':(2,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})
@@ -166,6 +166,7 @@ ARRAY_TYPES={
 }
 ARRAY_TYPES[('BSplineCurves2d','AddByPointsWithCloseOption')]={2:'Double'}
 ARRAY_TYPES[('helpers','CheckPlacements')]={1:'Double'}
+ARRAY_TYPES[('helpers','CheckProbes')]={1:'Double'}
 FEATURE_TYPES={'MultiEdgeFlange','ContourFlange','Unbend','Rebend','CloseCorner','Hem','Flange','Tab','Hole','ExtrudedProtrusion','ExtrudedCutout','RevolvedProtrusion','RevolvedCutout','Round','Chamfer','Thinwall','Pattern','MirrorCopy','SweptProtrusion','LoftedProtrusion'}
 def validate_call(kind,name,args):
     key=(kind,name)
@@ -536,6 +537,7 @@ class Node:
             return None
         if self.kind=='Occurrences' and name=='AddByFilename':
             occurrence=Node(self.app,'Occurrence');occurrence.parent=self.parent
+            occurrence.values['plain']=str(args[0]).lower().endswith('.par')
             self.parent.values.setdefault('occurrences',[]).append(occurrence)
             return occurrence
         if self.kind=='Relations3d' and name.startswith('Add'):
@@ -582,6 +584,36 @@ class Node:
         if self.kind == 'helpers' and name == 'BallJoint':
             args[0].values.setdefault('relations',[]).extend(['point']*3)
             for _ in range(3):self.app.record('Joint.measured','point',self.app.joint_status,self.app.joint_detailed_status,self.app.joint_references)
+            return None
+        if self.kind=='Occurrence' and name=='PutTransform':
+            self.values['pose']=tuple(args)
+            return None
+        if self.kind == 'helpers' and name == 'CheckPlacements':
+            # Placement oracle for assemblies of plain part occurrences (no subassembly, pattern, mirror or family member):
+            # each occurrence's last PutTransform as t (mm) and R (one turn about X, Y or Z), matched like the VB helper.
+            doc,expected=args
+            # Solid Edge lists no placement for a suppressed part (measured), so neither does the oracle.
+            occurrences=[o for o in doc.values.get('occurrences',[]) if not o.values.get('suppressed')]
+            if occurrences and all(o.values.get('plain') and 'pose' in o.values for o in occurrences):
+                leaves=[]
+                for o in occurrences:
+                    x,y,z,ax,ay,az=o.values['pose']
+                    if sum(1 for a in (ax,ay,az) if a)>1:return None
+                    R=[[1,0,0],[0,1,0],[0,0,1]]
+                    for k,a in enumerate((ax,ay,az)):
+                        if a:
+                            c,s_=math.cos(a),math.sin(a);i,j=[(1,2),(2,0),(0,1)][k]
+                            R=[[1 if r==q else 0 for q in range(3)] for r in range(3)];R[i][i]=c;R[j][j]=c;R[i][j]=-s_;R[j][i]=s_
+                    leaves.append([x*1000,y*1000,z*1000]+[v for row in R for v in row])
+                values=list(expected);used=[False]*len(leaves);misses=[]
+                for e in range(len(values)//14):
+                    want=values[e*14:e*14+12];check_t,check_r=values[e*14+12],values[e*14+13]
+                    hit=next((l for l,leaf in enumerate(leaves) if not used[l] and all((j<3 and not check_t) or (j>=3 and not check_r) or abs(leaf[j]-want[j])<=(0.01 if j<3 else 1e-5) for j in range(12))),None)
+                    if hit is None:misses.append('no part placed at t='+str(want[:3]))
+                    else:used[hit]=True
+                if len(leaves)!=len(values)//14:misses.append(str(len(leaves))+' part placements, expected '+str(len(values)//14))
+                if misses:
+                    ex=RuntimeError('; '.join(misses));ex.expectation_mismatch=True;raise ex
             return None
         if self.kind == 'helpers' and name == 'FusionJoint':
             doc,block,pin,kind,offset=args

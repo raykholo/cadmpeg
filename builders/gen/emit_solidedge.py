@@ -297,6 +297,15 @@ def pattern_key(design):
     return dict(instances=instances,free={},dof_scored=False)
 
 
+def patterns_of(design):
+    """The design's component patterns as {component, kind, count, ...} (A07's dir1/dir2 form converted)."""
+    result=[]
+    for o in design['ops']:
+        q=o.get('pattern')
+        if q:result.append(dict(component=q['component'],kind='linear',count=q['dir1']['count'],spacing=q['dir1']['spacing'],direction=q['dir1']['axis']) if 'dir1' in q else q)
+    return result
+
+
 def turn_matrix(turn):
     """The rotation of a recipe turn {axis, deg} (counter-clockwise about the world axis), row-major."""
     if not turn:return [[1,0,0],[0,1,0],[0,0,1]]
@@ -454,18 +463,20 @@ def assembly_plan(design):
             if c['type']=='axial':
                 # Z axes of the two parts' base coordinate systems; FixedRotate False leaves the turn about it free.
                 relation=call(fresh('axial'),'helpers','AxialZ','@doc',occurrences[c['a']['component']],occurrences[c['b']['component']],c['rotate']=='free')
-                joints.append((relation,'axial',0.0,0.0,False));joint_parts[relation]={c['a']['component'],c['b']['component']}
+                joints.append((relation,'axialz',0.0,0.0,c['rotate']=='free'));joint_parts[relation]={c['a']['component'],c['b']['component']}
                 continue
             if c['type']=='plane_align':
                 # Base reference planes of the two parts, flush (normals the same way in the world) or opposed.
                 na=[row[_PLANE_NORMAL[c['a']['plane']]] for row in turn_matrix(turns.get(c['a']['component']))]
                 nb=[row[_PLANE_NORMAL[c['b']['plane']]] for row in turn_matrix(turns.get(c['b']['component']))]
                 aligned=sum(x*y for x,y in zip(na,nb))>0;limits=c.get('range')
+                # Measured on z87: a range 0..40 on aligned base planes lets the part travel -40..0, so the range is negated.
+                low,high=-(limits or [0,0])[1]/1000,-(limits or [0,0])[0]/1000
                 relation=call(fresh('relation'),'helpers','PlaneAlign','@doc',occurrences[c['a']['component']],c['a']['plane'],occurrences[c['b']['component']],c['b']['plane'],aligned,c.get('offset',0)/1000,
-                              # Measured on z87: a range 0..40 on aligned base planes lets the part travel -40..0, so the range is negated.
-                              -(limits or [0,0])[1]/1000,-(limits or [0,0])[0]/1000,bool(limits))
+                              low,high,bool(limits))
                 if limits and not aligned:raise ValueError('A travel range is measured on aligned base planes only')
-                joints.append((relation,'ranged' if limits else 'planar',c.get('offset',0)/1000,0.0,aligned));joint_parts[relation]={c['a']['component'],c['b']['component']}
+                # A ranged relation is re-read after the poses: CheckJoint's offset/angle slots carry the range low/high.
+                joints.append((relation,'ranged',low,high,aligned) if limits else (relation,'planar',c.get('offset',0)/1000,0.0,aligned));joint_parts[relation]={c['a']['component'],c['b']['component']}
                 if c.get('name'):named[c['name']]=relation
                 continue
             if c['type']=='ball':
@@ -490,7 +501,8 @@ def assembly_plan(design):
         call('','helpers','CheckJoint',relation,kind,offset,angle,aligned)
     key=None if is_sub else answer_key(design['id']) or pattern_key(design)
     if key and key.get('external_refs'):
-        call('','helpers','CardNote','every part is already its own file link: placed from '+' and '.join(r+'.par' for r in key['external_refs']))
+        files=[o['insert']['recipe']+'.par' for o in design['ops'] if 'insert' in o]
+        call('','helpers','CardNote','every part is already its own file link: placed from '+' and '.join(files))
     if key:
         # The answer key's free motion, proved by moving each top-level occurrence (a locked coordinate snaps back).
         if key.get('dof_scored',True):
@@ -498,6 +510,17 @@ def assembly_plan(design):
                 if name in grounds or name in suppressed or kinds.get(name)=='mirror':continue
                 free=key['free'].get(name,{'rot':[],'trans':[]})
                 call('','helpers','CheckFree',occurrence,name,''.join(free['rot']),''.join(free['trans']))
+            # Parts inside the subassemblies of a design with a flexible one (A24): each part that is not grounded in its
+            # sub, free as the key says (pair2/pin) or locked when its sub is rigid.
+            if any('flexible' in o for o in design['ops']):
+                subs=subassemblies(design)
+                for o in design['ops']:
+                    i=o.get('insert')
+                    if not i or i.get('kind')!='sub':continue
+                    for index,child in enumerate([c for c in subs[i['recipe']] if 'insert' in c],1):
+                        if child['insert'].get('grounded'):continue
+                        path=i['name']+'/'+child['insert']['name'];free=key['free'].get(path,{'rot':[],'trans':[]})
+                        call('','helpers','CheckFreeInSub',occurrences[i['name']],index,path,''.join(free['rot']),''.join(free['trans']))
         # Every leaf part's placement in the top assembly (t in mm, R row-major), with the key's scoring flags.
         flat=[]
         for leaf in key['instances']:
@@ -505,6 +528,11 @@ def assembly_plan(design):
             check_t=key.get('score_t',True);check_r=key.get('score_R',True) and leaf.get('R_scored',True)
             flat+=list(leaf['t'])+[v for row in leaf['R'] for v in row]+[1.0 if check_t else 0.0,1.0 if check_r else 0.0]
         call('','helpers','CheckPlacements','@doc',array('Double',[float(v) for v in flat]))
+        if key.get('probes'):
+            call('','helpers','CheckProbes','@doc',array('Double',[float(v) for x,y,z,side in key['probes'] for v in (x,y,z,1.0 if side=='in' else 0.0)]))
+    if extra_components[0]:
+        # With a pattern, the distinct top-level occurrences: every placed one plus each copy.
+        call('','helpers','CheckDistinctOccurrences','@doc',len(occurrences)+sum(q['count']-1 for q in patterns_of(design)))
     # Measured on z87: Occurrences lists pattern copies once or twice (A07a 4, A07b 7, A21a 5), so with a pattern the
     # count is not checked (-1) and the placement check proves every copy.
     components=-1 if extra_components[0] else len(occurrences)+extra_components[0]-len(suppressed)
@@ -2189,6 +2217,17 @@ Public Module SolidEdgeFixtureBuilder
             record("normals_aligned")=CBool(relation.NormalsAligned)
             CompareNumber(misses,"joint offset mm",record("offset_mm"),offset*1000,LengthTolerance)
             If CBool(record("normals_aligned"))<>aligned Then misses.Add("joint normal alignment: measured " & CStr(record("normals_aligned")) & ", expected " & CStr(aligned))
+        ElseIf kind="ranged" Then
+            ' offset = range low, angle = range high (metres), aligned = normals aligned; re-read after the poses.
+            record("range_mm")=New Double(){CDbl(relation.RangeLow)*1000,CDbl(relation.RangeHigh)*1000}
+            If Not CBool(relation.RangedOffset) Then misses.Add("joint travel range is no longer set")
+            CompareNumber(misses,"joint range low mm",CDbl(relation.RangeLow)*1000,offset*1000,LengthTolerance)
+            CompareNumber(misses,"joint range high mm",CDbl(relation.RangeHigh)*1000,angle*1000,LengthTolerance)
+            If CBool(relation.NormalsAligned)<>aligned Then misses.Add("joint normal alignment: measured " & CStr(relation.NormalsAligned) & ", expected " & CStr(aligned))
+        ElseIf kind="axialz" Then
+            ' aligned = the turn about the axis is free
+            record("fixed_rotate")=CBool(relation.FixedRotate)
+            If CBool(relation.FixedRotate)=aligned Then misses.Add("axial FixedRotate is " & CStr(relation.FixedRotate) & ", expected " & CStr(Not aligned))
         ElseIf kind="angular" Then
             record("angle_deg")=CDbl(relation.Angle)*180/Math.PI
             CompareNumber(misses,"joint angle deg",record("angle_deg"),angle*180/Math.PI,0.01)
@@ -2476,6 +2515,11 @@ Public Module SolidEdgeFixtureBuilder
         stepName = "edit source part"
         doc.Save()
         Dim filename As String = CStr(occurrence.OccurrenceFileName)
+        ' The assembly may already hold the part open; then the edit goes through that document and it is not closed here.
+        Dim alreadyOpen As Boolean = False
+        For i As Integer = 1 To CInt(doc.Application.Documents.Count)
+            If String.Equals(CStr(doc.Application.Documents.Item(i).FullName), filename, StringComparison.OrdinalIgnoreCase) Then alreadyOpen = True
+        Next
         Dim part As Object = doc.Application.Documents.Open(filename)
         Try
         Dim lo0(2), hi0(2) As Double
@@ -2490,7 +2534,7 @@ Public Module SolidEdgeFixtureBuilder
         BlankProperties(part)
         part.Save()
         Finally
-            part.Close(False, System.Reflection.Missing.Value, False)
+            If Not alreadyOpen Then part.Close(False, System.Reflection.Missing.Value, False)
         End Try
         Dim lo(2), hi(2) As Double
         occurrence.OccurrenceDocument.Models.Item(1).Body.GetExactRange(lo, hi)
@@ -2519,6 +2563,12 @@ Public Module SolidEdgeFixtureBuilder
             Catch
                 owner = part.MirrorParts
             End Try
+            ' Two points just inside the source's box corners at +Y (one is cut away by a rounded corner), tested before the mirror.
+            Dim corners As Double()() = {New Double() {hi(0) - 0.0001, hi(1) - 0.0001, (lo(2) + hi(2)) / 2}, New Double() {lo(0) + 0.0001, hi(1) - 0.0001, (lo(2) + hi(2)) / 2}}
+            Dim sourceIn(1) As Boolean
+            For c As Integer = 0 To 1
+                sourceIn(c) = BodyContains(model.Body, corners(c))
+            Next
             Dim bodies() As Object = {model.Body}
             InvokeByRef("MirrorParts", owner, "AddByBodies", New Object() {BasePlane(part, plane), 1, bodies, True})
             model = part.Models.Item(1)
@@ -2526,6 +2576,13 @@ Public Module SolidEdgeFixtureBuilder
             Dim lo2(2), hi2(2) As Double
             model.Body.GetExactRange(lo2, hi2)
             Dim k As Integer = If(plane = "YZ", 0, If(plane = "XZ", 1, 2))
+            ' The body must be the mirror image: a point inside the source near its box corner is outside the result
+            ' when the corner is rounded, and its mirror point the other way round (checked on both sides).
+            For c As Integer = 0 To 1
+                Dim mirrored As Double() = CType(corners(c).Clone(), Double())
+                mirrored(k) = -corners(c)(k)
+                If sourceIn(c) <> BodyContains(model.Body, mirrored) Then Throw Mismatch("mirrored part is not the mirror image of " & sourceId & " (corner test at " & CStr(mirrored(0) * 1000) & ", " & CStr(mirrored(1) * 1000) & " mm)")
+            Next
             If Math.Abs(after - before) > before * 0.000001 OrElse Math.Abs(lo2(k) + hi(k)) > 0.0000001 OrElse Math.Abs(hi2(k) + lo(k)) > 0.0000001 Then
                 Throw Mismatch("mirrored part: volume " & CStr(after * 1.0E9) & " (was " & CStr(before * 1.0E9) & ") mm3, range on the mirror axis " & CStr(lo2(k) * 1000) & ".." & CStr(hi2(k) * 1000) & " mm")
             End If
@@ -2776,6 +2833,134 @@ Public Module SolidEdgeFixtureBuilder
         If Not SamePose(PoseOf(occurrence), pose) Then misses.Add(name & ": did not return to its saved pose after the free-motion check")
         LogMessage(currentRecipe & " " & name & ": " & String.Join(", ", found.ToArray()))
         If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
+    End Sub
+    ' Inside test of a world point (metres) against a leaf part: the point moved into the part's frame (R^T (p - t)) and
+    ' asked of each shell of its body (Shell.IsPointInside; Body has no point test, measured on z87).
+    Private Function LeafContains(ByVal document As Object, ByVal m As Double(), ByVal p As Double()) As Boolean
+        Dim d As Double() = {p(0) - m(12), p(1) - m(13), p(2) - m(14)}
+        Dim local As Double() = {m(0) * d(0) + m(1) * d(1) + m(2) * d(2), m(4) * d(0) + m(5) * d(1) + m(6) * d(2), m(8) * d(0) + m(9) * d(1) + m(10) * d(2)}
+        Return BodyContains(document.Models.Item(1).Body, local)
+    End Function
+    Private Function BodyContains(ByVal body As Object, ByVal local As Double()) As Boolean
+        Dim shells As Object = body.Shells
+        For i As Integer = 1 To CInt(shells.Count)
+            If CBool(shells.Item(i).IsPointInside(local)) Then Return True
+        Next
+        Return False
+    End Function
+    Private Function LeafDocument(ByVal occurrence As Object) As Object
+        For Each member As String In New String() {"OccurrenceDocument", "SubOccurrenceDocument"}
+            Try
+                Return CallByName(occurrence, member, CallType.Get)
+            Catch
+            End Try
+        Next
+        Return occurrence.ThisAsOccurrence.OccurrenceDocument
+    End Function
+    ' The answer key's probe points (world mm, "in" = inside some part, "out" = in none): they see which side a mirror
+    ' put the rounded corner on, and an edited source part's new height.
+    Private Sub CheckProbes(ByVal doc As Object, ByVal probes As Array)
+        stepName = "probe points"
+        Dim leaves As New List(Of Object())()
+        For i As Integer = 1 To CInt(doc.Occurrences.Count)
+            CollectProbeLeaves(doc.Occurrences.Item(i), leaves)
+        Next
+        Dim misses As New List(Of String)()
+        For k As Integer = 0 To probes.Length \ 4 - 1
+            Dim p As Double() = {CDbl(probes.GetValue(k * 4)) / 1000, CDbl(probes.GetValue(k * 4 + 1)) / 1000, CDbl(probes.GetValue(k * 4 + 2)) / 1000}
+            Dim want As Boolean = CDbl(probes.GetValue(k * 4 + 3)) <> 0
+            Dim inside As Boolean = False
+            For Each leaf As Object() In leaves
+                If LeafContains(leaf(0), CType(leaf(1), Double()), p) Then inside = True
+            Next
+            If inside <> want Then misses.Add("point (" & CStr(p(0) * 1000) & ", " & CStr(p(1) * 1000) & ", " & CStr(p(2) * 1000) & ") is " & If(inside, "inside", "outside") & " the parts, expected " & If(want, "inside", "outside"))
+        Next
+        LogMessage(currentRecipe & " probes: " & CStr(probes.Length \ 4) & " checked, " & CStr(misses.Count) & " wrong")
+        If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
+    End Sub
+    Private Sub CollectProbeLeaves(ByVal occurrence As Object, ByVal leaves As List(Of Object()))
+        Dim children As Object = Nothing
+        Try
+            children = occurrence.SubOccurrences
+        Catch
+        End Try
+        If children IsNot Nothing AndAlso CInt(children.Count) > 0 Then
+            For i As Integer = 1 To CInt(children.Count)
+                CollectProbeLeaves(children.Item(i), leaves)
+            Next
+            Return
+        End If
+        Dim m(15) As Double
+        occurrence.GetMatrix(m)
+        leaves.Add(New Object() {LeafDocument(occurrence), m})
+    End Sub
+    ' Free motion of a part inside a flexible (or rigid) subassembly occurrence: SubOccurrence.PutMatrix moved along
+    ' each world axis and turned about each world axis through the part's origin; a free coordinate keeps the new
+    ' matrix, a locked one does not (a rigid subassembly refuses every move).
+    Private Sub CheckFreeInSub(ByVal occurrence As Object, ByVal index As Integer, ByVal name As String, ByVal rot As String, ByVal trans As String)
+        stepName = "free motion " & name
+        Dim child As Object = occurrence.SubOccurrences.Item(index)
+        Dim original(15) As Double
+        child.GetMatrix(original)
+        Dim misses As New List(Of String)()
+        Dim found As New List(Of String)()
+        For k As Integer = 0 To 5
+            Dim axisName As String = "XYZ".Substring(k Mod 3, 1)
+            Dim free As Boolean = If(k < 3, trans, rot).Contains(axisName)
+            Dim kept As Boolean = False
+            For Each sign As Double In New Double() {1, -1}
+                Dim target As Double() = CType(original.Clone(), Double())
+                If k < 3 Then
+                    target(12 + k) += sign * 0.003
+                Else
+                    ' world turn about axis k-3: each column (local axis image) is rotated
+                    Dim a As Double = sign * 10 * Math.PI / 180, c As Double = Math.Cos(a), s As Double = Math.Sin(a)
+                    Dim i1 As Integer = (k - 3 + 1) Mod 3, i2 As Integer = (k - 3 + 2) Mod 3
+                    For col As Integer = 0 To 2
+                        Dim u As Double = original(col * 4 + i1), v As Double = original(col * 4 + i2)
+                        target(col * 4 + i1) = c * u - s * v
+                        target(col * 4 + i2) = s * u + c * v
+                    Next
+                End If
+                child.PutMatrix(target, True)
+                Dim now(15) As Double
+                occurrence.SubOccurrences.Item(index).GetMatrix(now)
+                Dim same As Boolean = True
+                For i As Integer = 0 To 15
+                    If Math.Abs(now(i) - target(i)) * If(i >= 12, 1000, 1) > 0.0001 Then same = False
+                Next
+                If same Then kept = True
+                occurrence.SubOccurrences.Item(index).PutMatrix(original, True)
+            Next
+            found.Add(If(k < 3, "move ", "turn ") & axisName & If(kept, " free", " locked"))
+            If kept <> free Then misses.Add(name & ": " & If(k < 3, "move along ", "turn about ") & axisName & " should be " & If(free, "free", "locked") & " but is " & If(kept, "free", "locked"))
+        Next
+        Dim back(15) As Double
+        occurrence.SubOccurrences.Item(index).GetMatrix(back)
+        For i As Integer = 0 To 15
+            If Math.Abs(back(i) - original(i)) * If(i >= 12, 1000, 1) > 0.0001 Then
+                misses.Add(name & ": did not return to its saved pose after the free-motion check")
+                Exit For
+            End If
+        Next
+        LogMessage(currentRecipe & " " & name & ": " & String.Join(", ", found.ToArray()))
+        If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
+    End Sub
+    ' Distinct top-level occurrences (part or subassembly name and placement): Occurrences lists pattern copies once or
+    ' twice (measured), so a pattern design checks this count instead of Occurrences.Count.
+    Private Sub CheckDistinctOccurrences(ByVal doc As Object, ByVal expected As Integer)
+        Dim seen As New HashSet(Of String)()
+        For i As Integer = 1 To CInt(doc.Occurrences.Count)
+            Dim o As Object = doc.Occurrences.Item(i)
+            Dim m(15) As Double
+            o.GetMatrix(m)
+            Dim key As String = System.Text.RegularExpressions.Regex.Replace(CStr(o.Name), ":\d+\z", "")
+            For Each v As Double In m
+                key &= ";" & Math.Round(v, 4).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture)
+            Next
+            seen.Add(key)
+        Next
+        If seen.Count <> expected Then Throw Mismatch("assembly has " & CStr(seen.Count) & " distinct occurrences, expected " & CStr(expected))
     End Sub
     Private Sub CollectLeaves(ByVal occurrence As Object, ByVal leaves As List(Of Double()), ByVal seen As HashSet(Of String))
         Dim children As Object = Nothing
