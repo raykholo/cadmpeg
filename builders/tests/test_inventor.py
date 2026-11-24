@@ -240,7 +240,7 @@ class InventorContractTests(unittest.TestCase):
         module = generated(SAMPLE)
         selector = {'edge':{'through':[1,2,3],'dir':'X'}}
         app = mock.Application({'ops':[{'type':'fillet','edges':[selector]}]})
-        builder = module.Builder(app, app.add_document(12290,'fixture-template',True))
+        builder = module.Builder(app, module.typed_document(app.add_document(12290,'fixture-template',True), False))
         self.assertIs(builder.select(selector),app.edges[0])
         app.edges[0].point.X += 0.000009
         self.assertIs(builder.select(selector),app.edges[0])
@@ -398,7 +398,7 @@ class InventorContractTests(unittest.TestCase):
         face = {'face':{'contains':[10,20,30],'normal':'-Y'}}
         vertex = {'vertex':[10,20,30]}
         app = mock.Application({'ops':[{'type':'fixture','a':face,'b':vertex}]})
-        builder = module.Builder(app,app.add_document(12290,'fixture-template',True))
+        builder = module.Builder(app,module.typed_document(app.add_document(12290,'fixture-template',True), False))
         self.assertIs(builder.select(face),app.faces[0])
         self.assertIs(builder.select(vertex),app.vertices[0])
         with self.assertRaisesRegex(ValueError,'matched 0'):
@@ -724,7 +724,7 @@ class InventorContractTests(unittest.TestCase):
             self.assertFalse(any(c[0]=='Document.SaveAs' for c in app.calls))
         module, design = self.real_design('S11a')
         app = mock.Application(design)
-        doc = app.add_document(12290,'fixture-template',True)
+        doc = module.typed_document(app.add_document(12290,'fixture-template',True), False)
         builder = module.Builder(app,doc)
         for op in design['ops'][:-1]:
             builder.run(op)

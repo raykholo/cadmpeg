@@ -10,6 +10,8 @@ import math
 import tempfile
 import os
 import weakref
+import sys
+import types
 import shutil
 
 UP_TO_DATE_HEALTH = 51969   # the mock's stand-in for HealthStatusEnum.kUpToDateHealth; the builder reads the real one from the type library
@@ -221,7 +223,7 @@ class Measure:
         self.app.calls.append(("Measure.GetMinimumDistance", entity.kind))
         if self.app.inventor_2016 and self.app.geometry_dirty:
             raise RuntimeError("E_INVALIDARG: deferred topology needs Document.Update2")
-        return entity.point.DistanceTo(point)
+        return (entity.point.DistanceTo(point), None, None)   # pywin32 returns the optional [out] points with the Double
 
 class Definition:
     def __init__(self, app, name, args):
@@ -400,7 +402,7 @@ class SketchLines:
             line.Geometry = NS(StartPoint=line.StartSketchPoint.Geometry, EndPoint=line.EndSketchPoint.Geometry)
             self.sketch.SketchEntities.Add(line)
         self.sketch.loops.append([line.Geometry for line in lines])
-        return Collection(lines)
+        return EntityEnumerator(lines)
 
 class Sketch:
     def __init__(self, app, plane):
@@ -428,9 +430,11 @@ class Sketch:
             return Point(point.X, point.Z)
         return Point(point.X, point.Y)
     def AddByProjectingEntity(self, entity):
+        # Real Inventor returns the projected sketch curve through the generic SketchEntity interface.
         self.app.calls.append(("Sketch.AddByProjectingEntity", entity))
         self.projected = True
-        return entity
+        a, b = Point(0, 0), Point(1, 0)
+        return GenericEntity(NS(app=self.app, Type=83896064, StartSketchPoint=NS(Geometry=a), EndSketchPoint=NS(Geometry=b), Construction=False))
     def arc_three(self, a, through, b):
         self.app.calls.append(("SketchArcs.AddByThreePoints", a, through, b))
         arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=through),
@@ -639,6 +643,90 @@ class Asset:
             raise RuntimeError("E_INVALIDARG: no such asset value " + name)
         return self.diffuse
 
+class GenericObject:
+    """A COM object as Inventor hands it back through a base interface: only the base members until win32com.client.CastTo
+    to the subtype whose members are used next. Subclasses name the hidden members and the subtype they cast to."""
+    BASE = "Object"
+    SUBTYPE_ONLY = ()
+    CASTS = ()
+    def __init__(self, inner):
+        object.__setattr__(self, "_inner", inner)
+    def __getattr__(self, name):
+        if name in self.SUBTYPE_ONLY:
+            raise AttributeError("'<win32com.gen_py.Autodesk Inventor Object Library.%s instance>' object has no attribute '%s'" % (self.BASE, name))
+        return getattr(self._inner, name)
+    def __setattr__(self, name, value):
+        setattr(self._inner, name, value)
+    def _accepts(self, name):
+        return name in self.CASTS
+    def _cast_to(self, name):
+        if not self._accepts(name):
+            raise TypeError("cannot cast a %s to %s" % (self.BASE, name))
+        calls = getattr(getattr(self._inner, "app", None), "calls", None)
+        if calls is not None:
+            calls.append(("CastTo", name))
+        return self._inner
+
+
+class GenericDocument(GenericObject):
+    """What Documents.Add and ComponentOccurrence.Definition.Document return: the Document interface only."""
+    BASE = "Document"
+    SUBTYPE_ONLY = ("ComponentDefinition",)
+    CASTS = ("PartDocument", "AssemblyDocument")
+    def __init__(self, inner, assembly):
+        super().__init__(inner)
+        object.__setattr__(self, "_assembly", assembly)
+    def _accepts(self, name):
+        return name in self.CASTS and (name == "AssemblyDocument") == self._assembly
+
+
+class GenericEntity(GenericObject):
+    """A SketchEntity as an enumerator's Item returns it: Type only, no SketchLine members."""
+    BASE = "SketchEntity"
+    SUBTYPE_ONLY = ("StartSketchPoint", "EndSketchPoint", "CenterSketchPoint", "Geometry")
+    CASTS = ("SketchLine",)
+    def _accepts(self, name):
+        return name in self.CASTS and self._inner.Type == 83896064
+
+
+class GenericExtent(GenericObject):
+    """Definition.Extent is a PartFeatureExtent: Distance needs the DistanceExtent cast."""
+    BASE = "PartFeatureExtent"
+    SUBTYPE_ONLY = ("Distance",)
+    CASTS = ("DistanceExtent",)
+    def _cast_to(self, name):
+        if not self._accepts(name):
+            raise TypeError("cannot cast a PartFeatureExtent to " + name)
+        return self._inner
+
+
+class GenericAddIn(GenericObject):
+    """ApplicationAddIns.ItemById: an ApplicationAddIn; the STEP members need the TranslatorAddIn cast."""
+    BASE = "ApplicationAddIn"
+    SUBTYPE_ONLY = ("HasSaveCopyAsOptions", "SaveCopyAs")
+    CASTS = ("TranslatorAddIn",)
+
+
+class EntityEnumerator(Collection):
+    """SketchEntitiesEnumerator: Item hands back generic entities."""
+    def Item(self, index):
+        return GenericEntity(self.values[index-1])
+
+
+def _cast_to(obj, name):
+    """Stand-in for win32com.client.CastTo."""
+    return obj._cast_to(name) if hasattr(type(obj), "_cast_to") else obj
+
+
+if "win32com.client" not in sys.modules:   # the builder imports win32com.client for CastTo; Linux has no pywin32
+    _client = types.ModuleType("win32com.client")
+    _client.CastTo = _cast_to
+    _client.constants = types.SimpleNamespace(kSketchLineObject=83896064, kSketchArcObject=83896320)
+    _package = types.ModuleType("win32com")
+    _package.client = _client
+    sys.modules["win32com"], sys.modules["win32com.client"] = _package, _client
+
+
 class Document:
     def __init__(self, app):
         self.app = app
@@ -845,11 +933,11 @@ class AsmOccurrence:
         app, stem = self.app, self.stem
         def set_expression(text):
             app.heights[stem] = float(text.split()[0])
-        extrude = NS(Definition=NS(Extent=NS(Distance=Param(1.0, "10 mm", set_expression))))
+        extrude = NS(Definition=NS(Extent=GenericExtent(NS(Distance=Param(1.0, "10 mm", set_expression)))))
         def save():
             app.calls.append(("Document.Save", stem))
-        part_document = NS(ComponentDefinition=NS(Features=NS(ExtrudeFeatures=NS(Item=lambda i: extrude))), Update=lambda: None, Save=save,
-                           PropertySets=Collection([Collection(Property(app, name) for name in PRIVACY)]))
+        part_document = GenericDocument(NS(app=app, ComponentDefinition=NS(Features=NS(ExtrudeFeatures=NS(Item=lambda i: extrude))), Update=lambda: None, Save=save,
+                           PropertySets=Collection([Collection(Property(app, name) for name in PRIVACY)])), False)
         return NS(SurfaceBodies=self.SurfaceBodies, Document=part_document)
     @property
     def SubOccurrences(self):
@@ -1099,7 +1187,7 @@ class AsmPartDocument(Document):
         cd = self.ComponentDefinition
         parameter = Param(1.0, "10 mm")
         self.parameter = parameter
-        feature = NS(Definition=NS(Extent=NS(Distance=parameter)))
+        feature = NS(Definition=NS(Extent=GenericExtent(NS(Distance=parameter))))
         extrudes = ExtrudeFeaturesAsm(app, "ExtrudeFeatures", feature)
         cd.Features.ExtrudeFeatures = extrudes
         self.factory = None
@@ -1275,7 +1363,7 @@ class Application:
         self.documents.append(doc)
         doc.UnitsOfMeasure = NS(LengthUnits="mm" if template.endswith("-metric") else "in")
         self.last_document = doc
-        return doc
+        return GenericDocument(doc, kind == 12291)
     def invoke_member(self, target, name, *args):
         """Simulate Type.InvokeMember's route, independently of the VB late binder.
 
@@ -1292,7 +1380,7 @@ class Application:
     def translator(self, guid):
         assert guid == "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
         self.calls.append(("ApplicationAddIns.ItemById", guid))
-        return Translator(self)
+        return GenericAddIn(Translator(self))
 
 
 def prepare_design(app, design, directory, module=None):

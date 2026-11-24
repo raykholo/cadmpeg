@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.1'
+BUILDER_VERSION = '2026.11.24.2'
 LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -724,7 +724,7 @@ class Builder:
         for body in items(bodies):
             collection = {"edge": body.Edges, "face": body.Faces, "vertex": body.Vertices}[kind]
             for entity in items(collection):
-                if self.app.MeasureTools.GetMinimumDistance(entity, point) > 0.00001:
+                if min_distance(self.app, entity, point) > 0.00001:
                     continue
                 if kind == "edge" and query.get("dir"):
                     try:
@@ -1169,7 +1169,7 @@ class Builder:
         return found
 
     def new_document(self, kind):
-        return self.app.Documents.Add(kind, metric_template(self.app, kind), True)
+        return typed_document(self.app.Documents.Add(kind, metric_template(self.app, kind), True), kind == 12291)
 
     def save_new(self, doc, target, assembly=False):
         """Update, blank the personal properties, save as target and close without a save prompt."""
@@ -1453,9 +1453,9 @@ class Builder:
     def asm_edit_source(self, op):
         e = op["edit_source"]
         occurrence = self.ref(e["component"])
-        source = occurrence.Definition.Document
+        source = typed_document(occurrence.Definition.Document, False)
         extrude = source.ComponentDefinition.Features.ExtrudeFeatures.Item(1)
-        extrude.Definition.Extent.Distance.Expression = "%g mm" % e["height"]
+        typed_object(extrude.Definition.Extent, "DistanceExtent").Distance.Expression = "%g mm" % e["height"]
         source.Update()
         blank_properties(source)
         source.Save()
@@ -1486,7 +1486,7 @@ class Builder:
             for inner in design["ops"]:
                 made.run(inner)
             # The extrusion's distance becomes the table's parameter column.
-            doc.ComponentDefinition.Features.ExtrudeFeatures.Item(1).Definition.Extent.Distance.Name = i["parameter"]
+            typed_object(doc.ComponentDefinition.Features.ExtrudeFeatures.Item(1).Definition.Extent, "DistanceExtent").Distance.Name = i["parameter"]
             factory = doc.ComponentDefinition.CreateFactory()
             sheet = factory.ExcelWorkSheet
             workbook = sheet.Parent
@@ -1641,6 +1641,7 @@ class Builder:
                 edge = sketch.AddByProjectingEntity(self.select(selector))
                 if self.legacy():
                     try:
+                        edge = typed_sketch_curve(edge)
                         self.projected.append(edge)
                         self.remember_points(edge.StartSketchPoint, edge.EndSketchPoint)
                     except Exception:
@@ -1657,14 +1658,15 @@ class Builder:
                         a, b = [c[0]-w/2, c[1]-h/2], [c[0]+w/2, c[1]+h/2]
                     else:
                         a, b = self.local(data["p1"]), self.local(data["p2"])
-                    lines = sketch.SketchLines.AddAsTwoPointRectangle(self.p2(a), self.p2(b))
-                    self.lines += list(items(lines))
+                    # The enumerator's Item returns a generic SketchEntity: cast each to SketchLine before its end points are used.
+                    lines = [typed_object(line, "SketchLine") for line in items(sketch.SketchLines.AddAsTwoPointRectangle(self.p2(a), self.p2(b)))]
+                    self.lines += lines
                     if op.get("dims", True):
-                        width = sketch.DimensionConstraints.AddTwoPointDistance(lines.Item(1).StartSketchPoint, lines.Item(1).EndSketchPoint, 19201, self.p2([a[0], a[1]-5]))
+                        width = sketch.DimensionConstraints.AddTwoPointDistance(lines[0].StartSketchPoint, lines[0].EndSketchPoint, 19201, self.p2([a[0], a[1]-5]))
                         if "width_expression" in op:
                             width.Parameter.Expression = op["width_expression"]
-                        sketch.DimensionConstraints.AddTwoPointDistance(lines.Item(2).StartSketchPoint, lines.Item(2).EndSketchPoint, 19202, self.p2([b[0]+5, a[1]]))
-                        sketch.GeometricConstraints.AddGround(lines.Item(1).StartSketchPoint)
+                        sketch.DimensionConstraints.AddTwoPointDistance(lines[1].StartSketchPoint, lines[1].EndSketchPoint, 19202, self.p2([b[0]+5, a[1]]))
+                        sketch.GeometricConstraints.AddGround(lines[0].StartSketchPoint)
                 elif ek == "circle":
                     circle = sketch.SketchCircles.AddByCenterRadius(self.p2(data["c"]), data["r"]/10)
                     if op.get("dims", True):
@@ -1865,7 +1867,7 @@ def safe_token(value):
 
 
 def export_step(app, doc, target):
-    translator = app.ApplicationAddIns.ItemById("{90AF7F40-0C01-11D5-8E83-0010B541CD80}")
+    translator = typed_object(app.ApplicationAddIns.ItemById("{90AF7F40-0C01-11D5-8E83-0010B541CD80}"), "TranslatorAddIn")
     context = app.TransientObjects.CreateTranslationContext()
     context.Type = 13059
     options = app.TransientObjects.CreateNameValueMap()
@@ -1887,6 +1889,35 @@ def error_text(exc, root):
     message = info[2] if info and len(info) > 2 and info[2] else str(exc)
     text = message.replace(str(root), "<output>")
     return re.sub(r"[A-Za-z]:[\\/][^\r\n\"']+", "<path>", text)
+
+
+def typed_document(doc, assembly):
+    """Documents.Add and ComponentOccurrence.Definition.Document hand back a generic Document, which has no ComponentDefinition.
+    Cast it to its part or assembly type before any subtype member is used."""
+    return typed_object(doc, "AssemblyDocument" if assembly else "PartDocument")
+
+
+def typed_object(obj, interface):
+    """Cast a generic COM object (Document, SketchEntity) to the interface whose members are used next."""
+    import win32com.client
+    return win32com.client.CastTo(obj, interface)
+
+
+def typed_sketch_curve(entity):
+    """Sketch.AddByProjectingEntity returns a generic SketchEntity: cast a projected line or arc so its end points can be read.
+    The type numbers come from Inventor's own type library at run time."""
+    import win32com.client
+    constants = win32com.client.constants
+    kind = {int(constants.kSketchLineObject): "SketchLine", int(constants.kSketchArcObject): "SketchArc"}.get(int(entity.Type))
+    if kind is None:
+        raise ValueError("projected entity type %s has no end points to join" % entity.Type)
+    return typed_object(entity, kind)
+
+
+def min_distance(app, entity, point):
+    """MeasureTools.GetMinimumDistance: pywin32 returns (distance, point1, point2) because the two points are optional [out] arguments."""
+    result = app.MeasureTools.GetMinimumDistance(entity, point)
+    return result[0] if isinstance(result, tuple) else result
 
 
 def metric_template(app, doc_type):
@@ -2093,7 +2124,7 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
                 raise NotScripted("needs Inventor 2022+; app_specific model_state: model states do not exist before 2022")
             is_assembly = any(op["type"] == "assembly" for op in design["ops"])
             doc_type = 12291 if is_assembly else 12290
-            doc = app.Documents.Add(doc_type, metric_template(app, doc_type), True)
+            doc = typed_document(app.Documents.Add(doc_type, metric_template(app, doc_type), True), is_assembly)
             if any(op["type"] == "sheetmetal" for op in design["ops"]):
                 doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
             if is_assembly:
