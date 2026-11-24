@@ -44,6 +44,9 @@ pub struct Booklet {
     /// The date on the version line, e.g. "2026-10-21".
     pub date: String,
     pub recipes: Vec<Recipe>,
+    /// The booklet's own sentence for each skipped twin, as plain text, keyed by (app key, file id):
+    /// ("solidworks", "S02i") -> "S02i has no SolidWorks equivalent (...): skip it".
+    pub skip_notes: BTreeMap<(String, String), String>,
     pub figures: BTreeMap<u32, String>,
     /// Reference links keyed by model ID, separated from recipe instructions.
     pub drawings: BTreeMap<String, String>,
@@ -336,11 +339,21 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
     }
     b.cam_intro = first(&re(r#"(?s)<h2 id="cam">CAM</h2>\s*<p>(.*?)</p>"#)?, src);
     // A program's "skip it" lines: `<span class="skip" data-app="solidworks" data-ids="S02i, S04c">`.
-    let skip = re(r#"<span class="skip" data-app="([a-z]+)" data-ids="([^"]*)">"#)?;
+    let skip = re(r#"(?s)<span class="skip" data-app="([a-z]+)" data-ids="([^"]*)">(.*?)</span>"#)?;
     for c in skip.captures_iter(src) {
         let app = c[1].to_string();
+        let note = crate::html::strip_tags(&c[3])
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
         for id in c[2].split(',').map(str::trim) {
-            let (Some(letter), Some(recipe)) = (id.chars().last(), id.get(..id.len().saturating_sub(1)))
+            if !note.is_empty() {
+                b.skip_notes
+                    .entry((app.clone(), id.to_string()))
+                    .or_insert_with(|| note.clone());
+            }
+            let (Some(letter), Some(recipe)) =
+                (id.chars().last(), id.get(..id.len().saturating_sub(1)))
             else {
                 continue;
             };

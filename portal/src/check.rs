@@ -19,6 +19,11 @@ pub struct Expect {
     pub solidworks_sheet: Option<solidworks::Sheet>,
     pub bbox: Option<[[Option<f64>; 3]; 2]>,
     pub size: Option<[f64; 3]>,
+    /// The same extents for SolidWorks where its own start position turns the part (X and Z swap).
+    pub solidworks_size: Option<[f64; 3]>,
+    /// The volume SolidWorks' kernel gives where it differs from the analytic one, and why.
+    pub solidworks_volume: Option<f64>,
+    pub solidworks_why: Option<String>,
     /// Sheet metal: the flat pattern's extents (length × width). Shown to the volunteer to
     /// check in the app; the decoder doesn't measure it yet.
     pub flat: Option<[f64; 2]>,
@@ -507,6 +512,9 @@ fn transformed(e: &Expect, f: impl Fn([[Option<f64>; 3]; 2]) -> [[Option<f64>; 3
         solidworks_sheet: None,
         bbox: e.bbox.map(f),
         size: e.size,
+        solidworks_size: None,
+        solidworks_volume: None,
+        solidworks_why: None,
         flat: None,
         differs_from: None,
         manual: None,
