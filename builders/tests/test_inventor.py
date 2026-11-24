@@ -817,6 +817,13 @@ def flatten(app, doc):
     return found, patterned
 
 
+def pattern_copy_found(actual, instance, scored_r):
+    """Some (R, t) of the built copies sits at the instance's origin and, where its matrix is scored, has its rotation."""
+    compare_r = scored_r and instance.get('R_scored', True)
+    return any(all(abs(a-b) < 0.01 for a, b in zip(t, instance['t'])) and (not compare_r or all(abs(R[i][j]-instance['R'][i][j]) < 1e-4 for i in range(3) for j in range(3)))
+               for R, t in actual)
+
+
 class InventorAssemblyV2Tests(unittest.TestCase):
     """A11 to A26 against the assembly mock: calls in order, placements against the pending expectations, files."""
     @classmethod
@@ -863,8 +870,7 @@ class InventorAssemblyV2Tests(unittest.TestCase):
             actual = [(R, t) for _, R, t, _ in found] + [(R, t) for _, R, t, _ in patterned]
             self.assertEqual(len(actual), len(want['instances']), did)
             for instance in want['instances']:
-                self.assertTrue(any(all(abs(a-b) < 0.01 for a, b in zip(t, instance['t'])) and (not scored_r or not instance.get('R_scored', True) is not True or all(abs(R[i][j]-instance['R'][i][j]) < 1e-4 for i in range(3) for j in range(3))) for R, t in actual),
-                                (did, instance['path'], instance['t']))
+                self.assertTrue(pattern_copy_found(actual, instance, scored_r), (did, instance['path'], instance['t']))
             return
         by_path = {path: (R, t, grounded) for path, R, t, grounded in found}
         self.assertEqual(sorted(by_path), sorted(i['path'] for i in want['instances']), did)
@@ -956,6 +962,47 @@ class InventorAssemblyV2Tests(unittest.TestCase):
         app, row, _ = self.run_design('A14b', configure=lambda a: setattr(a, 'rigid_unturns', True))
         self.assertEqual(row['status'], 'ok')  # nothing to un-turn
 
+    def test_a_pattern_copy_that_keeps_the_source_rotation_fails_the_compare(self):
+        want = PENDING_EXPECT['A22a']
+        app, row, _ = self.run_design('A22a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        found, patterned = flatten(app, self.top_document(app, 'A22a'))
+        actual = [(R, t) for _, R, t, _ in found] + [(R, t) for _, R, t, _ in patterned]
+        scored_r = want.get('score_R', True)
+        turned = [i for i in want['instances'] if i.get('R_scored', True) and any(abs(i['R'][r][c] - (r == c)) > 1e-4 for r in range(3) for c in range(3))]
+        self.assertTrue(turned)      # the pattern copies are turned (120 and 240 degrees)
+        self.assertTrue(all(pattern_copy_found(actual, i, scored_r) for i in want['instances']))
+        eye = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]]
+        unturned = [(eye, t) for _, t in actual]          # every copy at its place but keeping the source rotation
+        self.assertFalse(all(pattern_copy_found(unturned, i, scored_r) for i in want['instances']))
+        for i in turned:
+            self.assertFalse(pattern_copy_found(unturned, i, scored_r), i['path'])
+        # R is not compared where the twin or the instance says so
+        self.assertTrue(all(pattern_copy_found(unturned, i, False) for i in want['instances']))
+        self.assertTrue(pattern_copy_found(unturned, dict(turned[0], R_scored=False), scored_r))
+
+    def test_planar_and_ball_poses_are_only_accepted_while_the_joint_is_sound(self):
+        from unittest import mock as umock
+        for did in ('A18b', 'A19b'):
+            app, row, _ = self.run_design(did)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            note = next(n for n in row['notes'] if 'SetTransformWithoutConstraints' in n)
+            self.assertIn('NOT proven', note)
+            self.assertIn('still exists, is not suppressed and is up to date', note)
+        for knob, value, text in (('joint_suppressed', True, 'is suppressed'), ('joint_health', 51970, 'not up to date'), ('joint_missing', True, 'is gone')):
+            app, row, _ = self.run_design('A18b', configure=lambda a, k=knob, v=value: setattr(a, k, v))
+            self.assertEqual(row['status'], 'failed', knob)
+            self.assertIn('joint is not sound', row['error'])
+            self.assertIn(text, row['error'])
+        real = mock.AsmDocument.Update2
+        def conflict(self, accept_errors):
+            result = real(self, accept_errors)
+            return False if self.app.calls and any(c[0] == 'Occurrence.SetTransformWithoutConstraints' for c in self.app.calls[-3:]) else result
+        with umock.patch.object(mock.AsmDocument, 'Update2', conflict):
+            app, row, _ = self.run_design('A19b')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('the assembly update reported a conflict', row['error'])
+
     def test_circular_pattern_uses_the_spacing_not_the_whole_turn(self):
         for did, spacing, count in (('A22a', '120 deg', 3), ('A22b', '180 deg', 2)):
             app, row, _ = self.run_design(did)
@@ -976,23 +1023,47 @@ class InventorAssemblyV2Tests(unittest.TestCase):
         self.assertIn(('Workbook.Close', True), app.calls)
         # the iPart table goes through the worksheet, the Height parameter is the extrusion's, and the member is placed by row
         self.assertTrue(any(c[0] == 'Occurrences.AddiPartMember' for c in app.calls))
-        # a subassembly an earlier twin made is reused, never rewritten
+        # a helper file left by an older builder version is written again, never linked
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        for part in ('P01a', 'P16a', 'P02a', 'P04a'):
+            (directory/(part+'.ipt')).write_text('fixture dependency')
+        (directory/'A12-sub.iam').write_text('made by an older builder')
+        app = mock.Application(self.designs['A12a'])
+        rows = self.module.run_recipes(app, str(directory), None, ['A12a'], True)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertNotEqual((directory/'A12-sub.iam').read_text(), 'made by an older builder')
+        self.assertIn('A12-sub.iam', rows[0]['files'])
+        # a copy_as file from an older run is copied over from the base part
+        (directory/'A23c-P01a.ipt').write_text('stale')
+        app = mock.Application(self.designs['A23c'])
+        rows = self.module.run_recipes(app, str(directory), None, ['A23c'], True)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertNotEqual((directory/'A23c-P01a.ipt').read_text(), 'stale')
+        # a mirrored part and an iPart (with its member folder) from an older run are rewritten too
+        (directory/'P04a-mirrored.ipt').write_text('stale')
+        app = mock.Application(self.designs['A20c'])
+        rows = self.module.run_recipes(app, str(directory), None, ['A20c'], True)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertNotEqual((directory/'P04a-mirrored.ipt').read_text(), 'stale')
+        (directory/'A26a-block.ipt').write_text('stale')
+        (directory/'A26a-block').mkdir()
+        (directory/'A26a-block'/'old-member.ipt').write_text('stale')
+        app = mock.Application(self.designs['A26a'])
+        rows = self.module.run_recipes(app, str(directory), None, ['A26a'], True)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertNotEqual((directory/'A26a-block.ipt').read_text(), 'stale')
+        self.assertFalse((directory/'A26a-block'/'old-member.ipt').exists())
+        # twins of ONE run still share the file the first of them wrote
         directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
         self.addCleanup(shutil.rmtree, directory, True)
         for part in ('P01a', 'P16a', 'P02a'):
             (directory/(part+'.ipt')).write_text('fixture dependency')
-        (directory/'A12-sub.iam').write_text('made by an earlier twin')
         app = mock.Application(self.designs['A12a'])
-        rows = self.module.run_recipes(app, str(directory), None, ['A12a'], True)
-        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
-        self.assertEqual((directory/'A12-sub.iam').read_text(), 'made by an earlier twin')
-        self.assertIn('A12-sub.iam', rows[0]['files'])
-        # a copy_as file that already exists is not copied over either
-        (directory/'A23c-P01a.ipt').write_text('mine')
-        app = mock.Application(self.designs['A23c'])
-        rows = self.module.run_recipes(app, str(directory), None, ['A23c'], True)
-        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
-        self.assertEqual((directory/'A23c-P01a.ipt').read_text(), 'mine')
+        rows = self.module.run_recipes(app, str(directory), None, ['A12a', 'A12b'], True)
+        self.assertEqual([r['status'] for r in rows], ['ok', 'ok'], [r.get('error') for r in rows])
+        self.assertIn('A12-sub.iam', rows[1]['files'])
+        self.assertEqual([c for c in app.calls if c[0] == 'Document.SaveAs' and c[1] == 'A12-sub.iam'].__len__(), 1)
 
     def test_mirror_is_a_new_part_with_one_coordinate_negated_and_a_source_edit_changes_the_private_copy_only(self):
         source = self.designs['P04a']['ops']

@@ -464,6 +464,24 @@ def mirror_ops(value, axis_index, key=None):
     return value
 
 
+WRITTEN_THIS_RUN = set()   # the helper files (subassemblies, iParts, mirrored parts, private copies) this run has written
+
+
+def reusable(target):
+    """True when an earlier twin of THIS run wrote the file (twins share a sub file). A file from before the run may come from an
+    older builder version, so it is deleted here and the caller writes it again; it is never linked."""
+    target = Path(target)
+    if str(target.resolve()) in WRITTEN_THIS_RUN and target.is_file():
+        return True
+    if target.exists():
+        target.unlink()
+    return False
+
+
+def written(target):
+    WRITTEN_THIS_RUN.add(str(Path(target).resolve()))
+
+
 class Builder:
     def __init__(self, app, doc, root=None):
         self.app, self.doc = app, doc
@@ -1116,10 +1134,11 @@ class Builder:
                 target = self.root / (part + ".ipt")
                 if "copy_as" in p:
                     private = self.root / (p["copy_as"] + ".ipt")
-                    if not private.exists():  # never overwrite: a copy made by an earlier twin is the same file
+                    if not reusable(private):  # a copy made by an earlier twin of this run is the same file; an older one is replaced
                         if not target.is_file():
                             raise NotScripted("assembly dependency unavailable: " + part)
                         shutil.copyfile(str(target), str(private))
+                        written(private)
                     self.files.append(p["copy_as"] + ".ipt")
                     target = private
             if not target.is_file():
@@ -1173,8 +1192,8 @@ class Builder:
         self.sub_defs[name] = self.layout(s["ops"])
         target = self.root / (name + ".iam")
         self.files.append(name + ".iam")
-        if target.exists():
-            return target  # an earlier twin made this very file; it is never overwritten
+        if reusable(target):
+            return target  # an earlier twin of this run made this very file
         doc = self.new_document(12291)
         child = Builder(self.app, doc, self.root)
         child.sub_defs, child.ipart_rows = self.sub_defs, self.ipart_rows
@@ -1188,6 +1207,7 @@ class Builder:
         self.files += child.files
         self.notes += child.notes
         self.save_new(doc, target, True)
+        written(target)
         return target
 
     def joint_face(self, occurrence, axis, at, extreme=None):
@@ -1277,8 +1297,13 @@ class Builder:
             if kind in ("planar", "ball"):
                 # These joints have no position property: put the part at the pose without constraints and read it back.
                 moving.SetTransformWithoutConstraints(self.matrix_for(want))
-                self.notes.append("%s: the %s joint has no position property, so the pose is set with SetTransformWithoutConstraints and read back" % (name_moving, kind))
-                self.solve()
+                updated = self.doc.Update2(False)
+                problems = self.joint_problems(joint, updated)
+                if problems:
+                    raise RuntimeError("%s: after the pose was set the %s joint is not sound: %s" % (name_moving, kind, "; ".join(problems)))
+                self.notes.append("%s: the %s joint has no position property, so the pose is set with SetTransformWithoutConstraints. Proven: the part reads back at the pose, "
+                                  "the joint still exists, is not suppressed and is up to date, and the assembly update reported no conflict. NOT proven: that the joint's "
+                                  "own solver would reach this pose (Inventor stores none for a %s joint)" % (name_moving, kind, kind))
             elif kind == "rigid" and home[0] != IDENTITY:
                 self.rigid_by_constraints(joint, moving, fixed, m, want)
             else:
@@ -1287,6 +1312,34 @@ class Builder:
                 raise RuntimeError("%s did not hold its %s pose: read back %s, wanted %s" % (name_moving, kind, pose_text(read_pose(moving.Transformation)), pose_text(want)))
         self.poses[name_moving] = want
         return joint
+
+    HEALTH_UP_TO_DATE = 51969   # HealthStatusEnum.kUpToDateHealth (taken from the Inventor API reference, not yet confirmed by a probe)
+
+    def joint_problems(self, joint, updated):
+        """What is wrong with the assembly after a pose was set without constraints: the joint gone, suppressed or not up to
+        date, another joint or a constraint sick, or an update that reported a conflict. Empty when all is sound."""
+        problems = []
+        if not updated:
+            problems.append("the assembly update reported a conflict")
+        name = str(joint.Name)
+        if not any(str(other.Name) == name for other in items(self.cd.Joints)):
+            problems.append("the joint %s is gone" % name)
+        if bool(joint.Suppressed):
+            problems.append("the joint %s is suppressed" % name)
+        owners = [("joint", other) for other in items(self.cd.Joints)]
+        try:
+            owners += [("constraint", other) for other in items(self.cd.Constraints)]
+        except Exception:
+            self.notes.append("the assembly's constraints could not be listed to check their health")
+        for label, other in owners:
+            try:
+                health = int(other.Health)
+            except Exception:
+                self.notes.append("the health of a %s could not be read" % label)
+                continue
+            if health != self.HEALTH_UP_TO_DATE and not (label == "constraint" and bool(getattr(other, "Suppressed", False))):
+                problems.append("%s %s has health %d (not up to date)" % (label, getattr(other, "Name", "?"), health))
+        return problems
 
     def solve(self):
         try:
@@ -1333,7 +1386,7 @@ class Builder:
         index = {"YZ": 0, "XZ": 1, "XY": 2}[m["plane"]["base"]]
         target = self.root / (m["part_name"] + ".ipt")
         self.files.append(m["part_name"] + ".ipt")
-        if not target.exists():
+        if not reusable(target):
             # Inventor's assembly has no mirror call: the mirror image is a new part file, the same ops with one coordinate negated.
             doc = self.new_document(12290)
             made = Builder(self.app, doc, self.root)
@@ -1344,6 +1397,7 @@ class Builder:
                 doc.Close(True)
                 raise
             self.save_new(doc, target)
+            written(target)
         return self.asm_place({"type": "assembly", "place": {"part": m["part_name"], "name": m["name"], "at": m["at"], "grounded": False}})
 
     def asm_suppress_constraint(self, op):
@@ -1407,8 +1461,11 @@ class Builder:
         target = self.root / (name + ".ipt")
         self.files.append(name + ".ipt")
         self.ipart_rows[name] = {member["name"]: position for position, member in enumerate(members, 1)}
-        if target.exists():
+        if reusable(target):
             return target
+        stale = self.root / name     # member files an older builder version wrote for this iPart
+        if stale.is_dir():
+            shutil.rmtree(str(stale))
         doc = self.new_document(12290)
         made = Builder(self.app, doc, self.root)
         try:
@@ -1441,6 +1498,7 @@ class Builder:
             doc.Close(True)
             raise
         self.save_new(doc, target)
+        written(target)
         return target
 
     def circular_pattern(self, pattern):
@@ -1977,6 +2035,7 @@ def reveal_file(path):
 
 
 def run_recipes(app, output, designs=None, only=None, shared=None):
+    WRITTEN_THIS_RUN.clear()
     only = recipe_filter_from_env() if only is None else only
     shared = shared_folder_from_env() if shared is None else shared
     selected = select_designs(DESIGNS if designs is None else designs, only)

@@ -962,7 +962,9 @@ class JointDefinition:
 
 class AsmJoint:
     def __init__(self, app, definition):
-        self.app, self.Definition, self.Suppressed, self.deleted = app, definition, False, False
+        self.app, self.Definition, self.deleted = app, definition, False
+        self.Suppressed = bool(getattr(app, "joint_suppressed", False))
+        self.Health = int(getattr(app, "joint_health", 51969))     # kUpToDateHealth
         self.occurrence = definition.first.face.occurrence
         self.home = self.occurrence._pose
     def Delete(self):
@@ -1001,8 +1003,15 @@ class AsmJoints:
     def Add(self, definition):
         self.app.calls.append(("Joints.Add", definition.kind, definition.first.face.occurrence.Name, definition.second.face.occurrence.Name))
         joint = AsmJoint(self.app, definition)
-        self.items.append(joint)
+        joint.Name = "Joint%d" % (len(self.items) + 1)
+        if not getattr(self.app, "joint_missing", False):       # a test can make Inventor lose the joint
+            self.items.append(joint)
         return joint
+    @property
+    def Count(self):
+        return len(self.items)
+    def Item(self, index):
+        return self.items[index - 1]
 
 
 class AsmPatterns:
