@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.81 — 2026-11-24
+- Alibre's assembly rows for A11 to A26 follow the Alibre builder 2026.11.24.1 (#389): A19c and A20a to c are now built, so they leave Alibre's skips. A19c is made at its pose with no cone limit stored, A15c is built but its 0 to 180 degree limit is not stored (an Alibre angle limit spans at most 180 degrees on a plane pair); both say "no limit stored" on the card. A20a and A20b are made as rotated copies, A20c as a newly built mirrored part.
+- Alibre's skips for A11 to A26 are now A21a to c, A22a/b (no component pattern call in Alibre's API), A23b (every component is its own part file) and A24a/b (no API call moves a Mated child inside a flexible instance). A24 still names Alibre Design in its "only" mark, and its How line now says Alibre skips it.
+
 ## v1.80 — 2026-11-24
 - New assembly recipes A11 to A26 (44 files), in the Assemblies table after A10: the same part placed twice (A11), nested subassemblies of two and three levels (A12, A13), a rigid joint (A14), the five motions with limits (A15 turn, A16 slide, A17 slide and turn, A18 planar, A19 ball), a mirrored component (A20), linear and circular patterns of a subassembly (A21, A22), a linked part (A23), a flexible subassembly (A24, Inventor, SolidWorks, Solid Edge, Alibre, Onshape and Creo only), suppressed components and mates (A25) and a part configuration switched in the assembly (A26).
 - A short placement-language paragraph under the Assemblies intro says how a placement and a turn are written, and that each moving recipe lists its free motion per component. The motion recipes say what may move, not which joint to use: each program's table says how it builds it.
