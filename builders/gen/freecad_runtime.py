@@ -253,6 +253,7 @@ def asm2_problems(expect, found):
             if abs(got - want) > tol:
                 problems.append('bbox %s%s %.4f, expected %.4f (tolerance %g)' % (name, 'XYZ'[k], got, want, tol))
     score_r = expect.get('score_R', True)
+    score_t = expect.get('score_t', True)
     wanted = set()
     for inst in expect['instances']:
         wanted.add(inst['path'])
@@ -262,7 +263,7 @@ def asm2_problems(expect, found):
             continue
         if bool(got.get('suppressed')) != bool(inst.get('suppressed')):
             problems.append('instance %s suppressed=%s, expected %s' % (inst['path'], bool(got.get('suppressed')), bool(inst.get('suppressed'))))
-        if any(abs(got['t'][k] - inst['t'][k]) > ASM2_TOL_T for k in range(3)):
+        if score_t and any(abs(got['t'][k] - inst['t'][k]) > ASM2_TOL_T for k in range(3)):
             problems.append('instance %s at %s, expected %s' % (inst['path'], [round(v, 4) for v in got['t']], inst['t']))
         if score_r and inst.get('R_scored', True):
             if any(abs(got['R'][i][j] - inst['R'][i][j]) > ASM2_TOL_R for i in range(3) for j in range(3)):

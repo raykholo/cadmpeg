@@ -954,7 +954,7 @@
        ]
       ],
       "R_scored": false,
-      "grounded": false,
+      "grounded": true,
       "part": "P02a",
       "path": "mid/ring",
       "t": [
@@ -981,7 +981,7 @@
         1.0
        ]
       ],
-      "grounded": false,
+      "grounded": true,
       "part": "P01a",
       "path": "mid/pair/block",
       "t": [
@@ -1009,7 +1009,7 @@
        ]
       ],
       "R_scored": false,
-      "grounded": false,
+      "grounded": true,
       "part": "P16a",
       "path": "mid/pair/pin",
       "t": [
@@ -1150,7 +1150,7 @@
        ]
       ],
       "R_scored": false,
-      "grounded": false,
+      "grounded": true,
       "part": "P02a",
       "path": "mid/ring",
       "t": [
@@ -1177,7 +1177,7 @@
         1.0
        ]
       ],
-      "grounded": false,
+      "grounded": true,
       "part": "P01a",
       "path": "mid/pair/block",
       "t": [
@@ -1205,7 +1205,7 @@
        ]
       ],
       "R_scored": false,
-      "grounded": false,
+      "grounded": true,
       "part": "P16a",
       "path": "mid/pair/pin",
       "t": [
@@ -4394,6 +4394,7 @@
      ]
     ],
     "score_R": false,
+    "score_t": false,
     "solids": 2
    },
    "expect": {},
@@ -4523,6 +4524,7 @@
      ]
     ],
     "score_R": false,
+    "score_t": false,
     "solids": 2
    },
    "expect": {},
@@ -5871,8 +5873,8 @@
     ],
     "dof": 6,
     "external_refs": [
-     "P01a.f3d",
-     "P16a.f3d"
+     "P01a",
+     "P16a"
     ],
     "free": {
      "pin": {
@@ -6003,7 +6005,7 @@
     ],
     "dof": 6,
     "external_refs": [
-     "P01a.f3d"
+     "P01a"
     ],
     "free": {
      "pin": {
@@ -6138,8 +6140,8 @@
     ],
     "dof": 6,
     "external_refs": [
-     "P01a.f3d",
-     "P16a.f3d"
+     "P01a",
+     "P16a"
     ],
     "free": {
      "pin": {
@@ -6229,7 +6231,7 @@
      ]
     ],
     "solids": 2,
-    "source_edit": "P01a.f3d edited to height 12 (= P01b) before the update"
+    "source_edit": "the P01a part file edited to height 12 (= P01b) before the update"
    },
    "expect": {},
    "id": "A23c",

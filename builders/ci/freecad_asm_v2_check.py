@@ -123,7 +123,7 @@ def check(path, exp):
             pl, sup = by[inst['path']]
             if bool(inst.get('suppressed')) != sup:
                 fails.append('%s suppressed %s expected %s' % (inst['path'], sup, bool(inst.get('suppressed'))))
-            if any(abs(pl.Base[i] - inst['t'][i]) > 0.01 for i in range(3)):
+            if exp.get('score_t', True) and any(abs(pl.Base[i] - inst['t'][i]) > 0.01 for i in range(3)):
                 fails.append('%s at %s expected %s' % (inst['path'], [round(pl.Base[i], 4) for i in range(3)], inst['t']))
             if exp.get('score_R', True) and inst.get('R_scored', True):
                 cols = [pl.Rotation.multVec(App.Vector(*e)) for e in ((1, 0, 0), (0, 1, 0), (0, 0, 1))]

@@ -749,6 +749,13 @@ class AsmV2CompareTests(unittest.TestCase):
         found['instances']['fillet_m']['R'] = [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
         self.assertEqual(self.rt['asm2_problems'](self.shared['A20a'], found)[0], [])
 
+    def test_score_t_false_skips_the_origin_but_not_the_bbox(self):
+        found = self.found_like('A20a')
+        found['instances']['fillet_m']['t'] = [0.0, 0.0, 0.0]
+        self.assertEqual(self.rt['asm2_problems'](self.shared['A20a'], found)[0], [])
+        found['bbox'][1][0] = 40.0
+        self.assertTrue(any('bbox' in p for p in self.rt['asm2_problems'](self.shared['A20a'], found)[0]))
+
     def test_probes_and_free_motion_are_compared(self):
         found = self.found_like('A20a')
         found['probes'][2] = False
