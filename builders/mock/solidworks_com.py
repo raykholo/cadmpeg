@@ -429,6 +429,8 @@ class Feature:
         if isinstance(data, SimpleFilletFeatureData2) and getattr(self.app, 'fillet_edit_to_variable_fails', False):
             return False
         self.definition = data
+        if isinstance(data, SheetMetalFeatureData):
+            data.commit()
         if self.kind == 'SMBaseFlange' and kfactor_route(self.app) == 'baseflange_modify' and getattr(data, 'allowance', None) is not None:
             target = self.sheet_feature.definition
             target.allowance = data.allowance
@@ -519,26 +521,38 @@ class SheetMetalFeatureData:
         # Passing no allowance object gives the document's default (not the recipe's K-factor).
         self.allowance = allowance if allowance is not None else CustomBendAllowance(app)
         self._members = [self.allowance.Type, self.allowance.KFactor]
+        self._staged, self._staged_allowance = {}, None
 
+    # Round 21: member writes are staged on the data object and become the feature's values when ModifyDefinition accepts them (a refused
+    # ModifyDefinition keeps the old ones); GetCustomBendAllowance reads the feature's committed values.
     @property
     def BendAllowanceType(self):
-        return self._members[0]
+        return self._staged.get(0, self._members[0])
 
     @BendAllowanceType.setter
     def BendAllowanceType(self, value):
         self.app.record('SheetMetalMember', 'BendAllowanceType', value)
         if kfactor_route(self.app) is None:
-            self._members[0] = value
+            self._staged[0] = value
 
     @property
     def KFactor(self):
-        return self._members[1]
+        return self._staged.get(1, self._members[1])
 
     @KFactor.setter
     def KFactor(self, value):
         self.app.record('SheetMetalMember', 'KFactor', value)
         if kfactor_route(self.app) is None:
-            self._members[1] = value
+            self._staged[1] = value
+
+    def commit(self):
+        for index, value in self._staged.items():
+            self._members[index] = value
+        self._staged.clear()
+        if self._staged_allowance is not None:
+            self.allowance = self._staged_allowance
+            self._members = [self.allowance.Type, self.allowance.KFactor]
+            self._staged_allowance = None
 
     def GetCustomBendAllowance(self):
         if kfactor_route(self.app) is not None:
@@ -554,8 +568,7 @@ class SheetMetalFeatureData:
             raise TypeError('SetCustomBendAllowance requires an ICustomBendAllowance')
         self.app.record('SetSheetBendAllowance', allowance.Type, allowance.KFactor)
         if kfactor_route(self.app) in (None, 'allowance_object'):
-            self.allowance = allowance
-            self._members = [allowance.Type, allowance.KFactor]
+            self._staged_allowance = allowance
 
     def AccessSelections(self, doc, component):
         self.app.record('AccessSelections', 'SheetMetal')
