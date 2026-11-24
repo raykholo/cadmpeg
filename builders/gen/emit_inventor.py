@@ -739,18 +739,18 @@ class Builder:
         location = query if kind == "vertex" else query["through" if kind == "edge" else "contains"]
         point = self.p(location)
         if occurrence is None:
-            matches = self.scan_bodies(self.cd.SurfaceBodies, kind, query, location, point, False)
+            matches = self.scan_bodies(self.cd.SurfaceBodies, kind, query, location, point)
         else:
             # The occurrence's own SurfaceBodies are proxies in ASSEMBLY space: a point given in the assembly frame matches there.
             # Definition.SurfaceBodies is the part's own frame (a point given in the part's frame, e.g. a ring placed off to the side).
-            matches = self.scan_bodies(occurrence.SurfaceBodies, kind, query, location, point, True)
+            matches = self.scan_bodies(occurrence.SurfaceBodies, kind, query, location, point)
             if not matches:
-                matches = [occurrence.CreateGeometryProxy(m) for m in self.scan_bodies(occurrence.Definition.SurfaceBodies, kind, query, location, point, False)]
+                matches = [occurrence.CreateGeometryProxy(m) for m in self.scan_bodies(occurrence.Definition.SurfaceBodies, kind, query, location, point)]
         if len(matches) != 1:
             raise ValueError("Geometric selector matched %d entities; expected exactly one" % len(matches))
         return matches[0]
 
-    def scan_bodies(self, bodies, kind, query, location, point, proxies):
+    def scan_bodies(self, bodies, kind, query, location, point):
         """The entities of `kind` in `bodies` that hold `point` and fit the selector's normal, direction and tangent."""
         matches = []
         for body in items(bodies):

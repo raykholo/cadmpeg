@@ -913,6 +913,31 @@ class InventorAssemblyV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'not available'):
             planar.LinearPosition = '5 mm'
 
+    def test_the_joint_recipes_try_the_flips_in_the_predicted_order_and_set_the_origin_offset(self):
+        def trail(app):
+            """The flip and offset calls and the joint adds and deletes, in the order the emitter made them."""
+            return [c for c in app.calls
+                    if c[0] in ('Joints.Add', 'AssemblyJoint.Delete') or (c[0].startswith('AssemblyJointDefinition.') and c[0].endswith(('Direction', 'Offset')))]
+        flip_origin = ('AssemblyJointDefinition.FlipOriginDirection', True)
+        flip_align = ('AssemblyJointDefinition.FlipAlignmentDirection', True)
+        offset = 'AssemblyJointDefinition.SetOriginTwoAsOffset'
+        # a rigid joint between opposed faces: the predicted flip (the origin) is tried first and, when its rotation is right, kept
+        app, row, _ = self.run_design('A14b')
+        calls = trail(app)
+        self.assertEqual(calls[0], flip_origin)
+        self.assertEqual([c for c in calls if c[0].endswith('FlipAlignmentDirection')], [])
+        # the face centres differ: a probe offset of (1, 2) cm, discarded, then the measured offset on the kept joint
+        offsets = [c for c in calls if c[0] == offset]
+        self.assertEqual(offsets[0], (offset, 1.0, 2.0))
+        self.assertEqual(offsets[1], (offset, 0.5, 0.0))
+        # when the first setting leaves the wrong rotation the next is tried: the origin flip, then origin plus alignment
+        app, row, _ = self.run_design('A14c')
+        self.assertEqual([c for c in trail(app) if c[0].startswith('AssemblyJointDefinition.')], [flip_origin, flip_origin, flip_align])
+        # a slider finds its travel axis with the same probe offset and then sets the measured one
+        for did in ('A16a', 'A16b', 'A16c'):
+            app, row, _ = self.run_design(did)
+            self.assertEqual([c for c in app.calls if c[0] == offset], [(offset, 1.0, 2.0)], did)
+
     def test_planar_and_ball_store_no_limits_and_say_so(self):
         for did in ('A18a', 'A18b', 'A18c', 'A19c'):
             app, row, _ = self.run_design(did)
