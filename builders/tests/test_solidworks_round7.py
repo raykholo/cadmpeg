@@ -86,12 +86,12 @@ class ScopeTests(Round4Base):
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.24.4')
+        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.24.5')
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.24.4')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.24.5')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.4"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.5"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -497,7 +497,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.24.4'
+VERSION = '2026.11.24.5'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 
