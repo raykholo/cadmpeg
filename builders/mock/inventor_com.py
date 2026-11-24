@@ -576,6 +576,8 @@ class Occurrence:
         self.component = component
         body = NS(**{kind:Collection(e for e in values if e.component in (None, component)) for kind, values in (("Edges",app.edges),("Faces",app.faces),("Vertices",app.vertices))})
         self.Definition = NS(SurfaceBodies=Collection([body]))
+        # The occurrence's own bodies are proxies in assembly space; these recipes give points in the part's frame, so none match there.
+        self.SurfaceBodies = Collection([NS(Edges=Collection(), Faces=Collection(), Vertices=Collection())])
     def Suppress(self):
         self.app.calls.append(("Occurrence.Suppress", self.component))
     def __setattr__(self, name, value):
@@ -868,14 +870,40 @@ def part_shape(app, stem):
                 box=((-10, -15, 0), (10, 15, height)))
 
 
+def _plane_normal(outward):
+    """What Plane.Normal and Face.IsParamReversed report (probe 2026-11-24): the plane's own normal, positive on a bottom face
+    (so reversed there), the outward normal elsewhere."""
+    if outward[2] < -0.5:
+        return [-v for v in outward], True
+    return list(outward), False
+
+
 class FaceProxy:
-    def __init__(self, occurrence, normal, root):
-        self.occurrence, self.is_geometry_proxy = occurrence, True
-        self.Geometry = NS(Normal=Point(*normal), RootPoint=Point(*(v/10 for v in root)))
+    """A face in ASSEMBLY space (ComponentOccurrence.SurfaceBodies). `centre` is the face's centroid in mm: a joint origin."""
+    def __init__(self, occurrence, normal, root, centre=None, index=0, local=None):
+        self.occurrence, self.is_geometry_proxy, self.index = occurrence, True, index
+        plane, reversed_ = _plane_normal(normal)
+        self.Geometry = NS(Normal=Point(*plane), RootPoint=Point(*(v/10 for v in root)))
+        self.IsParamReversed = reversed_
+        self.outward, self.centre = list(normal), list(centre if centre is not None else root)
+        self.local = local
         self.kind = "face"
-        self.Evaluator = NS(GetNormalAtPoint=lambda point: tuple(normal))
+        def evaluator_fails(point):
+            raise e_type_mismatch()
+        self.Evaluator = NS(GetNormalAtPoint=evaluator_fails)
         self.Point = self.Geometry.RootPoint
         self.point = self.Point
+
+
+def e_type_mismatch():
+    return RuntimeError("(-2147352571, 'Type mismatch.', None, 2)")
+
+
+class NativeFace(FaceProxy):
+    """A face in the PART's own frame (ComponentOccurrence.Definition.SurfaceBodies); CreateGeometryProxy gives the assembly face."""
+    def __init__(self, occurrence, normal, root, index):
+        super().__init__(occurrence, normal, root, index=index)
+        self.is_geometry_proxy = False
 
 
 class AsmOccurrence:
@@ -919,7 +947,18 @@ class AsmOccurrence:
     @property
     def SurfaceBodies(self):
         R, t = self._pose
-        faces = [FaceProxy(self, mv3(R, n), [a+b for a, b in zip(mv3(R, r), t)]) for n, r in self.shape()["faces"]]
+        shape = self.shape()
+        lo, hi = shape["box"]
+        faces = []
+        for index, (n, r) in enumerate(shape["faces"]):
+            axis = max(range(3), key=lambda i: abs(n[i]))
+            centre_local = [(lo[i] + hi[i])/2 for i in range(3)]
+            centre_local[axis] = r[axis]    # the face's centroid: the box centre with the plane's own coordinate
+            faces.append(FaceProxy(self, mv3(R, n), [a+b for a, b in zip(mv3(R, r), t)], [a+b for a, b in zip(mv3(R, centre_local), t)], index, (n, centre_local)))
+        return Collection([NS(Faces=Collection(faces), Edges=Collection(), Vertices=Collection())])
+    @property
+    def NativeSurfaceBodies(self):
+        faces = [NativeFace(self, n, r, index) for index, (n, r) in enumerate(self.shape()["faces"])]
         return Collection([NS(Faces=Collection(faces), Edges=Collection(), Vertices=Collection())])
     @property
     def RangeBox(self):
@@ -938,7 +977,7 @@ class AsmOccurrence:
             app.calls.append(("Document.Save", stem))
         part_document = GenericDocument(NS(app=app, ComponentDefinition=NS(Features=NS(ExtrudeFeatures=NS(Item=lambda i: extrude))), Update=lambda: None, Save=save,
                            PropertySets=Collection([Collection(Property(app, name) for name in PRIVACY)])), False)
-        return NS(SurfaceBodies=self.SurfaceBodies, Document=part_document)
+        return NS(SurfaceBodies=self.NativeSurfaceBodies, Document=part_document)
     @property
     def SubOccurrences(self):
         proxies = []
@@ -947,6 +986,8 @@ class AsmOccurrence:
             proxies.append(SubProxy(self, child))
         return Collection(proxies)
     def CreateGeometryProxy(self, entity):
+        if isinstance(entity, NativeFace):
+            return self.SurfaceBodies.Item(1).Faces.Item(entity.index + 1)
         proxy = NS(**entity.__dict__)
         proxy.is_geometry_proxy = True
         proxy.native_entity = entity
@@ -1016,7 +1057,17 @@ class JointDefinition:
         object.__setattr__(self, "first", first)
         object.__setattr__(self, "second", second)
         object.__setattr__(self, "values", {})
+        object.__setattr__(self, "flip_origin", False)
+        object.__setattr__(self, "flip_align", False)
+        object.__setattr__(self, "offset_two", (0.0, 0.0))
+    def SetOriginTwoAsOffset(self, x, y):
+        self.app.calls.append(("AssemblyJointDefinition.SetOriginTwoAsOffset", x, y))
+        object.__setattr__(self, "offset_two", (float(x), float(y)))   # cm, in the fixed origin's own x and y
     def __setattr__(self, name, value):
+        if name in ("FlipOriginDirection", "FlipAlignmentDirection"):
+            self.app.calls.append(("AssemblyJointDefinition." + name, value))
+            object.__setattr__(self, "flip_origin" if name == "FlipOriginDirection" else "flip_align", bool(value))
+            return
         allowed = {102402: self.ANGULAR, 102403: self.LINEAR, 102404: self.LINEAR + self.ANGULAR}.get(self.kind, ())
         if name not in self.LINEAR + self.ANGULAR:
             object.__setattr__(self, name, value)
@@ -1041,7 +1092,7 @@ class JointDefinition:
             values[name] = Param(number, str(value))
         self.app.calls.append(("AssemblyJointDefinition." + name, value))
     def __getattr__(self, name):
-        if name in ("kind", "values", "app", "first", "second"):
+        if name in ("kind", "values", "app", "first", "second", "flip_origin", "flip_align", "offset_two"):
             raise AttributeError(name)
         if name in self.values:
             return self.values[name]
@@ -1050,36 +1101,73 @@ class JointDefinition:
         raise AttributeError(name)
 
 
+def _cross(a, b):
+    return [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]]
+
+
+def _origin_frame(face, flip_origin=False, flip_align=False):
+    """(x, y, z, centre mm) of a joint origin in assembly space, as measured on Inventor 2016: z is the face's outward normal, the
+    centre is the face's centroid (the intent's point is ignored), x comes from the face's own parametrisation: +X on a Z face,
+    +Z on an X face (so y is -Y there). A flipped origin turns z over keeping x; a flipped alignment turns x and y over."""
+    occurrence = face.occurrence
+    current = occurrence.SurfaceBodies.Item(1).Faces.Item(face.index + 1)
+    n_local = face.local[0]
+    axis = max(range(3), key=lambda i: abs(n_local[i]))
+    x_local = [0, 0, 1] if axis == 0 else [1, 0, 0]
+    R, _ = occurrence._pose
+    z, x = list(current.outward), mv3(R, x_local)
+    if flip_origin:
+        z = [-v for v in z]
+    y = _cross(z, x)
+    if flip_align:
+        x, y = [-v for v in x], [-v for v in y]
+    return x, y, z, list(current.centre)
+
+
 class AsmJoint:
     def __init__(self, app, definition):
         self.app, self.Definition, self.deleted = app, definition, False
         self.Suppressed = bool(getattr(app, "joint_suppressed", False))
-        self.Health = int(getattr(app, "joint_health", UP_TO_DATE_HEALTH))
+        self.HealthStatus = int(getattr(app, "joint_health", UP_TO_DATE_HEALTH))   # the property is HealthStatus on 2016; there is no Health
         self.occurrence = definition.first.face.occurrence
         self.home = self.occurrence._pose
     def Delete(self):
         self.app.calls.append(("AssemblyJoint.Delete",))
         self.deleted = True
     def solve(self):
+        """Move the first origin's occurrence so its origin frame lands on the second's (turned by the angle about the second's z,
+        moved by the linear position along it, shifted by the second origin's offset)."""
         if self.deleted:
             return
         d, o = self.Definition, self.occurrence
-        R0, t0 = self.home
-        point = [v*10 for v in (d.first.point.X, d.first.point.Y, d.first.point.Z)]
-        n = d.first.face.Geometry.Normal
-        axis = max(range(3), key=lambda i: abs((n.X, n.Y, n.Z)[i]))
-        R, t = R0, t0
-        if d.kind in (102402, 102404):
-            turn = rotation(axis, d.AngularPosition.Value)
-            R, t = mm3(turn, R0), [a+b for a, b in zip(mv3(turn, [x-y for x, y in zip(t0, point)]), point)]
-        if d.kind in (102403, 102404):
-            shift = [0, 0, 0]
-            shift[axis] = d.LinearPosition.Value*10
-            t = [a+b for a, b in zip(t, shift)]
+        if d.kind not in (102401, 102402, 102403, 102404):
+            return
+        R, t = o._pose
+        x1, y1, z1, c1 = _origin_frame(d.first.face, d.flip_origin, d.flip_align)
+        x2, y2, z2, c2 = _origin_frame(d.second.face)
+        angle = d.AngularPosition.Value if d.kind in (102402, 102404) else 0.0
+        travel = d.LinearPosition.Value*10 if d.kind in (102403, 102404) else 0.0
+        turn = _axis_angle(z2, angle)
+        F1 = [[x1[i], y1[i], z1[i]] for i in range(3)]
+        F2 = [[x2[i], y2[i], z2[i]] for i in range(3)]
+        target = mm3(turn, F2)
+        Rn = mm3(mm3(target, [[F1[j][i] for j in range(3)] for i in range(3)]), R)
+        local = mv3([[R[j][i] for j in range(3)] for i in range(3)], [a - b for a, b in zip(c1, t)])
+        dx, dy = d.offset_two
+        along = x2 if d.kind == 102403 else z2   # a slider travels along its origin's x axis (measured on 2016), a cylindrical joint along z
+        point = [c2[i] + 10*(dx*x2[i] + dy*y2[i]) + travel*along[i] for i in range(3)]
+        tn = [point[i] - v for i, v in enumerate(mv3(Rn, local))]
         if d.kind == 102401 and self.app.rigid_unturns:
-            R, t = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]], t0
-        if d.kind in (102401, 102402, 102403, 102404):
-            object.__setattr__(o, "_pose", (R, t))
+            Rn, tn = [[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]], t
+        object.__setattr__(o, "_pose", (Rn, tn))
+
+
+def _axis_angle(axis, radians):
+    """Rotation about the unit vector `axis` (Rodrigues)."""
+    x, y, z = axis
+    c, s = math.cos(radians), math.sin(radians)
+    C = 1 - c
+    return [[c + x*x*C, x*y*C - z*s, x*z*C + y*s], [y*x*C + z*s, c + y*y*C, y*z*C - x*s], [z*x*C - y*s, z*y*C + x*s, c + z*z*C]]
 
 
 class AsmJoints:

@@ -15,7 +15,7 @@ import zipfile
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
 SCRIPT_NAME = "build_inventor"
-BUILDER_VERSION = "2026.11.24.2"
+BUILDER_VERSION = "2026.11.24.3"
 RECIPE_SECONDS = 240
 # HeightDatumTypeEnum kHeightDatumInner and BendTransitionEnum kArcBendTransition / kStraightLineBendTransition.
 HEIGHT_DATUM_INNER = 75522
@@ -303,6 +303,25 @@ def same_pose(a, b, tolerance=0.005):
     return all(abs(x - y) <= tolerance for x, y in zip(a[1], b[1])) and all(abs(x - y) <= 1e-5 for ra, rb in zip(a[0], b[0]) for x, y in zip(ra, rb))
 
 
+def same_rotation(a, b):
+    return all(abs(x - y) <= 1e-5 for ra, rb in zip(a[0], b[0]) for x, y in zip(ra, rb))
+
+
+def origin_axes(moved):
+    """From the displacement (cm) a (1, 2) cm origin offset caused: the world unit vectors of the origin's x and y axes, or None."""
+    x_axis, y_axis = None, None
+    for index, value in enumerate(moved):
+        unit = [0.0, 0.0, 0.0]
+        unit[index] = 1.0 if value > 0 else -1.0
+        if abs(abs(value) - 1) < 0.02:
+            x_axis = unit
+        elif abs(abs(value) - 2) < 0.02:
+            y_axis = unit
+        elif abs(value) > 0.02:
+            return None
+    return None if x_axis is None or y_axis is None else (x_axis, y_axis)
+
+
 def pv(value):
     """A joint property comes back as a Parameter (Value in cm / rad) or as a plain number."""
     return float(getattr(value, "Value", value))
@@ -575,10 +594,23 @@ class Builder:
         if "body" in selector:
             raise NotScripted("body-scoped B-rep selectors: native adapter not implemented")
         occurrence = self.ref(selector["component"]) if "component" in selector else None
-        bodies = occurrence.Definition.SurfaceBodies if occurrence is not None else self.cd.SurfaceBodies
         query = selector[kind]
         location = query if kind == "vertex" else query["through" if kind == "edge" else "contains"]
         point = self.p(location)
+        if occurrence is None:
+            matches = self.scan_bodies(self.cd.SurfaceBodies, kind, query, location, point, False)
+        else:
+            # The occurrence's own SurfaceBodies are proxies in ASSEMBLY space: a point given in the assembly frame matches there.
+            # Definition.SurfaceBodies is the part's own frame (a point given in the part's frame, e.g. a ring placed off to the side).
+            matches = self.scan_bodies(occurrence.SurfaceBodies, kind, query, location, point, True)
+            if not matches:
+                matches = [occurrence.CreateGeometryProxy(m) for m in self.scan_bodies(occurrence.Definition.SurfaceBodies, kind, query, location, point, False)]
+        if len(matches) != 1:
+            raise ValueError("Geometric selector matched %d entities; expected exactly one" % len(matches))
+        return matches[0]
+
+    def scan_bodies(self, bodies, kind, query, location, point, proxies):
+        """The entities of `kind` in `bodies` that hold `point` and fit the selector's normal, direction and tangent."""
         matches = []
         for body in items(bodies):
             collection = {"edge": body.Edges, "face": body.Faces, "vertex": body.Vertices}[kind]
@@ -608,18 +640,18 @@ class Builder:
                     if magnitude == 0 or abs(abs(sum(a*b for a,b in zip(tangent,expected))/magnitude)-1) > 1e-6:
                         continue
                 if kind == "face" and query.get("normal"):
-                    normal = entity.Evaluator.GetNormalAtPoint([v / 10 for v in location])
-                    if len(normal) == 1 and isinstance(normal[0], (list, tuple)):
-                        normal = normal[0]
+                    normal = face_outward_normal(entity)   # Evaluator.GetNormalAtPoint raises Type mismatch through pywin32 on 2016
+                    if normal is None:
+                        normal = entity.Evaluator.GetNormalAtPoint([v / 10 for v in location])
+                        if len(normal) == 1 and isinstance(normal[0], (list, tuple)):
+                            normal = normal[0]
                     desired = query["normal"]
                     axis = "XYZ".index(desired[-1])
                     sign = -1 if desired.startswith("-") else 1
                     if abs(normal[axis] * sign - 1) > 1e-6:
                         continue
                 matches.append(entity)
-        if len(matches) != 1:
-            raise ValueError("Geometric selector matched %d entities; expected exactly one" % len(matches))
-        return occurrence.CreateGeometryProxy(matches[0]) if occurrence is not None else matches[0]
+        return matches
 
     def remember(self, op, value):
         self.last = value
@@ -1117,41 +1149,119 @@ class Builder:
         moving, fixed = self.ref(name_moving), self.ref(name_fixed)
         home = self.poses[name_moving]
         want = self.motion_pose(kind, home, m)
-        point = self.tg.CreatePoint(*(v/10 for v in m["at"]))
-        # The solver moves the FIRST origin's occurrence: the moving part first, the grounded one second.
-        first = self.cd.CreateGeometryIntent(self.joint_face(moving, axis, m["at"]), point)
-        second = self.cd.CreateGeometryIntent(self.joint_face(fixed, axis, m["at"]), point)
-        definition = self.cd.Joints.CreateAssemblyJointDefinition(JOINT_TYPES[kind], first, second)
+        unit = AXES[axis]
+        # A slider travels along its origin's X axis (measured on 2016: X-normal faces slid along world Z, Z-normal faces along world X),
+        # so its faces are normal to a different axis than the travel; the other joints turn or slide about the faces' own normal.
+        face_axis = axis if kind != "slider" else ("Z" if axis != "Z" else "X")
+        moving_face, fixed_face = self.joint_face(moving, face_axis, m["at"]), self.joint_face(fixed, face_axis, m["at"])
+        n_moving, n_fixed = face_outward_normal(moving_face), face_outward_normal(fixed_face)
+        # A joint's origin is the CENTRE of its face with Z along the face's outward normal (the intent's point is not used), and
+        # the solver turns the first (moving) origin onto the second. The joint's positive angle and travel run along the FIXED
+        # face's outward normal, so a fixed face that looks against the recipe's axis gets its angle, travel and limits negated.
+        direction = 1 if kind == "slider" or sum(a*b for a, b in zip(n_fixed, unit)) >= 0 else -1   # a slider's sign is found by trying
+        opposed = sum(a*b for a, b in zip(n_moving, n_fixed)) < 0
         limits, pose = m.get("limits", {}), m.get("pose", {})
         checks = []   # (label, read back, wanted)
-        if kind in ("revolute", "cylindrical"):
-            if limits.get("rotation_deg"):
-                lo, hi = limits["rotation_deg"]
-                definition.HasAngularPositionLimits = True
-                definition.AngularPositionStartLimit = "%g deg" % lo
-                definition.AngularPositionEndLimit = "%g deg" % hi
-                checks += [("angular start limit", "AngularPositionStartLimit", math.radians(lo)), ("angular end limit", "AngularPositionEndLimit", math.radians(hi))]
-            definition.AngularPosition = "%g deg" % pose.get("angle_deg", 0)
-            checks.append(("angular position", "AngularPosition", math.radians(pose.get("angle_deg", 0))))
-        if kind in ("slider", "cylindrical"):
-            if limits.get("travel_mm"):
-                lo, hi = limits["travel_mm"]
-                definition.HasLinearPositionStartLimit = True
-                definition.HasLinearPositionEndLimit = True
-                definition.LinearPositionStartLimit = "%g mm" % lo
-                definition.LinearPositionEndLimit = "%g mm" % hi
-                checks += [("linear start limit", "LinearPositionStartLimit", lo/10), ("linear end limit", "LinearPositionEndLimit", hi/10)]
-            definition.LinearPosition = "%g mm" % pose.get("travel_mm", 0)
-            checks.append(("linear position", "LinearPosition", pose.get("travel_mm", 0)/10))
+        point = self.tg.CreatePoint(*(v/10 for v in m["at"]))
+
+        def define(flip_origin, flip_align, offset):
+            """A joint definition with the flips, the fixed origin's in-plane offset (cm) and the positions and limits set."""
+            first = self.cd.CreateGeometryIntent(moving_face, point)   # the moving part first: the solver moves the FIRST origin's occurrence
+            second = self.cd.CreateGeometryIntent(fixed_face, point)
+            definition = self.cd.Joints.CreateAssemblyJointDefinition(JOINT_TYPES[kind], first, second)
+            if flip_origin:
+                definition.FlipOriginDirection = True
+            if flip_align:
+                definition.FlipAlignmentDirection = True
+            if offset is not None:
+                definition.SetOriginTwoAsOffset(offset[0], offset[1])
+            del checks[:]
+            if kind in ("revolute", "cylindrical"):
+                if limits.get("rotation_deg"):
+                    lo, hi = sorted((direction*limits["rotation_deg"][0], direction*limits["rotation_deg"][1]))
+                    definition.HasAngularPositionLimits = True
+                    definition.AngularPositionStartLimit = "%g deg" % lo
+                    definition.AngularPositionEndLimit = "%g deg" % hi
+                    checks.extend([("angular start limit", "AngularPositionStartLimit", math.radians(lo)), ("angular end limit", "AngularPositionEndLimit", math.radians(hi))])
+                angle = direction*pose.get("angle_deg", 0)
+                definition.AngularPosition = "%g deg" % angle
+                checks.append(("angular position", "AngularPosition", math.radians(angle)))
+            if kind in ("slider", "cylindrical"):
+                if limits.get("travel_mm"):
+                    lo, hi = sorted((direction*limits["travel_mm"][0], direction*limits["travel_mm"][1]))
+                    definition.HasLinearPositionStartLimit = True
+                    definition.HasLinearPositionEndLimit = True
+                    definition.LinearPositionStartLimit = "%g mm" % lo
+                    definition.LinearPositionEndLimit = "%g mm" % hi
+                    checks.extend([("linear start limit", "LinearPositionStartLimit", lo/10), ("linear end limit", "LinearPositionEndLimit", hi/10)])
+                travel = direction*pose.get("travel_mm", 0)
+                definition.LinearPosition = "%g mm" % travel
+                checks.append(("linear position", "LinearPosition", travel/10))
+            return definition
+
+        def attempt(flip_origin, flip_align, offset=None):
+            """Add the joint, read its values back, solve, and return (joint, the moving part's pose)."""
+            definition = define(flip_origin, flip_align, offset)
+            joint = self.cd.Joints.Add(definition)
+            for label, member, wanted in checks:
+                got = pv(getattr(joint.Definition, member))
+                if abs(got - wanted) > 1e-6:
+                    raise RuntimeError("joint %s read back %.9g, wanted %.9g (Inventor refuses an out-of-range value silently)" % (label, got, wanted))
+            self.solve()
+            return joint, read_pose(moving.Transformation)
+
+        def discard(joint):
+            joint.Delete()
+            moving.SetTransformWithoutConstraints(self.matrix_for(home))
+            self.solve()
+
         if kind in LIMIT_NOTE and limits:
             self.notes.append(name_moving + " " + LIMIT_NOTE[kind])
-        joint = self.cd.Joints.Add(definition)
-        for label, member, wanted in checks:
-            got = pv(getattr(joint.Definition, member))
-            if abs(got - wanted) > 1e-6:
-                raise RuntimeError("joint %s read back %.9g, wanted %.9g (Inventor refuses an out-of-range value silently)" % (label, got, wanted))
-        self.solve()
-        got = read_pose(moving.Transformation)
+
+        def fit():
+            """Flips, then the fixed origin's offset: the joint whose solved pose is the recipe's, and that pose."""
+            if kind in ("planar", "ball"):
+                return attempt(False, False)
+            # The flips decide how the part sits after the solve (a flipped origin turns it over, a flipped alignment turns it 180
+            # degrees about the axis). Try the predicted setting first and keep the first whose rotation is the recipe's.
+            order = [(opposed, False), (opposed, True), (not opposed, False), (not opposed, True)]
+            joint, got = None, None
+            for flip_origin, flip_align in order:
+                joint, got = attempt(flip_origin, flip_align)
+                if same_rotation(got, want):
+                    break
+                if (flip_origin, flip_align) != order[-1]:
+                    discard(joint)
+            if same_rotation(got, want) and not same_pose(got, want):
+                # The two face centres differ: shift the fixed origin in its own frame. Its x and y axes are found by solving once
+                # with a known offset (1 cm, 2 cm) and reading which way the part went.
+                base = got
+                discard(joint)
+                probe_joint, probed = attempt(flip_origin, flip_align, (1.0, 2.0))
+                discard(probe_joint)
+                moved = [(p - q)/10 for p, q in zip(probed[1], base[1])]   # cm
+                axes = origin_axes(moved)
+                if axes is None:
+                    raise RuntimeError("the %s joint solved %s to %s, wanted %s (a (1, 2) cm offset of the fixed origin moved the part by %s cm, so the offset axes are unknown)"
+                                       % (kind, name_moving, pose_text(base), pose_text(want), ", ".join("%.4f" % v for v in moved)))
+                need = [(w - g)/10 for w, g in zip(want[1], base[1])]
+                offset = (sum(n*a for n, a in zip(need, axes[0])), sum(n*a for n, a in zip(need, axes[1])))
+                joint, got = attempt(flip_origin, flip_align, offset)
+            return joint, got
+
+        if kind == "slider":
+            # Which way the fixed origin's x axis (the travel) runs is found by solving once with a known offset (1 cm, 2 cm).
+            first, base = attempt(opposed, False)
+            discard(first)
+            trial, probed = attempt(opposed, False, (1.0, 2.0))
+            discard(trial)
+            axes = origin_axes([(p - q)/10 for p, q in zip(probed[1], base[1])])
+            along = None if axes is None else sum(a*b for a, b in zip(axes[0], unit))
+            if along is None or abs(abs(along) - 1) > 1e-6:
+                raise RuntimeError("the slider joint solved %s to %s, wanted %s (its travel runs along %s, not the recipe's %s axis; faces normal to %s)"
+                                   % (name_moving, pose_text(base), pose_text(want), "an unknown axis" if axes is None else axes[0], axis, face_axis))
+            direction = 1 if along > 0 else -1
+        joint, got = fit()
         if not same_pose(got, want):
             if kind in ("planar", "ball"):
                 # These joints have no position property: put the part at the pose without constraints and read it back.
@@ -1206,7 +1316,7 @@ class Builder:
             owners = []
         for label, other in owners:
             try:
-                health = int(other.Health)
+                health = health_status(other)
             except Exception:
                 self.notes.append("the health of a %s could not be read" % label)
                 continue
@@ -1771,6 +1881,25 @@ def typed_sketch_curve(entity):
     if kind is None:
         raise ValueError("projected entity type %s has no end points to join" % entity.Type)
     return typed_object(entity, kind)
+
+
+def health_status(item):
+    """An AssemblyJoint or AssemblyConstraint's health: HealthStatus on Inventor 2016 (the property named Health does not exist there)."""
+    try:
+        return int(item.HealthStatus)
+    except Exception:
+        return int(item.Health)
+
+
+def face_outward_normal(face):
+    """[x, y, z] of a planar face's outward normal, or None for another surface. Plane.Normal is the plane's own direction;
+    Face.IsParamReversed says whether the material side is the other way (a block's bottom face: Normal +Z, reversed)."""
+    try:
+        n = face.Geometry.Normal
+        sign = -1.0 if face.IsParamReversed else 1.0
+        return [sign*n.X, sign*n.Y, sign*n.Z]
+    except Exception:
+        return None
 
 
 def min_distance(app, entity, point):
