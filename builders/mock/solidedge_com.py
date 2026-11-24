@@ -62,7 +62,7 @@ SIGNATURES.update({
  'helpers': {'BasePlane': (2,'Plane',()), 'FaceAt': (7,'Face',()), 'EdgeAt': (5,'Edge',()), 'VertexAt': (4,'Vertex',()), 'ChamferFace': (3,'Face',()), 'OtherFace': (3,'Face',())},
 })
 SIGNATURES['Models'].update({'Item':(1,'Model',()),'AddBaseTab':(2,'Model',())})
-SIGNATURES['helpers'].update({'Path3D':(2,'Path3D',()),'Sweep3D':(3,'Model',())})
+SIGNATURES['helpers'].update({'Path3D':(2,'Path3D',()),'Sweep3D':(3,'Model',()),'SpiralCoil':(9,'Model',())})
 SIGNATURES['Document'].update({'SetGlobalParameter':(2,None,()),'CreateReference':(2,'Reference',())})
 SIGNATURES['Occurrences']={'AddByFilename':(1,'Occurrence',())}
 SIGNATURES['Occurrence']={'PutTransform':(6,None,())}
@@ -500,6 +500,18 @@ class Node:
             length=sum(math.dist(a,b) for a,b in zip(path.values['points'],path.values['points'][1:]))
             node=Node(self.app,'Model')
             self.created_feature('Sweep3D',node,'SweptProtrusion',length*math.pi*section.values['radius']**2)
+            doc.values.setdefault('models',[]).append(node)
+            return node
+        if self.kind=='helpers' and name=='SpiralCoil':
+            doc,section,axis,cx,cy,cz,pitch,turns,right=args
+            if axis!='Y':raise TypeError('SpiralCoil: only the Y axis is measured')
+            if not isinstance(section,Node) or section.kind!='Profile' or not section.values.get('radius'):raise TypeError('SpiralCoil requires a circular profile')
+            if not all(isinstance(v,(int,float)) and math.isfinite(v) for v in (cx,cy,cz,pitch,turns)) or pitch<=0 or turns<=0 or not isinstance(right,bool):raise TypeError('SpiralCoil: bad spiral numbers')
+            # Independent analytic oracle: the Archimedean spiral r = r0 + pitch*theta/(2 pi), swept by the circle.
+            r0=math.hypot(cx,cz);k=pitch/(2*math.pi);n=4000;end=2*math.pi*turns
+            length=sum(math.hypot(r0+k*(i+0.5)*end/n,k)*end/n for i in range(n))
+            node=Node(self.app,'Model')
+            self.created_feature('SpiralCoil',node,'SweptProtrusion',length*math.pi*section.values['radius']**2)
             doc.values.setdefault('models',[]).append(node)
             return node
         if self.kind == 'helpers' and name == 'BodyVolume':
