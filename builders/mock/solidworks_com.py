@@ -92,6 +92,8 @@ ENUMS = {
                                   'swConfigOption_MinFeatureManager': 16, 'swConfigOption_InheritProperties': 32,
                                   'swConfigOption_LinkToParent': 64, 'swConfigOption_DontActivate': 128,
                                   'swConfigOption_DoDisolveInBOM': 256, 'swConfigOption_UseDescriptionInBOM': 512},
+    # Round 19 (swconst 25.5.0 and 32.1.0, identical): IFeature.SetSuppression2's first argument.
+    'swFeatureSuppressionAction_e': {'swSuppressFeature': 0, 'swUnSuppressFeature': 1, 'swUnSuppressDependent': 2},
     'swMateAlign_e': {'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1, 'swMateAlignCLOSEST': 2},
     'swMateWidthOptions_e': {'swMateWidth_Centered': 0},
     'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 4, 'swSumInfoComment': 5},
@@ -179,6 +181,7 @@ ENUM_ARGUMENTS = {
     'GetVisibleEntities2': {1: 'swViewEntityType_e'},
     'Visible': {1: 'swComponentVisibilityState_e'},
     'AddMate5': {0: 'swMateType_e', 1: 'swMateAlign_e', 13: 'swMateWidthOptions_e'},
+    'FeatureSetSuppression2': {1: 'swFeatureSuppressionAction_e', 2: 'swInConfigurationOpts_e'},
     'GetBodies2': {0: 'swBodyType_e'},
     'SelectByRay': {7: 'swSelectType_e', 10: 'swSelectOption_e'},
     'SetRegionParameterAtIndex': {1: 'swVariablePitchHelixRegionParameter_e'},

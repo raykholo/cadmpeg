@@ -513,3 +513,20 @@ hinge(CreateMate and fallback), slot, universal on two blocks: the call result, 
 transforms; (d) `MirrorComponents3` of one instanced and one mirrored part; (e) `Solving = 1` read-back and one child move;
 (f) `IAssemblyDoc.GetBox` vs the sum of body boxes of a 10 mm cube at the origin (pad). Use the existing probe-candidate
 mechanism (`probe_candidates`, `probe_entry`) so each is a named result in `results.json`.
+
+## 16. What the builder does with this (round 19: A11 to A19 and A25; nothing here has run on a real SolidWorks yet)
+
+Spec vocabulary (`builders/spec/schema.md`): `insert` with `turn` (world axes), `subassembly` (built and saved first, inserted with
+`insert.assembly`), `joint`, named `constraint` + `mate`/`suppressed`. The SolidWorks emitter lowers a `joint` to mates at generation
+time (`_lower_joint`), so the answer is in `DESIGNS` and the mock topology sees the selectors.
+
+| Step | Route | Status |
+|---|---|---|
+| Placement with turns | `Transform2` put of a 16-number array (row-vector: array row i is the world image of local axis i; the nine numbers are R transposed). | Convention taken from `matrix_point`; a transposed read-back is named in the report. |
+| Subassembly | `NewDocument` (assembly template), `AddComponent5` + `FixComponent`, `Extension.SaveAs`, `CloseDoc`, `ActivateDoc3(top)`, then `OpenDoc6(.sldasm, swDocASSEMBLY)` + `AddComponent5` in the top. | As a part (section 4 route A). |
+| Instance paths | Local name kept per label and file (`trees`), then `IComponent2.GetChildren` and the last `/` segment of `Name2`. | `GetComponentByName` of a nested name is not used. |
+| Read-back | `GetTotalTransform(True).ArrayData`, t 0.01 mm, R 1e-4; verdict in the log (`placement check`) and `results.json` (`placements`); never fails the recipe. | Suppressed instances are not read. |
+| Coincident / distance / limit angle | `AddMate5`; a limit mate carries Upper > Lower around the value (3.2); if refused (error 0) once more as a plain mate (`limit-mate-plain`, limits not stored); a plain distance has `Dist=Upper=Lower` then limits 0 (`distance-mate-no-limits`). A distance mate that leaves the part off its pose is undone (`EditUndo2(1)`) and made again with Flip (`mate-flip-retry`). | Limit encoding, Flip direction and the angle sign are unproven. |
+| Origin points and default planes | `SelectByID2("Point1@<Origin>@<Instance>@<Assembly>", "EXTSKETCHPOINT", ...)` and `"<Plane name>@<Instance>@<Assembly>", "PLANE"`; names found by position (Front, Top, Right) and feature type (`RefPlane`, `OriginProfileFeature`) because they are localised; second try without the assembly part (`reference-select-without-assembly-name`). The selection count must grow by one. | Unproven. |
+| Motions | rigid: bottom/top anti-aligned + the x and y faces (a Distance where the pose shifts one); slider: that + a Distance limit between the x faces; revolute: origin point on origin point + bottom faces flush + Angle limit between the two Right planes (the booklet says Front planes and Concentric: the block is a box with no axis, and turning about Z does not change the angle between two Front planes); cylindrical: block origin on the ring's Right and Top planes + a Distance limit between the bottom faces; planar: bottom/top + two point-to-plane Distance limits + an Angle limit; ball: origin on origin + (cone) an Angle limit between the two Front planes, 0 .. cone. | Unproven. |
+| Named mate suppression | `MateGroup` feature, last `GetFirstSubFeature`/`GetNextSubFeature`, then `IFeature.SetSuppression2(swSuppressFeature = 0, swThisConfiguration = 1, Empty)` and `IsSuppressed2` read-back. | Unproven. |

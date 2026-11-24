@@ -39,6 +39,26 @@ The builder makes a new output folder named `FixtureBuilder-SolidWorks-<version>
 
 Open `results.json` in a text editor when it finishes. `ok` means that recipe was saved; `failed` includes the app's error; `not_scripted` explains what still needs making by hand or a newer app. Partial batches help too. A saved file still needs the portal's checks.
 
+## Assemblies A11 to A19 and A25 (placements, nesting, motions, a suppressed mate)
+
+The builder makes these assemblies for you: A11 (the same part twice, with turns), A12 and A13 (an assembly inside an assembly, two and three levels), A14 to A19 (a rigid joint, a turning motion with limits, a slide with limits, a slide and a turn, a motion on a plane, a turn about a point) and A25 (suppressed parts, and a suppressed mate). SolidWorks has no slider, cylindrical, planar or ball mate, so each motion is made from Coincident, Distance and Angle mates, and the travel limits are the Max and Min values of the Distance and Angle mates. Each part you place is the part's own file from the same run folder.
+
+Where an assembly sits inside another (A12, A13), the builder first makes the inner one in its own file, named as the booklet names it (`A12-sub.sldasm`, `A13-pair.sldasm`, `A13-mid.sldasm`), saves it in the same folder as the top assembly, and then places it. Those extra files go into the zip too; leave them next to the top file when you open it.
+
+After each of these assemblies the builder reads the position and turn of every part back from SolidWorks and compares them with the answer key. The result is one line in `FixtureBuilder.log` (step `placement check`) and a `placements` entry in `results.json`: `pass` or `fail`, and for a fail which part is where. A fail does not stop the file being saved, so you still get it, and the line tells us whether the placement or the way the builder asked for it was wrong. The limit mates are the least proven part: if SolidWorks refuses a limit, the builder makes the plain mate instead and the log says "limits not stored" (the file then has the right pose but no limit).
+
+## Making A20 to A23 and A26 by hand
+
+The builder does not script these yet (the mirror, the patterns of a whole assembly, the linked and virtual parts, and the part configuration). They are not skipped: please make them, each takes a few minutes. The numbers are in the booklet row; the clicks are these.
+
+1. **A20 (mirrored part).** Make a new assembly, place P04a "fillet" at the origin and fix it. Choose **Insert → Reference Geometry → Plane**, pick the Right Plane, offset 20 mm, so you have a plane at x = 20 (A20b: pick the Top Plane, offset 40 mm). Choose **Insert → Mirror Components**, pick that plane as the Mirror Plane, pick P04a in **Components to Mirror**, click **Next**. Leave it as a copy of the same file for A20a and A20b; for A20c choose **Create opposite hand version** and name the new part **P04a-mirrored**. Rename the new component **fillet_m**. Check the rounded corner is at x = 30 (A20a, A20c) or y = 65 (A20b).
+2. **A21 (linear pattern of a subassembly).** Make **A21-pair** first: a new assembly, place P01a "block" at the origin and P16a "pin" at (0, 0, 10), and save it as **A21-pair.sldasm**. In a new assembly, place A21-pair at the origin (it is fixed), choose **Insert → Component Pattern → Linear Component Pattern**, pick A21-pair as the component to pattern, direction +X (A21c: +Y), spacing 40 mm (A21b: 25), instances 3 (A21b: 2). Save as A21a, A21b or A21c.
+3. **A22 (circular pattern of a subassembly).** Place A21-pair (the same file) at (40, 0, 0), fixed. Choose **Insert → Component Pattern → Circular Component Pattern**, the axis is the Z axis of the Origin (view the temporary axes, or pick the Front Plane's normal axis), 360 degrees, equal spacing, 3 instances (A22b: 2). Every copy must turn with the pattern, not stay parallel to the first (choose the pattern's orientation option so that it does; look at the preview). Save as A22a or A22b.
+4. **A23 (linked parts).** Place P01a at the origin (fixed) and P16a at (40, 0, 0) from their own files, save as A23a. A23b: right-click P16a in the tree, **Make Virtual**; that part is now a copy inside the assembly. A23c: open P01a, change its height to 12 (the same as P01b), save it, go back to the assembly and rebuild; the block is now 12 high.
+5. **A26 (part configurations).** Open P01a, **ConfigurationManager**, add a configuration named **Tall** and make its height 12. In a new assembly place P01a at the origin (fixed), right-click it, **Configure Component**, choose **Tall**. Place P16a at (0, 0, 12) and add a Coincident mate between the pin's bottom face and the block's top face. Save as A26a with Tall active; for A26b switch the block to Default (the pin drops to z = 10) and save as A26b.
+
+Send these files the same way as the others, and say they were made by hand.
+
 ## Making S04d and S04e by hand
 
 The builder can't script these two hems, because the SolidWorks API has no way to create a Teardrop or Rolled hem with its default values. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)

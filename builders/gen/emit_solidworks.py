@@ -4027,6 +4027,12 @@ class Builder:
         (t 0.01 mm, R 1e-4; 'R_scored' false skips R of that instance, score_R / score_t false skip them all; suppressed instances are
         not read). The verdict goes to the log and to the row; it never fails the recipe, so a field run still saves its files."""
         problems, checked, skipped = [], 0, 0
+        # A component object fetched before the rebuild may be stale: fetch every top-level one again by its instance name.
+        assembly = api_interface(self.doc, 'AssemblyDoc')
+        for label, component in list(self.components.items()):
+            fresh = assembly.GetComponentByName(str(component.Name2))
+            if fresh is not None:
+                self.components[label] = fresh
         for item in expected['instances']:
             if item.get('suppressed'):
                 skipped += 1
@@ -6212,6 +6218,16 @@ Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotat
         Next i
         If worstSame > 0.0001 Then placementProblems = placementProblems & IIf(Len(placementProblems) > 0, "; ", "") & path & ": R differs from expect.json by " & NoteNumber(worstSame) & IIf(worstFlipped <= 0.0001, " (it matches when read the other way round)", "")
     End If
+End Sub
+
+Private Sub RefreshComponents()
+    ' A component object fetched before the rebuild may be stale: fetch every top-level one again by its instance name.
+    Dim keys As Variant, key As Variant, fresh As Object
+    keys = components.Keys
+    For Each key In keys
+        Set fresh = AssemblyDocument(doc).GetComponentByName(CStr(components(key).Name2))
+        If Not fresh Is Nothing Then Set components(key) = fresh
+    Next key
 End Sub
 
 Private Sub FinishPlacements()
@@ -9758,7 +9774,7 @@ def emit(spec):
     for i, design in enumerate(designs):
         if design['scripted'] and design.get('placements'):
             key = design['placements']
-            vb += '        Case %d\n' % i
+            vb += '        Case %d\n            RefreshComponents\n' % i
             for item in key['instances']:
                 if item.get('suppressed'):
                     vb += '            placementSkipped = placementSkipped + 1\n'

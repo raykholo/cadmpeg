@@ -3826,6 +3826,12 @@ class Builder:
         (t 0.01 mm, R 1e-4; 'R_scored' false skips R of that instance, score_R / score_t false skip them all; suppressed instances are
         not read). The verdict goes to the log and to the row; it never fails the recipe, so a field run still saves its files."""
         problems, checked, skipped = ([], 0, 0)
+        assembly = api_interface(self.doc, 'AssemblyDoc')
+        for label, component in list(self.components.items()):
+            set_step('GetComponentByName')
+            fresh = assembly.GetComponentByName(str(component.Name2))
+            if fresh is not None:
+                self.components[label] = fresh
         for item in expected['instances']:
             if item.get('suppressed'):
                 skipped += 1
