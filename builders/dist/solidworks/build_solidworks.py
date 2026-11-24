@@ -101,7 +101,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.24.5'
+BUILDER_VERSION = '2026.11.24.6'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -808,6 +808,7 @@ def verify_expect(doc, expect):
     if failures:
         raise RuntimeError('result differs from expect.json: ' + '; '.join(failures))
     return ' '.join(report)
+CHILD_ROUTES = ('GetChildren of the instance from the build', 'GetChildren of the top-level instance found again by name', 'GetComponentByName with the path form', "the top assembly's component tree")
 
 def log_line(folder, label, text):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
@@ -1801,6 +1802,7 @@ class Builder:
         self.expected, self.limit_notes, self.limit_degraded, self.final_mates = ({}, [], False, set())
         self.mirror_form = 0
         self.moved = {}
+        self.child_routes = {}
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -2848,23 +2850,130 @@ class Builder:
         if self.folder is not None:
             log_line(self.folder, 'base flange attempt failed', text)
 
-    def set_sheet_k_factor(self, k, what):
-        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature after the %s' % what)
+    def k_note(self, text):
+        """One K-factor step, written to the log at once (revision 29 lost the result of the Sheet-Metal ModifyDefinition: nothing was logged)."""
+        if self.folder is not None:
+            log_line(self.folder, 'k-factor', text)
+
+    def read_sheet_k(self, k):
+        """(True when the Sheet-Metal feature now holds the K-factor k, what was read): ISheetMetalFeatureData.GetCustomBendAllowance().Type and
+        .KFactor straight from IFeature.GetDefinition."""
+        try:
+            data = check(sheet_metal_data(self.doc), 'Sheet-Metal feature data unavailable')
+            set_step('GetCustomBendAllowance')
+            allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
+            set_step('Type')
+            kind, value = (allowance.Type, float(allowance.KFactor))
+        except Exception as exc:
+            return (False, 'unreadable (%s: %s)' % (type(exc).__name__, exc))
+        return (kind == swBendAllowanceKFactor and abs(value - k) <= 1e-06, 'Type=%s KFactor=%.6g' % (kind, value))
+
+    def guarded(self, tried, label, call):
+        """call() under its own error guard: what it returned or raised goes into `tried` and the log; the answer is (ok, value)."""
+        try:
+            value = call()
+        except Exception as exc:
+            text = '%s raised %s: %s' % (label, type(exc).__name__, exc)
+            tried.append(text)
+            self.k_note(text)
+            return (False, None)
+        self.k_note('%s returned %s' % (label, value))
+        return (True, value)
+
+    def modify_sheet_k(self, tried, label, k, use_allowance_object):
+        """One try on the Sheet-Metal feature: IFeature.GetDefinition, AccessSelections, the K-factor (the members, or the allowance object
+        from GetCustomBendAllowance put back with SetCustomBendAllowance), ModifyDefinition, ReleaseSelectionAccess; every return is logged and
+        the K-factor is read back at once."""
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature')
         set_step('GetDefinition')
         data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
         set_step('AccessSelections')
-        check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        accessed = check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
         try:
-            set_step('BendAllowanceType')
-            data.BendAllowanceType = swBendAllowanceKFactor
-            set_step('KFactor')
-            data.KFactor = k
+            if use_allowance_object:
+                set_step('GetCustomBendAllowance')
+                allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
+                set_step('Type')
+                allowance.Type = swBendAllowanceKFactor
+                set_step('KFactor')
+                allowance.KFactor = k
+                set_step('Type')
+                self.k_note('%s: allowance object set to Type=%s KFactor=%.6g' % (label, allowance.Type, float(allowance.KFactor)))
+                set_step('SetCustomBendAllowance')
+                data.SetCustomBendAllowance(allowance)
+            else:
+                set_step('BendAllowanceType')
+                data.BendAllowanceType = swBendAllowanceKFactor
+                set_step('KFactor')
+                data.KFactor = k
             set_step('ModifyDefinition')
             modified = sheet.ModifyDefinition(data, self.doc, None)
         finally:
             set_step('ReleaseSelectionAccess')
             data.ReleaseSelectionAccess()
-        check(modified, 'ModifyDefinition could not set the K-factor on the %s: %s' % (what, call_inputs))
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: ModifyDefinition returned %s, read back %s' % (label, modified, text))
+        return ok
+
+    def modify_flange_k(self, tried, label, k):
+        """The base flange feature's own definition (IFeature.GetDefinition of the SMBaseFlange feature; on SolidWorks 2021 it may hold the
+        allowance): the allowance put on it, IFeature.ModifyDefinition, the K-factor read back from the Sheet-Metal feature."""
+        flange = check(find_feature(self.doc, 'SMBaseFlange'), 'no base flange feature')
+        set_step('GetDefinition')
+        data = check(flange.GetDefinition(), 'base flange feature data unavailable')
+        set_step('AccessSelections')
+        accessed = check(data.AccessSelections(self.doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            set_step('CreateCustomBendAllowance')
+            allowance = check(self.doc.FeatureManager.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+            set_step('Type')
+            allowance.Type = swBendAllowanceKFactor
+            set_step('KFactor')
+            allowance.KFactor = k
+            set_step('SetCustomBendAllowance')
+            put_ok, _ = self.guarded(tried, label + ': SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
+            set_step('ModifyDefinition')
+            modified = flange.ModifyDefinition(data, self.doc, None)
+        finally:
+            set_step('ReleaseSelectionAccess')
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: SetCustomBendAllowance %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if put_ok else 'refused', modified, text))
+        return ok
+
+    def set_sheet_k_factor(self, k, what):
+        """The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the
+        Sheet-Metal feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on
+        the Sheet-Metal feature data returned and changed nothing, and nothing was logged. Each try is logged with its returns and is read back
+        straight away: (0) those two members, (b) the ICustomBendAllowance from GetCustomBendAllowance set and put back with
+        SetCustomBendAllowance (sheetmetal-kfactor-allowance-object), (c) the base flange feature's own definition
+        (baseflange-kfactor-modify). When all fail the error says which were tried and what each read back."""
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: the Sheet-Metal feature reads %s, wanted K-factor %.6g' % (what, text, k))
+        if ok:
+            return
+        tried = []
+        steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)), ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)), ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)))
+        for label, mitigation, run in steps:
+            if mitigation:
+                record_mitigation(mitigation, primary_failed=True, always=True)
+            try:
+                done = run(label)
+            except Exception as exc:
+                tried.append('%s raised %s: %s' % (label, type(exc).__name__, exc))
+                self.k_note(tried[-1])
+                done = False
+            if done:
+                if mitigation:
+                    mitigations[mitigation]['fallback_ok'] += 1
+                return
+        raise RuntimeError('the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs))
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -2922,7 +3031,7 @@ class Builder:
             return feature
         self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
-        feature, no_initialize = (None, False)
+        feature, no_initialize, on_data_ok = (None, False, False)
         try:
             allowance = prepare()
             call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
@@ -2950,6 +3059,13 @@ class Builder:
             data.BendRadius = r
             set_step('UseGaugeTable')
             data.UseGaugeTable = False
+            if no_initialize:
+                record_mitigation('baseflange-kfactor-on-data', primary_failed=True, always=True)
+                on_data = []
+                set_step('SetCustomBendAllowance')
+                on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
+                set_step('Type')
+                self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance', lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
             set_step('ReverseThickness')
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
             set_step('CreateFeature')
@@ -2959,7 +3075,16 @@ class Builder:
         if feature is not None:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
             if no_initialize:
-                self.set_sheet_k_factor(k, 'base flange built without Initialize')
+                if self.read_sheet_k(k)[0]:
+                    if abs(k - 0.5) <= 1e-09:
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right but is unverified (k equals the default 0.5)' % k)
+                    elif on_data_ok:
+                        mitigations['baseflange-kfactor-on-data']['fallback_ok'] += 1
+                        self.k_note('base flange built without Initialize: the K-factor %.6g was taken from the allowance put on the feature data' % k)
+                    else:
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right although SetCustomBendAllowance on the data did not return' % k)
+                else:
+                    self.set_sheet_k_factor(k, 'base flange built without Initialize')
                 mitigations['baseflange-featuredata-no-initialize']['fallback_ok'] += 1
             self.base_route = 'featuredata'
             return feature
@@ -3119,10 +3244,7 @@ class Builder:
 
     def edge_flange(self, p):
         global call_inputs
-        import pythoncom
-        from win32com.client import VARIANT
-        set_step('FeatureManager')
-        doc, fm = (self.doc, self.doc.FeatureManager)
+        doc = self.doc
         many = len(p['edges']) > 1
         if many and sw_major < 30:
             raise NotScripted('sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revision 30) or newer; this is revision ' + str(sw_major))
@@ -3142,63 +3264,8 @@ class Builder:
             span = flange_span(p, a, b)
             ends.append(span)
             profiles.append(self.flange_profile(p, edge, a, b, span, angle, profile_height, axis_index, sign))
-        set_step('CreateDefinition')
-        data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
-        dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
-        set_step('AddEdges')
-        errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
-        if errors != 0:
-            raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
-        set_step('BendAngle')
-        data.BendAngle = angle
-        set_step('OffsetType')
-        data.OffsetType = swFlangeOffsetBlind
-        set_step('OffsetDistance')
-        data.OffsetDistance = offset_height
-        set_step('OffsetDimType')
-        data.OffsetDimType = settings['dim']
-        set_step('PositionType')
-        data.PositionType = settings['position']
-        set_step('UsePositionOffset')
-        data.UsePositionOffset = False
-        set_step('UseDefaultBendAllowance')
-        data.UseDefaultBendAllowance = not settings['k_factor']
-        if settings['k_factor']:
-            set_step('CreateCustomBendAllowance')
-            allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
-            set_step('Type')
-            allowance.Type = swBendAllowanceKFactor
-            set_step('KFactor')
-            allowance.KFactor = settings['k_factor']
-            set_step('SetCustomBendAllowance')
-            data.SetCustomBendAllowance(allowance)
-        set_step('UseDefaultBendRadius')
-        data.UseDefaultBendRadius = not settings['radius']
-        if settings['radius']:
-            set_step('BendRadius')
-            data.BendRadius = settings['radius'] * MM
-        mode, relief_type, width, depth = settings['relief']
-        set_step('UseDefaultBendRelief')
-        data.UseDefaultBendRelief = mode == 0
-        if mode:
-            set_step('AutoReliefType')
-            data.AutoReliefType = relief_type
-            set_step('UseReliefRatio')
-            data.UseReliefRatio = mode == 1
-            if mode == 1:
-                set_step('ReliefRatio')
-                data.ReliefRatio = 0.5
-            else:
-                set_step('ReliefWidth')
-                data.ReliefWidth = width * MM
-                set_step('ReliefDepth')
-                data.ReliefDepth = depth * MM
-        if many:
-            set_step('GapDistance')
-            data.GapDistance = p['corner_gap'] * MM
         call_inputs = 'OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s k_factor=%s relief=%s span=%s edges=%d%s' % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['k_factor'] or 'default', settings['relief'], ends[0] or 'full', len(edges), ' GapDistance(m)=%g profile(m)=%g flange=%s' % (p['corner_gap'] * MM, profile_height, flange_reference) if many else '')
-        set_step('CreateFeature')
-        feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
+        feature = self.edge_flange_feature(p, edges, profiles, angle, offset_height, settings, many)
         set_step('GetTypeName2')
         if feature.GetTypeName2() != 'EdgeFlange':
             set_step('GetTypeName2')
@@ -3211,6 +3278,164 @@ class Builder:
         if many:
             self.corner_relief(p, feature)
         return feature
+
+    def edge_note(self, text):
+        """One edge-flange step, written to the log at once (revision 29: CreateFeature answered Nothing and the data setup was not in the log)."""
+        if self.folder is not None:
+            log_line(self.folder, 'edge flange', text)
+
+    def edge_flange_data(self, edges, profiles, angle, offset_height, settings, many, p, example_order):
+        """IEdgeFlangeFeatureData for the edge flange: CreateDefinition, AddEdges and the members, each put under its own guard whose failure
+        (an Err 438, a refusal) is logged and returned in `notes`, and its answer read back. There is no Initialize on this interface: the members
+        are set directly. example_order puts them in the order of the API Help "Create Edge Flange" example (the radius first, the flange's own
+        allowance fetched from the data with GetCustomBendAllowance); the other order is the builder's first one."""
+        import pythoncom
+        from win32com.client import VARIANT
+        set_step('FeatureManager')
+        fm = self.doc.FeatureManager
+        set_step('CreateDefinition')
+        data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
+        notes = []
+        dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
+        set_step('AddEdges')
+        errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
+        self.edge_note('IEdgeFlangeFeatureData.AddEdges returned %s for %d edge(s)' % (errors, len(edges)))
+        if errors != 0:
+            raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
+
+        def put(name, value):
+            try:
+                setattr(data, name, value)
+            except Exception as exc:
+                notes.append('IEdgeFlangeFeatureData.%s raised %s: %s' % (name, type(exc).__name__, exc))
+                self.edge_note(notes[-1])
+
+        def allowance_steps():
+            put('UseDefaultBendAllowance', not settings['k_factor'])
+            if settings['k_factor']:
+                try:
+                    if example_order:
+                        set_step('GetCustomBendAllowance')
+                        allowance = check(data.GetCustomBendAllowance(), 'IEdgeFlangeFeatureData.GetCustomBendAllowance returned nothing')
+                    else:
+                        set_step('CreateCustomBendAllowance')
+                        allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+                    set_step('Type')
+                    allowance.Type = swBendAllowanceKFactor
+                    set_step('KFactor')
+                    allowance.KFactor = settings['k_factor']
+                    set_step('SetCustomBendAllowance')
+                    data.SetCustomBendAllowance(allowance)
+                except Exception as exc:
+                    notes.append('the flange allowance raised %s: %s' % (type(exc).__name__, exc))
+                    self.edge_note(notes[-1])
+
+        def radius_steps():
+            put('UseDefaultBendRadius', not settings['radius'])
+            if settings['radius']:
+                put('BendRadius', settings['radius'] * MM)
+
+        def size_steps():
+            put('BendAngle', angle)
+            put('OffsetType', swFlangeOffsetBlind)
+            put('OffsetDistance', offset_height)
+            put('OffsetDimType', settings['dim'])
+            put('PositionType', settings['position'])
+            put('UsePositionOffset', False)
+
+        def relief_steps():
+            mode, relief_type, width, depth = settings['relief']
+            put('UseDefaultBendRelief', mode == 0)
+            if mode:
+                put('AutoReliefType', relief_type)
+                put('UseReliefRatio', mode == 1)
+                if mode == 1:
+                    put('ReliefRatio', 0.5)
+                else:
+                    put('ReliefWidth', width * MM)
+                    put('ReliefDepth', depth * MM)
+        if example_order:
+            radius_steps()
+            if many:
+                put('GapDistance', p['corner_gap'] * MM)
+            size_steps()
+            allowance_steps()
+            relief_steps()
+        else:
+            size_steps()
+            allowance_steps()
+            radius_steps()
+            relief_steps()
+            if many:
+                put('GapDistance', p['corner_gap'] * MM)
+        return (data, notes)
+
+    def edge_flange_feature(self, p, edges, profiles, angle, offset_height, settings, many):
+        """CreateFeature(edge flange). Revision 29 (SolidWorks 2021, field 2026.11.24.4): CreateFeature answered Nothing for every edge flange
+        and the data setup was not in the log. Now every member put is guarded and logged, and the flange is tried three ways, each failure
+        logged as it happens: the data as built, the data again with the members set directly in the API Help example's order after a rebuild
+        (edgeflange-featuredata-no-initialize: IEdgeFlangeFeatureData has no Initialize), and the older IFeatureManager.InsertSheetMetalEdgeFlange2
+        (edgeflange-legacy-insert; its argument list is from SolidWorks API Help, help.solidworks.com, "InsertSheetMetalEdgeFlange2 Method
+        (IFeatureManager)", obsolete since it was superseded by CreateDefinition and CreateFeature, available since SolidWorks 2007)."""
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        set_step('FeatureManager')
+        doc, fm = (self.doc, self.doc.FeatureManager)
+        inputs, failures = (call_inputs, [])
+
+        def refused(label, notes):
+            text = '%s returned no feature: %s%s%s' % (label, inputs, ' (%s)' % '; '.join(notes) if notes else '', selection_summary(doc))
+            failures.append(text)
+            self.edge_note('attempt failed: ' + text)
+        data, notes = self.edge_flange_data(edges, profiles, angle, offset_height, settings, many, p, False)
+        set_step('ClearSelection2')
+        doc.ClearSelection2(True)
+        set_step('CreateFeature')
+        feature = fm.CreateFeature(data)
+        if feature is not None:
+            return feature
+        refused('CreateFeature(edge flange)', notes)
+        record_mitigation('edgeflange-featuredata-no-initialize', primary_failed=True, always=True)
+        set_step('EditRebuild3')
+        rebuilt = doc.EditRebuild3()
+        self.edge_note('EditRebuild3 returned %s before the second try' % rebuilt)
+        data, notes = self.edge_flange_data(edges, profiles, angle, offset_height, settings, many, p, True)
+        set_step('ClearSelection2')
+        doc.ClearSelection2(True)
+        set_step('CreateFeature')
+        feature = fm.CreateFeature(data)
+        if feature is not None:
+            mitigations['edgeflange-featuredata-no-initialize']['fallback_ok'] += 1
+            return feature
+        refused('CreateFeature(edge flange, members set directly in the API Help example order)', notes)
+        record_mitigation('edgeflange-legacy-insert', primary_failed=True, always=True)
+        if many:
+            failures.append('InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges')
+            self.edge_note('attempt skipped: ' + failures[-1])
+        else:
+            mode, relief_type, width, depth = settings['relief']
+            options = (1 if not settings['radius'] else 0) | (128 if mode == 0 else 0) | (64 if mode == 1 else 0)
+            allowance = None
+            if settings['k_factor']:
+                set_step('CreateCustomBendAllowance')
+                allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+                set_step('Type')
+                allowance.Type = swBendAllowanceKFactor
+                set_step('KFactor')
+                allowance.KFactor = settings['k_factor']
+            dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
+            set_step('ClearSelection2')
+            doc.ClearSelection2(True)
+            inputs += ' InsertSheetMetalEdgeFlange2 options=%d radius(m)=%g ratio=0.5 width(m)=%g depth(m)=%g' % (options, settings['radius'] * MM, width * MM, depth * MM)
+            set_step('InsertSheetMetalEdgeFlange2')
+            feature = fm.InsertSheetMetalEdgeFlange2(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)), options, angle, settings['radius'] * MM, settings['position'], offset_height, relief_type, 0.5, width * MM, depth * MM, settings['dim'], allowance)
+            if feature is not None:
+                mitigations['edgeflange-legacy-insert']['fallback_ok'] += 1
+                return feature
+            refused('InsertSheetMetalEdgeFlange2', [])
+        call_inputs = inputs
+        raise RuntimeError('CreateFeature(edge flange) returned no feature: ' + inputs + '; ' + '; '.join(failures))
 
     def flange_bend_readback(self, feature, settings):
         """S02j: IFeature.GetDefinition on the built flange; its own bend radius and K-factor must have stuck."""
@@ -4183,12 +4408,41 @@ class Builder:
             self.mate_features[c['name']] = self.newest_mate()
         return feature if feature is not None else self.last or self.doc
 
-    def locate(self, path):
+    def find_children(self, component, local, route):
+        """The components named `local` among the children of `component`, found by one of CHILD_ROUTES: 0 IComponent2.GetChildren of the instance
+        the build kept, 1 GetChildren of the top-level instance found again in the top assembly by name, 2 IAssemblyDoc.GetComponentByName with the
+        path form ("pair2-1/pin-1"), 3 the top assembly's component tree (GetComponents(False)). SolidWorks 2021 (field 2026.11.24.4): the handles of
+        route 0 read the subassembly document's own LOCAL transform and box, so moving them moved nothing in the top assembly."""
+        assembly = api_interface(self.doc, 'AssemblyDoc')
+        set_step('Name2')
+        name = str(component.Name2)
+        if route == 0:
+            set_step('GetChildren')
+            pool = component.GetChildren() or ()
+        elif route == 1:
+            set_step('GetComponentByName')
+            top = assembly.GetComponentByName(name)
+            set_step('GetChildren')
+            pool = () if top is None else top.GetChildren() or ()
+        elif route == 2:
+            set_step('GetComponentByName')
+            found = assembly.GetComponentByName(name + '/' + local)
+            return [] if found is None else [found]
+        else:
+            set_step('GetComponents')
+            return [c for c in assembly.GetComponents(False) or () if self.name2_of(c) == (True, name + '/' + local)]
+        set_step('Name2')
+        return [c for c in pool if str(c.Name2).rsplit('/', 1)[-1] == local]
+
+    def locate(self, path, route=None):
         """The component an answer-key path ('mid/pair/block', or 'pair#2/block' for the second instance of a component pattern) names: the
-        top-level label, then each subassembly's local instance name found among IComponent2.GetChildren (the names of nested components are
-        not looked up by GetComponentByName)."""
+        top-level label, then each subassembly's local instance name found among the children (the names of nested components are
+        not looked up by GetComponentByName). `route` is how the children are found (find_children): by default the route a dragged part was
+        found by (child_routes), else 0."""
         labels = path.split('/')
         first, _, number = labels[0].partition('#')
+        if route is None:
+            route = self.child_routes.get(path, 0)
         if number:
             instances = self.patterns.get(first)
             if not instances or not 1 <= int(number) <= len(instances):
@@ -4199,13 +4453,29 @@ class Builder:
         file = self.files.get(first)
         for label in labels[1:]:
             local, child_file = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
-            set_step('GetChildren')
-            matches = [c for c in component.GetChildren() or () if str(c.Name2).rsplit('/', 1)[-1] == local]
+            matches = self.find_children(component, local, route)
             if len(matches) != 1:
                 set_step('Name2')
                 raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
             component, file = (matches[0], child_file)
         return component
+
+    def settle_route(self, path):
+        """For the placement check: a leaf of a FLEXIBLE subassembly is read through the first route (find_children) whose handle reads where the top
+        assembly has the part (child_check), as the drag found it; every other leaf keeps route 0."""
+        top = self.components.get(path.split('/')[0])
+        set_step('Solving')
+        if '/' not in path or path in self.child_routes or top is None or (int(top.Solving) != swComponentFlexibleSolving):
+            return
+        for route in range(len(CHILD_ROUTES)):
+            try:
+                if self.child_check(path, self.locate(path, route), route)[0]:
+                    self.child_routes[path] = route
+                    if route:
+                        self.note_option('locate %s: %s reads where the top assembly has the part' % (path, CHILD_ROUTES[route]))
+                    return
+            except Exception:
+                continue
 
     def note_flexible_child(self, path, total):
         """Only for a part a `move` dragged: its GetTotalTransform t0 and box centre b0 were recorded before the move. If GetTotalTransform now
@@ -4295,6 +4565,7 @@ class Builder:
                 skipped += 1
                 continue
             try:
+                self.settle_route(item['path'])
                 set_step('ArrayData')
                 t, rotation = pose_of(self.locate(item['path']).GetTotalTransform(True).ArrayData)
             except Exception as exc:
@@ -4389,7 +4660,87 @@ class Builder:
         except Exception:
             return None
 
+    def child_check(self, path, child, route=0):
+        """(True when `child` is the part as the top assembly has it, the text for the log, its GetTotalTransform and where its instance puts it, mm). Read BEFORE the part is moved: its GetTotalTransform
+        must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50); that alone
+        judges the handle, whatever the part's shape (a handle that is the subassembly document's own reads X=0). The box centre is logged as evidence
+        only: it sits over the origin for a part symmetric about it, not for one whose origin is at a corner. every handle on the path is found by `route`."""
+        set_step('ArrayData')
+        total = pose_of(child.GetTotalTransform(True).ArrayData)[0]
+        set_step('ArrayData')
+        local = pose_of(child.Transform2.ArrayData)[0]
+        labels = path.split('/')
+        set_step('ArrayData')
+        expected, rotation = pose_of(self.locate(labels[0]).GetTotalTransform(True).ArrayData)
+        for depth in range(2, len(labels) + 1):
+            step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
+            set_step('ArrayData')
+            step_t, step_r = pose_of(step.Transform2.ArrayData)
+            expected = [expected[i] + sum((rotation[i][j] * step_t[j] for j in range(3))) for i in range(3)]
+            rotation = [[sum((rotation[i][m] * step_r[m][j] for m in range(3))) for j in range(3)] for i in range(3)]
+        box = self.box_centre(child)
+        pose_ok = max((abs(a - b) for a, b in zip(total, expected))) <= 0.05
+        verdict = 'it is the part in the top assembly' if pose_ok else "the wrong handle: it reads the subassembly document's own coordinates"
+        return (pose_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box centre (%s) mm, carried by its instance it should read (%s) mm: %s' % (mm_list(total), mm_list(local), 'unreadable' if box is None else mm_list(box), mm_list(expected), verdict), total, expected)
+
     def move_component(self, p):
+        """Drag a part of a flexible subassembly in the top assembly (A24). The part is found through the top assembly by the routes of
+        find_children in turn (SolidWorks 2021, field 2026.11.24.4: the pin handle taken from the subassembly's own tree read the local transform and
+        box, so every try moved nothing in the top assembly); each handle is read BEFORE the move (child_check, logged with the route) and the first
+        one that reads where the top assembly has the part is moved by the ladder of drag_component. A handle of an instance that stands at the origin
+        cannot be told from the part by that reading (local and world agree), so when a ladder fails the next route is read again: where the part
+        stands is where it stood (the earlier try moved nothing: it is dragged on that route) or at the wanted place (the earlier try moved it), and
+        anywhere else the state is unknown and the recipe fails. A route other than the first is flexible-child-from-top-instance. Where no route reads
+        right, the ladder runs on the first handle that was found all the same, and the error carries what each route found."""
+        path, by = (p['component'], p['by'])
+        found, notes, origin, failure = ([], [], None, None)
+        for route in range(len(CHILD_ROUTES)):
+            try:
+                child = self.locate(path, route)
+                ok, text, total, expected = self.child_check(path, child, route)
+            except Exception as exc:
+                text = 'found no part (%s)' % diagnostic_error(exc)
+                self.note_option('locate %s: %s %s' % (path, CHILD_ROUTES[route], text))
+                notes.append('%s: %s' % (CHILD_ROUTES[route], text))
+                continue
+            self.note_option('locate %s: %s found the part before the move: %s' % (path, CHILD_ROUTES[route], text))
+            notes.append('%s: %s' % (CHILD_ROUTES[route], text))
+            found.append(route)
+            if origin is None:
+                origin = expected
+            if not ok:
+                continue
+            if failure is not None:
+                if max((abs(a - b - v) for a, b, v in zip(total, origin, by))) <= 0.01:
+                    self.child_routes[path] = route
+                    self.note_option('locate %s: %s reads the part at the wanted place: the earlier try had moved it' % (path, CHILD_ROUTES[route]))
+                    return self.locate(path)
+                if max((abs(a - b) for a, b in zip(total, origin))) > 0.01:
+                    break
+            try:
+                return self.drag_on_route(p, route, notes)
+            except RuntimeError as exc:
+                failure = failure or exc
+        if failure is not None:
+            raise failure
+        if not found:
+            raise RuntimeError('no route finds the part %s in the top assembly: %s' % (path, ' | '.join(notes)))
+        return self.drag_on_route(p, found[0], notes)
+
+    def drag_on_route(self, p, route, notes):
+        """The ladder of drag_component on the part the route found; flexible-child-from-top-instance when the route is not the first."""
+        if route:
+            record_mitigation('flexible-child-from-top-instance', primary_failed=True, always=True)
+        try:
+            component = self.drag_component(p, route)
+        except RuntimeError as exc:
+            self.child_routes.pop(p['component'], None)
+            raise RuntimeError('%s [%s: %s]' % (exc, 'handles read before the move', ' | '.join(notes))) if len(notes) > 1 else exc
+        if route:
+            mitigations['flexible-child-from-top-instance']['fallback_ok'] += 1
+        return component
+
+    def drag_component(self, p, route):
         """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
         field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
         the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
@@ -4397,6 +4748,7 @@ class Builder:
         the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
         and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
         path, by = (p['component'], p['by'])
+        self.child_routes[path] = route
         child = self.locate(path)
         set_step('ArrayData')
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
@@ -4428,6 +4780,12 @@ class Builder:
                 verdict += ', GetTotalTransform disagrees'
             set_step('ArrayData')
             self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total), mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
+            try:
+                kept_box = self.box_centre(child)
+                set_step('ArrayData')
+                self.note_option('kept handle of %s after %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s)' % (path, label, mm_list([float(v) * 1000.0 for v in child.Transform2.ArrayData[9:12]]), mm_list(pose_of(child.GetTotalTransform(True).ArrayData)[0]), 'unreadable' if kept_box is None else mm_list(kept_box)))
+            except Exception as exc:
+                self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return (total, by_total if by_box is None else by_box)
         record_mitigation('flexible-move-world-transform')
         set_step('SetTransformAndSolve2')
@@ -4769,13 +5127,40 @@ class Builder:
             return 'unreadable'
 
     @staticmethod
-    def mirror_result_text(result):
-        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects)."""
+    def name2_of(item):
+        """(True, the instance name) of a component, or (False, the reason) when Name2 cannot be read. SolidWorks 2021 (field 2026.11.24.4): a Name2
+        read ended a mirror recipe with Err 9 "Subscript out of range" and nothing in the log said which component it was. (hasattr would not do:
+        it only swallows AttributeError, and a COM handle that raises raises something else.)"""
+        if item is None:
+            return (False, 'nothing')
+        try:
+            set_step('Name2')
+            return (True, str(item.Name2))
+        except Exception as exc:
+            return (False, 'unreadable (%s: %s)' % (type(exc).__name__, exc))
+
+    def component_names(self, assembly):
+        """({instance name: component} of the top-level components whose Name2 reads, the reasons of those that do not). An empty answer (None, Empty
+        or an empty array) is an empty assembly, not an error."""
+        names, unreadable = ({}, [])
+        set_step('GetComponents')
+        for item in assembly.GetComponents(True) or ():
+            ok, text = self.name2_of(item)
+            if ok:
+                names[text] = item
+            else:
+                unreadable.append(text)
+        if unreadable:
+            self.note_option('%d top-level component handle(s) have no readable Name2: %s' % (len(unreadable), unreadable[0]))
+        return (names, unreadable)
+
+    def mirror_result_text(self, result):
+        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects whose Name2 reads)."""
         if result is None:
             return 'nothing'
         if isinstance(result, (tuple, list)):
-            return 'an array of %d item(s), %d object(s)' % (len(result), sum((1 for r in result if hasattr(r, 'Name2'))))
-        return 'an object' if hasattr(result, 'Name2') else 'a %s' % type(result).__name__
+            return 'an array of %d item(s), %d object(s)' % (len(result), sum((1 for r in result if self.name2_of(r)[0])))
+        return 'an object' if self.name2_of(result)[0] else 'a %s' % type(result).__name__
 
     def mirror_call(self, assembly, plane, p, source, path, orientation, before):
         """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
@@ -4816,13 +5201,19 @@ class Builder:
                     continue
             set_step('MirrorComponents3')
             result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names, swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
-            made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
+            made = None
+            for item in list(result) if isinstance(result, (tuple, list)) else [result]:
+                readable, reason = self.name2_of(item)
+                if readable:
+                    made = item
+                    break
+                if item is not None:
+                    self.note_option('MirrorComponents3 answered an item whose Name2 cannot be read: ' + reason)
             if made is None:
                 self.rebuild_noted(self.doc, 'MirrorComponents3')
-                set_step('GetComponents')
-                made = next((c for c in assembly.GetComponents(True) or () if str(c.Name2) not in before), None)
-            set_step('Name2')
-            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % made.Name2 if made is not None else 'no new component', self.last_feature_type())
+                now, _ = self.component_names(assembly)
+                made = next((c for name, c in now.items() if name not in before), None)
+            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % self.name2_of(made)[1] if made is not None else 'no new component', self.last_feature_type())
             self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
             summaries.append('form %d %s' % (form, summary))
             if made is not None:
@@ -4849,8 +5240,7 @@ class Builder:
         axis_index = 'XYZ'.index(normal)
         wanted = list(corner)
         wanted[axis_index] = 2 * offset - corner[axis_index]
-        set_step('Name2')
-        before = {str(c.Name2) for c in assembly.GetComponents(True) or ()}
+        before, _ = self.component_names(assembly)
         tries = [1] if new_part else list(p['orientations'])
         created, problem = (None, '')
         for number, orientation in enumerate(tries):
@@ -4936,8 +5326,7 @@ class Builder:
         doc, assembly = (self.doc, api_interface(self.doc, 'AssemblyDoc'))
         label = pattern['component']
         seed = self.components[label]
-        set_step('Name2')
-        before = {str(c.Name2) for c in assembly.GetComponents(True) or ()}
+        before = set(self.component_names(assembly)[0])
         circular = 'circular' in pattern
         if circular:
             circle = pattern['circular']
@@ -4981,8 +5370,9 @@ class Builder:
                         mitigations['circular-pattern-marks' if circular else 'pattern-feature-data']['fallback_ok'] += 1
                     break
             check(feature, 'every plan of the component pattern of %s returned nothing (%s)' % (label, '; '.join((t for t, _ in plans))))
-            set_step('GetComponents')
-            fresh = sorted((n for n in assembly.GetComponents(True) or () if str(n.Name2) not in before), key=lambda n: int(str(n.Name2).rsplit('-', 1)[-1]))
+            now, _ = self.component_names(assembly)
+            set_step('Name2')
+            fresh = sorted((n for name, n in now.items() if name not in before), key=lambda n: int(str(n.Name2).rsplit('-', 1)[-1]))
             if len(fresh) != total - 1:
                 set_step('Name2')
                 raise RuntimeError('the component pattern of %s made %d new components (%s), wanted %d' % (label, len(fresh), ', '.join((str(c.Name2) for c in fresh)), total - 1))

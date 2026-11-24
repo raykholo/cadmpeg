@@ -372,8 +372,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.5'
-LAST_PUBLISHED = '2026.11.24.5'
+BUILDER_VERSION = '2026.11.24.6'
+LAST_PUBLISHED = '2026.11.24.6'
 
 
 def next_version(last_published=None, today=None):
@@ -1210,6 +1210,11 @@ def verify_expect(doc, expect):
     if failures:
         raise RuntimeError('result differs from expect.json: ' + '; '.join(failures))
     return ' '.join(report)
+
+
+# Round 21: the ways a dragged part of a flexible subassembly is found in the top assembly (SolidWorksFixtureBuilder.find_children, FindChild).
+CHILD_ROUTES = ('GetChildren of the instance from the build', 'GetChildren of the top-level instance found again by name',
+                'GetComponentByName with the path form', "the top assembly's component tree")
 
 
 def log_line(folder, label, text):
@@ -2329,6 +2334,8 @@ class Builder:
         self.mirror_form = 0
         # Round 20: the parts a `move` dragged: path -> (GetTotalTransform t0 mm, box centre b0 mm) from before the move.
         self.moved = {}
+        # Round 21: the route (CHILD_ROUTES) by which a dragged part was found in the top assembly: path -> route number (0 where none was chosen).
+        self.child_routes = {}
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -3249,17 +3256,111 @@ class Builder:
         if self.folder is not None:
             log_line(self.folder, 'base flange attempt failed', text)
 
-    def set_sheet_k_factor(self, k, what):
-        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature after the %s' % what)
-        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
-        check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+    def k_note(self, text):
+        """One K-factor step, written to the log at once (revision 29 lost the result of the Sheet-Metal ModifyDefinition: nothing was logged)."""
+        if self.folder is not None:
+            log_line(self.folder, 'k-factor', text)
+
+    def read_sheet_k(self, k):
+        """(True when the Sheet-Metal feature now holds the K-factor k, what was read): ISheetMetalFeatureData.GetCustomBendAllowance().Type and
+        .KFactor straight from IFeature.GetDefinition."""
         try:
-            data.BendAllowanceType = swBendAllowanceKFactor
-            data.KFactor = k
+            data = check(sheet_metal_data(self.doc), 'Sheet-Metal feature data unavailable')
+            allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
+            kind, value = allowance.Type, float(allowance.KFactor)
+        except Exception as exc:
+            return False, 'unreadable (%s: %s)' % (type(exc).__name__, exc)
+        return kind == swBendAllowanceKFactor and abs(value - k) <= 1e-6, 'Type=%s KFactor=%.6g' % (kind, value)
+
+    def guarded(self, tried, label, call):
+        """call() under its own error guard: what it returned or raised goes into `tried` and the log; the answer is (ok, value)."""
+        try:
+            value = call()
+        except Exception as exc:
+            text = '%s raised %s: %s' % (label, type(exc).__name__, exc)
+            tried.append(text)
+            self.k_note(text)
+            return False, None
+        self.k_note('%s returned %s' % (label, value))
+        return True, value
+
+    def modify_sheet_k(self, tried, label, k, use_allowance_object):
+        """One try on the Sheet-Metal feature: IFeature.GetDefinition, AccessSelections, the K-factor (the members, or the allowance object
+        from GetCustomBendAllowance put back with SetCustomBendAllowance), ModifyDefinition, ReleaseSelectionAccess; every return is logged and
+        the K-factor is read back at once."""
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature')
+        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+        accessed = check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            if use_allowance_object:
+                allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
+                allowance.Type = swBendAllowanceKFactor
+                allowance.KFactor = k
+                self.k_note('%s: allowance object set to Type=%s KFactor=%.6g' % (label, allowance.Type, float(allowance.KFactor)))
+                data.SetCustomBendAllowance(allowance)
+            else:
+                data.BendAllowanceType = swBendAllowanceKFactor
+                data.KFactor = k
             modified = sheet.ModifyDefinition(data, self.doc, None)
         finally:
             data.ReleaseSelectionAccess()
-        check(modified, 'ModifyDefinition could not set the K-factor on the %s: %s' % (what, call_inputs))
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: ModifyDefinition returned %s, read back %s' % (label, modified, text))
+        return ok
+
+    def modify_flange_k(self, tried, label, k):
+        """The base flange feature's own definition (IFeature.GetDefinition of the SMBaseFlange feature; on SolidWorks 2021 it may hold the
+        allowance): the allowance put on it, IFeature.ModifyDefinition, the K-factor read back from the Sheet-Metal feature."""
+        flange = check(find_feature(self.doc, 'SMBaseFlange'), 'no base flange feature')
+        data = check(flange.GetDefinition(), 'base flange feature data unavailable')
+        accessed = check(data.AccessSelections(self.doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            allowance = check(self.doc.FeatureManager.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+            allowance.Type = swBendAllowanceKFactor
+            allowance.KFactor = k
+            put_ok, _ = self.guarded(tried, label + ': SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
+            modified = flange.ModifyDefinition(data, self.doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: SetCustomBendAllowance %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if put_ok else 'refused', modified, text))
+        return ok
+
+    def set_sheet_k_factor(self, k, what):
+        """The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the
+        Sheet-Metal feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on
+        the Sheet-Metal feature data returned and changed nothing, and nothing was logged. Each try is logged with its returns and is read back
+        straight away: (0) those two members, (b) the ICustomBendAllowance from GetCustomBendAllowance set and put back with
+        SetCustomBendAllowance (sheetmetal-kfactor-allowance-object), (c) the base flange feature's own definition
+        (baseflange-kfactor-modify). When all fail the error says which were tried and what each read back."""
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: the Sheet-Metal feature reads %s, wanted K-factor %.6g' % (what, text, k))
+        if ok:
+            return
+        tried = []
+        steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)),
+                 ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)),
+                 ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)))
+        for label, mitigation, run in steps:
+            if mitigation:
+                record_mitigation(mitigation, primary_failed=True, always=True)
+            try:
+                done = run(label)
+            except Exception as exc:
+                tried.append('%s raised %s: %s' % (label, type(exc).__name__, exc))
+                self.k_note(tried[-1])
+                done = False
+            if done:
+                if mitigation:
+                    mitigations[mitigation]['fallback_ok'] += 1
+                return
+        raise RuntimeError('the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs))
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -3324,7 +3425,7 @@ class Builder:
         # documented as superseded by. SolidWorks 2021 has no Initialize on it (Err 438):
         # then the members are set directly and the K-factor goes on the Sheet-Metal feature afterwards.
         record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
-        feature, no_initialize = None, False
+        feature, no_initialize, on_data_ok = None, False, False
         try:
             allowance = prepare()
             call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
@@ -3347,6 +3448,14 @@ class Builder:
                 data.ReverseThickness = reverse
             data.BendRadius = r
             data.UseGaugeTable = False
+            if no_initialize:
+                # Rung (a), baseflange-kfactor-on-data: without Initialize the allowance has no way in, so it is put on the data itself if the
+                # object has a custom bend allowance member (each call under its own guard; both answers are logged).
+                record_mitigation('baseflange-kfactor-on-data', primary_failed=True, always=True)
+                on_data = []
+                on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
+                self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance',
+                             lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
             feature = fm.CreateFeature(data)
         except Exception as exc:
@@ -3354,7 +3463,17 @@ class Builder:
         if feature is not None:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
             if no_initialize:
-                self.set_sheet_k_factor(k, 'base flange built without Initialize')
+                if self.read_sheet_k(k)[0]:
+                    if abs(k - 0.5) <= 1e-9:
+                        # The default is 0.5: the read-back proves nothing about the allowance put on the data.
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right but is unverified (k equals the default 0.5)' % k)
+                    elif on_data_ok:
+                        mitigations['baseflange-kfactor-on-data']['fallback_ok'] += 1
+                        self.k_note('base flange built without Initialize: the K-factor %.6g was taken from the allowance put on the feature data' % k)
+                    else:
+                        self.k_note('base flange built without Initialize: the K-factor %.6g reads right although SetCustomBendAllowance on the data did not return' % k)
+                else:
+                    self.set_sheet_k_factor(k, 'base flange built without Initialize')
                 mitigations['baseflange-featuredata-no-initialize']['fallback_ok'] += 1
             self.base_route = 'featuredata'
             return feature
@@ -3512,9 +3631,7 @@ class Builder:
 
     def edge_flange(self, p):
         global call_inputs
-        import pythoncom
-        from win32com.client import VARIANT
-        doc, fm = self.doc, self.doc.FeatureManager
+        doc = self.doc
         many = len(p['edges']) > 1
         if many and sw_major < 30:
             raise NotScripted('sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) '
@@ -3534,45 +3651,11 @@ class Builder:
             span = flange_span(p, a, b)
             ends.append(span)
             profiles.append(self.flange_profile(p, edge, a, b, span, angle, profile_height, axis_index, sign))
-        data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
-        dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
-        errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
-        if errors != 0:
-            raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
-        data.BendAngle = angle
-        data.OffsetType = swFlangeOffsetBlind
-        data.OffsetDistance = offset_height
-        data.OffsetDimType = settings['dim']
-        data.PositionType = settings['position']
-        data.UsePositionOffset = False
-        data.UseDefaultBendAllowance = not settings['k_factor']
-        if settings['k_factor']:
-            # S02j: the flange's own K-factor. ICustomBendAllowance and SetCustomBendAllowance are in the 25.5.0 interop (SolidWorks 2017+).
-            allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
-            allowance.Type = swBendAllowanceKFactor
-            allowance.KFactor = settings['k_factor']
-            data.SetCustomBendAllowance(allowance)
-        data.UseDefaultBendRadius = not settings['radius']
-        if settings['radius']:
-            data.BendRadius = settings['radius']*MM
-        mode, relief_type, width, depth = settings['relief']
-        data.UseDefaultBendRelief = mode == 0
-        if mode:
-            data.AutoReliefType = relief_type
-            data.UseReliefRatio = mode == 1
-            if mode == 1:
-                data.ReliefRatio = 0.5
-            else:
-                data.ReliefWidth = width*MM
-                data.ReliefDepth = depth*MM
-        if many:
-            # IEdgeFlangeFeatureData.GapDistance: the gap between adjacent flanges at their corner.
-            data.GapDistance = p['corner_gap']*MM
         call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s k_factor=%s relief=%s span=%s edges=%d%s'
                        % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default',
                           settings['k_factor'] or 'default', settings['relief'],
                           ends[0] or 'full', len(edges), (' GapDistance(m)=%g profile(m)=%g flange=%s' % (p['corner_gap']*MM, profile_height, flange_reference)) if many else ''))
-        feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
+        feature = self.edge_flange_feature(p, edges, profiles, angle, offset_height, settings, many)
         if feature.GetTypeName2() != 'EdgeFlange':
             raise RuntimeError('CreateFeature(edge flange) returned a %s feature' % feature.GetTypeName2())
         if settings['radius'] or settings['k_factor']:
@@ -3585,6 +3668,150 @@ class Builder:
         if many:
             self.corner_relief(p, feature)
         return feature
+
+    def edge_note(self, text):
+        """One edge-flange step, written to the log at once (revision 29: CreateFeature answered Nothing and the data setup was not in the log)."""
+        if self.folder is not None:
+            log_line(self.folder, 'edge flange', text)
+
+    def edge_flange_data(self, edges, profiles, angle, offset_height, settings, many, p, example_order):
+        """IEdgeFlangeFeatureData for the edge flange: CreateDefinition, AddEdges and the members, each put under its own guard whose failure
+        (an Err 438, a refusal) is logged and returned in `notes`, and its answer read back. There is no Initialize on this interface: the members
+        are set directly. example_order puts them in the order of the API Help "Create Edge Flange" example (the radius first, the flange's own
+        allowance fetched from the data with GetCustomBendAllowance); the other order is the builder's first one."""
+        import pythoncom
+        from win32com.client import VARIANT
+        fm = self.doc.FeatureManager
+        data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
+        notes = []
+        dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
+        errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
+        self.edge_note('IEdgeFlangeFeatureData.AddEdges returned %s for %d edge(s)' % (errors, len(edges)))
+        if errors != 0:
+            raise RuntimeError('IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e %s' % errors)
+
+        def put(name, value):
+            try:
+                setattr(data, name, value)
+            except Exception as exc:
+                notes.append('IEdgeFlangeFeatureData.%s raised %s: %s' % (name, type(exc).__name__, exc))
+                self.edge_note(notes[-1])
+
+        def allowance_steps():
+            put('UseDefaultBendAllowance', not settings['k_factor'])
+            if settings['k_factor']:
+                # S02j: the flange's own K-factor. ICustomBendAllowance and SetCustomBendAllowance are in the 25.5.0 interop (SolidWorks 2017+).
+                try:
+                    if example_order:
+                        allowance = check(data.GetCustomBendAllowance(), 'IEdgeFlangeFeatureData.GetCustomBendAllowance returned nothing')
+                    else:
+                        allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+                    allowance.Type = swBendAllowanceKFactor
+                    allowance.KFactor = settings['k_factor']
+                    data.SetCustomBendAllowance(allowance)
+                except Exception as exc:
+                    notes.append('the flange allowance raised %s: %s' % (type(exc).__name__, exc))
+                    self.edge_note(notes[-1])
+
+        def radius_steps():
+            put('UseDefaultBendRadius', not settings['radius'])
+            if settings['radius']:
+                put('BendRadius', settings['radius']*MM)
+
+        def size_steps():
+            put('BendAngle', angle)
+            put('OffsetType', swFlangeOffsetBlind)
+            put('OffsetDistance', offset_height)
+            put('OffsetDimType', settings['dim'])
+            put('PositionType', settings['position'])
+            put('UsePositionOffset', False)
+
+        def relief_steps():
+            mode, relief_type, width, depth = settings['relief']
+            put('UseDefaultBendRelief', mode == 0)
+            if mode:
+                put('AutoReliefType', relief_type)
+                put('UseReliefRatio', mode == 1)
+                if mode == 1:
+                    put('ReliefRatio', 0.5)
+                else:
+                    put('ReliefWidth', width*MM)
+                    put('ReliefDepth', depth*MM)
+
+        if example_order:
+            radius_steps()
+            if many:
+                put('GapDistance', p['corner_gap']*MM)  # IEdgeFlangeFeatureData.GapDistance: the gap between adjacent flanges at their corner.
+            size_steps()
+            allowance_steps()
+            relief_steps()
+        else:
+            size_steps()
+            allowance_steps()
+            radius_steps()
+            relief_steps()
+            if many:
+                put('GapDistance', p['corner_gap']*MM)
+        return data, notes
+
+    def edge_flange_feature(self, p, edges, profiles, angle, offset_height, settings, many):
+        """CreateFeature(edge flange). Revision 29 (SolidWorks 2021, field 2026.11.24.4): CreateFeature answered Nothing for every edge flange
+        and the data setup was not in the log. Now every member put is guarded and logged, and the flange is tried three ways, each failure
+        logged as it happens: the data as built, the data again with the members set directly in the API Help example's order after a rebuild
+        (edgeflange-featuredata-no-initialize: IEdgeFlangeFeatureData has no Initialize), and the older IFeatureManager.InsertSheetMetalEdgeFlange2
+        (edgeflange-legacy-insert; its argument list is from SolidWorks API Help, help.solidworks.com, "InsertSheetMetalEdgeFlange2 Method
+        (IFeatureManager)", obsolete since it was superseded by CreateDefinition and CreateFeature, available since SolidWorks 2007)."""
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        doc, fm = self.doc, self.doc.FeatureManager
+        inputs, failures = call_inputs, []
+
+        def refused(label, notes):
+            text = '%s returned no feature: %s%s%s' % (label, inputs, ' (%s)' % '; '.join(notes) if notes else '', selection_summary(doc))
+            failures.append(text)
+            self.edge_note('attempt failed: ' + text)
+
+        data, notes = self.edge_flange_data(edges, profiles, angle, offset_height, settings, many, p, False)
+        doc.ClearSelection2(True)
+        feature = fm.CreateFeature(data)
+        if feature is not None:
+            return feature
+        refused('CreateFeature(edge flange)', notes)
+        record_mitigation('edgeflange-featuredata-no-initialize', primary_failed=True, always=True)
+        rebuilt = doc.EditRebuild3()
+        self.edge_note('EditRebuild3 returned %s before the second try' % rebuilt)
+        data, notes = self.edge_flange_data(edges, profiles, angle, offset_height, settings, many, p, True)
+        doc.ClearSelection2(True)
+        feature = fm.CreateFeature(data)
+        if feature is not None:
+            mitigations['edgeflange-featuredata-no-initialize']['fallback_ok'] += 1
+            return feature
+        refused('CreateFeature(edge flange, members set directly in the API Help example order)', notes)
+        record_mitigation('edgeflange-legacy-insert', primary_failed=True, always=True)
+        if many:
+            failures.append('InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges')
+            self.edge_note('attempt skipped: ' + failures[-1])
+        else:
+            mode, relief_type, width, depth = settings['relief']
+            # swInsertEdgeFlangeOptions_e is a bitmask: UseDefaultRadius 0x1, UseReliefRatio 0x40, UseDefaultRelief 0x80.
+            options = (0x1 if not settings['radius'] else 0) | (0x80 if mode == 0 else 0) | (0x40 if mode == 1 else 0)
+            allowance = None
+            if settings['k_factor']:
+                allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+                allowance.Type = swBendAllowanceKFactor
+                allowance.KFactor = settings['k_factor']
+            dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
+            doc.ClearSelection2(True)
+            inputs += ' InsertSheetMetalEdgeFlange2 options=%d radius(m)=%g ratio=0.5 width(m)=%g depth(m)=%g' % (options, settings['radius']*MM, width*MM, depth*MM)
+            feature = fm.InsertSheetMetalEdgeFlange2(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)), options, angle, settings['radius']*MM,
+                                                     settings['position'], offset_height, relief_type, 0.5, width*MM, depth*MM, settings['dim'], allowance)
+            if feature is not None:
+                mitigations['edgeflange-legacy-insert']['fallback_ok'] += 1
+                return feature
+            refused('InsertSheetMetalEdgeFlange2', [])
+        call_inputs = inputs
+        raise RuntimeError('CreateFeature(edge flange) returned no feature: ' + inputs + '; ' + '; '.join(failures))
 
     def flange_bend_readback(self, feature, settings):
         """S02j: IFeature.GetDefinition on the built flange; its own bend radius and K-factor must have stuck."""
@@ -4460,12 +4687,34 @@ class Builder:
             self.mate_features[c['name']] = self.newest_mate()
         return feature if feature is not None else (self.last or self.doc)
 
-    def locate(self, path):
+    def find_children(self, component, local, route):
+        """The components named `local` among the children of `component`, found by one of CHILD_ROUTES: 0 IComponent2.GetChildren of the instance
+        the build kept, 1 GetChildren of the top-level instance found again in the top assembly by name, 2 IAssemblyDoc.GetComponentByName with the
+        path form ("pair2-1/pin-1"), 3 the top assembly's component tree (GetComponents(False)). SolidWorks 2021 (field 2026.11.24.4): the handles of
+        route 0 read the subassembly document's own LOCAL transform and box, so moving them moved nothing in the top assembly."""
+        assembly = api_interface(self.doc, 'AssemblyDoc')
+        name = str(component.Name2)
+        if route == 0:
+            pool = component.GetChildren() or ()
+        elif route == 1:
+            top = assembly.GetComponentByName(name)
+            pool = () if top is None else (top.GetChildren() or ())
+        elif route == 2:
+            found = assembly.GetComponentByName(name + '/' + local)
+            return [] if found is None else [found]
+        else:
+            return [c for c in (assembly.GetComponents(False) or ()) if self.name2_of(c) == (True, name + '/' + local)]
+        return [c for c in pool if str(c.Name2).rsplit('/', 1)[-1] == local]
+
+    def locate(self, path, route=None):
         """The component an answer-key path ('mid/pair/block', or 'pair#2/block' for the second instance of a component pattern) names: the
-        top-level label, then each subassembly's local instance name found among IComponent2.GetChildren (the names of nested components are
-        not looked up by GetComponentByName)."""
+        top-level label, then each subassembly's local instance name found among the children (the names of nested components are
+        not looked up by GetComponentByName). `route` is how the children are found (find_children): by default the route a dragged part was
+        found by (child_routes), else 0."""
         labels = path.split('/')
         first, _, number = labels[0].partition('#')
+        if route is None:
+            route = self.child_routes.get(path, 0)
         if number:
             instances = self.patterns.get(first)
             if not instances or not 1 <= int(number) <= len(instances):
@@ -4476,11 +4725,27 @@ class Builder:
         file = self.files.get(first)
         for label in labels[1:]:
             local, child_file = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
-            matches = [c for c in (component.GetChildren() or ()) if str(c.Name2).rsplit('/', 1)[-1] == local]
+            matches = self.find_children(component, local, route)
             if len(matches) != 1:
                 raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
             component, file = matches[0], child_file
         return component
+
+    def settle_route(self, path):
+        """For the placement check: a leaf of a FLEXIBLE subassembly is read through the first route (find_children) whose handle reads where the top
+        assembly has the part (child_check), as the drag found it; every other leaf keeps route 0."""
+        top = self.components.get(path.split('/')[0])
+        if '/' not in path or path in self.child_routes or top is None or int(top.Solving) != swComponentFlexibleSolving:
+            return
+        for route in range(len(CHILD_ROUTES)):
+            try:
+                if self.child_check(path, self.locate(path, route), route)[0]:
+                    self.child_routes[path] = route
+                    if route:
+                        self.note_option('locate %s: %s reads where the top assembly has the part' % (path, CHILD_ROUTES[route]))
+                    return
+            except Exception:
+                continue
 
     def note_flexible_child(self, path, total):
         """Only for a part a `move` dragged: its GetTotalTransform t0 and box centre b0 were recorded before the move. If GetTotalTransform now
@@ -4560,6 +4825,7 @@ class Builder:
                 skipped += 1
                 continue
             try:
+                self.settle_route(item['path'])
                 t, rotation = pose_of(self.locate(item['path']).GetTotalTransform(True).ArrayData)
             except Exception as exc:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
@@ -4646,7 +4912,87 @@ class Builder:
         except Exception:
             return None
 
+    def child_check(self, path, child, route=0):
+        """(True when `child` is the part as the top assembly has it, the text for the log, its GetTotalTransform and where its instance puts it, mm). Read BEFORE the part is moved: its GetTotalTransform
+        must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50); that alone
+        judges the handle, whatever the part's shape (a handle that is the subassembly document's own reads X=0). The box centre is logged as evidence
+        only: it sits over the origin for a part symmetric about it, not for one whose origin is at a corner. every handle on the path is found by `route`."""
+        total = pose_of(child.GetTotalTransform(True).ArrayData)[0]
+        local = pose_of(child.Transform2.ArrayData)[0]
+        # Where the top assembly puts the part: the top-level instance's world transform (a top assembly component, right whatever the route),
+        # carried down the path by the Transform2 of every handle on it (each found by the route being tested; the leaf is `child`).
+        labels = path.split('/')
+        expected, rotation = pose_of(self.locate(labels[0]).GetTotalTransform(True).ArrayData)
+        for depth in range(2, len(labels) + 1):
+            step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
+            step_t, step_r = pose_of(step.Transform2.ArrayData)
+            expected = [expected[i] + sum(rotation[i][j] * step_t[j] for j in range(3)) for i in range(3)]
+            rotation = [[sum(rotation[i][m] * step_r[m][j] for m in range(3)) for j in range(3)] for i in range(3)]
+        box = self.box_centre(child)
+        pose_ok = max(abs(a - b) for a, b in zip(total, expected)) <= 0.05
+        verdict = 'it is the part in the top assembly' if pose_ok else "the wrong handle: it reads the subassembly document's own coordinates"
+        return pose_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box centre (%s) mm, carried by its instance it should read (%s) mm: %s' % (
+            mm_list(total), mm_list(local), 'unreadable' if box is None else mm_list(box), mm_list(expected), verdict), total, expected
+
     def move_component(self, p):
+        """Drag a part of a flexible subassembly in the top assembly (A24). The part is found through the top assembly by the routes of
+        find_children in turn (SolidWorks 2021, field 2026.11.24.4: the pin handle taken from the subassembly's own tree read the local transform and
+        box, so every try moved nothing in the top assembly); each handle is read BEFORE the move (child_check, logged with the route) and the first
+        one that reads where the top assembly has the part is moved by the ladder of drag_component. A handle of an instance that stands at the origin
+        cannot be told from the part by that reading (local and world agree), so when a ladder fails the next route is read again: where the part
+        stands is where it stood (the earlier try moved nothing: it is dragged on that route) or at the wanted place (the earlier try moved it), and
+        anywhere else the state is unknown and the recipe fails. A route other than the first is flexible-child-from-top-instance. Where no route reads
+        right, the ladder runs on the first handle that was found all the same, and the error carries what each route found."""
+        path, by = p['component'], p['by']
+        found, notes, origin, failure = [], [], None, None
+        for route in range(len(CHILD_ROUTES)):
+            try:
+                child = self.locate(path, route)
+                ok, text, total, expected = self.child_check(path, child, route)
+            except Exception as exc:
+                text = 'found no part (%s)' % diagnostic_error(exc)
+                self.note_option('locate %s: %s %s' % (path, CHILD_ROUTES[route], text))
+                notes.append('%s: %s' % (CHILD_ROUTES[route], text))
+                continue
+            self.note_option('locate %s: %s found the part before the move: %s' % (path, CHILD_ROUTES[route], text))
+            notes.append('%s: %s' % (CHILD_ROUTES[route], text))
+            found.append(route)
+            if origin is None:
+                origin = expected
+            if not ok:
+                continue
+            if failure is not None:
+                # An earlier ladder failed: where does the part stand now?
+                if max(abs(a - b - v) for a, b, v in zip(total, origin, by)) <= 0.01:
+                    self.child_routes[path] = route
+                    self.note_option('locate %s: %s reads the part at the wanted place: the earlier try had moved it' % (path, CHILD_ROUTES[route]))
+                    return self.locate(path)
+                if max(abs(a - b) for a, b in zip(total, origin)) > 0.01:
+                    break
+            try:
+                return self.drag_on_route(p, route, notes)
+            except RuntimeError as exc:
+                failure = failure or exc
+        if failure is not None:
+            raise failure
+        if not found:
+            raise RuntimeError('no route finds the part %s in the top assembly: %s' % (path, ' | '.join(notes)))
+        return self.drag_on_route(p, found[0], notes)
+
+    def drag_on_route(self, p, route, notes):
+        """The ladder of drag_component on the part the route found; flexible-child-from-top-instance when the route is not the first."""
+        if route:
+            record_mitigation('flexible-child-from-top-instance', primary_failed=True, always=True)
+        try:
+            component = self.drag_component(p, route)
+        except RuntimeError as exc:
+            self.child_routes.pop(p['component'], None)
+            raise RuntimeError('%s [%s: %s]' % (exc, 'handles read before the move', ' | '.join(notes))) if len(notes) > 1 else exc
+        if route:
+            mitigations['flexible-child-from-top-instance']['fallback_ok'] += 1
+        return component
+
+    def drag_component(self, p, route):
         """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
         field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
         the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
@@ -4654,6 +5000,7 @@ class Builder:
         the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
         and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
         path, by = p['component'], p['by']
+        self.child_routes[path] = route
         child = self.locate(path)
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
         box_before = self.box_centre(child)
@@ -4679,6 +5026,14 @@ class Builder:
             self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (
                 path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total),
                 mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
+            try:
+                # The handle the move was made on (kept from before it): what it reads now, for the next field run to compare with the one found again.
+                kept_box = self.box_centre(child)
+                self.note_option('kept handle of %s after %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s)' % (
+                    path, label, mm_list([float(v) * 1000.0 for v in child.Transform2.ArrayData[9:12]]),
+                    mm_list(pose_of(child.GetTotalTransform(True).ArrayData)[0]), 'unreadable' if kept_box is None else mm_list(kept_box)))
+            except Exception as exc:
+                self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return total, (by_total if by_box is None else by_box)
         record_mitigation('flexible-move-world-transform')
         solved_world = child.SetTransformAndSolve2(world)
@@ -4974,13 +5329,38 @@ class Builder:
             return 'unreadable'
 
     @staticmethod
-    def mirror_result_text(result):
-        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects)."""
+    def name2_of(item):
+        """(True, the instance name) of a component, or (False, the reason) when Name2 cannot be read. SolidWorks 2021 (field 2026.11.24.4): a Name2
+        read ended a mirror recipe with Err 9 "Subscript out of range" and nothing in the log said which component it was. (hasattr would not do:
+        it only swallows AttributeError, and a COM handle that raises raises something else.)"""
+        if item is None:
+            return False, 'nothing'
+        try:
+            return True, str(item.Name2)
+        except Exception as exc:
+            return False, 'unreadable (%s: %s)' % (type(exc).__name__, exc)
+
+    def component_names(self, assembly):
+        """({instance name: component} of the top-level components whose Name2 reads, the reasons of those that do not). An empty answer (None, Empty
+        or an empty array) is an empty assembly, not an error."""
+        names, unreadable = {}, []
+        for item in (assembly.GetComponents(True) or ()):
+            ok, text = self.name2_of(item)
+            if ok:
+                names[text] = item
+            else:
+                unreadable.append(text)
+        if unreadable:
+            self.note_option('%d top-level component handle(s) have no readable Name2: %s' % (len(unreadable), unreadable[0]))
+        return names, unreadable
+
+    def mirror_result_text(self, result):
+        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects whose Name2 reads)."""
         if result is None:
             return 'nothing'
         if isinstance(result, (tuple, list)):
-            return 'an array of %d item(s), %d object(s)' % (len(result), sum(1 for r in result if hasattr(r, 'Name2')))
-        return 'an object' if hasattr(result, 'Name2') else 'a %s' % type(result).__name__
+            return 'an array of %d item(s), %d object(s)' % (len(result), sum(1 for r in result if self.name2_of(r)[0]))
+        return 'an object' if self.name2_of(result)[0] else 'a %s' % type(result).__name__
 
     def mirror_call(self, assembly, plane, p, source, path, orientation, before):
         """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
@@ -5019,11 +5399,19 @@ class Builder:
                     continue
             result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names,
                                                 swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
-            made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
+            made = None
+            for item in (list(result) if isinstance(result, (tuple, list)) else [result]):
+                readable, reason = self.name2_of(item)
+                if readable:
+                    made = item
+                    break
+                if item is not None:
+                    self.note_option('MirrorComponents3 answered an item whose Name2 cannot be read: ' + reason)
             if made is None:
                 self.rebuild_noted(self.doc, 'MirrorComponents3')
-                made = next((c for c in (assembly.GetComponents(True) or ()) if str(c.Name2) not in before), None)
-            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % made.Name2 if made is not None else 'no new component',
+                now, _ = self.component_names(assembly)
+                made = next((c for name, c in now.items() if name not in before), None)
+            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % self.name2_of(made)[1] if made is not None else 'no new component',
                                                             self.last_feature_type())
             self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
             summaries.append('form %d %s' % (form, summary))
@@ -5052,7 +5440,7 @@ class Builder:
         axis_index = 'XYZ'.index(normal)
         wanted = list(corner)
         wanted[axis_index] = 2 * offset - corner[axis_index]
-        before = {str(c.Name2) for c in (assembly.GetComponents(True) or ())}
+        before, _ = self.component_names(assembly)
         tries = [1] if new_part else list(p['orientations'])
         created, problem = None, ''
         for number, orientation in enumerate(tries):
@@ -5138,7 +5526,7 @@ class Builder:
         doc, assembly = self.doc, api_interface(self.doc, 'AssemblyDoc')
         label = pattern['component']
         seed = self.components[label]
-        before = {str(c.Name2) for c in (assembly.GetComponents(True) or ())}
+        before = set(self.component_names(assembly)[0])
         circular = 'circular' in pattern
         if circular:
             circle = pattern['circular']
@@ -5178,8 +5566,8 @@ class Builder:
                         mitigations['circular-pattern-marks' if circular else 'pattern-feature-data']['fallback_ok'] += 1
                     break
             check(feature, 'every plan of the component pattern of %s returned nothing (%s)' % (label, '; '.join(t for t, _ in plans)))
-            fresh = sorted((n for n in (assembly.GetComponents(True) or ()) if str(n.Name2) not in before),
-                           key=lambda n: int(str(n.Name2).rsplit('-', 1)[-1]))
+            now, _ = self.component_names(assembly)
+            fresh = sorted((n for name, n in now.items() if name not in before), key=lambda n: int(str(n.Name2).rsplit('-', 1)[-1]))
             if len(fresh) != total - 1:
                 raise RuntimeError('the component pattern of %s made %d new components (%s), wanted %d' % (label, len(fresh), ', '.join(str(c.Name2) for c in fresh), total - 1))
             problem = self.pattern_problem(seed, fresh, pattern)
@@ -6032,6 +6420,7 @@ Private limitNotes As String
 Private limitDegraded As Boolean
 Private mirrorFormStart As Long
 Private movedParts As Object
+Private childRoutes As Object
 Private keepFiles As Boolean
 Private step As String
 Private currentIdentity As String
@@ -7374,6 +7763,7 @@ Private Sub ResetAssemblyState()
     limitDegraded = False
     mirrorFormStart = 0
     Set movedParts = CreateObject("Scripting.Dictionary")
+    Set childRoutes = CreateObject("Scripting.Dictionary")
 End Sub
 
 Private Sub RebuildNoted(ByVal target As Object, ByVal what As String)
@@ -7509,7 +7899,7 @@ Private Function MovedTransform(ByVal original As Variant, ByVal shiftX As Doubl
     Set MovedTransform = made
 End Function
 
-Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByRef total As Variant) As Boolean
+Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal kept As Object, ByRef total As Variant) As Boolean
     ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box centre are logged; the box is the
     ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
     Dim fresh As Object, localValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
@@ -7531,17 +7921,211 @@ Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shi
         text = "the box is unreadable"
     End If
     NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box centre (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
+    ' The handle the move was made on (kept from before it): what it reads now, for the next field run to compare with the one found again.
+    NoteOption KeptReading(path, label, kept)
     MoveRead = IIf(haveBox, byBox, byTotal)
 End Function
 
+Private Function KeptReading(ByVal path As String, ByVal label As String, ByVal kept As Object) As String
+    Dim localValues As Variant, totalValues As Variant, centre As Variant, boxText As String
+    On Error GoTo Failed
+    localValues = kept.Transform2.ArrayData
+    totalValues = kept.GetTotalTransform(True).ArrayData
+    centre = BoxCentre(kept)
+    boxText = "unreadable"
+    If IsArray(centre) Then boxText = NoteList(centre)
+    KeptReading = "kept handle of " & path & " after " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(Array(CDbl(totalValues(9)) * 1000#, CDbl(totalValues(10)) * 1000#, CDbl(totalValues(11)) * 1000#)) & "), box centre (" & boxText & ")"
+    Exit Function
+Failed:
+    KeptReading = "kept handle of " & path & " after " & label & ": unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+End Function
+
+Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal route As Long, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
+    ' True when `child` is the part as the top assembly has it, text for the log, its GetTotalTransform and where its instance puts it (mm). Read BEFORE the part is moved: its GetTotalTransform must be its instance's
+    ' world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50). The box centre is NOT required
+    ' to sit over the origin (a part whose origin is at a corner): it is logged as evidence only. The parent is found by the same route.
+    Dim totalValues As Variant, localValues As Variant, parentValues As Variant, centre As Variant, expected(2) As Double, total(2) As Double
+    Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String
+    Dim labels As Variant, stepComponent As Object, stepValues As Variant, rotation(8) As Double, turned(8) As Double, moved(2) As Double
+    totalValues = child.GetTotalTransform(True).ArrayData
+    localValues = child.Transform2.ArrayData
+    ' Where the top assembly puts the part: the top-level instance's world transform carried down the path by the Transform2 of every handle on it
+    ' (each found by the route being tested; the leaf is `child`).
+    labels = Split(path, "/")
+    parentValues = LocateComponent(CStr(labels(0))).GetTotalTransform(True).ArrayData
+    For i = 0 To 2
+        expected(i) = CDbl(parentValues(9 + i)) * 1000#
+        For j = 0 To 2
+            rotation(3 * i + j) = CDbl(parentValues(3 * j + i))
+        Next j
+    Next i
+    For depth = 2 To UBound(labels) + 1
+        If depth = UBound(labels) + 1 Then
+            Set stepComponent = child
+        Else
+            parentPath = labels(0)
+            For i = 1 To depth - 1
+                parentPath = parentPath & "/" & labels(i)
+            Next i
+            Set stepComponent = LocateComponent(parentPath, route)
+        End If
+        stepValues = stepComponent.Transform2.ArrayData
+        For i = 0 To 2
+            moved(i) = expected(i)
+            For j = 0 To 2
+                moved(i) = moved(i) + rotation(3 * i + j) * CDbl(stepValues(9 + j)) * 1000#
+            Next j
+        Next i
+        For i = 0 To 2
+            expected(i) = moved(i)
+            For j = 0 To 2
+                turned(3 * i + j) = 0#
+                For k = 0 To 2
+                    turned(3 * i + j) = turned(3 * i + j) + rotation(3 * i + k) * CDbl(stepValues(3 * j + k))
+                Next k
+            Next j
+        Next i
+        For i = 0 To 8
+            rotation(i) = turned(i)
+        Next i
+    Next depth
+    For i = 0 To 2
+        total(i) = CDbl(totalValues(9 + i)) * 1000#
+        If Abs(total(i) - expected(i)) > worst Then worst = Abs(total(i) - expected(i))
+    Next i
+    poseOk = (worst <= 0.05)
+    centre = BoxCentre(child)
+    boxText = "unreadable"
+    If IsArray(centre) Then boxText = NoteList(centre)
+    ChildCheck = poseOk
+    totalOut = Array(total(0), total(1), total(2))
+    expectedOut = Array(expected(0), expected(1), expected(2))
+    text = "GetTotalTransform (" & NoteList(total) & ") mm, Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & ") mm, box centre (" & boxText & ") mm, carried by its instance it should read (" & NoteList(expected) & ") mm: " & IIf(poseOk, "it is the part in the top assembly", "the wrong handle: it reads the subassembly document's own coordinates")
+End Function
+
+Private Function RouteHandle(ByVal path As String, ByVal route As Long, ByRef ok As Boolean, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
+    ' True when the route found a part; ok and text say whether it reads right (ChildCheck), or why nothing was found.
+    Dim child As Object
+    On Error GoTo Failed
+    Set child = LocateComponent(path, route)
+    ok = ChildCheck(path, child, route, text, totalOut, expectedOut)
+    RouteHandle = True
+    Exit Function
+Failed:
+    text = "found no part (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    RouteHandle = False
+End Function
+
+Private Sub SettleRoute(ByVal path As String)
+    ' For the placement check: a leaf of a FLEXIBLE subassembly is read through the first route (FindChild) whose handle reads where the top assembly has
+    ' the part (ChildCheck), as the drag found it; every other leaf keeps route 0.
+    Dim route As Long, ok As Boolean, text As String, totalOut As Variant, expectedOut As Variant, topLabel As String
+    If InStr(path, "/") = 0 Then Exit Sub
+    If childRoutes.Exists(path) Then Exit Sub
+    topLabel = Left$(path, InStr(path, "/") - 1)
+    If Not components.Exists(topLabel) Then Exit Sub
+    If CLng(components(topLabel).Solving) <> swComponentFlexibleSolving Then Exit Sub
+    For route = 0 To 3
+        If RouteHandle(path, route, ok, text, totalOut, expectedOut) Then
+            If ok Then
+                childRoutes(path) = route
+                If route > 0 Then NoteOption "locate " & path & ": " & RouteText(route) & " reads where the top assembly has the part"
+                Exit Sub
+            End If
+        End If
+    Next route
+End Sub
+
 Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double)
-    ' Drag a part of a flexible subassembly in the top assembly (A24). Where it ends up is read from IComponent2.GetBox, the truth when GetTotalTransform
+    ' Drag a part of a flexible subassembly in the top assembly (A24). The part is found through the top assembly by the routes of FindChild in turn
+    ' (SolidWorks 2021, field 2026.11.24.4: the pin handle taken from the subassembly's own tree read the local transform and box, so every try moved
+    ' nothing in the top assembly); each handle is read BEFORE the move (ChildCheck, logged with the route) and the first one that reads where the top
+    ' assembly has the part is moved by the ladder of DragComponent. A handle of an instance that stands at the origin cannot be told from the part by
+    ' that reading (local and world agree), so when a ladder fails the next route is read again: where the part stands is where it stood (the earlier try
+    ' moved nothing: it is dragged on that route) or at the wanted place (the earlier try moved it), and anywhere else the state is unknown and the recipe
+    ' fails. A route other than the first is flexible-child-from-top-instance. Where no route reads right, the ladder runs on the first handle that was
+    ' found all the same, and the error carries what each route found.
+    Dim route As Long, ok As Boolean, text As String, notes As String, firstFound As Long, i As Long, totalNow As Variant, expectedNow As Variant
+    Dim origin As Variant, haveOrigin As Boolean, failed As Boolean, failureText As String, shifts As Variant, movedAway As Double, unmoved As Double
+    shifts = Array(shiftX, shiftY, shiftZ)
+    firstFound = -1
+    For route = 0 To 3
+        If RouteHandle(path, route, ok, text, totalNow, expectedNow) Then
+            NoteOption "locate " & path & ": " & RouteText(route) & " found the part before the move: " & text
+            If firstFound < 0 Then firstFound = route
+            If Not haveOrigin Then
+                origin = expectedNow
+                haveOrigin = True
+            End If
+            If Len(notes) > 0 Then notes = notes & " | "
+            notes = notes & RouteText(route) & ": " & text
+            If ok Then
+                If failed Then
+                    ' An earlier ladder failed: where does the part stand now?
+                    movedAway = 0
+                    unmoved = 0
+                    For i = 0 To 2
+                        If Abs(CDbl(totalNow(i)) - CDbl(origin(i)) - CDbl(shifts(i))) > movedAway Then movedAway = Abs(CDbl(totalNow(i)) - CDbl(origin(i)) - CDbl(shifts(i)))
+                        If Abs(CDbl(totalNow(i)) - CDbl(origin(i))) > unmoved Then unmoved = Abs(CDbl(totalNow(i)) - CDbl(origin(i)))
+                    Next i
+                    If movedAway <= 0.01 Then
+                        childRoutes(path) = route
+                        NoteOption "locate " & path & ": " & RouteText(route) & " reads the part at the wanted place: the earlier try had moved it"
+                        Exit Sub
+                    End If
+                    If unmoved > 0.01 Then Exit For
+                End If
+                On Error Resume Next
+                DragOnRoute path, route, shiftX, shiftY, shiftZ, notes
+                If Err.Number = 0 Then
+                    On Error GoTo 0
+                    Exit Sub
+                End If
+                If Not failed Then failureText = Err.Description
+                failed = True
+                Err.Clear
+                On Error GoTo 0
+            End If
+        Else
+            NoteOption "locate " & path & ": " & RouteText(route) & " " & text
+            If Len(notes) > 0 Then notes = notes & " | "
+            notes = notes & RouteText(route) & ": " & text
+        End If
+    Next route
+    If failed Then Err.Raise 5, , failureText
+    If firstFound < 0 Then Err.Raise 5, , "No route finds the part " & path & " in the top assembly: " & notes
+    DragOnRoute path, firstFound, shiftX, shiftY, shiftZ, notes
+End Sub
+
+Private Sub DragOnRoute(ByVal path As String, ByVal route As Long, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal notes As String)
+    ' The ladder of DragComponent on the part the route found; flexible-child-from-top-instance when the route is not the first.
+    Dim errorText As String
+    If route > 0 Then RecordMitigation "flexible-child-from-top-instance", True, True
+    childRoutes(path) = route
+    On Error GoTo Failed
+    DragComponent path, shiftX, shiftY, shiftZ
+    On Error GoTo 0
+    If route > 0 Then fallbackSuccesses("flexible-child-from-top-instance") = fallbackSuccesses("flexible-child-from-top-instance") + 1
+    Exit Sub
+Failed:
+    errorText = Err.Description
+    Err.Clear
+    If childRoutes.Exists(path) Then childRoutes.Remove path
+    If InStr(notes, " | ") > 0 Then errorText = errorText & " [handles read before the move: " & notes & "]"
+    Err.Raise 5, , errorText
+End Sub
+
+Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double)
+    ' The ladder of one drag, on the handle the route in childRoutes finds (A24). Where it ends up is read from IComponent2.GetBox, the truth when GetTotalTransform
     ' disagrees (field 2026.11.24.3). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by the shift,
     ' flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by the shift), 3 Transform2 put and the
     ' assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read.
-    Dim component As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
+    Dim component As Object, kept As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
     Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String
     Set component = LocateComponent(path)
+    Set kept = component
     before = WorldPosition(path)
     boxBefore = BoxCentre(component)
     If IsArray(boxBefore) Then movedParts(path) = Array(before, boxBefore)
@@ -7551,15 +8135,15 @@ Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
     RecordMitigation "flexible-move-world-transform"
     solvedWorld = component.SetTransformAndSolve2(worldTransform)
-    If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then Exit Sub
+    If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
     RecordMitigation "flexible-move-transform2", True, True
     Set component = LocateComponent(path)
     solvedLocal = component.SetTransformAndSolve2(localTransform)
-    If Not MoveRead(path, "SetTransformAndSolve2 with the local transform returned " & CStr(solvedLocal), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then
+    If Not MoveRead(path, "SetTransformAndSolve2 with the local transform returned " & CStr(solvedLocal), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
         Set component = LocateComponent(path)
         Set component.Transform2 = localTransform
         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
-        If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then
+        If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
             Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
         End If
     End If
@@ -7879,31 +8463,82 @@ Private Function ReferencePlaneAt(ByVal baseName As String, ByVal offset As Doub
     Set ReferencePlaneAt = feature
 End Function
 
+Private Function ArrayItems(ByVal value As Variant, ByRef lower As Long, ByRef upper As Long) As Boolean
+    ' True when value is an allocated, non-empty array; lower and upper are its bounds (any base: a COM array can be 1-based). An unallocated or empty
+    ' array (what SolidWorks answers for "none") makes UBound raise Err 9 "Subscript out of range" and answers False here.
+    On Error Resume Next
+    lower = 0
+    upper = -1
+    If IsArray(value) Then
+        lower = LBound(value)
+        upper = UBound(value)
+        If Err.Number <> 0 Then
+            lower = 0
+            upper = -1
+        End If
+    End If
+    ArrayItems = (upper >= lower)
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+Private Function ReadName2(ByVal item As Variant, ByRef nameText As String) As Boolean
+    ' The instance name of a component; False, with the reason in nameText, when it cannot be read (SolidWorks 2021, field 2026.11.24.4: a Name2 read
+    ' ended a mirror recipe with Err 9 "Subscript out of range" and nothing in the log said which component it was).
+    On Error Resume Next
+    nameText = CStr(item.Name2)
+    If Err.Number <> 0 Then
+        nameText = "unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+        ReadName2 = False
+    Else
+        ReadName2 = True
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
+
 Private Function ComponentNames() As Object
-    Dim names As Object, all As Variant, item As Variant
+    ' The instance names of the top-level components. An empty or 1-based answer, or a handle whose Name2 cannot be read, does not stop it: the
+    ' unreadable ones are counted and logged.
+    Dim names As Object, all As Variant, i As Long, lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String
     Set names = CreateObject("Scripting.Dictionary")
     all = AssemblyDocument(doc).GetComponents(True)
-    If IsArray(all) Then
-        For Each item In all
-            names(CStr(item.Name2)) = True
-        Next item
+    If ArrayItems(all, lower, upper) Then
+        For i = lower To upper
+            If ReadName2(all(i), nameText) Then
+                names(nameText) = True
+            Else
+                unreadable = unreadable + 1
+                reason = nameText
+            End If
+        Next i
     End If
+    If unreadable > 0 Then NoteOption CStr(unreadable) & " top-level component handle(s) have no readable Name2: " & reason
     Set ComponentNames = names
 End Function
 
 Private Function NewComponents(ByVal before As Object) As Variant
-    ' The top-level components that were not there before, ordered by the number at the end of their instance name.
+    ' The top-level components that were not there before, ordered by the number at the end of their instance name. Handles whose Name2 cannot be read
+    ' are skipped (and logged); an empty answer gives an empty array.
     Dim all As Variant, item As Variant, found() As Object, count As Long, i As Long, j As Long, holder As Object
+    Dim lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String
     all = AssemblyDocument(doc).GetComponents(True)
-    If IsArray(all) Then
-        For Each item In all
-            If Not before.Exists(CStr(item.Name2)) Then
-                ReDim Preserve found(count)
-                Set found(count) = item
-                count = count + 1
+    If ArrayItems(all, lower, upper) Then
+        For i = lower To upper
+            Set item = all(i)
+            If ReadName2(item, nameText) Then
+                If Not before.Exists(nameText) Then
+                    ReDim Preserve found(count)
+                    Set found(count) = item
+                    count = count + 1
+                End If
+            Else
+                unreadable = unreadable + 1
+                reason = nameText
             End If
-        Next item
+        Next i
     End If
+    If unreadable > 0 Then NoteOption CStr(unreadable) & " top-level component handle(s) have no readable Name2: " & reason
     If count = 0 Then
         NewComponents = Array()
         Exit Function
@@ -7922,7 +8557,7 @@ End Function
 
 Private Function InstanceSuffix(ByVal component As Object) As Long
     Dim text As String
-    text = CStr(component.Name2)
+    If Not ReadName2(component, text) Then Exit Function
     text = Mid$(text, InStrRev(text, "-") + 1)
     If IsNumeric(text) Then InstanceSuffix = CLng(text)
 End Function
@@ -8024,40 +8659,61 @@ Private Function LastFeatureType() As String
 End Function
 
 Private Function MirrorResultText(ByVal result As Variant) As String
-    ' What MirrorComponents3 answered: its type, UBound and how many of the items are objects.
-    Dim upper As Long, objects As Long, item As Variant
-    On Error Resume Next
+    ' What MirrorComponents3 answered: its type, its bounds and how many of the items are objects with a readable Name2.
+    Dim lower As Long, upper As Long, objects As Long, i As Long, nameText As String
     If IsArray(result) Then
-        upper = UBound(result)
-        If Err.Number <> 0 Then upper = -1
-        Err.Clear
-        For Each item In result
-            If IsObject(item) Then objects = objects + 1
-        Next item
-        Err.Clear
-        MirrorResultText = "an array (UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
+        If Not ArrayItems(result, lower, upper) Then
+            MirrorResultText = "an array (UBound -1, 0 object(s))"
+        Else
+            For i = lower To upper
+                If IsObject(result(i)) Then
+                    If Not result(i) Is Nothing Then
+                        If ReadName2(result(i), nameText) Then objects = objects + 1
+                    End If
+                End If
+            Next i
+            MirrorResultText = "an array (UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
+        End If
     ElseIf IsObject(result) Then
         If result Is Nothing Then MirrorResultText = "nothing" Else MirrorResultText = "an object"
     Else
         MirrorResultText = "a " & TypeName(result)
     End If
-    Err.Clear
 End Function
 
 Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As Object
-    ' The component a MirrorComponents3 answer yields: an object in it, else a top-level component that is new after a rebuild.
-    Dim item As Variant, fresh As Variant, found As Object
+    ' The component a MirrorComponents3 answer yields: an object in it whose Name2 reads (the array may be empty, Empty, or 1-based), else a top-level
+    ' component that is new after a rebuild.
+    Dim fresh As Variant, found As Object, i As Long, lower As Long, upper As Long, nameText As String
     If IsArray(result) Then
-        For Each item In result
-            If IsObject(item) And found Is Nothing Then Set found = item
-        Next item
+        If ArrayItems(result, lower, upper) Then
+            For i = lower To upper
+                If found Is Nothing Then
+                    If IsObject(result(i)) Then
+                        If Not result(i) Is Nothing Then
+                            If ReadName2(result(i), nameText) Then
+                                Set found = result(i)
+                            Else
+                                NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
+                            End If
+                        End If
+                    End If
+                End If
+            Next i
+        End If
     ElseIf IsObject(result) Then
         Set found = result
+        If found Is Nothing Then
+            ' nothing was answered
+        ElseIf Not ReadName2(found, nameText) Then
+            NoteOption "MirrorComponents3 answered an object whose Name2 cannot be read: " & nameText
+            Set found = Nothing
+        End If
     End If
     If found Is Nothing Then
         RebuildNoted doc, "MirrorComponents3"
         fresh = NewComponents(before)
-        If UBound(fresh) >= 0 Then Set found = fresh(0)
+        If ArrayItems(fresh, lower, upper) Then Set found = fresh(lower)
     End If
     Set MirrorMade = found
 End Function
@@ -8067,7 +8723,7 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
     ' yields a component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an
     ' EMPTY array and made nothing, which was taken for success). Nothing is undone between forms.
     Dim form As Long, startForm As Long, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
-    Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String
+    Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String, madeName As String
     Dim emptyObjects() As Object, emptyLongs() As Long, emptyStrings() As String
     ReDim emptyObjects(0 To -1)
     ReDim emptyLongs(0 To -1)
@@ -8127,7 +8783,8 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
             If madeComponent Is Nothing Then
                 summary = "no new component"
             Else
-                summary = "made " & CStr(madeComponent.Name2)
+                ReadName2 madeComponent, madeName
+                summary = "made " & madeName
             End If
             summary = "returned " & MirrorResultText(result) & "; " & summary & "; last feature " & LastFeatureType()
             NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & ") " & summary
@@ -8704,11 +9361,75 @@ Private Sub SuppressMate(ByVal mateName As String)
     If Not states(LBound(states)) Then Err.Raise 5, , "Mate " & mateName & " is not suppressed after SetSuppression2"
 End Sub
 
-Private Function LocateComponent(ByVal path As String) As Object
-    ' The component an answer-key path ("mid/pair/block") names: the top-level label, then each subassembly's localName instance name
-    ' found among IComponent2.GetChildren.
-    Dim labels As Variant, i As Long, component As Object, file As String, localName As String, children As Variant, child As Variant
-    Dim matches As Long, found As Object, suffix As String, topLabel As String, instanceNumber As Long, instances As Variant
+Private Function RouteText(ByVal route As Long) As String
+    ' The ways a dragged part of a flexible subassembly is found in the top assembly (FindChild).
+    Select Case route
+        Case 0
+            RouteText = "GetChildren of the instance from the build"
+        Case 1
+            RouteText = "GetChildren of the top-level instance found again by name"
+        Case 2
+            RouteText = "GetComponentByName with the path form"
+        Case Else
+            RouteText = "the top assembly's component tree"
+    End Select
+End Function
+
+Private Function FindChild(ByVal component As Object, ByVal localName As String, ByVal route As Long, ByRef matches As Long) As Object
+    ' The child of `component` named localName, found by a route: 0 IComponent2.GetChildren of the instance the build kept, 1 GetChildren of the top-level
+    ' instance found again in the top assembly by name, 2 IAssemblyDoc.GetComponentByName with the path form ("pair2-1/pin-1"), 3 the top assembly's
+    ' component tree (GetComponents(False)). SolidWorks 2021 (field 2026.11.24.4): the handles of route 0 read the subassembly document's own LOCAL
+    ' transform and box, so moving them moved nothing in the top assembly. matches is how many children carry the name.
+    Dim children As Variant, child As Variant, suffix As String, found As Object, topInstance As Object, parentName As String
+    Dim i As Long, lower As Long, upper As Long, nameText As String
+    matches = 0
+    parentName = CStr(component.Name2)
+    If route = 2 Then
+        Set found = AssemblyDocument(doc).GetComponentByName(parentName & "/" & localName)
+        If Not found Is Nothing Then matches = 1
+        Set FindChild = found
+        Exit Function
+    End If
+    If route = 0 Then
+        children = component.GetChildren()
+    ElseIf route = 1 Then
+        Set topInstance = AssemblyDocument(doc).GetComponentByName(parentName)
+        If Not topInstance Is Nothing Then children = topInstance.GetChildren()
+    Else
+        children = AssemblyDocument(doc).GetComponents(False)
+    End If
+    If ArrayItems(children, lower, upper) Then
+        For i = lower To upper
+            Set child = children(i)
+            If ReadName2(child, nameText) Then
+                If route = 3 Then
+                    If nameText = parentName & "/" & localName Then
+                        matches = matches + 1
+                        Set found = child
+                    End If
+                Else
+                    suffix = nameText
+                    If InStrRev(suffix, "/") > 0 Then suffix = Mid$(suffix, InStrRev(suffix, "/") + 1)
+                    If suffix = localName Then
+                        matches = matches + 1
+                        Set found = child
+                    End If
+                End If
+            End If
+        Next i
+    End If
+    Set FindChild = found
+End Function
+
+Private Function LocateComponent(ByVal path As String, Optional ByVal route As Long = -1) As Object
+    ' The component an answer-key path ("mid/pair/block") names: the top-level label, then each subassembly's localName instance name found among
+    ' its children by a route (FindChild): by default the route a dragged part was found by (childRoutes), else 0.
+    Dim labels As Variant, i As Long, component As Object, file As String, localName As String
+    Dim matches As Long, found As Object, topLabel As String, instanceNumber As Long, instances As Variant
+    If route < 0 Then
+        route = 0
+        If childRoutes.Exists(path) Then route = childRoutes(path)
+    End If
     labels = Split(path, "/")
     topLabel = CStr(labels(0))
     instanceNumber = 1
@@ -8729,18 +9450,7 @@ Private Function LocateComponent(ByVal path As String) As Object
     For i = 1 To UBound(labels)
         If Not localNames.Exists(file & "|" & CStr(labels(i))) Then Err.Raise 5, , "Subassembly " & file & " has no component " & CStr(labels(i))
         localName = localNames(file & "|" & CStr(labels(i)))
-        matches = 0
-        children = component.GetChildren()
-        If IsArray(children) Then
-            For Each child In children
-                suffix = CStr(child.Name2)
-                If InStrRev(suffix, "/") > 0 Then suffix = Mid$(suffix, InStrRev(suffix, "/") + 1)
-                If suffix = localName Then
-                    matches = matches + 1
-                    Set found = child
-                End If
-            Next child
-        End If
+        Set found = FindChild(component, localName, route, matches)
         If matches <> 1 Then Err.Raise 5, , CStr(matches) & " children of " & CStr(component.Name2) & " are named " & localName
         Set component = found
         If fileOfLabel.Exists(file & "|" & CStr(labels(i))) Then file = fileOfLabel(file & "|" & CStr(labels(i))) Else file = ""
@@ -8775,6 +9485,8 @@ Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotat
     ' the world image of local axis i, so R(i, j) = values(3 * j + i). A mismatch is a problem for the report, never an error.
     Dim component As Object, values As Variant, position As Variant, i As Long, j As Long, worst As Double, worstSame As Double, worstFlipped As Double, reason As String
     On Error Resume Next
+    SettleRoute path
+    Err.Clear
     Set component = LocateComponent(path)
     If Err.Number = 0 Then values = component.GetTotalTransform(True).ArrayData
     If Err.Number <> 0 Then reason = Err.Description
@@ -9808,22 +10520,174 @@ Private Sub NoteBaseFlangeAttempt(ByRef failures As String, ByVal text As String
     AppendLog currentFolder, currentIdentity, "base flange attempt failed", 0, 0, text
 End Sub
 
-Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
-    ' No allowance object was passed to the base flange: set the K-factor on the Sheet-Metal feature.
-    Dim sheet As Object, sheetData As Object, modified As Boolean
-    Set sheet = FindFeature("SheetMetal")
-    Require sheet, "No Sheet-Metal feature after the " & what
-    Set sheetData = sheet.GetDefinition()
-    Require sheetData, "Sheet-Metal feature data unavailable"
-    If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
-    sheetData.BendAllowanceType = swBendAllowanceKFactor
-    sheetData.KFactor = kFactor
-    modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
-    sheetData.ReleaseSelectionAccess
-    If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the " & what & ": " & callInputs
+Private Sub KNote(ByVal text As String)
+    ' One K-factor step, written to the log at once (revision 29 lost the result of the Sheet-Metal ModifyDefinition: nothing was logged).
+    AppendLog currentFolder, currentIdentity, "k-factor", 0, 0, text
 End Sub
 
-Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String, ByVal baseInputs As String, ByRef failures As String, ByRef noInitialize As Boolean) As Object
+Private Function ReadSheetK(ByVal kFactor As Double, ByRef text As String) As Boolean
+    ' True when the Sheet-Metal feature holds the K-factor: ISheetMetalFeatureData.GetCustomBendAllowance().Type and .KFactor straight from IFeature.GetDefinition.
+    Dim sheet As Object, sheetData As Object, allowance As Object
+    On Error Resume Next
+    Set sheet = FindFeature("SheetMetal")
+    Set sheetData = sheet.GetDefinition()
+    Set allowance = sheetData.GetCustomBendAllowance()
+    If Err.Number <> 0 Or allowance Is Nothing Then
+        text = "unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+        ReadSheetK = False
+    Else
+        text = "Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
+        ReadSheetK = (allowance.Type = swBendAllowanceKFactor And Abs(allowance.KFactor - kFactor) <= 0.000001)
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+Private Sub NoteK(ByRef tried As String, ByVal text As String)
+    If Len(tried) > 0 Then tried = tried & "; "
+    tried = tried & text
+End Sub
+
+Private Function ModifySheetK(ByRef tried As String, ByVal label As String, ByVal kFactor As Double, ByVal viaAllowance As Boolean) As Boolean
+    ' One try on the Sheet-Metal feature: GetDefinition, AccessSelections, the K-factor (the two members, or the allowance object from
+    ' GetCustomBendAllowance put back with SetCustomBendAllowance), ModifyDefinition, ReleaseSelectionAccess. Every return is logged and the K-factor is read back at once.
+    Dim sheet As Object, sheetData As Object, allowance As Object, modified As Boolean, accessed As Boolean, text As String
+    On Error GoTo Failed
+    Set sheet = FindFeature("SheetMetal")
+    Require sheet, "No Sheet-Metal feature"
+    Set sheetData = sheet.GetDefinition()
+    Require sheetData, "Sheet-Metal feature data unavailable"
+    accessed = sheetData.AccessSelections(doc, Nothing)
+    KNote label & ": AccessSelections returned " & CStr(accessed)
+    If Not accessed Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+    If viaAllowance Then
+        Set allowance = sheetData.GetCustomBendAllowance()
+        Require allowance, "GetCustomBendAllowance returned nothing"
+        allowance.Type = swBendAllowanceKFactor
+        allowance.KFactor = kFactor
+        KNote label & ": allowance object set to Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
+        sheetData.SetCustomBendAllowance allowance
+    Else
+        sheetData.BendAllowanceType = swBendAllowanceKFactor
+        sheetData.KFactor = kFactor
+    End If
+    modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+    sheetData.ReleaseSelectionAccess
+    KNote label & ": ModifyDefinition returned " & CStr(modified)
+    ModifySheetK = ReadSheetK(kFactor, text)
+    KNote label & ": read back " & text
+    NoteK tried, label & ": ModifyDefinition returned " & CStr(modified) & ", read back " & text
+    Exit Function
+Failed:
+    text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error Resume Next
+    sheetData.ReleaseSelectionAccess
+    Err.Clear
+    On Error GoTo 0
+    NoteK tried, text
+    KNote text
+    ModifySheetK = False
+End Function
+
+Private Function ModifyFlangeK(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
+    ' The base flange feature's own definition (IFeature.GetDefinition of the SMBaseFlange feature; on SolidWorks 2021 it may hold the allowance):
+    ' the allowance put on it, IFeature.ModifyDefinition, the K-factor read back from the Sheet-Metal feature.
+    Dim flange As Object, baseFlangeData As Object, allowance As Object, modified As Boolean, accessed As Boolean, text As String, putText As String
+    On Error GoTo Failed
+    Set flange = FindFeature("SMBaseFlange")
+    Require flange, "No base flange feature"
+    Set baseFlangeData = flange.GetDefinition()
+    Require baseFlangeData, "Base flange feature data unavailable"
+    accessed = baseFlangeData.AccessSelections(doc, Nothing)
+    KNote label & ": AccessSelections returned " & CStr(accessed)
+    If Not accessed Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+    Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
+    Require allowance, "CreateCustomBendAllowance returned nothing"
+    allowance.Type = swBendAllowanceKFactor
+    allowance.KFactor = kFactor
+    On Error Resume Next
+    baseFlangeData.SetCustomBendAllowance allowance
+    If Err.Number <> 0 Then
+        putText = "refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Else
+        putText = "accepted"
+    End If
+    Err.Clear
+    On Error GoTo Failed
+    KNote label & ": SetCustomBendAllowance " & putText
+    modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+    baseFlangeData.ReleaseSelectionAccess
+    KNote label & ": ModifyDefinition returned " & CStr(modified)
+    ModifyFlangeK = ReadSheetK(kFactor, text)
+    KNote label & ": read back " & text
+    NoteK tried, label & ": SetCustomBendAllowance " & putText & ", ModifyDefinition returned " & CStr(modified) & ", read back " & text
+    Exit Function
+Failed:
+    text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error Resume Next
+    baseFlangeData.ReleaseSelectionAccess
+    Err.Clear
+    On Error GoTo 0
+    NoteK tried, text
+    KNote text
+    ModifyFlangeK = False
+End Function
+
+Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
+    ' The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the Sheet-Metal
+    ' feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on the Sheet-Metal
+    ' feature data returned and changed nothing, and nothing was logged. Each try is logged with its returns and read back straight away: (0) those
+    ' two members, (b) the ICustomBendAllowance from GetCustomBendAllowance set and put back with SetCustomBendAllowance
+    ' (sheetmetal-kfactor-allowance-object), (c) the base flange feature's own definition (baseflange-kfactor-modify). When all fail the error says
+    ' which were tried and what each read back.
+    Dim tried As String, text As String
+    If ReadSheetK(kFactor, text) Then
+        KNote what & ": the Sheet-Metal feature reads " & text & ", wanted K-factor " & NumberList(Array(kFactor))
+        Exit Sub
+    End If
+    KNote what & ": the Sheet-Metal feature reads " & text & ", wanted K-factor " & NumberList(Array(kFactor))
+    If ModifySheetK(tried, "members of the Sheet-Metal data", kFactor, False) Then Exit Sub
+    RecordMitigation "sheetmetal-kfactor-allowance-object", True, True
+    If ModifySheetK(tried, "sheetmetal-kfactor-allowance-object", kFactor, True) Then
+        fallbackSuccesses("sheetmetal-kfactor-allowance-object") = fallbackSuccesses("sheetmetal-kfactor-allowance-object") + 1
+        Exit Sub
+    End If
+    RecordMitigation "baseflange-kfactor-modify", True, True
+    If ModifyFlangeK(tried, "baseflange-kfactor-modify", kFactor) Then
+        fallbackSuccesses("baseflange-kfactor-modify") = fallbackSuccesses("baseflange-kfactor-modify") + 1
+        Exit Sub
+    End If
+    Err.Raise 5, , "The K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
+End Sub
+
+Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Object) As Boolean
+    ' Rung (a), baseflange-kfactor-on-data: without Initialize the allowance has no way in, so it is put on the feature data itself if the object has a
+    ' custom bend allowance member (each call under its own guard; both answers are logged).
+    Dim readBack As Object
+    On Error Resume Next
+    baseData.SetCustomBendAllowance allowance
+    If Err.Number <> 0 Then
+        KNote "IBaseFlangeFeatureData.SetCustomBendAllowance raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        KNote "IBaseFlangeFeatureData.SetCustomBendAllowance returned"
+        KFactorOnData = True
+    End If
+    Err.Clear
+    Set readBack = baseData.GetCustomBendAllowance()
+    If Err.Number <> 0 Then
+        KNote "IBaseFlangeFeatureData.GetCustomBendAllowance raised Err " & CStr(Err.Number) & " " & Err.Description
+    ElseIf readBack Is Nothing Then
+        KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned nothing"
+    Else
+        KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned Type=" & CStr(readBack.Type) & " KFactor=" & NumberList(Array(readBack.KFactor))
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String, ByVal baseInputs As String, ByRef failures As String, ByRef noInitialize As Boolean, ByRef onDataOk As Boolean) As Object
     ' Attempt 3: IBaseFlangeFeatureData. SolidWorks 2021 has no Initialize on it (Err 438): then the members are set directly and the caller
     ' sets the K-factor on the Sheet-Metal feature afterwards. Any error is logged and kept, and the answer is Nothing.
     Dim allowance As Object, baseData As Object, initError As String, errText As String
@@ -9856,6 +10720,10 @@ Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thicknes
     End If
     baseData.BendRadius = radius
     baseData.UseGaugeTable = False
+    If noInitialize Then
+        RecordMitigation "baseflange-kfactor-on-data", True, True
+        onDataOk = KFactorOnData(baseData, allowance)
+    End If
     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
     Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
     If BaseFlangeByData Is Nothing Then NoteBaseFlangeAttempt failures, "CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
@@ -9889,7 +10757,7 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     ' logged as it happens: the corrected call, the API Help example's argument shape, the IBaseFlangeFeatureData route
     ' (CreateDefinition(swFmBaseFlange), without Initialize if that raises), and the corrected call with the profile selected by SelectByID2.
     ' InsertSheetMetalBaseFlange (the older, non-2 method) is not tried: its argument list is not documented in this repository.
-    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean
+    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String
     baseRoute = ""
     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
@@ -9918,11 +10786,23 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
     ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
     RecordMitigation "baseflange-featuredata", True, True
-    Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize)
+    Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize, onDataOk)
     If Not feature Is Nothing Then
         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
         If noInitialize Then
-            SetSheetKFactor kFactor, "base flange built without Initialize"
+            If ReadSheetK(kFactor, kText) Then
+                If Abs(kFactor - 0.5) <= 0.000000001 Then
+                    ' The default is 0.5: the read-back proves nothing about the allowance put on the data.
+                    KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right but is unverified (k equals the default 0.5)"
+                ElseIf onDataOk Then
+                    fallbackSuccesses("baseflange-kfactor-on-data") = fallbackSuccesses("baseflange-kfactor-on-data") + 1
+                    KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " was taken from the allowance put on the feature data"
+                Else
+                    KNote "base flange built without Initialize: the K-factor " & NumberList(Array(kFactor)) & " reads right although SetCustomBendAllowance on the data did not return"
+                End If
+            Else
+                SetSheetKFactor kFactor, "base flange built without Initialize"
+            End If
             fallbackSuccesses("baseflange-featuredata-no-initialize") = fallbackSuccesses("baseflange-featuredata-no-initialize") + 1
         End If
         baseRoute = "featuredata"
@@ -10104,11 +10984,106 @@ Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal h
     Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#, kFactor)
 End Function
 
-Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double, ByVal kFactor As Double) As Object
-    ' count edges in flangeEdges/flangeSketches (typed Object arrays: the API wants
-    ' dispatch arrays). cornerGap >= 0 sets IEdgeFlangeFeatureData.GapDistance (several edges).
+Private Sub EdgeNote(ByVal text As String)
+    ' One edge-flange step, written to the log at once (revision 29: CreateFeature answered Nothing and the data setup was not in the log).
+    AppendLog currentFolder, currentIdentity, "edge flange", 0, 0, text
+End Sub
+
+Private Sub FlangeNoteErr(ByRef notes As String, ByVal what As String)
+    ' A member put that raised (an Err 438, a refusal): kept in notes and logged; the error is cleared and the setup carries on.
+    If Err.Number <> 0 Then
+        If Len(notes) > 0 Then notes = notes & "; "
+        notes = notes & what & " raised Err " & CStr(Err.Number) & " " & Err.Description
+        EdgeNote what & " raised Err " & CStr(Err.Number) & " " & Err.Description
+        Err.Clear
+    End If
+End Sub
+
+Private Sub FlangeRadiusSteps(ByVal flangeData As Object, ByVal radius As Double, ByRef notes As String)
+    On Error Resume Next
+    flangeData.UseDefaultBendRadius = (radius <= 0#)
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendRadius"
+    If radius > 0# Then
+        flangeData.BendRadius = radius
+        FlangeNoteErr notes, "IEdgeFlangeFeatureData.BendRadius"
+    End If
+End Sub
+
+Private Sub FlangeSizeSteps(ByVal flangeData As Object, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByRef notes As String)
+    On Error Resume Next
+    flangeData.BendAngle = angle
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.BendAngle"
+    flangeData.OffsetType = swFlangeOffsetBlind
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetType"
+    flangeData.OffsetDistance = height
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetDistance"
+    flangeData.OffsetDimType = dimType
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.OffsetDimType"
+    flangeData.PositionType = positionType
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.PositionType"
+    flangeData.UsePositionOffset = False
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.UsePositionOffset"
+End Sub
+
+Private Sub FlangeAllowanceSteps(ByVal flangeData As Object, ByVal kFactor As Double, ByVal exampleOrder As Boolean, ByRef notes As String)
+    ' S02j: the flange's own K-factor (ICustomBendAllowance, SetCustomBendAllowance: both in the 25.5.0 interop, SolidWorks 2017+). The example order
+    ' fetches the allowance from the data with GetCustomBendAllowance, the first order makes it with CreateCustomBendAllowance.
+    Dim flangeAllowance As Object
+    On Error Resume Next
+    flangeData.UseDefaultBendAllowance = (kFactor <= 0#)
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendAllowance"
+    If kFactor > 0# Then
+        If exampleOrder Then
+            Set flangeAllowance = flangeData.GetCustomBendAllowance()
+        Else
+            Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
+        End If
+        If Err.Number = 0 And flangeAllowance Is Nothing Then Err.Raise 5, , "no allowance object"
+        If Err.Number = 0 Then
+            flangeAllowance.Type = swBendAllowanceKFactor
+            flangeAllowance.KFactor = kFactor
+            flangeData.SetCustomBendAllowance flangeAllowance
+        End If
+        FlangeNoteErr notes, "the flange allowance"
+    End If
+End Sub
+
+Private Sub FlangeReliefSteps(ByVal flangeData As Object, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByRef notes As String)
+    On Error Resume Next
+    flangeData.UseDefaultBendRelief = (reliefMode = 0)
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseDefaultBendRelief"
+    If reliefMode <> 0 Then
+        flangeData.AutoReliefType = reliefType
+        FlangeNoteErr notes, "IEdgeFlangeFeatureData.AutoReliefType"
+        flangeData.UseReliefRatio = (reliefMode = 1)
+        FlangeNoteErr notes, "IEdgeFlangeFeatureData.UseReliefRatio"
+        If reliefMode = 1 Then
+            flangeData.ReliefRatio = 0.5
+            FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefRatio"
+        Else
+            flangeData.ReliefWidth = reliefWidth
+            FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefWidth"
+            flangeData.ReliefDepth = reliefDepth
+            FlangeNoteErr notes, "IEdgeFlangeFeatureData.ReliefDepth"
+        End If
+    End If
+End Sub
+
+Private Sub FlangeGapStep(ByVal flangeData As Object, ByVal cornerGap As Double, ByRef notes As String)
+    On Error Resume Next
+    If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
+    FlangeNoteErr notes, "IEdgeFlangeFeatureData.GapDistance"
+End Sub
+
+Private Function BuildFlangeData(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double, ByVal kFactor As Double, ByVal exampleOrder As Boolean, ByRef notes As String) As Object
+    ' IEdgeFlangeFeatureData for the edge flange: CreateDefinition, AddEdges and the members, each put under its own guard whose failure is logged and
+    ' returned in notes, and its answer read back. There is no Initialize on this interface: the members are set directly. exampleOrder puts them in the
+    ' order of the API Help "Create Edge Flange" example (the radius first, the flange's own allowance fetched from the data with
+    ' GetCustomBendAllowance); the other order is the builder's first one. count edges are in flangeEdges/flangeSketches (typed Object arrays: the API
+    ' wants dispatch arrays). cornerGap >= 0 sets IEdgeFlangeFeatureData.GapDistance (several edges).
     Dim edges() As Object, sketches() As Object, edgeList As Variant, sketchList As Variant, i As Long
-    Dim result As Long, feature As Object, flangeData As Object, flangeAllowance As Object
+    Dim result As Long, flangeData As Object
+    notes = ""
     ReDim edges(count - 1)
     ReDim sketches(count - 1)
     For i = 0 To count - 1
@@ -10120,39 +11095,97 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
     edgeList = edges
     sketchList = sketches
     result = flangeData.AddEdges(edgeList, sketchList)
+    EdgeNote "IEdgeFlangeFeatureData.AddEdges returned " & CStr(result) & " for " & CStr(count) & " edge(s)"
     If result <> 0 Then Err.Raise 5, , "IEdgeFlangeFeatureData.AddEdges returned swEdgeFlangeError_e " & CStr(result)
-    flangeData.BendAngle = angle
-    flangeData.OffsetType = swFlangeOffsetBlind
-    flangeData.OffsetDistance = height
-    flangeData.OffsetDimType = dimType
-    flangeData.PositionType = positionType
-    flangeData.UsePositionOffset = False
-    flangeData.UseDefaultBendAllowance = (kFactor <= 0#)
-    If kFactor > 0# Then
-        ' S02j: the flange's own K-factor (ICustomBendAllowance, SetCustomBendAllowance: both in the 25.5.0 interop, SolidWorks 2017+).
-        Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
-        Require flangeAllowance, "CreateCustomBendAllowance returned nothing"
-        flangeAllowance.Type = swBendAllowanceKFactor
-        flangeAllowance.KFactor = kFactor
-        flangeData.SetCustomBendAllowance flangeAllowance
+    If exampleOrder Then
+        FlangeRadiusSteps flangeData, radius, notes
+        FlangeGapStep flangeData, cornerGap, notes
+        FlangeSizeSteps flangeData, angle, height, dimType, positionType, notes
+        FlangeAllowanceSteps flangeData, kFactor, True, notes
+        FlangeReliefSteps flangeData, reliefMode, reliefType, reliefWidth, reliefDepth, notes
+    Else
+        FlangeSizeSteps flangeData, angle, height, dimType, positionType, notes
+        FlangeAllowanceSteps flangeData, kFactor, False, notes
+        FlangeRadiusSteps flangeData, radius, notes
+        FlangeReliefSteps flangeData, reliefMode, reliefType, reliefWidth, reliefDepth, notes
+        FlangeGapStep flangeData, cornerGap, notes
     End If
-    flangeData.UseDefaultBendRadius = (radius <= 0#)
-    If radius > 0# Then flangeData.BendRadius = radius
-    flangeData.UseDefaultBendRelief = (reliefMode = 0)
-    If reliefMode <> 0 Then
-        flangeData.AutoReliefType = reliefType
-        flangeData.UseReliefRatio = (reliefMode = 1)
-        If reliefMode = 1 Then
-            flangeData.ReliefRatio = 0.5
+    Set BuildFlangeData = flangeData
+End Function
+
+Private Sub FlangeRefused(ByRef failures As String, ByVal label As String, ByVal inputs As String, ByVal notes As String)
+    ' One failed edge flange attempt: kept for the final error and written to the log at once.
+    Dim text As String
+    text = label & " returned no feature: " & inputs & IIf(Len(notes) > 0, " (" & notes & ")", "") & SelectionSummary()
+    If Len(failures) > 0 Then failures = failures & "; "
+    failures = failures & text
+    EdgeNote "attempt failed: " & text
+End Sub
+
+Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double, ByVal kFactor As Double) As Object
+    ' count edges in flangeEdges/flangeSketches (typed Object arrays: the API wants
+    ' dispatch arrays). cornerGap >= 0 sets IEdgeFlangeFeatureData.GapDistance (several edges). Revision 29 (SolidWorks 2021, field 2026.11.24.4):
+    ' CreateFeature answered Nothing for every edge flange and the data setup was not in the log. Now every member put is guarded and logged, and the
+    ' flange is tried three ways, each failure logged as it happens: the data as built, the data again with the members set directly in the API Help
+    ' example's order after a rebuild (edgeflange-featuredata-no-initialize: IEdgeFlangeFeatureData has no Initialize), and the older
+    ' IFeatureManager.InsertSheetMetalEdgeFlange2 (edgeflange-legacy-insert; its argument list is from SolidWorks API Help, help.solidworks.com,
+    ' "InsertSheetMetalEdgeFlange2 Method (IFeatureManager)", obsolete since it was superseded by CreateDefinition and CreateFeature, available since 2007).
+    Dim feature As Object, flangeData As Object, notes As String, failures As String, inputs As String, options As Long, flangeAllowance As Object
+    Dim edges() As Object, sketches() As Object, edgeList As Variant, sketchList As Variant, i As Long
+    inputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " k_factor=" & NumberList(Array(kFactor)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
+    callInputs = inputs
+    Set flangeData = BuildFlangeData(count, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, cornerGap, kFactor, False, notes)
+    doc.ClearSelection2 True
+    Set feature = doc.FeatureManager.CreateFeature(flangeData)
+    If feature Is Nothing Then
+        FlangeRefused failures, "CreateFeature(edge flange)", inputs, notes
+        RecordMitigation "edgeflange-featuredata-no-initialize", True, True
+        EdgeNote "EditRebuild3 returned " & CStr(doc.EditRebuild3()) & " before the second try"
+        Set flangeData = BuildFlangeData(count, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, cornerGap, kFactor, True, notes)
+        doc.ClearSelection2 True
+        Set feature = doc.FeatureManager.CreateFeature(flangeData)
+        If feature Is Nothing Then
+            FlangeRefused failures, "CreateFeature(edge flange, members set directly in the API Help example order)", inputs, notes
+            RecordMitigation "edgeflange-legacy-insert", True, True
+            If count > 1 Then
+                failures = failures & "; InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges"
+                EdgeNote "attempt skipped: InsertSheetMetalEdgeFlange2 not tried: it has no corner gap or corner relief for several edges"
+            Else
+                ' swInsertEdgeFlangeOptions_e is a bitmask: UseDefaultRadius 0x1, UseReliefRatio 0x40, UseDefaultRelief 0x80.
+                If radius <= 0# Then options = options + 1
+                If reliefMode = 0 Then options = options + 128
+                If reliefMode = 1 Then options = options + 64
+                If kFactor > 0# Then
+                    Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
+                    Require flangeAllowance, "CreateCustomBendAllowance returned nothing"
+                    flangeAllowance.Type = swBendAllowanceKFactor
+                    flangeAllowance.KFactor = kFactor
+                End If
+                ReDim edges(count - 1)
+                ReDim sketches(count - 1)
+                For i = 0 To count - 1
+                    Set edges(i) = flangeEdges(i)
+                    Set sketches(i) = flangeSketches(i)
+                Next i
+                edgeList = edges
+                sketchList = sketches
+                doc.ClearSelection2 True
+                inputs = inputs & " InsertSheetMetalEdgeFlange2 options=" & CStr(options) & " radius(m)=" & NumberList(Array(radius)) & " ratio=0.5 width(m)=" & NumberList(Array(reliefWidth)) & " depth(m)=" & NumberList(Array(reliefDepth))
+                Set feature = doc.FeatureManager.InsertSheetMetalEdgeFlange2((edgeList), (sketchList), options, angle, radius, positionType, height, reliefType, 0.5, reliefWidth, reliefDepth, dimType, flangeAllowance)
+                If feature Is Nothing Then
+                    FlangeRefused failures, "InsertSheetMetalEdgeFlange2", inputs, ""
+                Else
+                    fallbackSuccesses("edgeflange-legacy-insert") = fallbackSuccesses("edgeflange-legacy-insert") + 1
+                End If
+            End If
         Else
-            flangeData.ReliefWidth = reliefWidth
-            flangeData.ReliefDepth = reliefDepth
+            fallbackSuccesses("edgeflange-featuredata-no-initialize") = fallbackSuccesses("edgeflange-featuredata-no-initialize") + 1
         End If
     End If
-    If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
-    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " k_factor=" & NumberList(Array(kFactor)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
-    Set feature = doc.FeatureManager.CreateFeature(flangeData)
-    If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
+    If feature Is Nothing Then
+        callInputs = inputs
+        Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & inputs & "; " & failures
+    End If
     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
     If radius > 0# Or kFactor > 0# Then FlangeBendReadBack feature, radius, kFactor
     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then

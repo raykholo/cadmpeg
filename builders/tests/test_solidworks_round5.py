@@ -64,7 +64,9 @@ class BaseFlangeChainTests(Round4Base):
     def test_doc_example_without_the_k_factor_fails_instead_of_passing_a_wrong_sheet(self):
         rows, app, entries = self.build(('S01a',), '34.4.0', baseflange_nothing_calls=1, modify_definition_fails=True)
         self.assertEqual(rows['S01a']['status'], 'failed')
-        self.assertIn('ModifyDefinition could not set the K-factor', rows['S01a']['error'])
+        # Round 21: judged by the read-back, with every rung named.
+        self.assertIn('the K-factor 0.44 did not take on the Sheet-Metal feature after the doc-example base flange', rows['S01a']['error'])
+        self.assertIn('members of the Sheet-Metal data: ModifyDefinition returned False, read back Type=1 KFactor=0.5', rows['S01a']['error'])
 
     def test_two_nothings_reach_the_feature_data_route(self):
         rows, app, entries = self.build(('S01a',), '34.4.0', baseflange_nothing_calls=2)
@@ -96,10 +98,10 @@ class BaseFlangeChainTests(Round4Base):
         self.assertEqual(self.calls(app, 'EditUndo2'), [('EditUndo2', 1)])
 
     def test_vba_has_the_same_three_attempts(self):
-        # Round 20b moved the feature-data attempt and the K-factor step into BaseFlangeByData and SetSheetKFactor (and added a fourth attempt).
+        # Round 20b moved the feature-data attempt and the K-factor step into BaseFlangeByData and SetSheetKFactor (and added a fourth attempt); round 21 moved the ModifyDefinition into ModifySheetK.
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         body = ''.join(macro.split('Private %s' % name, 1)[1].split('End ' + name.split()[0], 1)[0]
-                       for name in ('Function BaseFlangeFeature(', 'Function BaseFlangeByData(', 'Sub SetSheetKFactor('))
+                       for name in ('Function BaseFlangeFeature(', 'Function BaseFlangeByData(', 'Sub SetSheetKFactor(', 'Function ModifySheetK('))
         for text in ('RecordMitigation "baseflange-doc-example", True, True', 'RecordMitigation "baseflange-featuredata", True, True',
                      'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True',
                      'swEndCondBlind, swEndCondBlind, 0, Nothing, True', 'CreateDefinition(swFmBaseFlange)',
@@ -374,7 +376,7 @@ class SignaturesAndRegressionTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         lint_vba(macro)
         validate_vba_dispatch(macro)
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.5"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.6"', macro)
 
     def test_everything_scripted_before_round_5_still_builds(self):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')

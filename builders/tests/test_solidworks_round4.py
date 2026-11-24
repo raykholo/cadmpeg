@@ -267,7 +267,9 @@ class ExpectCheckFailureTests(Round4Base):
             rows, app, entries = self.build(('S02a',))
         self.assertEqual(rows['S02a']['status'], 'failed')
         self.assertIn('AddEdges returned swEdgeFlangeError_e 5', rows['S02a']['error'])
-        with patch.object(sw.FeatureManager, 'CreateFeature', lambda self, data: None):
+        # Round 21: the older InsertSheetMetalEdgeFlange2 is a third way, so it answers Nothing here too.
+        with patch.object(sw.FeatureManager, 'CreateFeature', lambda self, data: None), \
+                patch.object(sw.FeatureManager, 'InsertSheetMetalEdgeFlange2', lambda self, *args: None):
             rows, app, entries = self.build(('S02b',))
         self.assertEqual(rows['S02b']['status'], 'failed')
         self.assertIn('CreateFeature(edge flange) returned no feature: OffsetDistance(m)=0.025', rows['S02b']['error'])
