@@ -279,6 +279,16 @@ class Inventor2016AssemblyV2Tests(unittest.TestCase):
                 self.assertEqual(app.SoftwareVersion.Major, 20)
         self.assertEqual(helper.run_design('A19c', major=20)[1]['status'], 'ok')
 
+    def test_projected_edge_is_cast_before_its_end_points_are_read(self):
+        # Sketch.AddByProjectingEntity hands back a generic SketchEntity; 2016 joins lines to its end points, so it must be cast first.
+        helper = InventorAssemblyV2Tests('test_the_spec_has_every_design_and_the_expectations_match_it')
+        helper.setUpClass()
+        app, row, _ = helper.run_design(None, major=20, design=next(d for d in helper.designs.values() if d['id'].startswith('X04')))
+        self.assertEqual(row['status'], 'ok', row['error'])
+        names = [c[0] for c in app.calls]
+        at = names.index('Sketch.AddByProjectingEntity')
+        self.assertIn(('CastTo', 'SketchLine'), app.calls[at:at + 3])
+
 
 class InventorSilentRunTests(unittest.TestCase):
     """A run must never wait on an Inventor modal dialog (11-22 incident: Level of Detail save prompt)."""

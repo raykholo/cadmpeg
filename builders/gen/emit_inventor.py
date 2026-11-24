@@ -1641,6 +1641,7 @@ class Builder:
                 edge = sketch.AddByProjectingEntity(self.select(selector))
                 if self.legacy():
                     try:
+                        edge = typed_sketch_curve(edge)
                         self.projected.append(edge)
                         self.remember_points(edge.StartSketchPoint, edge.EndSketchPoint)
                     except Exception:
@@ -1900,6 +1901,17 @@ def typed_object(obj, interface):
     """Cast a generic COM object (Document, SketchEntity) to the interface whose members are used next."""
     import win32com.client
     return win32com.client.CastTo(obj, interface)
+
+
+def typed_sketch_curve(entity):
+    """Sketch.AddByProjectingEntity returns a generic SketchEntity: cast a projected line or arc so its end points can be read.
+    The type numbers come from Inventor's own type library at run time."""
+    import win32com.client
+    constants = win32com.client.constants
+    kind = {int(constants.kSketchLineObject): "SketchLine", int(constants.kSketchArcObject): "SketchArc"}.get(int(entity.Type))
+    if kind is None:
+        raise ValueError("projected entity type %s has no end points to join" % entity.Type)
+    return typed_object(entity, kind)
 
 
 def min_distance(app, entity, point):

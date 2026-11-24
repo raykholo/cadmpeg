@@ -430,9 +430,11 @@ class Sketch:
             return Point(point.X, point.Z)
         return Point(point.X, point.Y)
     def AddByProjectingEntity(self, entity):
+        # Real Inventor returns the projected sketch curve through the generic SketchEntity interface.
         self.app.calls.append(("Sketch.AddByProjectingEntity", entity))
         self.projected = True
-        return entity
+        a, b = Point(0, 0), Point(1, 0)
+        return GenericEntity(NS(app=self.app, Type=83896064, StartSketchPoint=NS(Geometry=a), EndSketchPoint=NS(Geometry=b), Construction=False))
     def arc_three(self, a, through, b):
         self.app.calls.append(("SketchArcs.AddByThreePoints", a, through, b))
         arc = NS(Type=83898880, Construction=False, CenterSketchPoint=NS(Geometry=through),
@@ -719,6 +721,7 @@ def _cast_to(obj, name):
 if "win32com.client" not in sys.modules:   # the builder imports win32com.client for CastTo; Linux has no pywin32
     _client = types.ModuleType("win32com.client")
     _client.CastTo = _cast_to
+    _client.constants = types.SimpleNamespace(kSketchLineObject=83896064, kSketchArcObject=83896320)
     _package = types.ModuleType("win32com")
     _package.client = _client
     sys.modules["win32com"], sys.modules["win32com.client"] = _package, _client
