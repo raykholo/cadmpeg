@@ -93,10 +93,16 @@ class CreoKitTest(unittest.TestCase):
     def test_the_common_set_is_the_one_alibre_and_solid_edge_share(self):
         alibre = {d['id']: d['ops'] for d in core.iter_recipes(core.load_spec('alibre'))}
         solidedge = {d['id']: d['ops'] for d in core.iter_recipes(core.load_spec('solidedge'))}
-        common = {i: ops for i, ops in solidedge.items() if i in alibre}
-        self.assertEqual(alibre, common, 'the Alibre and Solid Edge specs no longer agree on the common P, S and A set')
+        # The P, S and A01-A10 designs are written the same way in both specs. The A11-A26 assemblies (booklet v1.80) are
+        # written per program (each builder states its joints, limits and subassembly files in its own API's terms), so
+        # they are not compared; Creo's list follows the Alibre spec.
+        def shared(i):
+            return i in alibre and not (i[0] == 'A' and int(i[1:3]) >= 11)
+        common = {i: ops for i, ops in solidedge.items() if shared(i)}
+        alibre_common = {i: ops for i, ops in alibre.items() if i in solidedge and shared(i)}
+        self.assertEqual(alibre_common, common, 'the Alibre and Solid Edge specs no longer agree on the common P, S and A set')
         self.assertEqual(list(DESIGNS), list(alibre))
-        self.assertEqual(len(DESIGNS), 97)
+        self.assertEqual(len(DESIGNS), 141)
         self.assertEqual({i[0] for i in DESIGNS}, {'P', 'S', 'A'})
 
     def test_each_design_has_what_a_contributor_needs(self):

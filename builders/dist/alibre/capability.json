@@ -61,11 +61,11 @@
  },
  "A07a": {
   "scripted": false,
-  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
+  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
  },
  "A07b": {
   "scripted": false,
-  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
+  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
  },
  "A08a": {
   "scripted": false,
@@ -88,6 +88,182 @@
   "why_not": ""
  },
  "A10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A20a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A20b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A20c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A21a": {
+  "scripted": false,
+  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
+ },
+ "A21b": {
+  "scripted": false,
+  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
+ },
+ "A21c": {
+  "scripted": false,
+  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
+ },
+ "A22a": {
+  "scripted": false,
+  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
+ },
+ "A22b": {
+  "scripted": false,
+  "why_not": "IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1's Assembly class has no pattern call either"
+ },
+ "A23a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Add takes a file path) and a part made inside an assembly (IADOccurrences.AddEmptyPart) is written as its own part file beside the assembly when it is saved (its DesignSession.FilePath becomes that file), so no component is ever local to the assembly"
+ },
+ "A23c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A24a": {
+  "scripted": false,
+  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only"
+ },
+ "A24b": {
+  "scripted": false,
+  "why_not": "Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws \"Not applicable for assembly with constrained or fixed occurrences\", and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only"
+ },
+ "A25a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A26a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A26b": {
   "scripted": true,
   "why_not": ""
  },
