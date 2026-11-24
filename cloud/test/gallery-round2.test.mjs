@@ -4,7 +4,7 @@ import { validateSnapshot } from '../src/validation.js';
 import { project } from '../test-support/fixtures.mjs';
 import { galleryStatus } from '../src/progress.js';
 import { galleryCards, renderDetail } from '../src/render.js';
-import { renderHome, renderFixtures } from '../src/pages.js';
+import { renderHome, renderFixtures, renderShowcase } from '../src/pages.js';
 import { fixtureCards, publicScoreboard, renderPath } from '../src/scoreboard.js';
 import { tracker } from '../test-support/tracker.mjs';
 
@@ -62,7 +62,7 @@ test('fixture family cards use only public rows, best render and exact status co
   assert.match(html,/src="\/scoreboard\/img\/test-a\.png"/);
   assert.match(html,/<span class="pill geometry">Geometry only<\/span> SolidWorks: Geometry only, 0 of 4 features editable/);
   assert.match(html,/<span class="pill full">Full history<\/span> SolidWorks: Full history, 4 of 4 features editable, shape matches/);
-  assert.doesNotMatch(html,/PRIVATE|score.json|<script|Test blocker|issues\/1/);
+  assert.doesNotMatch(html,/PRIVATE|score.json|<script(?! id="hdr-js")|Test blocker|issues\/1/);
   const detail=renderDetail(cards[0]);
   for(const text of ['A01a','A01b','Test blocker','wrong bodies: 0','https://github.com/example/example/issues/1']) assert.ok(detail.includes(text));
   const filtered=renderFixtures(score, {}, 'Inventor');
@@ -146,4 +146,17 @@ test('Worker serves /, /gallery and /fixtures with the public demo list, and sur
   for (const path of ['/','/gallery','/fixtures']) assert.equal((await fetch(path)).status,200);
   demoResponse=()=>{throw Error('offline');};
   for (const path of ['/','/gallery','/fixtures']) assert.equal((await fetch(path)).status,200);
+});
+test('every progress page has the same one-row header: brand, tabs, info button, theme switch, one inline script', () => {
+  const pages = { designs: renderHome([], '', {}, {}, []), gallery: renderShowcase([], '', {}, []), fixtures: renderFixtures({}, {}, '') };
+  const headers = new Set();
+  for (const [name, html] of Object.entries(pages)) {
+    const hdr = html.match(/<header class="top">.*?<\/header>/s)[0];
+    assert.match(hdr, new RegExp(`<a href="[^"]*" aria-current="page">${name[0].toUpperCase()}${name.slice(1)}</a>`));
+    assert.match(hdr, /<summary aria-label="About this page" title="[^"]+">/); assert.match(hdr, /<div class="theme-switch" role="group" aria-label="Colour theme">.*Auto.*Day.*Night/);
+    assert.match(html, /<h1( id="top")? class="pg-title">/); assert.doesNotMatch(html, /<p class="lead">/);
+    assert.equal((html.match(/<script/g) ?? []).length, 1); assert.match(html, /:root\[data-theme="dark"\]/);
+    headers.add(hdr.replace(/ aria-current="page"/, '').replace(/<details class="pg-info">.*<\/details>/s, ''));
+  }
+  assert.equal(headers.size, 1, 'the header differs only by the current tab and its info text');
 });

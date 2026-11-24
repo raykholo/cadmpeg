@@ -212,7 +212,7 @@ test("designs page counts each model once, filters without scripts, and includes
   assert.match(html, /href="\/\?program=Fusion"/);
   assert.match(html, /href="\/\?program=Inventor" aria-current="page"/);
   assert.match(html, /Shared plate/);
-  assert.doesNotMatch(html, /RailCore Synthetic|secret|program=FreeCAD|<script/);
+  assert.doesNotMatch(html, /RailCore Synthetic|secret|program=FreeCAD|<script(?! id="hdr-js")/);
   assert.match(renderHome([fusion], "SolidWorks"), /None from SolidWorks yet/);
 });
 test("status rules use latest measured conversion, never treat zero of zero as full", () => {
