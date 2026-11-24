@@ -52,6 +52,11 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	handle @public {
 		import portal
 	}
+	# The pages' own fonts and their licence texts (the pages never ask a font CDN).
+	@fonts path /assets/fonts/*
+	handle @fonts {
+		import portal
+	}
 	handle {
 		respond "Not found" 404
 	}

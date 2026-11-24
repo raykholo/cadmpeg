@@ -633,6 +633,7 @@ fn routes(state: Arc<AppState>) -> Router {
         .route("/builders/{app}/{file}", get(builder_file))
         .route("/builders/{app}/{file}/", get(builder_subfolder_guide))
         .route("/builders/{app}/{file}/{leaf}", get(builder_subfolder_file))
+        .route("/assets/fonts/{file}", get(font_file))
         .route(
             "/favicon.ico",
             get(|| async { icon("image/x-icon", FAVICON_ICO) }),
@@ -826,12 +827,13 @@ const BUILDER_STYLES: &str = r#"<style>
 .program-progress h3{font-size:1rem}.program-progress p{margin:10px 0 0}.program-progress strong{font-size:1.8rem;display:block;line-height:1.2}.program-progress span{display:block;color:var(--muted)}
 .manual{padding:24px;border:1px solid var(--line);border-radius:12px;margin:32px 0}.builder-home .manual h2{font-size:1.3rem}
 .builder-footer{margin-top:32px;font-size:.9rem}
+.builder-actions a:not(.btn){display:inline-flex;align-items:center;min-height:44px}
 header.top>span:last-child{display:flex;gap:18px;flex-wrap:wrap}
 @media(max-width:640px){.builder-grid,.next-steps{grid-template-columns:1fr}.program-progress{grid-template-columns:repeat(2,minmax(0,1fr))}.builder-grid .builder-card{padding:22px}.builder-home section{margin-bottom:36px}.builder-hero{padding-top:20px}.next-steps{gap:16px}}
 </style>"#;
 
 fn builder_page(title: &str, body: &str) -> Response {
-    let head = r#"<style>.builders{min-width:0;overflow-wrap:anywhere}.builders .downloads{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.builders .btn{box-sizing:border-box;max-width:100%;white-space:normal;font-size:1.1rem;padding:14px 20px}.builders li{margin:10px 0}.builders code{white-space:normal;overflow-wrap:anywhere}.builders ol,.builders ul{padding-left:24px}</style>"#;
+    let head = r#"<style>.builders{min-width:0;overflow-wrap:anywhere}.builders p>a:only-child,.builders li>a:only-child{display:inline-flex;align-items:center;min-height:44px}.builders .downloads{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}.builders .btn{box-sizing:border-box;max-width:100%;white-space:normal;font-size:1.1rem;padding:14px 20px}.builders li{margin:10px 0}.builders code{white-space:normal;overflow-wrap:anywhere}.builders ol,.builders ul{padding-left:24px}</style>"#;
     builder_public(Html(crate::html::fixture_page(
         title,
         &format!("{head}{BUILDER_STYLES}"),
@@ -1569,6 +1571,55 @@ fn icon(content_type: &'static str, bytes: &'static [u8]) -> impl IntoResponse {
     )
 }
 
+/// The fonts the pages use (assets/fonts/), served by the portal itself. Each file name carries
+/// the upstream font version, so they are cached for a year and never revalidated.
+const FONT_FILES: &[(&str, &str, &[u8])] = &[
+    (
+        "plex-sans-v23-latin.woff2",
+        "font/woff2",
+        include_bytes!("../assets/fonts/plex-sans-v23-latin.woff2"),
+    ),
+    (
+        "plex-mono-v23-400-latin.woff2",
+        "font/woff2",
+        include_bytes!("../assets/fonts/plex-mono-v23-400-latin.woff2"),
+    ),
+    (
+        "plex-mono-v23-500-latin.woff2",
+        "font/woff2",
+        include_bytes!("../assets/fonts/plex-mono-v23-500-latin.woff2"),
+    ),
+    (
+        "archivo-v25-latin.woff2",
+        "font/woff2",
+        include_bytes!("../assets/fonts/archivo-v25-latin.woff2"),
+    ),
+    (
+        "OFL-IBM-Plex.txt",
+        "text/plain; charset=utf-8",
+        include_bytes!("../assets/fonts/OFL-IBM-Plex.txt"),
+    ),
+    (
+        "OFL-Archivo.txt",
+        "text/plain; charset=utf-8",
+        include_bytes!("../assets/fonts/OFL-Archivo.txt"),
+    ),
+];
+
+async fn font_file(Path(file): Path<String>) -> Response {
+    match FONT_FILES.iter().find(|(name, _, _)| *name == file) {
+        Some((_, content_type, bytes)) => (
+            [
+                (header::CONTENT_TYPE, *content_type),
+                (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            ],
+            *bytes,
+        )
+            .into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
 /// The social preview card (assets/og-card.html, rendered to PNG). Our own drawing.
 const OG_CARD: &[u8] = include_bytes!("../assets/og-card.png");
 
@@ -2282,7 +2333,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
     }
     body.push_str(&format!(
         r#"<p class="muted" style="margin-top:20px">Green: done. Blue-grey: received, we check it by hand. Red: needs another look. Purple: we asked for it again. Yellow: skipped. Faded: waits for the file it starts from.</p>
-<p><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
+<p class="linkrow"><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
         vurl(&v, "/apps"),
         vurl(&v, "/about"),
         if card_json(&v).get("cc0").and_then(|x| x.as_bool()).unwrap_or(false) {
@@ -21652,6 +21703,64 @@ esac
             assert!(html.contains(crate::html::ICON_TAGS), "{path}");
         }
         assert!(include_str!("../../recipes.html").contains(crate::html::ICON_TAGS));
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+    #[tokio::test]
+    async fn fonts_are_self_hosted_and_no_page_asks_google() {
+        let st = pair_state();
+        for file in [
+            "plex-sans-v23-latin.woff2",
+            "plex-mono-v23-400-latin.woff2",
+            "plex-mono-v23-500-latin.woff2",
+            "archivo-v25-latin.woff2",
+        ] {
+            let r = owner_call(&st, &format!("/assets/fonts/{file}"), None).await;
+            assert_eq!(r.status(), StatusCode::OK, "{file}");
+            assert_eq!(r.headers()[header::CONTENT_TYPE], "font/woff2", "{file}");
+            assert_eq!(
+                r.headers()[header::CACHE_CONTROL],
+                "public, max-age=31536000, immutable",
+                "{file}"
+            );
+            let body = axum::body::to_bytes(r.into_body(), 2_000_000)
+                .await
+                .unwrap();
+            assert_eq!(&body[..4], b"wOF2", "{file}");
+        }
+        for file in ["OFL-IBM-Plex.txt", "OFL-Archivo.txt"] {
+            let r = owner_call(&st, &format!("/assets/fonts/{file}"), None).await;
+            assert_eq!(r.status(), StatusCode::OK, "{file}");
+            let text = owner_text(r).await;
+            assert!(text.contains("SIL OPEN FONT LICENSE Version 1.1"), "{file}");
+        }
+        for path in ["/assets/fonts/nope.woff2", "/assets/fonts/..%2Fweb.rs"] {
+            let r = owner_call(&st, path, None).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{path}");
+        }
+        // Every page that uses the families points at the portal's own copy, never at a font CDN.
+        let shell = crate::html::page("t", "", "<p>x</p>");
+        assert!(shell.contains("/assets/fonts/plex-sans-v23-latin.woff2"));
+        for path in ["/", "/builders/", "/builders/fusion/"] {
+            let html = owner_text(owner_call(&st, path, None).await).await;
+            assert!(
+                !html.contains("fonts.googleapis.com") && !html.contains("fonts.gstatic.com"),
+                "{path}"
+            );
+        }
+        for html in [
+            shell.as_str(),
+            crate::html::progress_page("<p>x</p>").as_str(),
+            crate::html::fixture_page("t", "", "", "<p>x</p>").as_str(),
+            include_str!("../../recipes.html"),
+            include_str!("../assets/og-card.html"),
+            include_str!("html.rs")
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap(),
+        ] {
+            assert!(!html.contains("fonts.googleapis.com"));
+            assert!(!html.contains("fonts.gstatic.com"));
+        }
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 }

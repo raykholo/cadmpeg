@@ -1,0 +1,133 @@
+# Mechanical UI audit of the public pages (overflow, tap targets, text size, phone load time).
+# Not a required check: it reports, and goes red on page overflow, an HTTP error, or a phone load over 2 s
+# that is still over 2 s after one re-measure. Every request is a GET: the live job only reads the public
+# sites; the PR job audits a portal it builds and starts itself on a throwaway DB with a throwaway volunteer.
+# Tool, URL lists and notes: .forgejo/scripts/ui-audit/ (README.md).
+#
+# Runner facts (server-setup forge-ci/runners/omv/dutchman-omv.config.yaml, checked 2026-11-23):
+#   * No runner label ships chromium or playwright. dutchman-rust = rust:1-bookworm (cargo, python3, no Node);
+#     dutchman-node = node:22-bookworm (node, npm, python3, no rust). Jobs run as root with --memory=3g and host
+#     networking on 4 cores shared with other CI, so each run installs chromium itself (about 150 MB, 1 to 2 min).
+#   * audit.py launches with --disable-dev-shm-usage for the container's small /dev/shm.
+name: ui-audit
+on:
+  schedule:
+    - cron: "43 5 * * *"      # daily 05:43 UTC, live pages
+  workflow_dispatch:
+  pull_request:
+    paths: ["portal/**", "recipes.html", ".forgejo/scripts/ui-audit/**", ".forgejo/workflows/ui-audit.yml"]
+concurrency:
+  group: ui-audit-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  live:
+    if: github.event_name != 'pull_request'
+    runs-on: dutchman-node
+    timeout-minutes: 40
+    steps:
+      - name: checkout
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
+            fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
+          git checkout -q --detach "${{ github.sha }}"
+      - name: playwright + chromium
+        run: |
+          python3 -m venv /tmp/ua || (apt-get update -qq && apt-get install -y -qq python3-venv python3-pip && python3 -m venv /tmp/ua)
+          . /tmp/ua/bin/activate
+          pip install -q playwright==1.65.2
+          playwright install --with-deps chromium
+      - name: audit live pages (GET only)
+        run: |
+          . /tmp/ua/bin/activate
+          # exit 1 on overflow, an HTTP error or a phone load over 2 s that stays over 2 s on one re-measure
+          python3 .forgejo/scripts/ui-audit/audit.py .forgejo/scripts/ui-audit/urls-live.txt /tmp/ui-out \
+            --timing-warn \
+            --chromium "$(python3 -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path)')"
+      - name: what failed, and slow pages
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          for f, title in (('/tmp/ui-out/results.json', 'live pages'),):
+              if not os.path.exists(f):
+                  print(f"{title}: no results (an earlier step failed)"); continue
+              r = json.load(open(f))
+              bad = [x for x in r if x.get("verdict") == "FAIL"]
+              slow = [x for x in r if x.get("warns")]
+              print(f"{title}: {len(r)} checks, {len(bad)} FAIL, {len(slow)} slow on a phone")
+              for x in bad:
+                  print("  FAIL", x["label"], x["viewport"], x["lang"], x.get("fails"), x.get("culprit"), x.get("error", ""))
+              for x in slow:
+                  print("  slow", x["label"], x["viewport"], x["lang"], x.get("warns"), x.get("load_ms"), x.get("interactive_ms"))
+          PY
+
+  local-portal:
+    if: github.event_name == 'pull_request'
+    runs-on: dutchman-rust    # builds the portal exactly as ci.yml does
+    timeout-minutes: 45
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_TERM_COLOR: never
+      PORTAL: http://127.0.0.1:8791
+    steps:
+      - name: checkout
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: token ${{ github.token }}" \
+            fetch -q --depth 50 "${{ github.server_url }}/${{ github.repository }}.git" "+${{ github.ref }}:refs/remotes/ci/head"
+          git checkout -q --detach "${{ github.sha }}"
+      - name: build portal
+        run: cargo build --release --manifest-path portal/Cargo.toml
+      - name: start portal on a fresh DB with a test volunteer
+        run: |
+          export FH_DATA=/tmp/ua-data FH_BOOKLET=$PWD/recipes.html FH_EXPECT=$PWD/expect.json
+          export FH_BASE_URL=$PORTAL FH_PROGRESS_BASE_URL=$PORTAL
+          P=portal/target/release/fixture-portal
+          mkdir -p "$FH_DATA"
+          VT=$($P invite ui-audit-test | sed 's#.*/v/##')
+          echo "$VT" > /tmp/ua-vtoken
+          nohup $P serve 127.0.0.1:8791 > /tmp/ua-portal.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf $PORTAL/healthz >/dev/null && break; sleep 1; done
+          # the form needs a same-origin Origin header; this is the local throwaway instance, not a live site
+          curl -sf -o /dev/null -H "Origin: $PORTAL" \
+            -d 'inventor-2025=yes&solidworks-2024=yes&fusion=yes&fusion_detail=2.0.20000&onshape=yes' \
+            "$PORTAL/v/$VT/apps"
+      - name: playwright + chromium
+        run: |
+          command -v python3 >/dev/null || (apt-get update -qq && apt-get install -y -qq python3)
+          python3 -m venv /tmp/ua || (apt-get update -qq && apt-get install -y -qq python3-venv python3-pip && python3 -m venv /tmp/ua)
+          . /tmp/ua/bin/activate
+          pip install -q playwright==1.65.2
+          playwright install --with-deps chromium
+      - name: audit /recipes and the volunteer pages
+        run: |
+          . /tmp/ua/bin/activate
+          export VTOKEN=$(cat /tmp/ua-vtoken)
+          python3 .forgejo/scripts/ui-audit/audit.py .forgejo/scripts/ui-audit/urls-local.txt /tmp/ui-out \
+            --timing-warn \
+            --chromium "$(python3 -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path)')"
+      - name: layout with 35 percent longer text (report only)
+        continue-on-error: true
+        run: |
+          . /tmp/ua/bin/activate
+          export VTOKEN=$(cat /tmp/ua-vtoken)
+          python3 .forgejo/scripts/ui-audit/audit.py .forgejo/scripts/ui-audit/urls-local.txt /tmp/ui-out-pde --pseudo-de \
+            --chromium "$(python3 -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path)')"
+      - name: what failed, and slow pages
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json, os
+          for f, title in (('/tmp/ui-out/results.json', 'audit'), ('/tmp/ui-out-pde/results.json', '35 percent longer text (report only)')):
+              if not os.path.exists(f):
+                  print(f"{title}: no results (an earlier step failed)"); continue
+              r = json.load(open(f))
+              bad = [x for x in r if x.get("verdict") == "FAIL"]
+              slow = [x for x in r if x.get("warns")]
+              print(f"{title}: {len(r)} checks, {len(bad)} FAIL, {len(slow)} slow on a phone")
+              for x in bad:
+                  print("  FAIL", x["label"], x["viewport"], x["lang"], x.get("fails"), x.get("culprit"), x.get("error", ""))
+              for x in slow:
+                  print("  slow", x["label"], x["viewport"], x["lang"], x.get("warns"), x.get("load_ms"), x.get("interactive_ms"))
+          PY

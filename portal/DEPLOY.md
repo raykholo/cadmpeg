@@ -96,7 +96,7 @@ and listen on loopback only, so nothing is open on the LAN.
 
 | Address | Goes to | Who |
 |---|---|---|
-| `https://fixtures.dutchmancad.xyz` (Worker → Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/u/*`, `/me/*` and `/booklet.pdf` only, 404 for the rest | everyone |
+| `https://fixtures.dutchmancad.xyz` (Worker → Funnel) | Caddy 127.0.0.1:8080: the front page `/`, `/v/*`, `/u/*`, `/me/*`, `/booklet.pdf` and `/assets/fonts/*` (the pages' own fonts) only, 404 for the rest | everyone |
 | `https://fixtures.<tailnet>.ts.net:8443` | Caddy 127.0.0.1:8081, then the portal, all paths | tailnet only |
 
 ```sh

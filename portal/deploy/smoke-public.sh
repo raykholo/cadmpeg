@@ -24,6 +24,7 @@ check /booklet.pdf 200 "%PDF"
 check /agents.txt 200 "cam-recipes.json"
 check /cam-recipes.json 200 '"recipes"'
 check /og.png 200
+check /assets/fonts/OFL-IBM-Plex.txt 200 "SIL OPEN FONT LICENSE"
 # The public fixture history scoreboard (published since 2026-11-20).
 check /scoreboard 200 "fixture history scoreboard"
 check /scoreboard/score.json 200 '"rows"'

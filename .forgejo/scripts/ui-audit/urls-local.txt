@@ -1,0 +1,18 @@
+# Local portal (fresh test DB, test volunteer). Needs PORTAL=http://127.0.0.1:8791 and VTOKEN=<token> in the environment.
+# /recipes comes with the recipes-site PR (#375); optional until it lands, then drop "optional" there.
+${PORTAL}/recipes recipes-index optional
+${PORTAL}/recipes/P01 recipes-P01 optional
+${PORTAL}/recipes/X05 recipes-X05 optional
+${PORTAL}/recipes/S07 recipes-S07 optional
+${PORTAL}/recipes/F22 recipes-F22 optional
+${PORTAL}/recipes/N32 recipes-N32 optional
+${PORTAL}/v/${VTOKEN} vol-home
+${PORTAL}/v/${VTOKEN}/about vol-about
+${PORTAL}/v/${VTOKEN}/apps vol-apps
+${PORTAL}/v/${VTOKEN}/toc/inventor-2025 vol-toc
+${PORTAL}/v/${VTOKEN}/step/inventor-2025:A01a vol-step-A01a
+${PORTAL}/v/${VTOKEN}/step/inventor-2025:P01a vol-step-P01a
+${PORTAL}/v/${VTOKEN}/step/inventor-2025:S01a vol-step-S01a
+${PORTAL}/v/${VTOKEN}/step/solidworks-2024:A01a vol-step-sw-A01a
+${PORTAL}/v/${VTOKEN}/step/onshape:O01a vol-step-onshape-O01a
+${PORTAL}/v/${VTOKEN}/step/fusion:F01a vol-step-fusion-F01a
