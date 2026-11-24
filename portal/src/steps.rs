@@ -225,6 +225,9 @@ impl App {
     /// the twins its builder makes (P04 a to c, P05 a to d).
     pub fn has_file(self, r: &Recipe, file_id: &str) -> bool {
         let skipped = file_id.chars().last().is_some_and(|letter| {
+            if letter == 'a' {
+                return r.skipped_a.iter().any(|a| a == self.kind.key());
+            }
             r.twins
                 .iter()
                 .any(|t| t.letter == letter && t.skipped.iter().any(|a| a == self.kind.key()))

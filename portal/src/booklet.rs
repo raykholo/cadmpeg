@@ -33,6 +33,9 @@ pub struct Recipe {
     pub rev: u32,
     /// Marked "Inventor only", "Fusion only" or "Inventor, FreeCAD and Fusion only": the apps' labels; other apps don't get it.
     pub only: Option<String>,
+    /// App keys whose tool table says to skip the recipe's base file `a` (e.g. A24a): the base has
+    /// no `Twin` of its own, so its skip marks are kept here.
+    pub skipped_a: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -205,6 +208,7 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
             priority,
             rev,
             only,
+            skipped_a: Vec::new(),
         });
     }
     if b.recipes.is_empty() {
@@ -340,6 +344,14 @@ pub fn parse(src: &str) -> Result<Booklet, String> {
             else {
                 continue;
             };
+            if letter == 'a' {
+                for r in b.recipes.iter_mut().filter(|r| r.id == recipe) {
+                    if !r.skipped_a.contains(&app) {
+                        r.skipped_a.push(app.clone());
+                    }
+                }
+                continue;
+            }
             let twin = b
                 .recipes
                 .iter_mut()
@@ -403,7 +415,7 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.79");
+        assert_eq!(b.version, "1.80");
         // The skip marks in the tool tables, per recipe twin.
         let skipped = |id: &str, letter: char| {
             b.recipe(id)
@@ -421,11 +433,28 @@ mod tests {
                 .flat_map(|r| &r.twins)
                 .filter(|t| !t.skipped.is_empty())
                 .count(),
-            4
+            14
         );
         assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
         assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
-        assert_eq!(b.date, "2026-11-23");
+        // The assembly recipes A11 to A26 and the skip marks in their tool tables (v1.80).
+        let a_skipped = |id: &str, letter: char| {
+            b.recipe(id)
+                .and_then(|r| r.twins.iter().find(|t| t.letter == letter))
+                .map(|t| t.skipped.clone())
+                .unwrap_or_default()
+        };
+        assert!(b.recipe("A11").is_some() && b.recipe("A26").is_some());
+        assert_eq!(a_skipped("A19", 'c'), ["fusion", "creo", "alibre"]);
+        assert_eq!(a_skipped("A24", 'b'), ["fusion", "freecad"]);
+        assert!(a_skipped("A23", 'b').contains(&"inventor".to_string()));
+        assert!(a_skipped("A26", 'a').is_empty());
+        let base = |id: &str| b.recipe(id).map(|r| r.skipped_a.clone()).unwrap_or_default();
+        assert_eq!(base("A26"), ["fusion"]);
+        assert_eq!(base("A24"), ["fusion", "freecad"]);
+        assert!(base("A11").is_empty());
+        assert!(a_skipped("A11", 'a').is_empty());
+        assert_eq!(b.date, "2026-11-24");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));
