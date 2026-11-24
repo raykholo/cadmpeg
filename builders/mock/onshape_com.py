@@ -46,6 +46,11 @@ class Application:
         self.plane_names = {"Top": (0.0, 0.0, 1.0), "Front": (0.0, -1.0, 0.0), "Right": (1.0, 0.0, 0.0)}
         self.cplanes = {}
         self.probes = 0
+        self.thicken = None  # a posted Sheet metal model THICKEN: {"id", "down", "t"}; the default side is below the sketch
+        self.feature_types = {}  # feature id -> feature type
+        self.bodies = 1  # solid bodies in the Part Studio; a Split Solid adds one
+        self.id_planes = {}  # id of a face or construction plane -> its plane, as evPlane reports it
+        self.sketches = {}  # feature id of a sketch -> {"plane": plane or None, "entities": [...]}
 
     def next_id(self, prefix):
         self.ids += 1
@@ -61,15 +66,59 @@ class Application:
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
             return 200, {"id": self.next_id("E")}
         if "/features/featureid/" in path and method == "DELETE":
+            if self.thicken and path.endswith("/" + self.thicken["id"]):
+                self.thicken = None
             return 200, {"featureState": {"featureStatus": "OK"}}
         if path.endswith("/features") and method == "POST":
             feat = dict(body["feature"], featureId=self.next_id("F"))
             if feat.get("featureType") == "cPlane":
                 self.record_cplane(feat)
-            return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
+            if feat.get("featureType") == "newSketch":
+                ids = feat["parameters"][0]["queries"][0].get("deterministicIds") or [None]
+                self.sketches[feat["featureId"]] = {"plane": self.id_planes.get(ids[0]), "entities": feat["entities"]}
+            if feat.get("featureType") == "sheetMetalStart":
+                q = {x["parameterId"]: x for x in feat["parameters"]}
+                if q["process"]["value"] == "THICKEN":
+                    self.thicken = {"id": feat["featureId"], "down": not q["oppositeDirection"]["value"],
+                                    "t": float(q["thickness"]["expression"].split()[0])}
+            self.feature_types[feat["featureId"]] = feat.get("featureType")
+            if feat.get("featureType") == "splitPart":
+                p = {x["parameterId"]: x for x in feat["parameters"]}
+                if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
+                    self.bodies += 1
+            return 200, {"feature": feat, "featureState": {"featureStatus": self.status(feat)}}
         if path.endswith("/featurescript"):
             return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+
+    def status(self, feat):
+        """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
+        solid fails: every face of the slab becomes a wall and the walls collide."""
+        if feat.get("featureType") == "circularPattern":
+            q = {x["parameterId"]: x for x in feat["parameters"]}
+            ids = q["instanceFunction"]["featureIds"]
+            if any(self.feature_types.get(i) == "hole" for i in ids) and not q.get("fullFeaturePattern", {}).get("value"):
+                return "ERROR"  # a hole is made again at each instance ("Reapply features")
+        if feat.get("featureType") == "sheetMetalStart":
+            if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "CONVERT":
+                return "ERROR"
+        return "OK"
+
+    def sketch_point(self, fid, name):
+        """World position, in mm, of a sketch point or circle centre, where Onshape puts it: a sketch's origin is the world
+        origin projected onto its plane, and the plane's x axis is the sketch x axis. None for a sketch on a default plane."""
+        sketch = self.sketches.get(fid)
+        if not sketch or not sketch["plane"]:
+            return None
+        plane = sketch["plane"]
+        n = plane["normal"]
+        origin = [c * sum(a * b for a, b in zip(plane["origin"], n)) for c in n]
+        x = plane["x"]
+        y = [n[1] * x[2] - n[2] * x[1], n[2] * x[0] - n[0] * x[2], n[0] * x[1] - n[1] * x[0]]
+        entity = next(e for e in sketch["entities"] if e["entityId"] == name)
+        g = entity.get("geometry") or {}
+        lx, ly = (entity["x"], entity["y"]) if "x" in entity else (g["xCenter"], g["yCenter"])
+        return [origin[i] + 1000.0 * (lx * x[i] + ly * y[i]) for i in range(3)]
 
     def record_cplane(self, feat):
         """The plane a posted offset construction plane makes: its base normal, moved by the offset (flipped when opposite)."""
@@ -83,7 +132,10 @@ class Application:
             expect = self.design.get("expect") or {}
             lo, hi = expect.get("bbox") or [[0, 0, 0], [1000, 1000, 1000]]
             free = lambda row: [0.0 if v is None else v for v in row]
-            return {"volume": expect.get("volume") or 0, "min": free(lo), "max": free(hi)}
+            lo, hi = free(lo), free(hi)
+            if self.thicken and self.thicken["down"]:
+                lo, hi = [lo[0], lo[1], -self.thicken["t"]], [hi[0], hi[1], 0.0]
+            return {"volume": expect.get("volume") or 0, "min": lo, "max": hi}
         rows = []
         for block in script.split("\n  ")[1:]:
             if not block.startswith(("{ var ids", "{ const v", "{ const f", "out = append(out, {'ids'")):
@@ -92,9 +144,17 @@ class Application:
             named = re.search(r'makeId\("(\w+)"\)', block)
             if block.startswith("{ const f"):
                 row["plane"] = self.cplanes[named[1]]
+                self.id_planes[row["ids"][0]] = row["plane"]
+            if "qAllModifiableSolidBodies()))" in block:
+                row["ids"] = [self.next_id("B") for _ in range(self.bodies)]
             elif named and named[1] in self.plane_names:
                 self.plane_normals[row["ids"][0]] = self.plane_names[named[1]]
-            if block.startswith("{ const v") and not self.holes:
+            sketched = None
+            if block.startswith("{ const v"):
+                sketched = self.sketch_point(named[1], re.search(r'VERTEX, "(\w+)"', block)[1])
+            if sketched is not None:
+                row["at"] = sketched
+            elif block.startswith("{ const v") and not self.holes:
                 # a coil's start point: the centre of the sketch circle
                 circle = next(e for o in self.design["ops"] if o["type"] == "sketch" for e in o["entities"] if e["type"] == "circle")
                 row["at"] = circle["c"]
@@ -107,7 +167,10 @@ class Application:
             if "EntityType.FACE), vector" in block and "var area" not in block:
                 origin = [float(v) for v in re.search(VEC, block).groups()]
                 normal = [float(v) for v in re.findall(r"dot\(n, " + VEC, script[script.index(block):])[0]]
-                row["plane"] = {"origin": origin, "x": perpendicular(normal), "normal": normal}
+                # A planar face reports an origin on the face away from the world origin, as evPlane does.
+                x = perpendicular(normal)
+                row["plane"] = {"origin": [origin[i] + 17.0 * x[i] for i in range(3)], "x": x, "normal": normal}
+                self.id_planes[row["ids"][0]] = row["plane"]
             if "var area" in block:
                 # The reference face of an offset-and-angle chamfer: the mock answers as Onshape would for the recipe's own side.
                 self.probes += 1

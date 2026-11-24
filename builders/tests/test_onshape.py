@@ -223,6 +223,10 @@ def spec_errors(parameters, table, where):
         if spec['kind'] == 'array':
             for item in p['items']:
                 errors += spec_errors(item['parameters'], spec['items'], where + '.' + p['parameterId'])
+                # Onshape's UI posts every parameter of an array item, and the REST check rejects an item that lacks some.
+                missing = set(spec['items']) - {q['parameterId'] for q in item['parameters']}
+                if missing:
+                    errors.append('%s: %s item lacks %s' % (where, p['parameterId'], sorted(missing)))
     return errors
 
 
@@ -278,7 +282,8 @@ class FeatureFamiliesTest(unittest.TestCase):
         row, client = build('S02a')
         evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
         # a sheet metal flange measures once: the direction check and the answer key share one measurement
-        self.assertEqual(len(evaluations), 3)  # blank body, flange edge, one measurement
+        # the sheet's side check (twice when the default side is below, as in the mock), flange edge, one measurement
+        self.assertEqual(len(evaluations), 4)
         d = design('P10a')
         shared = Recorder(d)
         runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
@@ -370,15 +375,160 @@ class FeatureFamiliesTest(unittest.TestCase):
         self.assertEqual(taper['draftAngle']['expression'], '5.0 deg')
 
     def test_sheet_metal_converts_a_blank_then_flanges_and_hems(self):
-        start, = self.features('S04a', 'sheetMetalStart')
+        start = self.features('S04a', 'sheetMetalStart')[-1]  # the first is removed when it thickens below the sketch
         p = params(start)
-        self.assertEqual((p['process']['value'], p['thickness']['expression'], p['kFactor']['expression']), ('CONVERT', '2.0 mm', '0.44'))
+        self.assertEqual((p['process']['value'], p['thickness']['expression'], p['kFactor']['expression']), ('THICKEN', '2.0 mm', '0.44'))
         self.assertEqual(p['defaultCornerStyle']['value'], 'SIZED_ROUND')
         flange, = self.features('S04a', 'sheetMetalFlange')
         self.assertEqual(params(flange)['distance']['expression'], '20.0 mm')
         hem, = self.features('S04a', 'sheetMetalHem')
         self.assertEqual(params(hem)['length']['expression'], '8.0 mm')
         self.assertEqual(len(self.features('S07a', 'sheetMetalCornerBreak')), 1)
+
+
+class StatusClient(Recorder):
+    """A Recorder whose split regenerates with a given status."""
+
+    def __init__(self, design, status, split_adds_body=True):
+        super().__init__(design)
+        self.split_status, self.split_adds_body = status, split_adds_body
+
+    def status(self, feat):
+        return self.split_status if feat['featureType'] == 'splitPart' else 'OK'
+
+    def call(self, method, path, query=None, body=None):
+        before = self.bodies
+        out = super().call(method, path, query, body)
+        if not self.split_adds_body and body and body.get('feature', {}).get('featureType') == 'splitPart':
+            self.bodies = before
+        return out
+
+
+def build_with(client, design_id):
+    with tempfile.TemporaryDirectory() as out:
+        [row] = runtime.run(client, out, designs=[design(design_id)])
+    return row
+
+
+class SketchOnFaceFrameTest(unittest.TestCase):
+    """A sketch on a face has its origin at the world origin projected onto the face, not at the point evPlane reports."""
+
+    def test_a_hole_point_sketched_on_a_face_lands_on_the_recipe_point(self):
+        row, client = build('P07a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        got = client.sketch_point(list(client.sketches)[1], 'e1')
+        self.assertEqual([round(c, 6) for c in got], [5.0, 5.0, 5.0])
+
+    def test_an_l_bracket_cuts_its_holes_where_the_recipe_puts_them(self):
+        row, client = build('O09a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        centres = [[round(c, 6) for c in client.sketch_point(fid, 'e1')] for fid in list(client.sketches)[1:]]
+        self.assertEqual(centres, [[40.0, 0.0, 5.0], [0.0, 0.0, 25.0]])
+
+
+class SplitStatusTest(unittest.TestCase):
+    def test_a_split_that_regenerates_with_info_builds(self):
+        client = StatusClient(design('E03a'), 'INFO')
+        row = build_with(client, 'E03a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+
+    def test_a_split_that_regenerates_with_warning_or_error_fails(self):
+        for status in ('WARNING', 'ERROR'):
+            row = build_with(StatusClient(design('E03a'), status), 'E03a')
+            self.assertEqual(row['status'], 'failed', status)
+            self.assertIn('regenerated with status ' + status, row['error'])
+
+    def test_a_split_solid_that_leaves_one_body_fails_even_with_info(self):
+        row = build_with(StatusClient(design('E03a'), 'INFO', split_adds_body=False), 'E03a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('left 1 bodies', row['error'])
+
+
+class SheetMetalBaseTest(unittest.TestCase):
+    def test_a_base_flange_thickens_the_sketch_region_and_never_converts_a_solid(self):
+        row, client = build('S02a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        kinds = [f['featureType'] for f in client.features]
+        self.assertEqual(kinds.count('extrude'), 0)
+        starts = [f for f in client.features if f['featureType'] == 'sheetMetalStart']
+        self.assertTrue(starts)
+        p = params(starts[-1])
+        self.assertEqual(p['process']['value'], 'THICKEN')
+        self.assertEqual(p['regions']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
+        self.assertTrue(p['oppositeDirection']['value'])  # the mock's default side is below the sketch
+        self.assertNotIn('partToConvert', p)
+
+    def test_the_thickness_goes_up_when_the_default_side_is_below(self):
+        row, client = build('S02a')
+        starts = [f for f in client.features if f['featureType'] == 'sheetMetalStart']
+        self.assertEqual([params(f)['oppositeDirection']['value'] for f in starts], [False, True])
+
+    def test_every_sheet_metal_recipe_builds_on_the_new_base(self):
+        for d in designs(SPEC):
+            if d['id'][0] == 'S' and not d.get('not_scripted'):
+                row, _ = build(d['id'])
+                self.assertEqual(row['status'], 'ok', (d['id'], row['error']))
+
+
+class RetryClient(Recorder):
+    """A Recorder whose first feature POST fails with an internal error."""
+
+    def __init__(self, design, failures=1):
+        super().__init__(design)
+        self.failures = failures
+
+    def call(self, method, path, query=None, body=None):
+        if path.endswith('/features') and method == 'POST' and self.failures:
+            self.failures -= 1
+            self.calls += 1
+            return 500, {'message': 'An internal error has occurred', 'status': 500}
+        return super().call(method, path, query, body)
+
+
+class PatternAndFilletTest(unittest.TestCase):
+    def test_a_circular_pattern_of_a_hole_reapplies_the_feature(self):
+        for design_id in ('P08a', 'P08b'):
+            row, client = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            pattern, = [f for f in client.features if f['featureType'] == 'circularPattern']
+            self.assertTrue(params(pattern)['fullFeaturePattern']['value'], design_id)
+
+    def test_the_mock_rejects_a_circular_pattern_of_a_hole_that_does_not_reapply(self):
+        class Plain(Recorder):
+            def call(self, method, path, query=None, body=None):
+                if path.endswith('/features') and method == 'POST':
+                    body['feature']['parameters'] = [p for p in body['feature']['parameters'] if p['parameterId'] != 'fullFeaturePattern']
+                return super().call(method, path, query, body)
+        row = build_with(Plain(design('P08a')), 'P08a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('Circular pattern', row['error'])
+
+    def test_a_variable_fillet_posts_every_parameter_of_each_vertex_setting(self):
+        for design_id in ('P04d', 'P04e'):
+            row, client = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            fillet, = [f for f in client.features if f['featureType'] == 'fillet']
+            for item in params(fillet)['vertexSettings']['items']:
+                self.assertEqual({q['parameterId'] for q in item['parameters']}, set(SPECS['fillet']['vertexSettings']['items']))
+
+    def test_the_featurespec_check_reports_a_short_array_item(self):
+        item = [runtime.qlist('vertex', []), runtime.qty('vertexRadius', '1 mm')]
+        errors = spec_errors([runtime.array('vertexSettings', [item])], SPECS['fillet'], 'x')
+        self.assertTrue(any('lacks' in e for e in errors), errors)
+
+
+class InternalErrorTest(unittest.TestCase):
+    def test_a_feature_post_that_fails_with_500_is_logged_and_tried_once_more(self):
+        client = RetryClient(design('O09a'))
+        log = []
+        d = design('O09a')
+        with tempfile.TemporaryDirectory() as out:
+            [row] = runtime.run(client, out, designs=[d])
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(client.failures, 0)
+        # a second consecutive failure is an error
+        client = RetryClient(design('O09a'), failures=2)
+        self.assertEqual(build_with(client, 'O09a')['status'], 'failed')
 
 
 if __name__ == '__main__':

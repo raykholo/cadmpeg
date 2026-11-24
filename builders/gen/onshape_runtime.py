@@ -289,6 +289,16 @@ class Frame:
         return (dot(d, self.x), dot(d, self.y))
 
 
+def sketch_origin(plane):
+    """Where a sketch on a face puts its origin: the world origin projected onto the face plane, not the point evPlane
+    reports (a planar face's evPlane origin is a point on the face, near its centre)."""
+    n = plane["normal"]
+    length = math.sqrt(dot(n, n))
+    n = [c / length for c in n]
+    d = dot(plane["origin"], n)
+    return [c * d for c in n]
+
+
 AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
 
 
@@ -691,6 +701,7 @@ class Builder:
         self.sketches = []  # Sketch, in order
         self.named = {}  # recipe sketch name -> Sketch (a 3D path: a list of Sketch)
         self.feature_ids = {}  # recipe op name -> feature id
+        self.op_types = {}  # recipe op name -> its op type
         self.variables = set()  # names of Variable features
         self.planes = {}  # (base, offset) -> (feature id, ids, plane) of a construction plane
         self.next_op = None  # the op after the one running; a sketch draws a revolve's axis line
@@ -722,13 +733,20 @@ class Builder:
 
     def add(self, feat):
         status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
+        if isinstance(status, int) and status >= 500:
+            # an internal error of Onshape: keep what was posted for the trace, then try once more
+            self.log.append({"element": self.eid, "feature": feat.get("name"), "status": "HTTP %s" % status, "posted": feat,
+                             "response": out if isinstance(out, (dict, str)) else None})
+            status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("adding %s failed (%s): %s" % (feat.get("name"), status, str(out)[:500]))
         state = (out.get("featureState") or {}).get("featureStatus")
         self.log.append({"element": self.eid, "feature": feat.get("name"), "status": state,
                          "state": out.get("featureState"), "response": out.get("feature")})
-        if state not in ("OK", None):
-            raise RuntimeError("%s regenerated with status %s" % (feat.get("name"), state))
+        # INFO is a notice, not a failure; WARNING and ERROR are failures. A feature that must change the model checks its result.
+        if state not in ("OK", "INFO", None):
+            detail = {k: v for k, v in (out.get("featureState") or {}).items() if k not in ("btType", "featureStatus")}
+            raise RuntimeError("%s regenerated with status %s%s" % (feat.get("name"), state, " " + json.dumps(detail) if detail else ""))
         self.features += 1
         self.measured = None
         return out["feature"]["featureId"]
@@ -832,7 +850,11 @@ class Builder:
                     raise NotScripted("a trim by a surface has no plane normal to keep a side by")
                 removed = axis_vector(params["remove"])
                 p += [boolean("keepBothSides", False), boolean("keepFront", dot([-c for c in removed], normal) > 0)]
-        return self.add(feature("splitPart", self.name(op, "Split"), p))
+        before = len(bodies)
+        fid = self.add(feature("splitPart", self.name(op, "Split"), p))
+        if method == "solid" and len(self.resolve([("bodies", None)])[0]["ids"]) <= before:
+            raise RuntimeError("Split regenerated but left %d bodies; the recipe splits a body in two" % before)
+        return fid
 
     def app_coil(self, op, params):
         sk = self.sketches[-1]
@@ -865,7 +887,7 @@ class Builder:
             plane = row.get("plane")
             if not plane:
                 raise NotScripted("sketch face is not planar")
-            frame = Frame(plane["origin"], plane["x"], plane["normal"])
+            frame = Frame(sketch_origin(plane), plane["x"], plane["normal"])
             plane_query = ids_query(row["ids"])
         else:
             base, offset = parse_plane(op.get("plane"))
@@ -1128,7 +1150,9 @@ class Builder:
         if op.get("intermediate_points"):
             raise NotScripted("a variable fillet with radius points between its ends is not scripted yet")
         edge, start, end = self.resolve([("edge", op["edge"]["edge"]), ("vertex", op["r_start"]["at"]), ("vertex", op["r_end"]["at"])])
-        items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"]))]
+        # Every parameter of an item, as Onshape's own UI posts it; the hidden ones (asymmetric, conic) carry their neutral values.
+        items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"])), boolean("vertexFlipAsymmetric", False),
+                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", mm(r["r"])), qty("variableRho", "0.5")]
                  for v, r in ((start, op["r_start"]), (end, op["r_end"]))]
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(edge["ids"])]), enum("filletType", "FilletType", "EDGE"),
@@ -1222,6 +1246,9 @@ class Builder:
         params = [enum("patternType", "PatternType", "FEATURE"), feature_list("instanceFunction", [self.feature_ids[op["feature"]]]),
                   qlist("axis", [ids_query(rows[0]["ids"][:1])]), qty("angle", "%r deg" % float(op["angle"])),
                   count("instanceCount", op["count"])]
+        if self.op_types.get(op["feature"]) == "hole":
+            # "Reapply features": a hole is made again at each instance; copying its geometry fails ("Could not create all instances").
+            params.append(boolean("fullFeaturePattern", True))
         return self.add(feature("circularPattern", self.name(op, "Circular pattern"), params))
 
     # --- sheet metal: a part converted to sheet metal, then flanges, hems and corner breaks ---
@@ -1232,19 +1259,33 @@ class Builder:
         return handler(op, op["app"])
 
     def sheet_base_flange(self, op, app):
-        self.extrude({"type": "extrude", "profile": "last", "distance": app["thickness"], "direction": "+", "axis": app["direction"],
-                      "op": "new", "extent": "distance", "name": "Sheet blank"})
-        body = self.resolve([("bodies", None)])[0]["ids"]
+        """A flat sheet from the last sketch's regions: Sheet metal model, Thicken. (CONVERT of a solid blank makes every
+        face of the slab a wall, and the walls collide.)"""
+        if not self.sketches:
+            raise NotScripted("sheet metal base flange has no sketch to thicken")
+        sk = self.sketches[-1]
         style = {"round": ("SIZED_ROUND", "defaultRoundReliefDiameter"), "square": ("SIZED_RECTANGLE", "defaultSquareReliefWidth")}
         corner = style.get(app.get("corner_relief"))
-        params = [enum("process", "SMProcessType", "CONVERT"), qlist("partToConvert", [ids_query(body)]),
-                  qty("thickness", mm(app["thickness"])), qty("radius", mm(app["bend_radius"])),
-                  enum("bendCalculationType", "SMBendCalculationType", "K_FACTOR"), qty("kFactor", repr(float(app["k_factor"]))),
-                  qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
-        if corner:
-            params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
-        self.sheet = app
-        return self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
+        up = app["direction"] == "+Z"
+        thickness = app["thickness"]
+        z0 = dot(sk.frame.origin, [0.0, 0.0, 1.0])
+        for opposite in (False, True):
+            params = [enum("process", "SMProcessType", "THICKEN"), qlist("regions", [region(sk.fid)]),
+                      qty("thickness", mm(thickness)), boolean("oppositeDirection", opposite),
+                      qty("radius", mm(app["bend_radius"])),
+                      enum("bendCalculationType", "SMBendCalculationType", "K_FACTOR"), qty("kFactor", repr(float(app["k_factor"]))),
+                      qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
+            if corner:
+                params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
+            fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
+            box = self.measure()[0]
+            above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
+            below = (box.get("max") or [0, 0, 0])[2] < z0 + TOL_MM
+            if (up and above) or (not up and below):
+                self.sheet = app
+                return fid
+            self.remove(fid)
+        raise RuntimeError("the sheet went neither up nor down as the recipe states (%s)" % app["direction"])
 
     def sheet_flange(self, op, app):
         rows = self.resolve([("edge", s["edge"]) for s in app["edges"]])
@@ -1285,6 +1326,7 @@ class Builder:
         fid = handler(op)
         if op.get("name") and isinstance(fid, str):
             self.feature_ids[op["name"]] = fid
+            self.op_types[op["name"]] = op["type"]
         return fid
 
     def measure(self):
