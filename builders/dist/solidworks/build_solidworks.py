@@ -259,6 +259,10 @@ def axis(value):
     sign = -1 if value.startswith('-') else 1
     return tuple((sign if c == value[-1] else 0 for c in 'XYZ'))
 
+def opposite_axis(value):
+    """'X' -> '-X', '-X' -> 'X': the same world axis the other way."""
+    return value[1:] if value.startswith('-') else '-' + value
+
 def plane_parameters(plane):
     if isinstance(plane, str):
         return (plane, 0)
@@ -1285,6 +1289,10 @@ def placement(value, turn=None):
     rotation = turn_matrix(turn)
     return (*[rotation[j][i] for i in range(3) for j in range(3)], *xyz(value), 1, 0, 0, 0)
 
+def file_leaf(path):
+    """The file name of a path (either separator): results.json and the log never carry a folder or a user name."""
+    return re.split('[\\\\/]', str(path))[-1]
+
 def pose_of(values):
     """(translation in mm, rotation R with world = R * local) of an IMathTransform.ArrayData."""
     values = [float(v) for v in values]
@@ -1306,14 +1314,16 @@ def tangent_arguments(align):
     return (swMateTANGENT, align, False, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0)
 MATE_ALIGN = {'aligned': 0, 'anti': 1, 'closest': 2}
 
-def new_mate_plans(c, flip=False):
+def new_mate_plans(c, flip=False, align=None):
     """[(label, AddMate5 arguments)] for a coincident, distance or limit_angle constraint, in the order they are tried.
 
     AddMate5 (Type, Align, Flip, Distance, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning,
     LockRotation, WidthType); metres and radians. A limit mate carries Upper > Lower around the value (documented encoding, API
-    doc 3.2); it is unproven (the A05b distance mate with Upper = Lower = value came back as error 0). So a limit mate has a second
-    plan that is the plain mate, and the limits are then NOT stored (logged and counted as a mitigation)."""
-    align = MATE_ALIGN[c.get('align', 'anti')]
+    doc 3.2); it is unproven (the A05b distance mate with Upper = Lower = value came back as error 0). A limit mate has ONE plan:
+    a plain distance or angle mate would drive the motion the limit only bounds and lock it, so when SolidWorks refuses the limits
+    no mate is made for that motion and it stays free at the saved pose (the limits are reported as not stored). `align` overrides
+    the constraint's alignment (the retry of a coincident mate with the other one)."""
+    align = MATE_ALIGN[c.get('align', 'anti')] if align is None else align
     plain = (1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0)
     if c['type'] == 'coincident':
         return [('coincident', (swMateCOINCIDENT, align, flip, 0.0, 0.0, 0.0) + plain)]
@@ -1321,10 +1331,23 @@ def new_mate_plans(c, flip=False):
         d = float(c['value']) * MM
         if 'min' in c:
             low, high = (float(c['min']) * MM, float(c['max']) * MM)
-            return [('limits %.6g..%.6g' % (low, high), (swMateDISTANCE, align, flip, d, high, low) + plain), ('plain, limits not stored', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
+            return [('limits %.6g..%.6g' % (low, high), (swMateDISTANCE, align, flip, d, high, low) + plain)]
         return [('Dist=Upper=Lower', (swMateDISTANCE, align, flip, d, d, d) + plain), ('limits 0', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
     angle, low, high = (math.radians(float(c[k])) for k in ('value', 'min', 'max'))
-    return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0)), ('plain, limits not stored', (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, angle, angle, False, False, 0))]
+    return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0))]
+
+def mate_limit_text(c):
+    unit = 'deg' if c['type'] == 'limit_angle' else 'mm'
+    return '%.6g..%.6g %s' % (float(c['min']), float(c['max']), unit)
+
+def mate_retry_plan(c):
+    """The one other way to ask for a mate that may have come out wrong: Flip toggled for a distance or angle mate, the other alignment for a
+    coincident mate of two faces (anti / aligned); None where there is no other way (origin to origin, closest)."""
+    if c['type'] in ('distance', 'limit_angle'):
+        return dict(flip=True, suffix=', flip')
+    if c['type'] == 'coincident' and c.get('align', 'anti') in ('anti', 'aligned'):
+        return dict(align=MATE_ALIGN['aligned' if c.get('align', 'anti') == 'anti' else 'anti'], suffix=', other alignment')
+    return None
 
 def tangent_plane(constraint):
     """(unit normal, plane point in metres, wants outside) from the planar face (selector b) of a tangent constraint."""
@@ -1602,6 +1625,25 @@ def activate_configuration(model, name, what):
         return
     raise RuntimeError('cannot activate %s %r: ShowConfiguration2 returned %s and the active configuration is %r' % (what, name, bool(shown), now))
 
+def expected_poses(design):
+    """{label: (translation mm, rotation R or None)} of the top-level components in the answer key: R only where the key scores it."""
+    key = design.get('placements') or {}
+    poses = {}
+    for item in key.get('instances', ()):
+        if '/' in item['path'] or '#' in item['path'] or item.get('suppressed'):
+            continue
+        scored = key.get('score_R', True) and item.get('R_scored', True)
+        poses[item['path']] = ([float(v) for v in item['t']] if key.get('score_t', True) else None, [[float(v) for v in row] for row in item['R']] if scored else None)
+    return {label: pose for label, pose in poses.items() if pose[0] is not None}
+
+def final_mates(ops):
+    """The names of the last constraint of each moving component: the pose is judged after it where the component was not inserted at its pose."""
+    last = {}
+    for op in ops:
+        if op['kind'] == 'assembly' and 'constraint' in op and op['constraint'].get('moving'):
+            last[op['constraint']['moving']] = op['constraint']['name']
+    return set(last.values())
+
 class Builder:
 
     def __init__(self, app, doc, folder=None):
@@ -1632,6 +1674,7 @@ class Builder:
         self.mate_features, self.wanted_mates = ({}, set())
         self.placement_report = ''
         self.patterns, self.config_of, self.part_files, self.recipe_of = ({}, {}, {}, {})
+        self.expected, self.limit_notes, self.limit_degraded, self.final_mates = ({}, [], False, set())
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -3543,21 +3586,23 @@ class Builder:
         """Reopen the saved assembly and read its configurations / display states back. Returns what was read."""
         import pythoncom
         from win32com.client import VARIANT
-        errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        set_step('OpenDoc6')
-        model = self.app.OpenDoc6(str(path), swDocASSEMBLY, swOpenDocOptions_Silent, '', errors, warnings)
-        if errors.value:
-            raise RuntimeError('SolidWorks OpenDoc6 error %s reopening the saved assembly to read its states back' % errors.value)
-        model = check(model, 'the saved assembly could not be reopened to read its states back')
-        try:
-            report = []
-            for entry in self.state_checks:
-                report.append(self.read_back_configuration(model, entry) if entry['kind'] == 'configuration' else self.read_back_display_state(model, entry))
-            return 'saved file read back: ' + '; '.join(report)
-        finally:
-            set_step('CloseDoc')
-            self.app.CloseDoc(model.GetTitle())
+        report = [self.read_back_part(entry) for entry in self.state_checks if entry['kind'] == 'part']
+        if any((entry['kind'] != 'part' for entry in self.state_checks)):
+            errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+            set_step('OpenDoc6')
+            model = self.app.OpenDoc6(str(path), swDocASSEMBLY, swOpenDocOptions_Silent, '', errors, warnings)
+            if errors.value:
+                raise RuntimeError('SolidWorks OpenDoc6 error %s reopening the saved assembly to read its states back' % errors.value)
+            model = check(model, 'the saved assembly could not be reopened to read its states back')
+            try:
+                for entry in self.state_checks:
+                    if entry['kind'] != 'part':
+                        report.append(self.read_back_configuration(model, entry) if entry['kind'] == 'configuration' else self.read_back_display_state(model, entry))
+            finally:
+                set_step('CloseDoc')
+                self.app.CloseDoc(model.GetTitle())
+        return 'saved file read back: ' + '; '.join(report)
 
     def add_mate(self, constraint):
         import pythoncom
@@ -3691,13 +3736,14 @@ class Builder:
             check(sub_doc.EditRebuild3(), 'subassembly rebuild failed')
             privacy(sub_doc)
             save(sub_doc, self.folder / (file + '.sldasm'))
+            set_step('Name2')
+            tree = {label: (str(c.Name2), inner.files.get(label)) for label, c in inner.components.items()}
         finally:
             set_step('GetTitle')
             for title in [sub_doc.GetTitle()] + inner.loaded:
                 set_step('CloseDoc')
                 self.app.CloseDoc(title)
-        set_step('Name2')
-        self.trees[file] = {label: (str(c.Name2), inner.files.get(label)) for label, c in inner.components.items()}
+        self.trees[file] = tree
         if file + '.sldasm' not in self.extra_files:
             self.extra_files.append(file + '.sldasm')
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
@@ -3790,12 +3836,47 @@ class Builder:
             raise RuntimeError('mate %r is not suppressed after SetSuppression2 (IsSuppressed2 returned %r)' % (name, states))
         return feature
 
-    def pose_error(self, label):
-        """(mm, matrix units): how far a placed component is from the pose it was inserted at."""
-        wanted = self.poses[label]
+    def wanted_pose(self, label):
+        """(translation mm, rotation R or None) a top-level component must have: the answer key's where the run knows it (self.expected;
+        R only where the key scores it), else the pose it was inserted at. None when the component was not placed by this builder."""
+        if label in self.expected:
+            return self.expected[label]
+        if label in self.poses:
+            t, rotation = pose_of(self.poses[label])
+            return (t, rotation)
+        return None
+
+    def pose_deviation(self, label):
+        """(mm, rotation units) of a placed component from the pose it must have (rotation 0 where it is not compared), or None."""
+        wanted = self.wanted_pose(label)
+        if wanted is None or label not in self.components:
+            return None
         set_step('ArrayData')
-        values = tuple((float(v) for v in self.components[label].GetTotalTransform(True).ArrayData))
-        return (max((abs(values[9 + i] - wanted[9 + i]) for i in range(3))) * 1000.0, max((abs(values[i] - wanted[i]) for i in range(9))))
+        t, rotation = pose_of(self.components[label].GetTotalTransform(True).ArrayData)
+        moved = max((abs(a - b) for a, b in zip(t, wanted[0])))
+        turned = 0.0 if wanted[1] is None else max((abs(rotation[i][j] - wanted[1][i][j]) for i in range(3) for j in range(3)))
+        return (moved, turned)
+
+    def pose_wrong(self, label, final):
+        """Is the component off its pose, where this mate is the one to say so? Every mate counts while the component was inserted at its pose
+        (the mates must not move it); a component inserted elsewhere is only judged after the last mate of its composition."""
+        deviation = self.pose_deviation(label)
+        if deviation is None:
+            return False
+        inserted = label in self.poses and self.wanted_pose(label) is not None
+        if inserted and label in self.expected:
+            t, rotation = pose_of(self.poses[label])
+            wanted = self.expected[label]
+            inserted = max((abs(a - b) for a, b in zip(t, wanted[0]))) <= 0.01 and (wanted[1] is None or max((abs(rotation[i][j] - wanted[1][i][j]) for i in range(3) for j in range(3))) <= 0.0001)
+        if not (final or inserted):
+            return False
+        return deviation[0] > 0.01 or deviation[1] > 0.0001
+
+    def pose_text(self, label):
+        wanted = self.wanted_pose(label)
+        set_step('ArrayData')
+        t, rotation = pose_of(self.components[label].GetTotalTransform(True).ArrayData)
+        return 'at (%s) mm turned (%s), wanted (%s)%s' % (mm_list(t), mm_list([v for r in rotation for v in r]), mm_list(wanted[0]), '' if wanted[1] is None else ' turned (%s)' % mm_list([v for r in wanted[1] for v in r]))
 
     def mate_once(self, c, number, label, arguments):
         """One AddMate5 attempt: the selection is made again, the call, its inputs and its error code are logged. Returns the mate or None."""
@@ -3820,40 +3901,86 @@ class Builder:
             log_line(self.folder, 'option', 'mate %s plan %d (%s): AddMate5%s -> error %s, %s' % (c['name'], number, label, tuple((round(v, 9) if isinstance(v, float) else v for v in arguments)), errors.value, 'a mate' if feature is not None else 'no mate'))
         return feature if errors.value == swAddMateError_NoError else None
 
-    def add_assembly_mate(self, c):
-        """A coincident, distance (with or without limits) or angle limit mate between faces, origin points and default planes.
-
-        The documented limit encoding is tried first; if AddMate5 refuses it (error 0, API doc risk 3) the plain mate is made once
-        and the limits are not stored (record_mitigation limit-mate-plain). A distance mate whose component ends up on the wrong side
-        of the pose it was inserted at is undone and made once more with Flip toggled (mate-flip-retry)."""
-        plans = new_mate_plans(c)
-        feature = None
-        fallback = 'limit-mate-plain' if c['type'] == 'limit_angle' or 'min' in c else 'distance-mate-no-limits'
+    def make_mate(self, c, flip=False, align=None, suffix=''):
+        """One mate of a coincident, distance or limit angle constraint, by its plans in order. Returns the mate, or None for a LIMIT mate that
+        SolidWorks refused: no other mate is made for it (a plain distance or angle mate would lock the motion), the limits are reported as not
+        stored. Any other refusal raises."""
+        plans = new_mate_plans(c, flip, align)
+        limit = c['type'] == 'limit_angle' or 'min' in c
+        fallback = 'limit-mate-plain' if limit else 'distance-mate-no-limits'
         for number, (label, arguments) in enumerate(plans):
-            feature = self.mate_once(c, number, label, arguments)
+            feature = self.mate_once(c, number, label + suffix, arguments)
             if feature is not None:
                 if number:
                     mitigations[fallback]['fallback_ok'] += 1
-                break
-            if number + 1 < len(plans):
+                return feature
+            if number + 1 < len(plans) or limit:
                 record_mitigation(fallback, primary_failed=True, always=True)
-        else:
-            raise RuntimeError('SolidWorks AddMate5 refused every plan of mate %s (%s): a=%s; b=%s' % (c['name'], '; '.join((label for label, _ in plans)), json.dumps(c['a'], sort_keys=True), json.dumps(c['b'], sort_keys=True)))
-        if c['type'] == 'distance' and c.get('moving') in self.poses and (self.pose_error(c['moving'])[0] > 0.01):
+        if limit:
+            self.limit_degraded = True
+            self.limit_notes.append('%s: limits %s not stored, the motion is left free at the saved pose (no limit)' % (c['name'], mate_limit_text(c)))
+            self.note_option('mate %s: SolidWorks refused the limits; no plain mate is made (it would lock the motion): limits not stored' % c['name'])
+            return None
+        raise RuntimeError('SolidWorks AddMate5 refused every plan of mate %s (%s): a=%s; b=%s' % (c['name'], '; '.join((label for label, _ in plans)), json.dumps(c['a'], sort_keys=True), json.dumps(c['b'], sort_keys=True)))
+
+    def read_back_limits(self, c):
+        """The limits SolidWorks stored for the mate just made: IMate2.MinimumVariation / MaximumVariation of the newest mate (via
+        IFeature.GetSpecificFeature2), in metres or radians. Said on the row; "limits not read back" where the API gives none."""
+        low, high = (None, None)
+        try:
+            set_step('GetSpecificFeature2')
+            info = self.newest_mate().GetSpecificFeature2()
+            if info is not None:
+                set_step('MinimumVariation')
+                low, high = (float(info.MinimumVariation), float(info.MaximumVariation))
+        except Exception as exc:
+            self.note_option('mate %s: IMate2 read-back failed (%s)' % (c['name'], diagnostic_error(exc)))
+        unit = math.degrees if c['type'] == 'limit_angle' else lambda v: v / MM
+        if low is None:
+            self.limit_notes.append('%s: limits %s requested, limits not read back' % (c['name'], mate_limit_text(c)))
+            return
+        want_low, want_high = (float(c['min']), float(c['max']))
+        stored = '%.6g..%.6g %s' % (unit(low), unit(high), 'deg' if c['type'] == 'limit_angle' else 'mm')
+        if abs(unit(low) - want_low) > 1e-06 or abs(unit(high) - want_high) > 1e-06:
+            self.limit_degraded = True
+            self.limit_notes.append('%s: limits %s requested but %s stored (read back)' % (c['name'], mate_limit_text(c), stored))
+            return
+        self.limit_notes.append('%s: limits %s stored (read back)' % (c['name'], stored))
+
+    def add_assembly_mate(self, c):
+        """A coincident, distance (with or without limits) or angle limit mate between faces, origin points and default planes.
+
+        The documented limit encoding is tried first; if AddMate5 refuses it (error 0, API doc risk 3) NO mate is made for that motion (a plain
+        mate would drive and lock it): it stays free at the saved pose and the row says "limits not stored" (limit-mate-plain, degraded).
+        After the mate the component's pose is read (translation and turn): while it was inserted at its pose every mate must keep it, and a
+        component inserted elsewhere is judged after the last mate of its composition. A wrong pose undoes the mate and makes it once more with
+        the other Flip or alignment (mate-flip-retry); a wrong pose again undoes that and fails the recipe."""
+        feature = self.make_mate(c)
+        moving = c.get('moving')
+        limit = c['type'] == 'limit_angle' or 'min' in c
+        final = c.get('name') in self.final_mates
+        if feature is not None and moving in self.components and self.pose_wrong(moving, final):
+            first = self.pose_text(moving)
+            retry = mate_retry_plan(c)
             record_mitigation('mate-flip-retry', primary_failed=True, always=True)
             set_step('EditUndo2')
             self.doc.EditUndo2(1)
-            feature = None
-            for number, (label, arguments) in enumerate(new_mate_plans(c, True)):
-                feature = self.mate_once(c, number, label + ', flip', arguments)
-                if feature is not None:
-                    break
-            if self.pose_error(c['moving'])[0] <= 0.01 and feature is not None:
-                mitigations['mate-flip-retry']['fallback_ok'] += 1
-        check(feature, 'mate API returned no mate')
-        if c.get('name') in self.wanted_mates:
+            if retry is None:
+                raise RuntimeError('mate %s left %s %s; there is no other alignment to try' % (c['name'], moving, first))
+            feature = self.make_mate(c, **retry)
+            if feature is None:
+                raise RuntimeError('mate %s left %s %s; the other way of asking was refused' % (c['name'], moving, first))
+            if self.pose_wrong(moving, final):
+                second = self.pose_text(moving)
+                set_step('EditUndo2')
+                self.doc.EditUndo2(1)
+                raise RuntimeError('mate %s puts %s off its pose with both alignments: first %s; then %s' % (c['name'], moving, first, second))
+            mitigations['mate-flip-retry']['fallback_ok'] += 1
+        if feature is not None and limit:
+            self.read_back_limits(c)
+        if feature is not None and c.get('name') in self.wanted_mates:
             self.mate_features[c['name']] = self.newest_mate()
-        return feature
+        return feature if feature is not None else self.last or self.doc
 
     def locate(self, path):
         """The component an answer-key path ('mid/pair/block', or 'pair#2/block' for the second instance of a component pattern) names: the
@@ -3900,7 +4027,7 @@ class Builder:
                 set_step('GetPathName')
                 if item['external'] and (not str(top.GetPathName()).lower().endswith('.sldprt')):
                     set_step('GetPathName')
-                    problems.append('%s: path %s is not a part file' % (item['path'], top.GetPathName()))
+                    problems.append('%s: file %s is not a part file' % (item['path'], file_leaf(top.GetPathName())))
         set_step('Solving')
         if 'flexible' in item and (int(top.Solving) == swComponentFlexibleSolving) != bool(item['flexible']):
             set_step('Solving')
@@ -3908,7 +4035,7 @@ class Builder:
         set_step('PureWindowsPath')
         if item.get('mirrored_part') and direct and (pathlib.PureWindowsPath(str(top.GetPathName())).stem != item['part']):
             set_step('GetPathName')
-            problems.append('%s: made from %s, expected the new part %s' % (item['path'], top.GetPathName(), item['part']))
+            problems.append('%s: made from %s, expected the new part %s' % (item['path'], file_leaf(top.GetPathName()), item['part']))
         return problems
 
     def box_problems(self, expected):
@@ -3967,7 +4094,7 @@ class Builder:
                 problems += self.box_problems(expected)
             except Exception as exc:
                 problems.append('bbox: cannot read it (%s)' % diagnostic_error(exc))
-        self.placement_report = 'pass (%d instances read back, %d suppressed not read)' % (checked, skipped) if not problems else 'fail (%d of %d): %s' % (len(problems), checked + len(problems), '; '.join(problems))
+        self.placement_report = safe_error('pass (%d instances read back, %d suppressed not read)' % (checked, skipped) if not problems else 'fail (%d of %d): %s' % (len(problems), checked, '; '.join(problems)))
         if self.folder is not None:
             log_line(self.folder, 'placement check', self.placement_report)
         return self.placement_report
@@ -4099,7 +4226,7 @@ class Builder:
                 set_step('GetDimension2')
                 dimension = check(display.GetDimension2(0), 'extrusion depth dimension unavailable')
                 set_step('SystemValue')
-                if abs(float(dimension.SystemValue) - wanted) > 1e-06:
+                if wanted is not None and abs(float(dimension.SystemValue) - wanted) > 1e-06:
                     set_step('SystemValue')
                     raise RuntimeError('the first dimension of the extrusion is %.6g m, not the depth %.6g m' % (float(dimension.SystemValue), wanted))
                 return dimension
@@ -4132,6 +4259,51 @@ class Builder:
         self.app.CloseDoc(model.GetTitle())
         self.note_option('%s.sldprt is a copy of %s.sldprt; the original file is not touched' % (p['file'], p['recipe']))
         return self.doc
+
+    def part_readback(self, model, file, configs, depths, active):
+        """What the saved part file must say when it is read again from disk (check_saved_states): its configurations, the active one, and the
+        depth of the extrusion in each configuration (metres)."""
+        set_step('GetTitle')
+        self.state_checks.append(dict(kind='part', file=file, title=str(model.GetTitle()), configs=list(configs), depths=dict(depths), active=active))
+
+    def read_back_part(self, entry):
+        """Close the part (it is not referenced any more: the assembly is closed), open the file that was saved and read the depths back."""
+        import pythoncom
+        from win32com.client import VARIANT
+        set_step('CloseDoc')
+        self.app.CloseDoc(entry['title'])
+        set_step('CloseDoc')
+        self.app.CloseDoc(entry['file'] + '.sldprt')
+        errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        set_step('OpenDoc6')
+        model = self.app.OpenDoc6(str(self.folder / (entry['file'] + '.sldprt')), swDocPART, swOpenDocOptions_Silent, '', errors, warnings)
+        if errors.value:
+            raise RuntimeError('SolidWorks OpenDoc6 error %s reopening %s.sldprt to read it back' % (errors.value, entry['file']))
+        model = check(model, 'the saved part %s.sldprt could not be reopened to read it back' % entry['file'])
+        try:
+            set_step('GetConfigurationNames')
+            names = sorted((str(n) for n in model.GetConfigurationNames() or ()))
+            if names != sorted(entry['configs']):
+                raise RuntimeError('saved part %s.sldprt has configurations %s, expected %s' % (entry['file'], names, sorted(entry['configs'])))
+            set_step('Name')
+            if str(model.ConfigurationManager.ActiveConfiguration.Name) != entry['active']:
+                set_step('Name')
+                raise RuntimeError('saved part %s.sldprt has configuration %r active, expected %r' % (entry['file'], str(model.ConfigurationManager.ActiveConfiguration.Name), entry['active']))
+            dimension = self.depth_dimension(model, None)
+            report = []
+            for name, wanted in entry['depths'].items():
+                activate_configuration(model, name, 'the saved part configuration')
+                set_step('SystemValue')
+                got = float(dimension.SystemValue)
+                if abs(got - wanted) > 1e-06:
+                    raise RuntimeError('saved part %s.sldprt: the depth in configuration %r reads %.6g m, expected %.6g m (the change was not saved)' % (entry['file'], name, got, wanted))
+                report.append('%s=%.6g m' % (name, got))
+            activate_configuration(model, entry['active'], 'the saved part configuration (reactivating)')
+            return 'part %s.sldprt read back from the file: depth %s' % (entry['file'], ', '.join(report))
+        finally:
+            set_step('CloseDoc')
+            self.app.CloseDoc(model.GetTitle())
 
     def configuration_depths(self, model, dimension, names):
         values = {}
@@ -4170,10 +4342,14 @@ class Builder:
             if not right(values):
                 raise RuntimeError('configuration depths read back %s m, wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration and for this configuration' % (values, p['name'], height, default, original))
             mitigations['config-dimension-this-configuration']['fallback_ok'] += 1
-        activate_configuration(model, p.get('active', default), 'the part configuration')
+        active = p.get('active', 'Default')
+        activate_configuration(model, default if active == 'Default' else active, 'the part configuration')
         self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], p['name'], values[p['name']]))
         privacy(model)
         save(model, self.folder / (p['file'] + '.sldprt'))
+        set_step('GetSaveFlag')
+        check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
+        self.part_readback(model, p['file'], [default, p['name']], values, default if active == 'Default' else active)
         set_step('CloseDoc')
         self.app.CloseDoc(model.GetTitle())
         return self.doc
@@ -4195,6 +4371,13 @@ class Builder:
         dimension.SystemValue = p['height'] * MM
         set_step('EditRebuild3')
         check(model.EditRebuild3(), 'part rebuild failed')
+        privacy(model)
+        save(model, self.folder / (p['file'] + '.sldprt'))
+        set_step('GetSaveFlag')
+        check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
+        set_step('Name')
+        configuration = str(model.ConfigurationManager.ActiveConfiguration.Name)
+        self.part_readback(model, p['file'], [configuration], {configuration: p['height'] * MM}, configuration)
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
         set_step('ActivateDoc3')
         check(self.app.ActivateDoc3(self.doc.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
@@ -4206,6 +4389,49 @@ class Builder:
         if abs(top - p['height']) > 1.0:
             raise RuntimeError('the block is not %s mm high after the reference update: its box top is at z = %.3f mm' % (p['height'], top))
         return component
+
+    def fillet_centre(self, component):
+        """The rounded corner's fillet axis (the axis point, in metres, and its direction) of the part the component is, in the top assembly: the
+        first cylindrical face of the part document's solid body (IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius),
+        carried by the component's world transform. Read from the part itself, so a part that was copied unmirrored shows it."""
+        set_step('GetModelDoc2')
+        model = check(component.GetModelDoc2(), 'the mirrored part document is not loaded')
+        set_step('GetBodies2')
+        bodies = api_interface(model, 'PartDoc').GetBodies2(swSolidBody, True) or ()
+        for body in bodies:
+            set_step('GetFaces')
+            for face in body.GetFaces() or ():
+                set_step('GetSurface')
+                surface = check(face.GetSurface(), 'a face of the part has no surface')
+                set_step('IsCylinder')
+                if surface.IsCylinder():
+                    set_step('CylinderParams')
+                    values = [float(v) for v in surface.CylinderParams]
+                    set_step('ArrayData')
+                    total = [float(v) for v in component.GetTotalTransform(True).ArrayData]
+                    point = matrix_point(total, values[0:3])
+                    direction = [sum((values[3 + i] * total[3 * i + j] for i in range(3))) for j in range(3)]
+                    return (point, direction, values[6])
+        set_step('Name2')
+        raise RuntimeError('the part %s has no cylindrical face to find its rounded corner by' % component.Name2)
+
+    def mirror_geometry_problem(self, created, source, normal, offset):
+        """'' when the rounded corner of the new component lies at the mirror image (about the plane normal = offset) of the source's, else what
+        was found. The fillet's axis is compared except along itself; 0.5 mm."""
+        axis_index = 'XYZ'.index(normal)
+        before, direction, _ = self.fillet_centre(source)
+        after, _, _ = self.fillet_centre(created)
+        wanted = list(before)
+        wanted[axis_index] = 2 * offset * MM - before[axis_index]
+        size = math.sqrt(sum((v * v for v in direction)))
+        unit = [v / size for v in direction]
+        gap = [a - b for a, b in zip(after, wanted)]
+        along = sum((g * u for g, u in zip(gap, unit)))
+        across = [g - along * u for g, u in zip(gap, unit)]
+        if max((abs(v) for v in across)) > 0.0005:
+            set_step('Name2')
+            return 'the rounded corner of %s is at (%s) mm, the mirror image of the original is at (%s)' % (created.Name2, mm_list([v * 1000 for v in after]), mm_list([v * 1000 for v in wanted]))
+        return ''
 
     def mirror_plane(self, plane):
         return self.reference_plane({'base': {'X': 'YZ', 'Y': 'XZ', 'Z': 'XY'}[plane['normal']], 'offset': plane['offset']})
@@ -4252,7 +4478,7 @@ class Builder:
         set_step('Name2')
         before = {str(c.Name2) for c in assembly.GetComponents(True) or ()}
         tries = [1] if new_part else list(p['orientations'])
-        created = None
+        created, problem = (None, '')
         for number, orientation in enumerate(tries):
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
@@ -4263,19 +4489,20 @@ class Builder:
             set_step('GetComponents')
             fresh = [c for c in assembly.GetComponents(True) or () if str(c.Name2) not in before]
             created = check(made[0] if made else fresh[0] if fresh else None, 'MirrorComponents3 made no new component')
-            if new_part:
-                break
+            problem = self.mirror_geometry_problem(created, source, normal, offset)
             set_step('ArrayData')
             world = pose_of(created.GetTotalTransform(True).ArrayData)
             point = [sum((world[1][r][c] * corner[c] for c in range(3))) + world[0][r] for r in range(3)]
-            if max((abs(a - b) for a, b in zip(point, wanted))) <= 0.5:
+            if not new_part:
+                self.note_option('mirror orientation %s puts the rounded corner at (%s) mm%s' % (orientation, mm_list(point), '' if max((abs(a - b) for a, b in zip(point, wanted))) <= 0.5 else ', wanted (%s)' % mm_list(wanted)))
+            if not problem:
                 if number:
                     mitigations['mirror-orientation-next']['fallback_ok'] += 1
-                self.note_option('mirror orientation %s puts the rounded corner at (%s) mm' % (orientation, mm_list(point)))
+                self.note_option('%s: the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original' % ('new part ' + path.name if new_part else 'mirror orientation %s' % orientation))
                 break
-            self.note_option('mirror orientation %s puts the rounded corner at (%s) mm, wanted (%s)' % (orientation, mm_list(point), mm_list(wanted)))
+            self.note_option('%s: %s' % ('new part ' + path.name if new_part else 'mirror orientation %s' % orientation, problem))
         else:
-            raise RuntimeError('no component orientation of MirrorComponents3 puts the rounded corner at (%s) mm (orientations tried: %s)' % (mm_list(wanted), tries))
+            raise RuntimeError('%s the rounded corner at its mirror image about %s = %s mm (%s): %s' % ('the new mirrored part %s does not have' % path.name if new_part else 'no component orientation of MirrorComponents3 puts', normal, offset, 'orientation tried: 1' if new_part else 'orientations tried: %s' % tries, problem))
         if new_part and (not path.is_file()):
             record_mitigation('mirror-part-saved', primary_failed=True, always=True)
             set_step('GetModelDoc2')
@@ -4283,6 +4510,9 @@ class Builder:
             privacy(saved_model)
             save(saved_model, path)
             mitigations['mirror-part-saved']['fallback_ok'] += 1
+            problem = self.mirror_geometry_problem(created, source, normal, offset)
+            if problem:
+                raise RuntimeError('after saving the mirrored part %s: %s' % (path.name, problem))
         if new_part and path.name not in self.extra_files:
             self.extra_files.append(path.name)
         self.components[p['name']] = created
@@ -4292,11 +4522,48 @@ class Builder:
         self.note_option('%s is %s (%s)' % (p['name'], created.Name2, 'new part ' + path.name if new_part else 'an instance of ' + str(source.Name2)))
         return created
 
+    def pattern_expected(self, seed, pattern):
+        """[(t mm, R)] of instances #2, #3, ... of a component pattern, from the seed's world pose: shifted along the axis by spacing for a linear
+        pattern (dir1 first, then dir2), turned about the world axis through the origin by step = angle / count for a circular one."""
+        set_step('ArrayData')
+        t0, r0 = pose_of(seed.GetTotalTransform(True).ArrayData)
+        expected = []
+        if 'circular' in pattern:
+            circle = pattern['circular']
+            direction = axis(circle['axis'])
+            step = float(circle['angle']) / circle['count']
+            for k in range(1, circle['count']):
+                rotation = turn_matrix([{'axis': circle['axis'].lstrip('-'), 'deg': (-1 if circle['axis'].startswith('-') else 1) * step * k}])
+                t = [sum((rotation[i][j] * t0[j] for j in range(3))) for i in range(3)]
+                expected.append((t, [[sum((rotation[i][m] * r0[m][j] for m in range(3))) for j in range(3)] for i in range(3)]))
+            return expected
+        a, b = (pattern['dir1'], pattern.get('dir2', {'axis': 'Y', 'count': 1, 'spacing': 0}))
+        for j in range(b['count']):
+            for i in range(a['count']):
+                if (i, j) != (0, 0):
+                    shift = [axis(a['axis'])[c] * i * a['spacing'] + axis(b['axis'])[c] * j * b['spacing'] for c in range(3)]
+                    expected.append(([t0[c] + shift[c] for c in range(3)], r0))
+        return expected
+
+    def pattern_problem(self, seed, fresh, pattern):
+        """'' when instance #k is where the pattern puts it (translation 0.01 mm, rotation 1e-4), else what is wrong: the instances come out
+        mirrored (the other direction) or swapped (the other way round)."""
+        problems = []
+        for number, (component, (t, rotation)) in enumerate(zip(fresh, self.pattern_expected(seed, pattern)), 2):
+            set_step('ArrayData')
+            got_t, got_r = pose_of(component.GetTotalTransform(True).ArrayData)
+            if max((abs(a - b) for a, b in zip(got_t, t))) > 0.01 or max((abs(got_r[i][j] - rotation[i][j]) for i in range(3) for j in range(3))) > 0.0001:
+                set_step('Name2')
+                problems.append('instance #%d (%s) is at (%s) mm, expected (%s)' % (number, component.Name2, mm_list(got_t), mm_list(t)))
+        return '; '.join(problems)
+
     def component_pattern(self, pattern):
         """A21 and A22: a linear or circular component pattern of one component (a part or a whole subassembly). Plans, in order:
         FeatureLinearPattern3 (linear) / FeatureCircularPattern5 with the components at mark 1 and the axis at mark 2, then the axis at mark 1
         and the components at mark 4 (circular-pattern-marks), then for the linear one the pattern feature data of the 2024 interop
-        (pattern-feature-data). The instances are found as the components that were not there before (GetComponents(True)); the seed is #1."""
+        (pattern-feature-data). The instances are found as the components that were not there before (GetComponents(True)); the seed is #1.
+        Where each instance ends up is read back; instances that are mirrored or swapped (the pattern went the other way) are undone and the
+        pattern is made once more with the direction reversed (pattern-direction-reversed); wrong again fails the recipe."""
         doc, assembly = (self.doc, api_interface(self.doc, 'AssemblyDoc'))
         label = pattern['component']
         seed = self.components[label]
@@ -4306,58 +4573,75 @@ class Builder:
         if circular:
             circle = pattern['circular']
             total = circle['count']
-            axes = [self.world_axis(circle['axis'])]
             plans = [('components mark 1, axis mark 2', (1, 2)), ('axis mark 1, components mark 4', (4, 1))]
         else:
-            directions = [pattern[k] for k in ('dir1', 'dir2') if k in pattern]
-            axes = [self.world_axis(d['axis']) for d in directions]
             a, b = (pattern['dir1'], pattern.get('dir2', {'count': 1, 'spacing': 0}))
             total = a['count'] * b['count']
             plans = [('FeatureLinearPattern3', (1, 2)), ('pattern feature data', None)]
-        feature = None
-        for number, (text, marks) in enumerate(plans):
-            if number:
-                record_mitigation('circular-pattern-marks' if circular else 'pattern-feature-data', primary_failed=True, always=True)
-            set_step('ClearSelection2')
-            doc.ClearSelection2(True)
-            if marks is None:
-                feature = self.pattern_from_feature_data(seed, axes, pattern)
-            else:
-                set_step('CreateSelectData')
-                data = doc.SelectionManager.CreateSelectData()
-                set_step('Mark')
-                data.Mark = marks[0]
-                set_step('Select4')
-                check(seed.Select4(False, data, False), 'component pattern selection failed')
-                for i, axis_feature in enumerate(axes):
-                    set_step('Select2')
-                    check(axis_feature.Select2(True, marks[1] if circular else 2 if i == 0 else 4), 'component pattern axis selection failed')
-                if circular:
-                    set_step('FeatureCircularPattern5')
-                    feature = doc.FeatureManager.FeatureCircularPattern5(circle['count'], math.radians(circle['angle']), False, '', False, True, False, False, False, False, 1, 0.0, '', False)
-                else:
-                    set_step('FeatureLinearPattern3')
-                    feature = doc.FeatureManager.FeatureLinearPattern3(a['count'], a['spacing'] * MM, b['count'], b['spacing'] * MM, False, False, '', '', False, False)
-            self.note_option('component pattern of %s (%s) returned %s' % (label, text, 'a feature' if feature is not None else 'nothing'))
-            if feature is not None:
+        outcomes = []
+        for reverse in (False, True):
+            if not outcomes:
+                axes = [self.world_axis(circle['axis'])] if circular else [self.world_axis(d['axis']) for d in [pattern[k] for k in ('dir1', 'dir2') if k in pattern]]
+            feature = None
+            for number, (text, marks) in enumerate(plans):
                 if number:
-                    mitigations['circular-pattern-marks' if circular else 'pattern-feature-data']['fallback_ok'] += 1
+                    record_mitigation('circular-pattern-marks' if circular else 'pattern-feature-data', primary_failed=True, always=True)
+                set_step('ClearSelection2')
+                doc.ClearSelection2(True)
+                if marks is None:
+                    feature = self.pattern_from_feature_data(seed, axes, pattern, reverse)
+                else:
+                    set_step('CreateSelectData')
+                    data = doc.SelectionManager.CreateSelectData()
+                    set_step('Mark')
+                    data.Mark = marks[0]
+                    set_step('Select4')
+                    check(seed.Select4(False, data, False), 'component pattern selection failed')
+                    for i, axis_feature in enumerate(axes):
+                        set_step('Select2')
+                        check(axis_feature.Select2(True, marks[1] if circular else 2 if i == 0 else 4), 'component pattern axis selection failed')
+                    if circular:
+                        set_step('FeatureCircularPattern5')
+                        feature = doc.FeatureManager.FeatureCircularPattern5(circle['count'], math.radians(circle['angle']), reverse, '', False, True, False, False, False, False, 1, 0.0, '', False)
+                    else:
+                        set_step('FeatureLinearPattern3')
+                        feature = doc.FeatureManager.FeatureLinearPattern3(a['count'], a['spacing'] * MM, b['count'], b['spacing'] * MM, reverse, False, '', '', False, False)
+                self.note_option('component pattern of %s (%s%s) returned %s' % (label, text, ', reversed' if reverse else '', 'a feature' if feature is not None else 'nothing'))
+                if feature is not None:
+                    if number:
+                        mitigations['circular-pattern-marks' if circular else 'pattern-feature-data']['fallback_ok'] += 1
+                    break
+            check(feature, 'every plan of the component pattern of %s returned nothing (%s)' % (label, '; '.join((t for t, _ in plans))))
+            set_step('GetComponents')
+            fresh = sorted((n for n in assembly.GetComponents(True) or () if str(n.Name2) not in before), key=lambda n: int(str(n.Name2).rsplit('-', 1)[-1]))
+            if len(fresh) != total - 1:
+                set_step('Name2')
+                raise RuntimeError('the component pattern of %s made %d new components (%s), wanted %d' % (label, len(fresh), ', '.join((str(c.Name2) for c in fresh)), total - 1))
+            problem = self.pattern_problem(seed, fresh, pattern)
+            outcomes.append(problem)
+            if not problem:
+                if reverse:
+                    mitigations['pattern-direction-reversed']['fallback_ok'] += 1
                 break
-        check(feature, 'every plan of the component pattern of %s returned nothing (%s)' % (label, '; '.join((t for t, _ in plans))))
-        set_step('GetComponents')
-        fresh = sorted((n for n in assembly.GetComponents(True) or () if str(n.Name2) not in before), key=lambda n: int(str(n.Name2).rsplit('-', 1)[-1]))
-        if len(fresh) != total - 1:
-            set_step('Name2')
-            raise RuntimeError('the component pattern of %s made %d new components (%s), wanted %d' % (label, len(fresh), ', '.join((str(c.Name2) for c in fresh)), total - 1))
+            self.note_option('component pattern of %s%s: %s' % (label, ' (reversed)' if reverse else '', problem))
+            set_step('EditUndo2')
+            doc.EditUndo2(1)
+            if not reverse:
+                record_mitigation('pattern-direction-reversed', primary_failed=True, always=True)
+        else:
+            raise RuntimeError('the component pattern of %s puts its instances in the wrong places in both directions: %s; reversed: %s' % (label, outcomes[0], outcomes[1]))
         self.patterns[label] = [seed] + fresh
         set_step('Name2')
         self.note_option('component pattern instances of %s: %s' % (label, ', '.join((str(c.Name2) for c in [seed] + fresh))))
         return feature
 
-    def pattern_from_feature_data(self, seed, axes, pattern):
-        """The 2024 interop's ILocalLinearPatternFeatureData (CreateDefinition(swFmLocalLPattern) then CreateFeature)."""
+    def pattern_from_feature_data(self, seed, axes, pattern, reverse=False):
+        """The 2024 interop's ILocalLinearPatternFeatureData (CreateDefinition(swFmLocalLPattern) then CreateFeature). Reversed: the axis made
+        the other way round (the data has no flip member this builder has checked)."""
         if 'circular' in pattern:
             return None
+        if reverse:
+            axes = [self.world_axis(opposite_axis(pattern['dir1']['axis']))]
         set_step('FeatureManager')
         fm = self.doc.FeatureManager
         set_step('CreateDefinition')
@@ -4690,7 +4974,9 @@ def safe_error(exc):
     if isinstance(exc, TemplateError):
         return str(exc)
     text = str(exc)
-    text = re.sub('(?:[A-Za-z]:[\\\\/]|/)[^\\s\\"\\\']+', '<path>', text)
+    text = re.sub('[A-Za-z]:[\\\\/][^\\s\\"\\\']*', '<path>', text)
+    text = re.sub('\\\\\\\\[^\\s\\"\\\']+', '<path>', text)
+    text = re.sub('(^|[\\s\\"\\\'(\\[=,;:])/[^\\s\\"\\\']+', '\\1<path>', text)
     return text
 
 def write_results(folder, results):
@@ -5007,6 +5293,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         doc.ShowFeatureErrorDialog = False
                         builder = Builder(app, doc, folder)
                         builder.wanted_mates = {o['mate'] for o in design['ops'] if o['kind'] == 'assembly' and 'mate' in o}
+                        builder.expected, builder.final_mates = (expected_poses(design), final_mates(design['ops']))
                         for op in design['ops']:
                             builder.apply(op)
                         if not is_drawing:
@@ -5043,7 +5330,13 @@ def run_quiet(app, output, run_mode='left', previous=None):
                                 log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
                             row.update(status='ok', files=[native, step_file] + builder.extra_files)
                             if builder.placement_report:
-                                row['placements'] = builder.placement_report
+                                row['placements'] = safe_error(builder.placement_report)
+                                if builder.placement_report.startswith('fail'):
+                                    row.update(status='failed', error='placement check: ' + safe_error(builder.placement_report))
+                            if builder.limit_notes:
+                                row['limits'] = safe_error('; '.join(builder.limit_notes))
+                            if builder.limit_degraded:
+                                row['degraded'] = True
                             if probing:
                                 row['probe_kept'] = candidate[:60]
                                 kept_mitigations = json.loads(json.dumps(mitigations))
@@ -5088,7 +5381,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                     results.append(row)
                     write_results(folder, results)
                     release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
-                    if row['status'] != 'ok':
+                    if row['status'] != 'ok' and (not row.get('files')):
                         for extension in ('.sldprt', '.sldasm', '.slddrw', '.dxf', '.step'):
                             try:
                                 (folder / (design['id'] + extension)).unlink(missing_ok=True)
@@ -5104,6 +5397,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
             counts[r['status']] = counts.get(r['status'], 0) + 1
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join(('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped_built'))))
+        degraded = [r['id'] for r in results if r.get('degraded')]
+        if degraded:
+            log_line(folder, 'summary', 'degraded (limits not stored, the motion is free): %d recipe%s: %s' % (len(degraded), '' if len(degraded) == 1 else 's', ' '.join(degraded)))
         checked = [r['placements'] for r in results if r.get('placements')]
         if checked:
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (sum((p.startswith('pass') for p in checked)), sum((p.startswith('fail') for p in checked))))

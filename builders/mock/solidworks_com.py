@@ -349,7 +349,10 @@ class Feature:
 
     def GetSpecificFeature2(self):
         # Round 10: a helix feature's IReferenceCurve (its first edge is the curve the plane is built on).
+        # Round 19c: a mate feature (a MateGroup sub-feature) gives its IMate2.
         self.app.record('GetSpecificFeature2', self.kind)
+        if self.kind == 'MateFeature' and not self.app.mate_variation_unreadable:
+            return MateInfo(self.app, self.mate)
         return ReferenceCurve(self.app, self) if self.kind == 'Helix' else None
 
     def GetNextFeature(self):
@@ -432,6 +435,14 @@ class Feature:
 
     def GetEndPoint2(self):
         return self.ends[1]
+
+
+class MateInfo:
+    """IMate2 of a mate: Type, Alignment and the limits (MaximumVariation / MinimumVariation: metres for a distance, radians for an angle)."""
+    def __init__(self, app, mate):
+        typ, align, flip, distance, upper, lower, angle, angle_upper, angle_lower = mate.arguments
+        self.app, self.Type, self.Alignment = app, typ, align
+        self.MaximumVariation, self.MinimumVariation = (angle_upper, angle_lower) if typ == 6 else (upper, lower)
 
 
 def _same_entity(a, b):
@@ -1370,7 +1381,11 @@ class FeatureManager:
         count1, spacing1, count2, spacing2 = args[0], args[1], args[2], args[3]
         axes = {m: e for e, m in getattr(self.app, 'selections', []) if e.kind == 'RefAxis'}
         steps = [(i, j) for j in range(count2) for i in range(count1) if (i, j) != (0, 0)]
-        directions = (getattr(axes.get(2), 'direction', (1.0, 0.0, 0.0)), getattr(axes.get(4), 'direction', (0.0, 1.0, 0.0)))
+        directions = [getattr(axes.get(2), 'direction', (1.0, 0.0, 0.0)), getattr(axes.get(4), 'direction', (0.0, 1.0, 0.0))]
+        # Round 19c: the flip arguments (Dir1 / Dir2 reverse); app.pattern_reversed makes SolidWorks' own direction the other one.
+        for index, flip in enumerate(args[4:6]):
+            if bool(flip) != bool(self.app.pattern_reversed):
+                directions[index] = tuple(-v for v in directions[index])
         self._pattern_instances([tuple(directions[0][k] * i * spacing1 + directions[1][k] * j * spacing2 for k in range(3)) for i, j in steps], None)
         return feature
 
@@ -1378,6 +1393,7 @@ class FeatureManager:
         """Round 19b: the instances of a component pattern (the seed is the selected component): moved by each shift (metres) or, for a circular
         pattern, turned about the world axis (axis, angles)."""
         doc, seed = self.app.currentdoc, self.app.selected_component
+        made = []
         for number, shift in enumerate(shifts):
             values = list(seed.transform.ArrayData)
             if turn is not None:
@@ -1387,7 +1403,8 @@ class FeatureManager:
             else:
                 for k in range(3):
                     values[9 + k] += shift[k]
-            doc.copy_component(seed, tuple(values))
+            made.append(doc.copy_component(seed, tuple(values)))
+        doc.mirror_undo.append(made)    # EditUndo2 takes the pattern's instances away again
 
     def FeatureCircularPattern4(self, *args):
         return self.feature('FeatureCircularPattern4', args, 7)
@@ -1403,6 +1420,8 @@ class FeatureManager:
             return None
         count, total = args[0], args[1]
         step = total / count if args[5] else total
+        if bool(args[2]) != bool(self.app.pattern_reversed):
+            step = -step
         axis = getattr(axes[0][0], 'direction', (0.0, 0.0, 1.0))
         self._pattern_instances([None] * (count - 1), (axis, [step * k for k in range(1, count)]))
         return feature
@@ -1504,6 +1523,8 @@ class FeatureManager:
                 return None
             self.app.selected_component = seeds[0]
             direction = getattr(data.D1Axis, 'direction', (1.0, 0.0, 0.0))
+            if self.app.pattern_reversed:
+                direction = tuple(-v for v in direction)
             self._pattern_instances([tuple(direction[k] * i * data.D1Spacing for k in range(3)) for i in range(1, data.D1TotalInstances)], None)
             return Feature(self.app, 'LocalLPattern')
         if isinstance(data, SweepFeatureData):
@@ -1781,6 +1802,8 @@ class Extension:
             pathlib.Path(path).write_text('' if self.app.dxf_empty else 'recording fake DXF file', encoding='utf-8')
             return not bool(errors.value)
         pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
+        if self.owner is not None and not errors.value:
+            self.owner.state.dirty = False
         if str(path).endswith('.sldasm') and not errors.value:
             self.app.saved_states[pathlib.Path(path).name] = self.app.currentdoc.state.snapshot()
         if str(path).endswith('.sldprt') and not errors.value and getattr(self.owner, 'extrusion_dimension', None) is not None:
@@ -1820,9 +1843,11 @@ class PartDimension(DimensionValue):
     def SystemValue(self, value):
         self.app.record('DimensionValue', value)
         self.by_config[self.state.active] = value
+        self.state.dirty = True
 
     def SetSystemValue3(self, value, which, names):
         self.app.record('SetSystemValue3', value, which, tuple(getattr(names, 'value', names) or ()))
+        self.state.dirty = True
         if which == 3:
             if self.app.specific_configuration_ignored:
                 return 0
@@ -1858,6 +1883,8 @@ class AssemblyState:
         self.visibility = {}
         self.components = []
         self.rebuilt = False
+        # Round 19c: a document that was closed (its components must not be used any more) and one with changes that are not saved.
+        self.closed = self.dirty = False
 
     def snapshot(self):
         return dict(configs=list(self.configs), active=self.active, suppressed=dict(self.suppressed),
@@ -1902,6 +1929,7 @@ class ConfigurationManager:
         if self.app.add_configuration_nothing or name in self.state.configs:
             return None
         self.state.configs.append(name)
+        self.state.dirty = True
         if not self.app.new_configuration_stays_inactive:
             self.state.active = name
         if self.app.stale_components_after_add:
@@ -1938,7 +1966,22 @@ class Component:
 
     DEFAULT_BOX = (-.0025, -.0025, 0.0, .0025, .0025, .02)
 
+    def alive(self):
+        """Round 19c: every call on a component of a document that was closed raises, as the real COM object does (the document is gone)."""
+        if self.state.closed:
+            raise RuntimeError('component %s belongs to a closed document' % self.__dict__.get('_name2', self.name))
+        return self
+
+    @property
+    def Name2(self):
+        return self.alive().__dict__['_name2']
+
+    @Name2.setter
+    def Name2(self, value):
+        self.__dict__['_name2'] = value
+
     def GetBox(self, include_planes, include_sketches):
+        self.alive()
         self.app.record('GetBox', self.name, include_planes, include_sketches)
         kind = part_kind(self.name)
         if kind is None or self.box != self.DEFAULT_BOX:
@@ -1964,7 +2007,7 @@ class Component:
 
     @property
     def ReferencedConfiguration(self):
-        return self._configuration
+        return self.alive()._configuration
 
     @ReferencedConfiguration.setter
     def ReferencedConfiguration(self, value):
@@ -1977,6 +2020,7 @@ class Component:
         return self.virtual
 
     def GetPathName(self):
+        self.alive()
         self.app.record('GetPathName', self.name)
         return self.path
 
@@ -2012,6 +2056,7 @@ class Component:
         return True
 
     def IsSuppressed(self):
+        self.alive()
         self.app.record('IsSuppressed', self.name)
         return bool(self.state.suppressed.get((self.state.active, self.Name2)))
 
@@ -2021,12 +2066,14 @@ class Component:
             self.state.visibility[(name, self.Name2)] = visibility
 
     def Select4(self, append, data, popup):
+        self.alive()
         self.app.record('ComponentSelect4', self.name, append, getattr(data, 'Mark', 0), popup)
         self.app.selected_component = self
         self.app.selected_component_mark = getattr(data, 'Mark', 0)
         return True
 
     def GetModelDoc2(self):
+        self.alive()
         self.app.record('GetModelDoc2', self.name)
         return self.model
 
@@ -2058,16 +2105,18 @@ class Component:
         return compose_transforms(values, self.parent.total()) if self.parent is not None else values
 
     def GetTotalTransform(self, include_presentation):
+        self.alive()
         self.app.record('GetTotalTransform', self.name, include_presentation)
         return MathTransform(self.app, self.total())
 
     def GetChildren(self):
+        self.alive()
         self.app.record('GetChildren', self.name)
         return tuple(self.children) or None
 
     @property
     def Transform2(self):
-        return self.transform
+        return self.alive().transform
 
     @Transform2.setter
     def Transform2(self, value):
@@ -2087,6 +2136,7 @@ class Component:
             self.state.visibility[(self.state.active_display, self.Name2)] = value
 
     def SetSuppression2(self, state):
+        self.alive()
         self.app.record('SetSuppression2', self.name, state)
         status = self.app.suppression_status
         if status == 2 and (self.stale or (self.app.suppress_needs_rebuild and not self.state.rebuilt)):
@@ -2129,6 +2179,7 @@ class Document:
         self.mates, self.mate_log, self.mate_box = [], [], dict(group=None, last=None)
         self.mirror_undo = []
         self.extrusion_dimension = None
+        self.part_bodies = None
 
     def part_snapshot(self):
         dimension = self.extrusion_dimension
@@ -2149,6 +2200,9 @@ class Document:
         extrusion.first_dimension = display
         self.tree.append(extrusion)
         self.extrusion_dimension = dimension
+        if kind == 'P04a':
+            # Round 19c: the part's rounded corner (radius 2 mm at (10, 15)): a body with its fillet's cylindrical face, axis along Z (metres).
+            self.part_bodies = [Body(faces=(Face(self.app, (0.008, 0.013, 0.005), (0.0, 0.0, 1.0), cylinder=((0.008, 0.013, 0.0), (0.0, 0.0, 1.0), 0.002)),))]
         object.__setattr__(self, 'Extension', Extension(self.app, self))
 
     def AddComponent5(self, path, option, new_config, use_reference, config, x, y, z):
@@ -2222,8 +2276,18 @@ class Document:
             object.__setattr__(component, 'Name2', instance)
             component.local_name, component.path, component.mirrored = instance, str(path), True
             component.transform = MathTransform(self.app, matrix_array([[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]], origin))
+            # The new part's own geometry: the source's fillet with the coordinate along the plane normal negated (about the part's origin),
+            # or a plain copy of it when the test says the program wrote an unmirrored file.
+            source_bodies = getattr(source.model, 'part_bodies', None)
+            if source_bodies:
+                local = list(source_bodies[0].faces[0].cylinder[0])
+                if not self.app.mirror_part_unmirrored:
+                    local[axis] = -local[axis]
+                model.part_bodies = [Body(faces=(Face(self.app, tuple(local), (0.0, 0.0, 1.0), cylinder=(tuple(local), (0.0, 0.0, 1.0), 0.002)),))]
             made.append(component)
         self.mirror_undo.append(made)
+        if self.app.mirror_returns_single_object and len(made) == 1:
+            return made[0]
         return tuple(made)
 
     def CompConfigProperties5(self, suppression, solving, visibility, use_named, name, exclude, envelope):
@@ -2344,6 +2408,8 @@ class Document:
         (km, pm, nm), (kf, pf, nf) = current(m), current(f)
         if typ in (0, 5) and km == 'plane' and kf == 'plane':
             want = {0: 1.0, 1: -1.0}.get(align, 1.0 if _dot(nm, nf) >= 0 else -1.0)
+            if self.app.coincident_align_inverted and align in (0, 1):
+                want = -want
             target = tuple(want * v for v in nf)
             if _dot(nm, target) < 1 - 1e-9:
                 axis = _cross(nm, target)
@@ -2375,6 +2441,8 @@ class Document:
             increases = (mover == 1) if plane_first else (mover == 0)
             shift(tuple((-error if increases else error) * v for v in normal))
         elif typ == 6 and km == 'plane' and kf == 'plane':
+            if bool(flip) != bool(self.app.angle_mate_flipped):
+                angle = -angle
             flipped = _dot(nm, nf) < 0
             reference = tuple(-v for v in nf) if flipped else nf
             cosine = max(-1.0, min(1.0, _dot(nm, reference)))
@@ -2517,10 +2585,11 @@ class Document:
         return self.equation_manager
 
     def GetBodies2(self, typ, visible):
-        for body in self.app.bodies:
+        bodies = self.part_bodies if self.part_bodies is not None else self.app.bodies
+        for body in bodies:
             body.app = self.app
         self.app.record('GetBodies2', typ, visible)
-        return self.app.bodies
+        return bodies
 
     def InsertFeatureShell(self, thickness, outward):
         self.app.record('InsertFeatureShell', thickness, outward)
@@ -2609,6 +2678,10 @@ class Document:
 
     def GetTitle(self):
         return getattr(self, 'title', 'mock-document')
+
+    def GetSaveFlag(self):
+        self.app.record('GetSaveFlag', getattr(self, 'title', 'mock-document'))
+        return bool(self.state.dirty)
 
 
 class CentrePoint(Feature):
@@ -3141,6 +3214,13 @@ class Application:
         self.mirror_orientation_shift = 0
         self.specific_configuration_ignored = False
         self.saved_parts, self.selected_component_mark = {}, 0
+        # Round 19c: titles of documents closed with unsaved changes; limit-mate read-back unavailable; the part a mirror writes is not
+        # mirrored (a copy); a component pattern goes the other way (the first direction reversed, the circular one backwards).
+        self.lost_changes, self.file_docs = [], []
+        self.mate_variation_unreadable = self.mirror_part_unmirrored = self.pattern_reversed = False
+        # Round 19c: SolidWorks reads Anti-Aligned / Aligned the other way round (a coincident mate turns the part over); an angle mate goes the
+        # other way round the axis unless Flip is set; MirrorComponents3 returns the one new component, not an array of it.
+        self.coincident_align_inverted = self.angle_mate_flipped = self.mirror_returns_single_object = False
         self.open_docs, self.selected_component = [], None
         # Round 6 failure injection: a tangent mate on the wrong side, no side at all, AddConfiguration
         # returning Nothing or not activating, CreateDisplayState failing, Visible ignored.
@@ -3290,8 +3370,14 @@ class Application:
         if not pathlib.Path(path).is_file():
             errors.value = 2
             return None
+        # Round 19c: a document that is already open is the one OpenDoc6 returns (SolidWorks does not read the file a second time).
+        already = next((d for d in self.file_docs if d.GetTitle() == pathlib.Path(path).name), None)
+        if already is not None:
+            self.opened[pathlib.Path(path).stem] = already
+            return already
         model = Document(self)
         model.title = pathlib.Path(path).name
+        self.file_docs.append(model)
         if str(path).endswith('.sldprt'):
             model.open_as_part(self.saved_parts.get(pathlib.Path(path).name))
         saved = self.saved_states.get(pathlib.Path(path).name)
@@ -3317,9 +3403,17 @@ class Application:
 
     def CloseDoc(self, title):
         self.record('CloseDoc', title)
-        for doc in self.open_docs:
+        for doc in self.open_docs + self.file_docs:
             if doc.GetTitle() == title:
-                self.open_docs.remove(doc)
+                if doc in self.open_docs:
+                    self.open_docs.remove(doc)
+                else:
+                    self.file_docs.remove(doc)
+                # Round 19c: a document closed with changes that were not saved loses them (what is on disk is the last SaveAs); and its
+                # components are gone: any call on one raises (Component.alive).
+                if doc.state.dirty:
+                    self.lost_changes.append(title)
+                doc.state.closed = True
                 break
 
 

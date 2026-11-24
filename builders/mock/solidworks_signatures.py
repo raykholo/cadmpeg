@@ -53,6 +53,8 @@ METHODS = {
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
+        # Round 19c: IModelDoc2.GetSaveFlag() -> Boolean (True while the document has changes that are not saved).
+        'GetSaveFlag': '',
         # Round 13 (interop dump 32.1.0): ForceRebuild3(TopOnly) -> Boolean; the old FeatureFillet3(R1, Propagate, Ftyp, VarRadTyp, OverflowType,
         # NRadii, Radii, UseHelpPoint, UseTangentHoldLine) -> Int32.
         'ForceRebuild3': 'B', 'FeatureFillet3': 'DBIBIIOBB',
@@ -216,6 +218,8 @@ PROPERTIES = {
         'FeatureManager': ('', None), 'Extension': ('', None), 'SelectionManager': ('', None),
         'SummaryInfo': ('I', 'IS')},
     'IPartDoc': {'MaterialPropertyValues': ('', 'A')},
+    # Round 19c (interop 25.5.0 and 32.1.0): IMate2.MaximumVariation / MinimumVariation (Double; the limits of a limit distance or angle mate).
+    'IMate2': {'Type': ('', None), 'Alignment': ('', None), 'MaximumVariation': ('', None), 'MinimumVariation': ('', None)},
     'ISketchManager': {'ActiveSketch': ('', None), 'AddToDB': ('', 'B')},
     'ISketch': {'ModelToSketchTransform': ('', None)},
     'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
