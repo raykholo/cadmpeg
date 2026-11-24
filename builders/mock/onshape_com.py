@@ -47,6 +47,7 @@ class Application:
         self.cplanes = {}
         self.probes = 0
         self.thicken = None  # a posted Sheet metal model THICKEN: {"id", "down", "t"}; the default side is below the sketch
+        self.feature_types = {}  # feature id -> feature type
         self.bodies = 1  # solid bodies in the Part Studio; a Split Solid adds one
         self.id_planes = {}  # id of a face or construction plane -> its plane, as evPlane reports it
         self.sketches = {}  # feature id of a sketch -> {"plane": plane or None, "entities": [...]}
@@ -80,6 +81,7 @@ class Application:
                 if q["process"]["value"] == "THICKEN":
                     self.thicken = {"id": feat["featureId"], "down": not q["oppositeDirection"]["value"],
                                     "t": float(q["thickness"]["expression"].split()[0])}
+            self.feature_types[feat["featureId"]] = feat.get("featureType")
             if feat.get("featureType") == "splitPart":
                 p = {x["parameterId"]: x for x in feat["parameters"]}
                 if p["splitType"]["value"] == "PART" and "keepBothSides" not in p:
@@ -92,6 +94,11 @@ class Application:
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a
         solid fails: every face of the slab becomes a wall and the walls collide."""
+        if feat.get("featureType") == "circularPattern":
+            q = {x["parameterId"]: x for x in feat["parameters"]}
+            ids = q["instanceFunction"]["featureIds"]
+            if any(self.feature_types.get(i) == "hole" for i in ids) and not q.get("fullFeaturePattern", {}).get("value"):
+                return "ERROR"  # a hole is made again at each instance ("Reapply features")
         if feat.get("featureType") == "sheetMetalStart":
             if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "CONVERT":
                 return "ERROR"

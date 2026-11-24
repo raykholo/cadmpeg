@@ -701,6 +701,7 @@ class Builder:
         self.sketches = []  # Sketch, in order
         self.named = {}  # recipe sketch name -> Sketch (a 3D path: a list of Sketch)
         self.feature_ids = {}  # recipe op name -> feature id
+        self.op_types = {}  # recipe op name -> its op type
         self.variables = set()  # names of Variable features
         self.planes = {}  # (base, offset) -> (feature id, ids, plane) of a construction plane
         self.next_op = None  # the op after the one running; a sketch draws a revolve's axis line
@@ -732,6 +733,11 @@ class Builder:
 
     def add(self, feat):
         status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
+        if isinstance(status, int) and status >= 500:
+            # an internal error of Onshape: keep what was posted for the trace, then try once more
+            self.log.append({"element": self.eid, "feature": feat.get("name"), "status": "HTTP %s" % status, "posted": feat,
+                             "response": out if isinstance(out, (dict, str)) else None})
+            status, out = self.client.call("POST", self.base + "/features", body={"feature": feat})
         if status != 200 or not isinstance(out, dict):
             raise RuntimeError("adding %s failed (%s): %s" % (feat.get("name"), status, str(out)[:500]))
         state = (out.get("featureState") or {}).get("featureStatus")
@@ -1144,7 +1150,9 @@ class Builder:
         if op.get("intermediate_points"):
             raise NotScripted("a variable fillet with radius points between its ends is not scripted yet")
         edge, start, end = self.resolve([("edge", op["edge"]["edge"]), ("vertex", op["r_start"]["at"]), ("vertex", op["r_end"]["at"])])
-        items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"]))]
+        # Every parameter of an item, as Onshape's own UI posts it; the hidden ones (asymmetric, conic) carry their neutral values.
+        items = [[qlist("vertex", [ids_query(v["ids"])]), qty("vertexRadius", mm(r["r"])), boolean("vertexFlipAsymmetric", False),
+                  qty("vertexOtherRadius", mm(r["r"])), qty("variableMagnitude", mm(r["r"])), qty("variableRho", "0.5")]
                  for v, r in ((start, op["r_start"]), (end, op["r_end"]))]
         return self.add(feature("fillet", self.name(op, "Fillet"), [
             qlist("entities", [ids_query(edge["ids"])]), enum("filletType", "FilletType", "EDGE"),
@@ -1238,6 +1246,9 @@ class Builder:
         params = [enum("patternType", "PatternType", "FEATURE"), feature_list("instanceFunction", [self.feature_ids[op["feature"]]]),
                   qlist("axis", [ids_query(rows[0]["ids"][:1])]), qty("angle", "%r deg" % float(op["angle"])),
                   count("instanceCount", op["count"])]
+        if self.op_types.get(op["feature"]) == "hole":
+            # "Reapply features": a hole is made again at each instance; copying its geometry fails ("Could not create all instances").
+            params.append(boolean("fullFeaturePattern", True))
         return self.add(feature("circularPattern", self.name(op, "Circular pattern"), params))
 
     # --- sheet metal: a part converted to sheet metal, then flanges, hems and corner breaks ---
@@ -1315,6 +1326,7 @@ class Builder:
         fid = handler(op)
         if op.get("name") and isinstance(fid, str):
             self.feature_ids[op["name"]] = fid
+            self.op_types[op["name"]] = op["type"]
         return fid
 
     def measure(self):

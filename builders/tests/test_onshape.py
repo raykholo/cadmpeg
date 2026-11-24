@@ -223,6 +223,10 @@ def spec_errors(parameters, table, where):
         if spec['kind'] == 'array':
             for item in p['items']:
                 errors += spec_errors(item['parameters'], spec['items'], where + '.' + p['parameterId'])
+                # Onshape's UI posts every parameter of an array item, and the REST check rejects an item that lacks some.
+                missing = set(spec['items']) - {q['parameterId'] for q in item['parameters']}
+                if missing:
+                    errors.append('%s: %s item lacks %s' % (where, p['parameterId'], sorted(missing)))
     return errors
 
 
@@ -464,6 +468,67 @@ class SheetMetalBaseTest(unittest.TestCase):
             if d['id'][0] == 'S' and not d.get('not_scripted'):
                 row, _ = build(d['id'])
                 self.assertEqual(row['status'], 'ok', (d['id'], row['error']))
+
+
+class RetryClient(Recorder):
+    """A Recorder whose first feature POST fails with an internal error."""
+
+    def __init__(self, design, failures=1):
+        super().__init__(design)
+        self.failures = failures
+
+    def call(self, method, path, query=None, body=None):
+        if path.endswith('/features') and method == 'POST' and self.failures:
+            self.failures -= 1
+            self.calls += 1
+            return 500, {'message': 'An internal error has occurred', 'status': 500}
+        return super().call(method, path, query, body)
+
+
+class PatternAndFilletTest(unittest.TestCase):
+    def test_a_circular_pattern_of_a_hole_reapplies_the_feature(self):
+        for design_id in ('P08a', 'P08b'):
+            row, client = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            pattern, = [f for f in client.features if f['featureType'] == 'circularPattern']
+            self.assertTrue(params(pattern)['fullFeaturePattern']['value'], design_id)
+
+    def test_the_mock_rejects_a_circular_pattern_of_a_hole_that_does_not_reapply(self):
+        class Plain(Recorder):
+            def call(self, method, path, query=None, body=None):
+                if path.endswith('/features') and method == 'POST':
+                    body['feature']['parameters'] = [p for p in body['feature']['parameters'] if p['parameterId'] != 'fullFeaturePattern']
+                return super().call(method, path, query, body)
+        row = build_with(Plain(design('P08a')), 'P08a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('Circular pattern', row['error'])
+
+    def test_a_variable_fillet_posts_every_parameter_of_each_vertex_setting(self):
+        for design_id in ('P04d', 'P04e'):
+            row, client = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            fillet, = [f for f in client.features if f['featureType'] == 'fillet']
+            for item in params(fillet)['vertexSettings']['items']:
+                self.assertEqual({q['parameterId'] for q in item['parameters']}, set(SPECS['fillet']['vertexSettings']['items']))
+
+    def test_the_featurespec_check_reports_a_short_array_item(self):
+        item = [runtime.qlist('vertex', []), runtime.qty('vertexRadius', '1 mm')]
+        errors = spec_errors([runtime.array('vertexSettings', [item])], SPECS['fillet'], 'x')
+        self.assertTrue(any('lacks' in e for e in errors), errors)
+
+
+class InternalErrorTest(unittest.TestCase):
+    def test_a_feature_post_that_fails_with_500_is_logged_and_tried_once_more(self):
+        client = RetryClient(design('O09a'))
+        log = []
+        d = design('O09a')
+        with tempfile.TemporaryDirectory() as out:
+            [row] = runtime.run(client, out, designs=[d])
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(client.failures, 0)
+        # a second consecutive failure is an error
+        client = RetryClient(design('O09a'), failures=2)
+        self.assertEqual(build_with(client, 'O09a')['status'], 'failed')
 
 
 if __name__ == '__main__':
