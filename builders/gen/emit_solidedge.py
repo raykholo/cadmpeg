@@ -180,6 +180,13 @@ def reason(design):
         t = o['type']
         if t == 'assembly':
             if 'break_link' in o:return _R_BREAK_LINK
+            # The routes below were measured for these exact shapes; anything else is refused rather than built wrong.
+            q=o.get('family_part')
+            if q and (q.get('base')!='P01a' or q.get('members')!=['Default','Tall'] or q.get('suppressed_in')!='Default'):
+                return 'Family of Parts is mapped for a P01a block with members Default (step suppressed) and Tall only'
+            q=o.get('pattern')
+            if q and 'dir1' not in q and not ((q.get('kind')=='linear' and q.get('direction') in ('X','Y')) or (q.get('kind')=='circular' and q.get('axis')=='Z')):
+                return 'Component patterns are mapped along +X or +Y, or circular about Z only'
             if 'dir1' in o.get('pattern',{}) and o['pattern'].get('dir2',{}).get('count',1)!=1:return 'Only a one-direction component pattern is mapped'
             c=o.get('constraint',{})
             if c and c['type'] not in ('mate','flush','angle','insert','tangent','axial','plane_align','ball'):
@@ -367,6 +374,7 @@ def assembly_plan(design):
         elif 'family_part' in o:
             # Family of Parts (A26): a block whose top step is suppressed in "Default" and kept in "Tall".
             q=o['family_part']
+            # P01a (checked in reason): a 20 x 30 x 10 block, origin at the bottom centre.
             subfiles[q['name']]=call(fresh('filename'),'helpers','FamilyPartFile','@doc',q['name'],.02,.03,.01,q['extra_height']/1000)
         elif 'insert' in o:
             i=o['insert'];key=i.get('name',i['recipe']);kind=i.get('kind','part');kinds[key]=kind
@@ -446,7 +454,7 @@ def assembly_plan(design):
             if c['type']=='axial':
                 # Z axes of the two parts' base coordinate systems; FixedRotate False leaves the turn about it free.
                 relation=call(fresh('axial'),'helpers','AxialZ','@doc',occurrences[c['a']['component']],occurrences[c['b']['component']],c['rotate']=='free')
-                joints.append((relation,'axial',0.0,0.0,False))
+                joints.append((relation,'axial',0.0,0.0,False));joint_parts[relation]={c['a']['component'],c['b']['component']}
                 continue
             if c['type']=='plane_align':
                 # Base reference planes of the two parts, flush (normals the same way in the world) or opposed.
@@ -456,7 +464,8 @@ def assembly_plan(design):
                 relation=call(fresh('relation'),'helpers','PlaneAlign','@doc',occurrences[c['a']['component']],c['a']['plane'],occurrences[c['b']['component']],c['b']['plane'],aligned,c.get('offset',0)/1000,
                               # Measured on z87: a range 0..40 on aligned base planes lets the part travel -40..0, so the range is negated.
                               -(limits or [0,0])[1]/1000,-(limits or [0,0])[0]/1000,bool(limits))
-                joints.append((relation,'ranged' if limits else 'planar',c.get('offset',0)/1000,0.0,aligned))
+                if limits and not aligned:raise ValueError('A travel range is measured on aligned base planes only')
+                joints.append((relation,'ranged' if limits else 'planar',c.get('offset',0)/1000,0.0,aligned));joint_parts[relation]={c['a']['component'],c['b']['component']}
                 if c.get('name'):named[c['name']]=relation
                 continue
             if c['type']=='ball':
@@ -2338,6 +2347,22 @@ Public Module SolidEdgeFixtureBuilder
         ' raise a type mismatch through late binding; the installed interface takes them.
         Return ApiType(iface).GetMethod(member).Invoke(target, args)
     End Function
+    ' A failed build must not leave a half-built file that a later design would reuse, so closing and deleting never throw here.
+    Private Sub CloseQuietly(ByVal document As Object)
+        If document Is Nothing Then Return
+        Try
+            document.Close(False, System.Reflection.Missing.Value, False)
+        Catch ex As Exception
+            LogMessage(currentRecipe & " close after failure: " & SafeError(ex))
+        End Try
+    End Sub
+    Private Sub DeleteQuietly(ByVal filename As String)
+        Try
+            If File.Exists(filename) Then File.Delete(filename)
+        Catch ex As Exception
+            LogMessage(currentRecipe & " cleanup " & Path.GetFileName(filename) & ": " & SafeError(ex))
+        End Try
+    End Sub
     ' A subassembly: its own case <design>/<name>, saved once per run as <name>.asm beside the assembly that places it.
     Private Function SubAssemblyFile(ByVal doc As Object, ByVal caseId As String, ByVal name As String) As String
         Dim target As String = Path.Combine(RunFolder, name & ".asm")
@@ -2356,8 +2381,8 @@ Public Module SolidEdgeFixtureBuilder
             subDoc.Save()
             done = True
         Finally
-            If subDoc IsNot Nothing Then subDoc.Close(False, System.Reflection.Missing.Value, False)
-            If Not done AndAlso File.Exists(target) Then File.Delete(target)
+            CloseQuietly(subDoc)
+            If Not done Then DeleteQuietly(target)
             jointRecords.Clear()
             jointRecords.AddRange(keepJoints)
             currentRecipe = keepRecipe
@@ -2422,8 +2447,13 @@ Public Module SolidEdgeFixtureBuilder
             part.Save()
             done = True
         Finally
-            If part IsNot Nothing Then part.Close(False, System.Reflection.Missing.Value, False)
-            If Not done AndAlso File.Exists(target) Then File.Delete(target)
+            CloseQuietly(part)
+            If Not done Then
+                DeleteQuietly(target)
+                For Each member As String In New String() {"Default", "Tall"}
+                    DeleteQuietly(Path.Combine(RunFolder, name & "_" & member & ".par"))
+                Next
+            End If
         End Try
         Return target
     End Function
@@ -2505,8 +2535,11 @@ Public Module SolidEdgeFixtureBuilder
             part.SaveAs(Path.ChangeExtension(target, ".step"))
             done = True
         Finally
-            If part IsNot Nothing Then part.Close(False, System.Reflection.Missing.Value, False)
-            If Not done AndAlso File.Exists(target) Then File.Delete(target)
+            CloseQuietly(part)
+            If Not done Then
+                DeleteQuietly(target)
+                DeleteQuietly(Path.ChangeExtension(target, ".step"))
+            End If
             jointRecords.Clear()
             jointRecords.AddRange(keepJoints)
             currentRecipe = keepRecipe
@@ -2787,7 +2820,15 @@ Public Module SolidEdgeFixtureBuilder
         Dim count As Integer = expected.Length \ 14
         Dim used(leaves.Count - 1) As Boolean
         Dim misses As New List(Of String)()
-        For e As Integer = 0 To count - 1
+        ' Leaves with a scored rotation are matched first, so a leaf whose rotation is not scored (a ring or pin at the same
+        ' place) cannot take the occurrence another leaf needs.
+        Dim order As New List(Of Integer)()
+        For pass As Integer = 0 To 1
+            For e As Integer = 0 To count - 1
+                If (CDbl(expected.GetValue(e * 14 + 13)) <> 0) = (pass = 0) Then order.Add(e)
+            Next
+        Next
+        For Each e As Integer In order
             Dim checkT As Boolean = CDbl(expected.GetValue(e * 14 + 12)) <> 0, checkR As Boolean = CDbl(expected.GetValue(e * 14 + 13)) <> 0
             Dim hit As Integer = -1
             For l As Integer = 0 To leaves.Count - 1
