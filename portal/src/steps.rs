@@ -548,6 +548,22 @@ pub fn title(recipe: &str) -> &'static str {
         "A08" => "Model state",
         "A09" => "View representation",
         "A10" => "Colour override",
+        "A11" => "Same part twice",
+        "A12" => "Nested subassembly, 2 levels",
+        "A13" => "Nested subassembly, 3 levels",
+        "A14" => "Rigid joint",
+        "A15" => "Turning motion with limits",
+        "A16" => "Sliding motion with limits",
+        "A17" => "Slide and turn about one axis",
+        "A18" => "Motion on a plane",
+        "A19" => "Turning about a point",
+        "A20" => "Mirrored component",
+        "A21" => "Linear pattern of a subassembly",
+        "A22" => "Circular pattern of a subassembly",
+        "A23" => "Linked part",
+        "A24" => "Flexible subassembly",
+        "A25" => "Suppressed components",
+        "A26" => "Configuration switched in the assembly",
         "F01" => "Block",
         "F02" => "User parameter",
         "F03" => "Fillet",
@@ -558,6 +574,19 @@ pub fn title(recipe: &str) -> &'static str {
         "F08" => "Edge flange",
         "F09" => "Flat pattern",
         "F10" => "Joints",
+        "F15" => "Revolve, one side",
+        "F16" => "Construction planes",
+        "F17" => "Cosmetic thread",
+        "F18" => "Joint origins",
+        "F19" => "Base feature",
+        "F20" => "Extrude, two sides",
+        "F21" => "Emboss",
+        "F22" => "Second body",
+        "F23" => "Hole, then pattern",
+        "F24" => "Body pattern",
+        "F25" => "Two-distance chamfer",
+        "F26" => "Sketches in components",
+        "F28" => "Two components, no joints",
         "F11" => "Appearance",
         "F12" => "Joint motion and limits",
         "F13" => "Coil handedness",
@@ -746,6 +775,14 @@ pub fn parse_apps(csv: &str) -> Vec<App> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_booklet_recipe_has_a_title() {
+        let b = crate::booklet::parse(include_str!("../../recipes.html")).unwrap();
+        for r in &b.recipes {
+            assert!(!title(&r.id).is_empty(), "recipe {} has no title", r.id);
+        }
+    }
 
     #[test]
     fn cam_names_match_only_the_published_rule() {

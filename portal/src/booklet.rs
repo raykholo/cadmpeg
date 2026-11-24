@@ -433,7 +433,7 @@ mod tests {
                 .flat_map(|r| &r.twins)
                 .filter(|t| !t.skipped.is_empty())
                 .count(),
-            14
+            12
         );
         assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
         assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
@@ -447,10 +447,13 @@ mod tests {
         assert!(b.recipe("A11").is_some() && b.recipe("A26").is_some());
         assert_eq!(a_skipped("A19", 'c'), ["fusion", "creo", "alibre"]);
         assert_eq!(a_skipped("A24", 'b'), ["fusion", "freecad"]);
-        assert!(a_skipped("A23", 'b').contains(&"inventor".to_string()));
+        assert_eq!(a_skipped("A23", 'b'), ["inventor", "creo", "solidedge", "alibre", "onshape"]);
+        assert!(b.recipe("A24").and_then(|r| r.only.clone()).is_some_and(|o| o.contains("Alibre Design")));
         assert!(a_skipped("A26", 'a').is_empty());
         let base = |id: &str| b.recipe(id).map(|r| r.skipped_a.clone()).unwrap_or_default();
-        assert_eq!(base("A26"), ["fusion"]);
+        // Fusion's A23 and A26 limits are the builder account's, not the program's: no skip marks.
+        assert!(base("A26").is_empty() && base("A23").is_empty());
+        assert!(!a_skipped("A23", 'b').contains(&"fusion".to_string()));
         assert_eq!(base("A24"), ["fusion", "freecad"]);
         assert!(base("A11").is_empty());
         assert!(a_skipped("A11", 'a').is_empty());
