@@ -102,6 +102,78 @@ def undeclared(src):
     return sorted(set(bad))
 
 
+LAUNCHER = MACRO.with_name('FixtureLauncher.bas')
+# VBA keywords, built-in functions and constants, and the host's globals: names a macro may use undeclared.
+VBA_BUILTINS = set("""
+and as call case const dim do each else elseif empty end erase error exit explicit false for friend function get global gosub goto if
+in is let like loop me mod new next not nothing null on option optional or preserve private property public redim rem resume return
+select set static step stop sub then to true type typeof until wend while with xor byval byref paramarray withevents line input output
+open close print append binary random write lock unlock base compare text attribute declare lib alias
+abs array asc atn cbool cbyte ccur cdate cdbl chr cint clng cos csng cstr cvar createobject date dateadd datediff day dir doevents environ
+eof erl err exp filelen fix format freefile getobject getsetting hex hour iif instr instrrev int isarray isdate isempty iserror ismissing
+isnull isnumeric isobject join kill lbound lcase left len log ltrim mid minute mkdir month msgbox now oct replace rgb right rmdir rnd
+round rtrim savesetting second sgn shell sin space split sqr str strcomp strconv string strreverse tan time timer trim typename ubound
+ucase val vartype weekday year collection inputbox enum
+vbcr vblf vbcrlf vbnewline vbtab vbnullstring vbbinarycompare vbtextcompare vbyes vbno vbyesno vbyesnocancel vbcancel vbok vbokonly
+vbokcancel vbquestion vbinformation vbexclamation vbcritical vbdefaultbutton1 vbdefaultbutton2 vbobjecterror vbhide vbnormalfocus
+application sldworks
+""".split())
+
+
+def code_lines(src):
+    """Each logical line without strings (kept as ""), comments or a leading line number; continuations joined."""
+    return [re.sub(r'^\s*\d+\s+', '', code_only(raw)) for raw in src.replace(' _\n', ' ').splitlines()]
+
+
+def undeclared_reads(src):
+    """Every name a macro uses (read or assigned) that is declared neither in its own procedure (Dim, Static, Const,
+    parameters, labels) nor at module level, and is not a VBA keyword, built-in or host global: with Option Explicit,
+    SolidWorks refuses to compile it ("Variable not defined"; 2026.11.24.4: zipMade in main)."""
+    lines = code_lines(src)
+    proc = re.compile(r'^\s*(?:Public |Private |Friend )?(?:Static )?(?:Sub|Function|Property (?:Get|Let|Set))\s+(\w+)\s*\((.*)\)', re.I)
+    end_proc = re.compile(r'^\s*End (?:Sub|Function|Property)\b', re.I)
+    decl = re.compile(r'\b(?:Dim|Static|Const|Private|Public|Global|ReDim)\s+(?:Const\s+|Preserve\s+|WithEvents\s+)?(.*)', re.I)
+    module, bodies, current, in_enum = set(VBA_BUILTINS), [], None, False
+    for s in lines:
+        if re.match(r'^\s*(?:Private |Public )?Enum\s+(\w+)', s, re.I):
+            module.add(s.split()[-1].lower()); in_enum = True; continue
+        if re.match(r'^\s*End Enum\b', s, re.I):
+            in_enum = False; continue
+        if in_enum:
+            m = re.match(r'^\s*(\w+)', s)
+            if m: module.add(m.group(1).lower())
+            continue
+        t_ = re.match(r'^\s*(?:Private |Public )?Type\s+(\w+)', s, re.I)
+        if t_: module.add(t_.group(1).lower())
+        m = proc.match(s)
+        if m:
+            module.add(m.group(1).lower())
+            names = {n.lower() for n in re.findall(r'(?:ByVal |ByRef |Optional |ParamArray )*(\w+)(?:\(\))?(?:\s+As\s+\w+)?(?:\s*=\s*[^,]+)?', m.group(2))}
+            current = (names, [])
+            bodies.append(current)
+            continue
+        if current is not None and end_proc.match(s):
+            current = None; continue
+        scope = module if current is None else current[0]
+        for d in decl.finditer(s):
+            scope.update(n.lower() for n in re.findall(r'(?:^|,)\s*(?:WithEvents\s+|Preserve\s+)?(\w+)', d.group(1)))
+        label = re.match(r'^\s*(\w+):(?!=)', s)
+        if label: scope.add(label.group(1).lower())
+        if current is not None:
+            current[1].append(s)
+    found = set()
+    for names, body in bodies:
+        for s in body:
+            if re.match(r'^\s*(?:Declare|Attribute|Option)\b', s, re.I):
+                continue
+            s = re.sub(r'"[^"]*"', '', s)
+            s = re.sub(r'\bAs\s+(?:New\s+)?\w+(?:\.\w+)?', '', s, flags=re.I)
+            for m in re.finditer(r'(?<![\w.!#])([A-Za-z_]\w*)[$%&#!@]?(?!\s*:=)', s):
+                if m.group(1).lower() not in module and m.group(1).lower() not in names:
+                    found.add(m.group(1))
+    return sorted(found)
+
+
 class VbaLintTests(unittest.TestCase):
     def test_a_function_only_assigns_its_own_return_value(self):
         text = MACRO.read_text(encoding='utf-8')
@@ -147,6 +219,20 @@ class VbaLintTests(unittest.TestCase):
                '299     zipMade = MakeZip("x")\n    shared = 1: finishText = "a"\nEnd Sub\n'
                'Private Function MakeZip(ByVal folder As String) As Boolean\n    MakeZip = True\n    folder = ""\nEnd Function\n')
         self.assertEqual(undeclared(bad), [('main', 'zipMade')])
+
+    def test_every_name_used_in_either_macro_is_declared(self):
+        for path in (MACRO, LAUNCHER):
+            with self.subTest(macro=path.name):
+                self.assertEqual(undeclared_reads(path.read_text(encoding='utf-8')), [])
+
+    def test_the_read_lint_flags_undeclared_reads_and_spares_builtins_labels_and_members(self):
+        bad = ('Option Explicit\nPrivate Enum Mode\n    modeA = 1\nEnd Enum\nPrivate Const LIMIT As Long = 3\n'
+               'Public Sub main()\n    Dim built As Long\n    On Error GoTo Fatal\n'
+               '    If zipMade Then built = CLng(Len("ghost")) + LIMIT + modeA\n'
+               '    MsgBox CStr(built) & vbCrLf, vbInformation\n    Application.SendMsgToUser2 total, 0, 0\n'
+               '    built = obj.Missing: Helper x:=1\nFatal:\n    Exit Sub\nEnd Sub\n'
+               'Private Sub Helper(ByVal x As Long)\nEnd Sub\n')
+        self.assertEqual(undeclared_reads(bad), ['obj', 'total', 'zipMade'])
 
 
 if __name__ == '__main__':
