@@ -1,95 +1,159 @@
 {
  "A01a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A01b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A01c": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A01d": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A01e": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A02a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A02b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A03a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A03b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A04a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A04b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A05a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A05b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A06a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A06b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A07a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A07b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A08a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A09a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A09b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A10a": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
  },
  "A10b": {
   "scripted": false,
-  "why_not": "assembly is not scripted for Onshape yet"
+  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+ },
+ "E01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E01f": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E02e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "E03e": {
+  "scripted": true,
+  "why_not": ""
  },
  "O01a": {
   "scripted": false,
@@ -104,8 +168,8 @@
   "why_not": "The final Up to next cut has no extent in the recipe vocabulary."
  },
  "O04a": {
-  "scripted": false,
-  "why_not": "construction sketch entities are not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "O05a": {
   "scripted": false,
@@ -120,8 +184,8 @@
   "why_not": "Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary."
  },
  "O08a": {
-  "scripted": false,
-  "why_not": "shell is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "O09a": {
   "scripted": true,
@@ -164,12 +228,12 @@
   "why_not": ""
  },
  "P04d": {
-  "scripted": false,
-  "why_not": "fillet_variable is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P04e": {
-  "scripted": false,
-  "why_not": "fillet_variable is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P05a": {
   "scripted": true,
@@ -188,239 +252,395 @@
   "why_not": ""
  },
  "P05e": {
-  "scripted": false,
-  "why_not": "distance-angle chamfer reference face is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P05f": {
-  "scripted": false,
-  "why_not": "distance-angle chamfer reference face is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P06a": {
-  "scripted": false,
-  "why_not": "shell is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P06b": {
-  "scripted": false,
-  "why_not": "shell is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P07a": {
-  "scripted": false,
-  "why_not": "pattern_rect is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P07b": {
-  "scripted": false,
-  "why_not": "pattern_rect is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P08a": {
-  "scripted": false,
-  "why_not": "pattern_circ is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P08b": {
-  "scripted": false,
-  "why_not": "pattern_circ is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P09a": {
-  "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P09b": {
-  "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P10a": {
-  "scripted": false,
-  "why_not": "sketch entity arc is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P10b": {
-  "scripted": false,
-  "why_not": "sketch entity arc is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P11a": {
-  "scripted": false,
-  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 30} needs a construction plane feature"
+  "scripted": true,
+  "why_not": ""
  },
  "P11b": {
-  "scripted": false,
-  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 40} needs a construction plane feature"
+  "scripted": true,
+  "why_not": ""
  },
  "P12a": {
-  "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P12b": {
-  "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P13a": {
-  "scripted": false,
-  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 15} needs a construction plane feature"
+  "scripted": true,
+  "why_not": ""
  },
  "P13b": {
-  "scripted": false,
-  "why_not": "sketch plane {\"base\": \"XY\", \"offset\": 20} needs a construction plane feature"
+  "scripted": true,
+  "why_not": ""
  },
  "P14a": {
-  "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P14b": {
-  "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "P15a": {
   "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
  },
  "P15b": {
   "scripted": false,
-  "why_not": "app_specific is not scripted for Onshape yet"
+  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
  },
  "P16a": {
   "scripted": true,
   "why_not": ""
  },
  "S01a": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S01b": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S02a": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S02b": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S02c": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S02d": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange datum, bend position or direction is not scripted"
  },
  "S02e": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange datum, bend position or direction is not scripted"
  },
  "S02f": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange option from_corner (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
  },
  "S02g": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange option offset1 (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
  },
  "S02h": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange option bend_relief_depth (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
  },
  "S02i": {
   "scripted": false,
   "why_not": "Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argument; COM BendTransition setter probe rejected the member (2026 CE)"
  },
  "S03a": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S03b": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query cannot be fixed offline"
  },
  "S03c": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query cannot be fixed offline"
  },
  "S03d": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S03e": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S03f": {
   "scripted": false,
   "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
  },
  "S04a": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S04b": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S04c": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal hem type or direction is not scripted"
  },
  "S04d": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal hem type or direction is not scripted"
  },
  "S04e": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal hem type or direction is not scripted"
  },
  "S04f": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S04g": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S05a": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded face ids, which are not fixed offline"
  },
  "S06a": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
  },
  "S06b": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
  },
  "S06c": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
  },
  "S06d": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-flange bound and relief parameters are not fixed by the recipe"
  },
  "S07a": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S07b": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S07c": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S13a": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S13b": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S13c": {
-  "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "scripted": true,
+  "why_not": ""
  },
  "S13d": {
   "scripted": false,
-  "why_not": "sheetmetal is not scripted for Onshape yet"
+  "why_not": "sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded face ids, which are not fixed offline"
+ },
+ "X01a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X01c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X02c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X03c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X05b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X06c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X07b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X08b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X09a": {
+  "scripted": false,
+  "why_not": "interpolation_spline_sketch: a spline sketch entity (interpolated-spline geometry with its through points) is stored in the sketch's own entity list, which the feature specs do not describe"
+ },
+ "X10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X10f": {
+  "scripted": false,
+  "why_not": "coil size type spiral (a flat spiral) has no Helix equivalent scripted"
+ },
+ "X10g": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "X15b": {
+  "scripted": true,
+  "why_not": ""
  }
 }

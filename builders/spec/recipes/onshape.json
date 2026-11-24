@@ -2020,6 +2020,2896 @@
                     0
                   ],
                   "p2": [
+                    20,
+                    10,
+                    0
+                  ]
+                },
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    30,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    50,
+                    10,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": [
+                {
+                  "pick": [
+                    10,
+                    5,
+                    0
+                  ]
+                },
+                {
+                  "pick": [
+                    40,
+                    5,
+                    0
+                  ]
+                }
+              ],
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "High priorityTwo separate rectangles in one sketch: x 0…20, y 0…10 and x 30…50, y 0…10. One Extrude, distance 5, taking both.How: Start 2D Sketch on XY. Two Point Rectangle twice, dimension each corner from the origin. Finish Sketch. Extrude: click the left rectangle, then the right one, distance 5.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "profile": [
+                  {
+                    "pick": [
+                      40,
+                      5,
+                      0
+                    ]
+                  },
+                  {
+                    "pick": [
+                      10,
+                      5,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "the same, but click the right rectangle first, then the left",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "profile": {
+                  "pick": [
+                    40,
+                    5,
+                    0
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "the right rectangle only",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X01",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityTwo separate rectangles in one sketch: x 0…20, y 0…10 and x 30…50, y 0…10. One Extrude, distance 5, taking both.",
+      "source_text": "High priorityTwo separate rectangles in one sketch: x 0…20, y 0…10 and x 30…50, y 0…10. One Extrude, distance 5, taking both.How: Start 2D Sketch on XY. Two Point Rectangle twice, dimension each corner from the origin. Finish Sketch. Extrude: click the left rectangle, then the right one, distance 5.",
+      "expect": {
+        "a": {
+          "volume": 2000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              50,
+              10,
+              5
+            ]
+          ]
+        },
+        "b": {
+          "volume": 2000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              50,
+              10,
+              5
+            ]
+          ]
+        },
+        "c": {
+          "volume": 1000,
+          "bbox": [
+            [
+              30,
+              0,
+              0
+            ],
+            [
+              50,
+              10,
+              5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 40,
+                  "h": 30
+                },
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 5
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "pick": [
+                  10,
+                  0,
+                  0
+                ]
+              },
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "High priorityRectangle 40 × 30 centred on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).How: Center Point Rectangle and Circle, both centred on the origin point, dimensioned. Extrude: click between the circle and the rectangle, distance 5. The disc stays empty: the part has a hole.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "profile": {
+                  "pick": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "edit Extrusion1 (right-click, Edit Feature) to take only the inner disc",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "profile": [
+                  {
+                    "pick": [
+                      10,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "pick": [
+                      0,
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "edit Extrusion1 to take both the ring and the disc, so the block is solid",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X02",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityRectangle 40 × 30 centred on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).",
+      "source_text": "High priorityRectangle 40 × 30 centred on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).How: Center Point Rectangle and Circle, both centred on the origin point, dimensioned. Extrude: click between the circle and the rectangle, distance 5. The disc stays empty: the part has a hole.",
+      "expect": {
+        "a": {
+          "volume": 5607.3,
+          "bbox": [
+            [
+              -20,
+              -15,
+              0
+            ],
+            [
+              20,
+              15,
+              5
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 6000,
+              "text": "The block is solid: the extrude took the disc too. Take only the region between the circle and the rectangle."
+            }
+          ]
+        },
+        "b": {
+          "volume": 392.7,
+          "bbox": [
+            [
+              -5,
+              -5,
+              0
+            ],
+            [
+              5,
+              5,
+              5
+            ]
+          ]
+        },
+        "c": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -20,
+              -15,
+              0
+            ],
+            [
+              20,
+              15,
+              5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    30,
+                    20,
+                    0
+                  ]
+                },
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    20,
+                    10,
+                    0
+                  ],
+                  "p2": [
+                    50,
+                    30,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "pick": [
+                  25,
+                  15,
+                  0
+                ]
+              },
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "High priorityTwo overlapping rectangles: x 0…30, y 0…20 and x 20…50, y 10…30. They make 3 regions; the overlap is the square x 20…30, y 10…20. Extrude 5, taking only the overlap square.How: Two Point Rectangle twice, each corner dimensioned from the origin (don't constrain the rectangles to each other). Extrude: click inside the overlap square only, distance 5.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "profile": [
+                  {
+                    "pick": [
+                      25,
+                      15,
+                      0
+                    ]
+                  },
+                  {
+                    "pick": [
+                      5,
+                      5,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "edit Extrusion1 to take the whole first rectangle: the overlap and the L-shaped region next to it",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "profile": [
+                  {
+                    "pick": [
+                      25,
+                      15,
+                      0
+                    ]
+                  },
+                  {
+                    "pick": [
+                      5,
+                      5,
+                      0
+                    ]
+                  },
+                  {
+                    "pick": [
+                      45,
+                      25,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "edit Extrusion1 to take all 3 regions",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X03",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityTwo overlapping rectangles: x 0…30, y 0…20 and x 20…50, y 10…30. They make 3 regions; the overlap is the square x 20…30, y 10…20. Extrude 5, taking only the overlap square.",
+      "source_text": "High priorityTwo overlapping rectangles: x 0…30, y 0…20 and x 20…50, y 10…30. They make 3 regions; the overlap is the square x 20…30, y 10…20. Extrude 5, taking only the overlap square.How: Two Point Rectangle twice, each corner dimensioned from the origin (don't constrain the rectangles to each other). Extrude: click inside the overlap square only, distance 5.",
+      "expect": {
+        "a": {
+          "volume": 500,
+          "bbox": [
+            [
+              20,
+              10,
+              0
+            ],
+            [
+              30,
+              20,
+              5
+            ]
+          ]
+        },
+        "b": {
+          "volume": 3000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              30,
+              20,
+              5
+            ]
+          ]
+        },
+        "c": {
+          "volume": 5500,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              50,
+              30,
+              5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    -5,
+                    15,
+                    10
+                  ],
+                  "b": [
+                    -5,
+                    5,
+                    10
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    -5,
+                    5,
+                    10
+                  ],
+                  "b": [
+                    5,
+                    5,
+                    10
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    5,
+                    5,
+                    10
+                  ],
+                  "b": [
+                    5,
+                    15,
+                    10
+                  ]
+                }
+              ],
+              "dims": true,
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "project": [
+                {
+                  "edge": {
+                    "through": [
+                      0,
+                      15,
+                      10
+                    ],
+                    "dir": "X"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Copy of P01a. On the top face (z = 10), a profile closed by the block's edge: lines from (−5, 15) to (−5, 5) to (5, 5) to (5, 15), closed by the top edge at y = +15. Extrude Join 5 upward.How: Start 2D Sketch on the top face. Project Geometry the top edge at y = +15 (if Inventor already projected the face's edges, use that line). Three lines from the projected edge and back to it, dimensioned. Extrude, pick the 10 × 10 region, Join, distance 5 upward.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "cut",
+                "distance": 3,
+                "direction": "-"
+              }
+            }
+          ],
+          "source_text": "edit Extrusion2 to Cut, distance 3 into the block",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X04",
+      "rev": 1,
+      "app": "onshape",
+      "title": "Copy of P01a. On the top face (z = 10), a profile closed by the block's edge: lines from (−5, 15) to (−5, 5) to (5, 5) to (5, 15), closed by the top edge at y = +15. Extrude Join 5 upward.",
+      "source_text": "Copy of P01a. On the top face (z = 10), a profile closed by the block's edge: lines from (−5, 15) to (−5, 5) to (5, 5) to (5, 15), closed by the top edge at y = +15. Extrude Join 5 upward.How: Start 2D Sketch on the top face. Project Geometry the top edge at y = +15 (if Inventor already projected the face's edges, use that line). Three lines from the projected edge and back to it, dimensioned. Extrude, pick the 10 × 10 region, Join, distance 5 upward.",
+      "expect": {
+        "a": {
+          "volume": 6500,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              15
+            ]
+          ]
+        },
+        "b": {
+          "volume": 5700,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    20,
+                    20,
+                    0
+                  ]
+                },
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    30,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    50,
+                    20,
+                    0
+                  ]
+                }
+              ],
+              "dims": true,
+              "name": "shared"
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "sketch": "shared",
+                "pick": [
+                  10,
+                  10,
+                  0
+                ]
+              },
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "extrude",
+              "profile": {
+                "sketch": "shared",
+                "pick": [
+                  40,
+                  10,
+                  0
+                ]
+              },
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "One sketch used by two extrudes: rectangles x 0…20, y 0…20 and x 30…50, y 0…20. Extrusion1 takes the left one, distance 5; Extrusion2 takes the right one, distance 10.How: Both rectangles in Sketch1, dimensioned. Extrude the left one 5. In the browser, right-click Sketch1 under Extrusion1, Share Sketch. Extrude the right one 10 as a second feature (not an edit of the first).",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "distance": 15
+              }
+            }
+          ],
+          "source_text": "edit Extrusion2 to distance 15",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X05",
+      "rev": 1,
+      "app": "onshape",
+      "title": "One sketch used by two extrudes: rectangles x 0…20, y 0…20 and x 30…50, y 0…20. Extrusion1 takes the left one, distance 5; Extrusion2 takes the right one, distance 10.",
+      "source_text": "One sketch used by two extrudes: rectangles x 0…20, y 0…20 and x 30…50, y 0…20. Extrusion1 takes the left one, distance 5; Extrusion2 takes the right one, distance 10.How: Both rectangles in Sketch1, dimensioned. Extrude the left one 5. In the browser, right-click Sketch1 under Extrusion1, Share Sketch. Extrude the right one 10 as a second feature (not an edit of the first).",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              50,
+              20,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 8000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              50,
+              20,
+              15
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    -10,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "arc",
+                  "a": [
+                    10,
+                    0,
+                    0
+                  ],
+                  "through": [
+                    0,
+                    10,
+                    0
+                  ],
+                  "b": [
+                    -10,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.How: Line, then Three Point Arc: click (10, 0) first, then (−10, 0), then the top point; dimension it (radius 10, centre on the origin). Extrude 5.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "entities": [
+                  {
+                    "type": "line",
+                    "a": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "b": [
+                      10,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "type": "arc",
+                    "a": [
+                      -10,
+                      0,
+                      0
+                    ],
+                    "through": [
+                      0,
+                      10,
+                      0
+                    ],
+                    "b": [
+                      10,
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "the same shape, but draw the arc the other way: click (−10, 0) first, then (10, 0)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    -10,
+                    -5,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    -5,
+                    0
+                  ]
+                },
+                {
+                  "type": "arc",
+                  "a": [
+                    10,
+                    -5,
+                    0
+                  ],
+                  "through": [
+                    15,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    5,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    10,
+                    5,
+                    0
+                  ],
+                  "b": [
+                    -10,
+                    5,
+                    0
+                  ]
+                },
+                {
+                  "type": "arc",
+                  "a": [
+                    -10,
+                    5,
+                    0
+                  ],
+                  "through": [
+                    -15,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    -10,
+                    -5,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "new design: a slot: lines from (−10, −5) to (10, −5) and from (10, 5) to (−10, 5), with a Tangent Arc closing each end (R5); extrude 5",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X06",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.",
+      "source_text": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.How: Line, then Three Point Arc: click (10, 0) first, then (−10, 0), then the top point; dimension it (radius 10, centre on the origin). Extrude 5.",
+      "expect": {
+        "a": {
+          "volume": 785.4,
+          "bbox": [
+            [
+              -10,
+              0,
+              0
+            ],
+            [
+              10,
+              10,
+              5
+            ]
+          ]
+        },
+        "b": {
+          "volume": 785.4,
+          "bbox": [
+            [
+              -10,
+              0,
+              0
+            ],
+            [
+              10,
+              10,
+              5
+            ]
+          ]
+        },
+        "c": {
+          "volume": 1392.7,
+          "bbox": [
+            [
+              -15,
+              -5,
+              0
+            ],
+            [
+              15,
+              5,
+              5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    -10,
+                    -15,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    15,
+                    0
+                  ],
+                  "construction": true
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    -10,
+                    15,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    -15,
+                    0
+                  ],
+                  "construction": true
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Rectangle 20 × 30 centred on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.How: Center Point Rectangle. Inventor adds both diagonals as construction lines by itself: keep them as they come and don't draw another. The one from (−10, −15) to (10, 15) is the line the twin uses. Extrude 10.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "entities": [
+                  {
+                    "type": "rect_center",
+                    "c": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "w": 20,
+                    "h": 30
+                  },
+                  {
+                    "type": "line",
+                    "a": [
+                      -10,
+                      -15,
+                      0
+                    ],
+                    "b": [
+                      10,
+                      15,
+                      0
+                    ],
+                    "construction": false
+                  },
+                  {
+                    "type": "line",
+                    "a": [
+                      -10,
+                      15,
+                      0
+                    ],
+                    "b": [
+                      10,
+                      -15,
+                      0
+                    ],
+                    "construction": true
+                  }
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "set": {
+                "profile": [
+                  {
+                    "pick": [
+                      -5,
+                      0,
+                      0
+                    ]
+                  },
+                  {
+                    "pick": [
+                      5,
+                      0,
+                      0
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "edit Sketch1, set the diagonal from (−10, −15) to (10, 15) back to a normal line (the other stays construction), then edit Extrusion1 to take both triangles",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X07",
+      "rev": 2,
+      "app": "onshape",
+      "title": "Rectangle 20 × 30 centred on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.",
+      "source_text": "Rectangle 20 × 30 centred on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.How: Center Point Rectangle. Inventor adds both diagonals as construction lines by itself: keep them as they come and don't draw another. The one from (−10, −15) to (10, 15) is the line the twin uses. Extrude 10.",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true,
+              "fillets": [
+                {
+                  "at": [
+                    10,
+                    15,
+                    0
+                  ],
+                  "r": 3
+                }
+              ]
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Copy of P01a. Edit Sketch1: sketch Fillet R3 on the corner at (10, 15). Finish; the extrude updates.How: In the browser, right-click Sketch1 under Extrusion1, Edit Sketch. Fillet (sketch), radius 3, click the two lines meeting at (10, 15). Finish Sketch.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "fillets": [
+                  {
+                    "at": [
+                      10,
+                      15,
+                      0
+                    ],
+                    "r": 5
+                  }
+                ]
+              }
+            }
+          ],
+          "source_text": "R5",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X08",
+      "rev": 1,
+      "app": "onshape",
+      "title": "Copy of P01a. Edit Sketch1: sketch Fillet R3 on the corner at (10, 15). Finish; the extrude updates.",
+      "source_text": "Copy of P01a. Edit Sketch1: sketch Fillet R3 on the corner at (10, 15). Finish; the extrude updates.How: In the browser, right-click Sketch1 under Extrusion1, Edit Sketch. Fillet (sketch), radius 3, click the two lines meeting at (10, 15). Finish Sketch.",
+      "expect": {
+        "a": {
+          "volume": 5980.69,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 5946.35,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "interpolation_spline_sketch",
+              "params": {
+                "plane": "XY",
+                "points": [
+                  [
+                    -20,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    -10,
+                    0
+                  ],
+                  [
+                    20,
+                    0,
+                    0
+                  ],
+                  [
+                    0,
+                    10,
+                    0
+                  ]
+                ],
+                "closed": true,
+                "dims": true
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "A closed spline through (−20, 0), (0, −10), (20, 0), and (0, 10). Extrude 5.How: Spline (Interpolation), click the four points, close it on the first point. Dimension the points from the origin. Extrude 5.",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X09",
+      "rev": 1,
+      "app": "onshape",
+      "title": "A closed spline through (−20, 0), (0, −10), (20, 0), and (0, 10). Extrude 5.",
+      "source_text": "A closed spline through (−20, 0), (0, −10), (20, 0), and (0, 10). Extrude 5.How: Spline (Interpolation), click the four points, close it on the first point. Dimension the points from the origin. Extrude 5.",
+      "expect": {
+        "a": {
+          "bbox": [
+            [
+              null,
+              null,
+              0
+            ],
+            [
+              null,
+              null,
+              5
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    10,
+                    0,
+                    0
+                  ],
+                  "r": 1
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "coil",
+              "params": {
+                "axis": "Y",
+                "direction": "+",
+                "pitch": 5,
+                "revolutions": 4,
+                "taper": 0,
+                "size_type": "pitch_revolution",
+                "rotation": "default",
+                "ends": "default"
+              }
+            }
+          ],
+          "source_text": "High priorityA coil around the Y axis: on XY, a circle Ø2 centred at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.How: Start 2D Sketch on XY. Circle, dimension Ø2 and its centre from the origin. Finish Sketch. Coil: click the circle as the Profile and the Y Axis under Origin in the browser as the Axis. Check that the preview climbs toward +Y; click the direction arrow beside Axis only if it doesn't, and tell us in the note if you had to. Leave Rotation as it comes. On Coil Size, Type Pitch and Revolution, Pitch 5, Revolution 4, Taper 0. Leave Coil Ends as they come. Each twin starts again from the sketch.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "axis": "Y",
+                  "direction": "-",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "taper": 0,
+                  "size_type": "pitch_revolution",
+                  "rotation": "default",
+                  "ends": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "click the direction arrow once from a, so it climbs toward −Y",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "axis": "Y",
+                  "direction": "+",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "taper": 0,
+                  "size_type": "pitch_revolution",
+                  "rotation": "opposite_default",
+                  "ends": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "from a, choose the other Rotation button, so the wire turns the other way",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "axis": "Y",
+                  "direction": "+",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "taper": 0,
+                  "size_type": "revolution_height",
+                  "rotation": "default",
+                  "ends": "default",
+                  "height": 20
+                }
+              }
+            }
+          ],
+          "source_text": "Type Revolution and Height, Revolution 4, Height 20: the same shape as a",
+          "scripted": true,
+          "why_not": ""
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "axis": "Y",
+                  "direction": "+",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "taper": 0,
+                  "size_type": "pitch_height",
+                  "rotation": "default",
+                  "ends": "default",
+                  "height": 20
+                }
+              }
+            }
+          ],
+          "source_text": "Type Pitch and Height, Pitch 5, Height 20: the same shape as a",
+          "scripted": true,
+          "why_not": ""
+        },
+        "f": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "axis": "Y",
+                  "direction": "+",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "taper": 0,
+                  "size_type": "spiral",
+                  "rotation": "default",
+                  "ends": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "Type Spiral, Pitch 5, Revolution 4: the wire stays flat and spirals in one plane",
+          "scripted": true,
+          "why_not": ""
+        },
+        "g": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 0,
+              "set": {
+                "entities": [
+                  {
+                    "type": "circle",
+                    "c": [
+                      8,
+                      -6,
+                      0
+                    ],
+                    "r": 1
+                  },
+                  {
+                    "type": "line",
+                    "a": [
+                      0,
+                      0,
+                      0
+                    ],
+                    "b": [
+                      30,
+                      40,
+                      0
+                    ],
+                    "construction": true
+                  }
+                ]
+              }
+            },
+            {
+              "index": 1,
+              "set": {
+                "params": {
+                  "axis": {
+                    "line": [
+                      [
+                        0,
+                        0,
+                        0
+                      ],
+                      [
+                        30,
+                        40,
+                        0
+                      ]
+                    ]
+                  },
+                  "direction": "+",
+                  "pitch": 5,
+                  "revolutions": 4,
+                  "taper": 0,
+                  "size_type": "pitch_revolution",
+                  "rotation": "default",
+                  "ends": "default"
+                }
+              }
+            }
+          ],
+          "source_text": "a tilted axis, direction (0.6, 0.8, 0). In the same sketch, a Line from (0, 0) to (30, 40), and the circle Ø2 centred at (8, −6) instead. Click the line as the Axis. Pitch 5, Revolution 4, climbing toward (30, 40)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X10",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityA coil around the Y axis: on XY, a circle Ø2 centred at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.",
+      "source_text": "High priorityA coil around the Y axis: on XY, a circle Ø2 centred at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.How: Start 2D Sketch on XY. Circle, dimension Ø2 and its centre from the origin. Finish Sketch. Coil: click the circle as the Profile and the Y Axis under Origin in the browser as the Axis. Check that the preview climbs toward +Y; click the direction arrow beside Axis only if it doesn't, and tell us in the note if you had to. Leave Rotation as it comes. On Coil Size, Type Pitch and Revolution, Pitch 5, Revolution 4, Taper 0. Leave Coil Ends as they come. Each twin starts again from the sketch.",
+      "expect": {},
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    -10,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    10,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "arc",
+                  "a": [
+                    10,
+                    0,
+                    0
+                  ],
+                  "through": [
+                    0,
+                    10,
+                    0
+                  ],
+                  "b": [
+                    -10,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 30,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "sketch",
+              "plane": {
+                "base": "XZ",
+                "offset": 30
+              },
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    -3,
+                    30,
+                    12
+                  ],
+                  "p2": [
+                    3,
+                    30,
+                    18
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "direction": "-",
+              "op": "join",
+              "extent": "to_face",
+              "axis": "Y",
+              "to_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    10,
+                    15
+                  ],
+                  "normal": "+Y"
+                }
+              }
+            }
+          ],
+          "source_text": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.How: Start 2D Sketch on XY. The D as in X06: Line, then Three Point Arc, radius 10 with its centre on the origin. Finish Sketch. Extrude 30 upward. Work Plane, Offset from Plane: click the XZ plane under Origin, offset 30. Check it sits at y = +30, on the curved side of the D; if it went to −30, type −30 instead and note it. Start 2D Sketch on that work plane. Two Point Rectangle, dimension its sides from the origin to x −3 and 3 and z 12 and 18. XZ: z up? Finish Sketch. Extrude, pick the square, Join, Extents To, then click the curved face of the D. Leave the other options as they come.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "to_face": {
+                  "face": {
+                    "contains": [
+                      0,
+                      0,
+                      15
+                    ],
+                    "normal": "-Y"
+                  }
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the post's Extrude and change only its To face: click the D's flat face at y = 0 instead of the curved face. The post then runs into the D up to y = 0, so the part looks the same as a: that's fine. If Inventor won't take that face, tell us in the note",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X11",
+      "rev": 2,
+      "app": "onshape",
+      "title": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.",
+      "source_text": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.How: Start 2D Sketch on XY. The D as in X06: Line, then Three Point Arc, radius 10 with its centre on the origin. Finish Sketch. Extrude 30 upward. Work Plane, Offset from Plane: click the XZ plane under Origin, offset 30. Check it sits at y = +30, on the curved side of the D; if it went to −30, type −30 instead and note it. Start 2D Sketch on that work plane. Two Point Rectangle, dimension its sides from the origin to x −3 and 3 and z 12 and 18. XZ: z up? Finish Sketch. Extrude, pick the square, Join, Extents To, then click the curved face of the D. Leave the other options as they come.",
+      "expect": {},
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 60,
+                  "h": 40
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                0,
+                0,
+                5
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    5
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 4,
+              "through_all": true,
+              "name": "hole"
+            },
+            {
+              "type": "pattern_rect",
+              "feature": "hole",
+              "dir1": {
+                "axis": "X",
+                "count": 3,
+                "spacing": 10
+              },
+              "dir2": {
+                "axis": "Y",
+                "count": 2,
+                "spacing": 10
+              }
+            }
+          ],
+          "source_text": "High priorityA plate x −30…30, y −20…20, extruded 5 up, with one hole Ø4 through at the origin. Rectangular Pattern of the hole: 3 along X, spacing 10, and 2 along Y, spacing 10, so with the default directions the holes sit at x 0, 10, and 20 and y 0 and 10.How: Center Point Rectangle 60 × 40 on the origin, Extrude 5 up. Start 2D Sketch on the top face, Point on the projected origin (if the origin isn't there, Project Geometry the Center Point from the browser). Finish Sketch. Hole: Simple Hole, Drilled, Through All, Ø4, on that point. Rectangular Pattern: Features the hole. Direction 1: click the X Axis under Origin in the browser, Count 3, Spacing 10. Direction 2: click the Y Axis, Count 2, Spacing 10. Don't click either Flip button for a; if the preview runs toward −X or −Y, tell us in the note.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "dir1": {
+                  "axis": "X",
+                  "count": 3,
+                  "spacing": 10,
+                  "flip": true
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the pattern and click Flip for Direction 1 only, so the holes run toward −X (x 0, −10, and −20)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "dir2": {
+                  "axis": "Y",
+                  "count": 2,
+                  "spacing": 10,
+                  "flip": true
+                }
+              }
+            }
+          ],
+          "source_text": "from a, click Flip for Direction 2 only, so they run toward −Y (y 0 and −10)",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X12",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityA plate x −30…30, y −20…20, extruded 5 up, with one hole Ø4 through at the origin. Rectangular Pattern of the hole: 3 along X, spacing 10, and 2 along Y, spacing 10, so with the default directions the holes sit at x 0, 10, and 20 and y 0 and 10.",
+      "source_text": "High priorityA plate x −30…30, y −20…20, extruded 5 up, with one hole Ø4 through at the origin. Rectangular Pattern of the hole: 3 along X, spacing 10, and 2 along Y, spacing 10, so with the default directions the holes sit at x 0, 10, and 20 and y 0 and 10.How: Center Point Rectangle 60 × 40 on the origin, Extrude 5 up. Start 2D Sketch on the top face, Point on the projected origin (if the origin isn't there, Project Geometry the Center Point from the browser). Finish Sketch. Hole: Simple Hole, Drilled, Through All, Ø4, on that point. Rectangular Pattern: Features the hole. Direction 1: click the X Axis under Origin in the browser, Count 3, Spacing 10. Direction 2: click the Y Axis, Count 2, Spacing 10. Don't click either Flip button for a; if the preview runs toward −X or −Y, tell us in the note.",
+      "expect": {},
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XZ",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    20,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    30,
+                    0,
+                    40
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "revolve",
+              "profile": "last",
+              "axis": "Z",
+              "angle": 270,
+              "op": "new"
+            }
+          ],
+          "source_text": "High prioritySketch on XZ: rectangle x 20…30, z 0…40, above the XY plane. Revolve about the Z axis, Extents Angle 270°.How: Start 2D Sketch on XZ, Two Point Rectangle, dimension its corners to x 20 and 30 and z 0 and 40. XZ: z up? Finish Sketch. Revolve: the rectangle, Axis the Z Axis under Origin, Extents Angle, 270. Leave the direction as it comes.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 1,
+              "set": {
+                "direction": "-"
+              }
+            }
+          ],
+          "source_text": "from a, edit the Revolve and change only its direction (the direction buttons beside Angle), still 270°",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X13",
+      "rev": 2,
+      "app": "onshape",
+      "title": "High prioritySketch on XZ: rectangle x 20…30, z 0…40, above the XY plane. Revolve about the Z axis, Extents Angle 270°.",
+      "source_text": "High prioritySketch on XZ: rectangle x 20…30, z 0…40, above the XY plane. Revolve about the Z axis, Extents Angle 270°.How: Start 2D Sketch on XZ, Two Point Rectangle, dimension its corners to x 20 and 30 and z 0 and 40. XZ: z up? Finish Sketch. Revolve: the rectangle, Axis the Z Axis under Origin, Extents Angle, 270. Leave the direction as it comes.",
+      "expect": {},
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    15,
+                    5
+                  ],
+                  "w": 5,
+                  "h": 5
+                }
+              ],
+              "dims": true,
+              "name": "boss_profile",
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    15,
+                    5
+                  ],
+                  "normal": "+Y"
+                }
+              }
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 5,
+              "direction": "+",
+              "op": "join",
+              "extent": "distance",
+              "axis": "Y",
+              "name": "boss"
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      -2.5,
+                      17.5,
+                      2.5
+                    ],
+                    "dir": "Y"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      -2.5,
+                      17.5,
+                      7.5
+                    ],
+                    "dir": "Y"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      2.5,
+                      17.5,
+                      2.5
+                    ],
+                    "dir": "Y"
+                  }
+                },
+                {
+                  "edge": {
+                    "through": [
+                      2.5,
+                      17.5,
+                      7.5
+                    ],
+                    "dir": "Y"
+                  }
+                }
+              ],
+              "r": 1,
+              "name": "fillet"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "mirror",
+              "params": {
+                "features": [
+                  "boss",
+                  "fillet"
+                ],
+                "plane": "XZ"
+              }
+            }
+          ],
+          "source_text": "High priorityCopy of P01a. A boss 5 × 5 × 5 centred on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).How: Sketch on the end face at y = +15, a 5 × 5 square centred on the face, dimensioned. Extrude Join 5 in +Y. Fillet, Constant, R1, click the four edges of the boss that run out from the end face along Y. Mirror: Features, click the boss's Extrusion and the Fillet in the browser, Mirror Plane the XZ Plane under Origin.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 5,
+              "set": {
+                "params": {
+                  "features": [
+                    "boss"
+                  ],
+                  "plane": "XZ"
+                }
+              }
+            }
+          ],
+          "source_text": "from a, edit the Mirror so it takes only the boss's Extrusion, not the Fillet: the mirrored boss keeps sharp edges",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X14",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityCopy of P01a. A boss 5 × 5 × 5 centred on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).",
+      "source_text": "High priorityCopy of P01a. A boss 5 × 5 × 5 centred on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).How: Sketch on the end face at y = +15, a 5 × 5 square centred on the face, dimensioned. Extrude Join 5 in +Y. Fillet, Constant, R1, click the four edges of the boss that run out from the end face along Y. Mirror: Features, click the boss's Extrusion and the Fillet in the browser, Mirror Plane the XZ Plane under Origin.",
+      "expect": {},
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "chamfer",
+              "edge": {
+                "edge": {
+                  "through": [
+                    10,
+                    0,
+                    10
+                  ],
+                  "dir": "Y"
+                }
+              },
+              "mode": "distance",
+              "d1": 1,
+              "flip": false
+            },
+            {
+              "type": "fillet",
+              "edges": [
+                {
+                  "edge": {
+                    "through": [
+                      10,
+                      15,
+                      5
+                    ],
+                    "dir": "Z"
+                  }
+                }
+              ],
+              "r": 2
+            }
+          ],
+          "source_text": "High priorityCopy of P01a. Chamfer, Distance 1, on the top edge along Y at x = +10, z = 10. Then, as the last feature, Fillet R2 on the vertical edge at x = +10, y = +15, which the chamfer has already cut short at its top end.How: Open P01a and Save As X15a. Chamfer, Distance, 1, click the one top edge along Y at x = +10 (z = 10). OK. Then Fillet, Constant, R2, click the vertical edge at x = +10, y = +15. OK. The Fillet must be the last feature in the browser.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "delete": true
+            }
+          ],
+          "source_text": "from a: delete the Chamfer in the browser (keep the Fillet, on the same vertical edge, still last), then Save As X15b. Change nothing else",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "X15",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityCopy of P01a. Chamfer, Distance 1, on the top edge along Y at x = +10, z = 10. Then, as the last feature, Fillet R2 on the vertical edge at x = +10, y = +15, which the chamfer has already cut short at its top end.",
+      "source_text": "High priorityCopy of P01a. Chamfer, Distance 1, on the top edge along Y at x = +10, z = 10. Then, as the last feature, Fillet R2 on the vertical edge at x = +10, y = +15, which the chamfer has already cut short at its top end.How: Open P01a and Save As X15a. Chamfer, Distance, 1, click the one top edge along Y at x = +10 (z = 10). OK. Then Fillet, Constant, R2, click the vertical edge at x = +10, y = +15. OK. The Fillet must be the last feature in the browser.",
+      "expect": {},
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "work_plane",
+              "params": {
+                "plane": "XY",
+                "offset": 12
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "work_plane",
+              "params": {
+                "plane": "XY",
+                "offset": -3
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_center",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "w": 20,
+                  "h": 30
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centred on the origin on XY, Extrude distance 10 upward.How: Work Plane, Offset from Plane: XY, 12. Again: XY, −3. Then the sketch and the extrude as in P01. Each twin changes only the extents of Extrusion1 (right-click, Edit Feature).",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "direction": "sym",
+                "distance": 10
+              }
+            }
+          ],
+          "source_text": "Symmetric, distance 10",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "distance": 10,
+                "distance2": 4,
+                "direction": "two_sides"
+              }
+            }
+          ],
+          "source_text": "Asymmetric: 10 upward, 4 downward",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "extent": "to_face",
+                "to_plane": {
+                  "base": "XY",
+                  "offset": 12
+                }
+              }
+            }
+          ],
+          "source_text": "To: the work plane at 12",
+          "scripted": true,
+          "why_not": ""
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "extent": "between",
+                "from_plane": {
+                  "base": "XY",
+                  "offset": -3
+                },
+                "to_plane": {
+                  "base": "XY",
+                  "offset": 12
+                }
+              }
+            }
+          ],
+          "source_text": "Between: the work plane at −3 and the one at 12",
+          "scripted": true,
+          "why_not": ""
+        },
+        "f": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "taper": -5
+              }
+            }
+          ],
+          "source_text": "distance 10 with Taper −5°, so the block narrows as it rises",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "E01",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centred on the origin on XY, Extrude distance 10 upward.",
+      "source_text": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centred on the origin on XY, Extrude distance 10 upward.How: Work Plane, Offset from Plane: XY, 12. Again: XY, −3. Then the sketch and the extrude as in P01. Each twin changes only the extents of Extrusion1 (right-click, Edit Feature).",
+      "expect": {
+        "a": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 6000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              -5
+            ],
+            [
+              10,
+              15,
+              5
+            ]
+          ]
+        },
+        "c": {
+          "volume": 8400,
+          "bbox": [
+            [
+              -10,
+              -15,
+              -4
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "d": {
+          "volume": 7200,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              12
+            ]
+          ]
+        },
+        "e": {
+          "volume": 9000,
+          "bbox": [
+            [
+              -10,
+              -15,
+              -3
+            ],
+            [
+              10,
+              15,
+              12
+            ]
+          ]
+        },
+        "f": {
+          "volume": 5572.76,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 6447.65,
+              "text": "The taper went outward, so the block widens as it rises. Use −5° (or flip the taper) so it narrows."
+            }
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "circle",
+                  "c": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "r": 8
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 15,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            }
+          ],
+          "source_text": "Copy of P01a. A circle Ø16 at the origin on XY, Extrude 15 upward as a New Solid (a second body).How: Start 2D Sketch on XY, circle at the origin point, dimension 16. Extrude, distance 15, New Solid. Each twin changes only that extrude's operation.",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "join"
+              }
+            }
+          ],
+          "source_text": "Join",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "cut"
+              }
+            }
+          ],
+          "source_text": "Cut",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "intersect"
+              }
+            }
+          ],
+          "source_text": "Intersect",
+          "scripted": true,
+          "why_not": ""
+        },
+        "e": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "op": "cut",
+                "extent": "through_all"
+              }
+            }
+          ],
+          "source_text": "Cut, extents Through All",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "E02",
+      "rev": 1,
+      "app": "onshape",
+      "title": "Copy of P01a. A circle Ø16 at the origin on XY, Extrude 15 upward as a New Solid (a second body).",
+      "source_text": "Copy of P01a. A circle Ø16 at the origin on XY, Extrude 15 upward as a New Solid (a second body).How: Start 2D Sketch on XY, circle at the origin point, dimension 16. Extrude, distance 15, New Solid. Each twin changes only that extrude's operation.",
+      "expect": {
+        "a": {
+          "volume": 9015.93,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              15
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 7005.31,
+              "text": "The cylinder joined the block. For a, the operation is New Solid, so it stays a second body."
+            }
+          ]
+        },
+        "b": {
+          "volume": 7005.31,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              15
+            ]
+          ]
+        },
+        "c": {
+          "volume": 3989.38,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "d": {
+          "volume": 2010.62,
+          "bbox": [
+            [
+              -8,
+              -8,
+              0
+            ],
+            [
+              8,
+              8,
+              10
+            ]
+          ]
+        },
+        "e": {
+          "volume": 3989.38,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    100,
+                    60,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "work_plane",
+              "params": {
+                "plane": "YZ",
+                "offset": 30
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "split",
+              "params": {
+                "method": "solid",
+                "tool": {
+                  "base": "YZ",
+                  "offset": 30
+                }
+              }
+            }
+          ],
+          "source_text": "High priorityA block 100 × 60 × 10: rectangle from (0, 0) to (100, 60) on XY, Extrude 10 upward. A work plane offset 30 from the YZ plane (at x = 30). Split, method Split Solid, tool the work plane: two bodies, x 0…30 and x 30…100.How: Two Point Rectangle on XY, corner on the origin point, dimensioned. Extrude 10. Work Plane, Offset from Plane: YZ, 30. Modify panel, Split: Split Solid, Split Tool the work plane, OK. Each twin changes only Split1 (right-click, Edit Feature).",
+          "scripted": true,
+          "why_not": ""
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "params": {
+                  "tool": {
+                    "base": "YZ",
+                    "offset": 30
+                  },
+                  "method": "trim",
+                  "remove": "+X"
+                }
+              }
+            }
+          ],
+          "source_text": "Trim Solid, remove the +X side (keep x 0…30)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "params": {
+                  "tool": {
+                    "base": "YZ",
+                    "offset": 30
+                  },
+                  "method": "trim",
+                  "remove": "-X"
+                }
+              }
+            }
+          ],
+          "source_text": "Trim Solid, remove the −X side (keep x 30…100)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "d": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 3,
+              "set": {
+                "params": {
+                  "tool": {
+                    "base": "YZ",
+                    "offset": 30
+                  },
+                  "method": "face",
+                  "faces": [
+                    {
+                      "face": {
+                        "contains": [
+                          50,
+                          30,
+                          10
+                        ],
+                        "normal": "+Z"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "source_text": "Split Face, Faces: Select, only the top face (z = 10)",
+          "scripted": true,
+          "why_not": ""
+        },
+        "e": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
+                    100,
+                    60,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "work_plane",
+              "params": {
+                "plane": "YZ",
+                "offset": 30
+              }
+            },
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    30,
+                    -10,
+                    0
+                  ],
+                  "b": [
+                    30,
+                    70,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 30,
+              "direction": "sym",
+              "op": "new",
+              "extent": "distance",
+              "surface": true,
+              "name": "surface"
+            },
+            {
+              "type": "app_specific",
+              "app": "inventor",
+              "op": "split",
+              "params": {
+                "method": "solid",
+                "tool": "surface"
+              }
+            }
+          ],
+          "source_text": "before Split1, a surface at x = 30: sketch on XY a line from (30, −10) to (30, 70), Extrude it as a Surface, symmetric, distance 30; then edit Split1 to use that surface as the Split Tool instead of the work plane",
+          "scripted": true,
+          "why_not": ""
+        }
+      },
+      "id": "E03",
+      "rev": 1,
+      "app": "onshape",
+      "title": "High priorityA block 100 × 60 × 10: rectangle from (0, 0) to (100, 60) on XY, Extrude 10 upward. A work plane offset 30 from the YZ plane (at x = 30). Split, method Split Solid, tool the work plane: two bodies, x 0…30 and x 30…100.",
+      "source_text": "High priorityA block 100 × 60 × 10: rectangle from (0, 0) to (100, 60) on XY, Extrude 10 upward. A work plane offset 30 from the YZ plane (at x = 30). Split, method Split Solid, tool the work plane: two bodies, x 0…30 and x 30…100.How: Two Point Rectangle on XY, corner on the origin point, dimensioned. Extrude 10. Work Plane, Offset from Plane: YZ, 30. Modify panel, Split: Split Solid, Split Tool the work plane, OK. Each twin changes only Split1 (right-click, Edit Feature).",
+      "expect": {
+        "a": {
+          "volume": 60000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 18000,
+              "text": "Only the x 0…30 side is left. For a, the method is Split Solid, so both bodies stay."
+            },
+            {
+              "volume": 42000,
+              "text": "Only the x 30…100 side is left. For a, the method is Split Solid, so both bodies stay."
+            }
+          ]
+        },
+        "b": {
+          "volume": 18000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              30,
+              60,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 42000,
+              "text": "The wrong side was removed: b keeps x 0…30 and removes the +X side."
+            }
+          ]
+        },
+        "c": {
+          "volume": 42000,
+          "bbox": [
+            [
+              30,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 18000,
+              "text": "The wrong side was removed: c keeps x 30…100 and removes the −X side."
+            }
+          ]
+        },
+        "d": {
+          "volume": 60000,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              60,
+              10
+            ]
+          ],
+          "manual": "Splitting with a surface gives the same bodies as the work plane, so we check the method in the file by hand."
+        },
+        "e": {
+          "volume": 60000,
+          "manual": "Splitting with a surface gives the same two solids as the work plane (the surface is removed afterwards), so it looks the same as E03a and we check the method in the file by hand."
+        }
+      },
+      "scripted": true,
+      "why_not": "",
+      "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "rect_2pt",
+                  "p1": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "p2": [
                     100,
                     60,
                     0
@@ -3097,7 +5987,7 @@
                     "through": [
                       50,
                       60,
-                      22
+                      20
                     ],
                     "dir": "X"
                   },

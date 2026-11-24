@@ -10,7 +10,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | SolidWorks | 107 | 96 | 11 |
 | Fusion | 347 | 282 | 65 |
 | Solid Edge | 198 | 190 | 8 |
-| Onshape | 106 | 16 | 90 |
+| Onshape | 161 | 111 | 50 |
 | Alibre Design | 97 | 46 | 51 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape | Alibre Design |
@@ -24,122 +24,122 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | P04a | scripted | scripted | scripted | scripted | scripted | scripted |
 | P04b | scripted | scripted | scripted | scripted | scripted | scripted |
 | P04c | scripted | scripted | scripted | scripted | scripted | scripted |
-| P04d | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet | scripted |
-| P04e | scripted | scripted | scripted | scripted | not yet: fillet_variable is not scripted for Onshape yet | scripted |
+| P04d | scripted | scripted | scripted | scripted | scripted | scripted |
+| P04e | scripted | scripted | scripted | scripted | scripted | scripted |
 | P05a | scripted | scripted | scripted | scripted | scripted | scripted |
 | P05b | scripted | scripted | scripted | scripted | scripted | scripted |
 | P05c | scripted | scripted | scripted | scripted | scripted | scripted |
 | P05d | scripted | scripted | scripted | scripted | scripted | scripted |
-| P05e | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet | scripted |
-| P05f | scripted | scripted | scripted | scripted | not yet: distance-angle chamfer reference face is not scripted for Onshape yet | scripted |
-| P06a | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
-| P06b | scripted | scripted | scripted | scripted | not yet: shell is not scripted for Onshape yet | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
-| P07a | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P07b | scripted | scripted | scripted | scripted | not yet: pattern_rect is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P08a | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P08b | scripted | scripted | scripted | scripted | not yet: pattern_circ is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| P09a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
-| P09b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
-| P10a | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet | scripted |
-| P10b | scripted | scripted | scripted | scripted | not yet: sketch entity arc is not scripted for Onshape yet | scripted |
-| P11a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 30} needs a construction plane feature | scripted |
-| P11b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 40} needs a construction plane feature | scripted |
-| P12a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |
-| P12b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |
-| P13a | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 15} needs a construction plane feature | scripted |
-| P13b | scripted | scripted | scripted | scripted | not yet: sketch plane {"base": "XY", "offset": 20} needs a construction plane feature | scripted |
-| P14a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |
-| P14b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |
-| P15a | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | scripted |
-| P15b | scripted | scripted | scripted | scripted | not yet: app_specific is not scripted for Onshape yet | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… |
+| P05e | scripted | scripted | scripted | scripted | scripted | scripted |
+| P05f | scripted | scripted | scripted | scripted | scripted | scripted |
+| P06a | scripted | scripted | scripted | scripted | scripted | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
+| P06b | scripted | scripted | scripted | scripted | scripted | not yet: Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed… |
+| P07a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P07b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P08a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P08b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| P09a | scripted | scripted | scripted | scripted | scripted | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
+| P09b | scripted | scripted | scripted | scripted | scripted | not yet: IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API). Al… |
+| P10a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P10b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P11a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P11b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P12a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P12b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P13a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P13b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P14a | scripted | scripted | scripted | scripted | scripted | scripted |
+| P14b | scripted | scripted | scripted | scripted | scripted | scripted |
+| P15a | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
+| P15b | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | not yet: IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPar… |
 | P16a | scripted | scripted | scripted | scripted | scripted | scripted |
-| X01a | scripted | — | scripted | scripted | — | — |
-| X01b | scripted | — | scripted | scripted | — | — |
-| X01c | scripted | — | scripted | scripted | — | — |
-| X02a | scripted | — | scripted | scripted | — | — |
-| X02b | scripted | — | scripted | scripted | — | — |
-| X02c | scripted | — | scripted | scripted | — | — |
-| X03a | scripted | — | scripted | scripted | — | — |
-| X03b | scripted | — | scripted | scripted | — | — |
-| X03c | scripted | — | scripted | scripted | — | — |
-| X04a | scripted | — | scripted | scripted | — | — |
-| X04b | scripted | — | scripted | scripted | — | — |
-| X05a | scripted | — | scripted | scripted | — | — |
-| X05b | scripted | — | scripted | scripted | — | — |
-| X06a | scripted | — | scripted | scripted | — | — |
-| X06b | scripted | — | scripted | scripted | — | — |
-| X06c | scripted | — | scripted | scripted | — | — |
-| X07a | scripted | — | scripted | scripted | — | — |
-| X07b | scripted | — | scripted | scripted | — | — |
-| X08a | scripted | — | scripted | scripted | — | — |
-| X08b | scripted | — | scripted | scripted | — | — |
-| X09a | scripted | — | scripted | scripted | — | — |
-| X10a | scripted | — | scripted | scripted | — | — |
-| X10b | scripted | — | scripted | scripted | — | — |
-| X10c | scripted | — | scripted | scripted | — | — |
-| X10d | scripted | — | scripted | scripted | — | — |
-| X10e | scripted | — | scripted | scripted | — | — |
-| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still bui… | — | — |
-| X10g | scripted | — | scripted | scripted | — | — |
-| X11a | scripted | — | scripted | scripted | — | — |
-| X11b | scripted | — | scripted | scripted | — | — |
-| X12a | scripted | — | scripted | scripted | — | — |
-| X12b | scripted | — | scripted | scripted | — | — |
-| X12c | scripted | — | scripted | scripted | — | — |
-| X13a | scripted | — | scripted | scripted | — | — |
-| X13b | scripted | — | scripted | scripted | — | — |
-| X14a | scripted | — | scripted | scripted | — | — |
-| X14b | scripted | — | scripted | scripted | — | — |
-| X15a | scripted | — | scripted | scripted | — | — |
-| X15b | scripted | — | scripted | scripted | — | — |
-| E01a | scripted | — | scripted | scripted | — | — |
-| E01b | scripted | — | scripted | scripted | — | — |
-| E01c | scripted | — | scripted | scripted | — | — |
-| E01d | scripted | — | scripted | scripted | — | — |
-| E01e | scripted | — | scripted | scripted | — | — |
-| E01f | scripted | — | scripted | scripted | — | — |
-| E02a | scripted | — | scripted | scripted | — | — |
-| E02b | scripted | — | scripted | scripted | — | — |
-| E02c | scripted | — | scripted | scripted | — | — |
-| E02d | scripted | — | scripted | scripted | — | — |
-| E02e | scripted | — | scripted | scripted | — | — |
-| E03a | scripted | — | scripted | scripted | — | — |
-| E03b | scripted | — | scripted | scripted | — | — |
-| E03c | scripted | — | scripted | scripted | — | — |
-| E03d | scripted | — | scripted | scripted | — | — |
-| E03e | scripted | — | scripted | scripted | — | — |
-| S01a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S01b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S02h | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| X01a | scripted | — | scripted | scripted | scripted | — |
+| X01b | scripted | — | scripted | scripted | scripted | — |
+| X01c | scripted | — | scripted | scripted | scripted | — |
+| X02a | scripted | — | scripted | scripted | scripted | — |
+| X02b | scripted | — | scripted | scripted | scripted | — |
+| X02c | scripted | — | scripted | scripted | scripted | — |
+| X03a | scripted | — | scripted | scripted | scripted | — |
+| X03b | scripted | — | scripted | scripted | scripted | — |
+| X03c | scripted | — | scripted | scripted | scripted | — |
+| X04a | scripted | — | scripted | scripted | scripted | — |
+| X04b | scripted | — | scripted | scripted | scripted | — |
+| X05a | scripted | — | scripted | scripted | scripted | — |
+| X05b | scripted | — | scripted | scripted | scripted | — |
+| X06a | scripted | — | scripted | scripted | scripted | — |
+| X06b | scripted | — | scripted | scripted | scripted | — |
+| X06c | scripted | — | scripted | scripted | scripted | — |
+| X07a | scripted | — | scripted | scripted | scripted | — |
+| X07b | scripted | — | scripted | scripted | scripted | — |
+| X08a | scripted | — | scripted | scripted | scripted | — |
+| X08b | scripted | — | scripted | scripted | scripted | — |
+| X09a | scripted | — | scripted | scripted | not yet: interpolation_spline_sketch: a spline sketch entity (interpolated-spline geometry with its through points) is stored… | — |
+| X10a | scripted | — | scripted | scripted | scripted | — |
+| X10b | scripted | — | scripted | scripted | scripted | — |
+| X10c | scripted | — | scripted | scripted | scripted | — |
+| X10d | scripted | — | scripted | scripted | scripted | — |
+| X10e | scripted | — | scripted | scripted | scripted | — |
+| X10f | scripted | — | not yet: Fusion has no flat spiral: CoilFeatures only lists and reads coils (it has no create call), and the helix wire the ot… | not yet: Measured on Solid Edge 2026 (z87): the helix protrusion call (Models.AddFiniteBaseHelix) with a zero height still bui… | not yet: coil size type spiral (a flat spiral) has no Helix equivalent scripted | — |
+| X10g | scripted | — | scripted | scripted | scripted | — |
+| X11a | scripted | — | scripted | scripted | scripted | — |
+| X11b | scripted | — | scripted | scripted | scripted | — |
+| X12a | scripted | — | scripted | scripted | scripted | — |
+| X12b | scripted | — | scripted | scripted | scripted | — |
+| X12c | scripted | — | scripted | scripted | scripted | — |
+| X13a | scripted | — | scripted | scripted | scripted | — |
+| X13b | scripted | — | scripted | scripted | scripted | — |
+| X14a | scripted | — | scripted | scripted | scripted | — |
+| X14b | scripted | — | scripted | scripted | scripted | — |
+| X15a | scripted | — | scripted | scripted | scripted | — |
+| X15b | scripted | — | scripted | scripted | scripted | — |
+| E01a | scripted | — | scripted | scripted | scripted | — |
+| E01b | scripted | — | scripted | scripted | scripted | — |
+| E01c | scripted | — | scripted | scripted | scripted | — |
+| E01d | scripted | — | scripted | scripted | scripted | — |
+| E01e | scripted | — | scripted | scripted | scripted | — |
+| E01f | scripted | — | scripted | scripted | scripted | — |
+| E02a | scripted | — | scripted | scripted | scripted | — |
+| E02b | scripted | — | scripted | scripted | scripted | — |
+| E02c | scripted | — | scripted | scripted | scripted | — |
+| E02d | scripted | — | scripted | scripted | scripted | — |
+| E02e | scripted | — | scripted | scripted | scripted | — |
+| E03a | scripted | — | scripted | scripted | scripted | — |
+| E03b | scripted | — | scripted | scripted | scripted | — |
+| E03c | scripted | — | scripted | scripted | scripted | — |
+| E03d | scripted | — | scripted | scripted | scripted | — |
+| E03e | scripted | — | scripted | scripted | scripted | — |
+| S01a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S01b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02c | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02d | scripted | scripted | scripted | scripted | not yet: sheet metal flange datum, bend position or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02e | not yet: sheetmetal flange bend_position: FlangeDefinition has no bend-position member (HeightDatumType is the only placement… | scripted | scripted | scripted | not yet: sheet metal flange datum, bend position or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02f | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheet metal flange option from_corner (a part-width flange or a bend relief size) is not scripted: its partial-flange… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02g | not yet: flange width extents need Inventor 2025+ (FlangeEdgeSet was added in 2025) | scripted | scripted | scripted | not yet: sheet metal flange option offset1 (a part-width flange or a bend relief size) is not scripted: its partial-flange bou… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S02h | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_depth (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S02i | scripted | not yet: sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 me… | not yet: Fusion's edge flange has no bend-transition setting: EdgeFlangeInput has no such property (BendTransitionTypes belong… | not yet: Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) t… | not yet: Installed ordered Flange has no bend-transition choice: Flange/Flanges type-library inventory has no member or argume… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S03a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S03b | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query c… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S03c | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: a flange corner or bend relief that differs from the model's rule needs a Corner or Bend relief feature whose query c… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S03d | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S03e | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S03f | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | not yet: Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part identical to the… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identi… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04f | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S04g | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S06d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S07a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S07b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S07c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S04a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S04b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S04c | scripted | not yet: sheetmetal hem double: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheet metal hem type or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S04d | scripted | not yet: sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end a… | scripted | scripted | not yet: sheet metal hem type or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S04e | scripted | not yet: sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at… | scripted | scripted | not yet: sheet metal hem type or direction is not scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S04f | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S04g | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S05a | scripted | not yet: sheetmetal flange on several edges: the Corner Relief feature (ICornerReliefFeatureData) needs SolidWorks 2022 (revis… | scripted | scripted | not yet: sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded fa… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S06a | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S06b | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S06c | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S06d | scripted | scripted | scripted | scripted | not yet: sheet metal flange option bend_relief_width (a part-width flange or a bend relief size) is not scripted: its partial-… | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S07a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S07b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S07c | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S08a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S08b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (z87, 2026-11-23, own h… | — | — |
@@ -148,36 +148,36 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S11a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S12a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S13a | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
-| S13b | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| S13c | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
-| S13d | scripted | scripted | scripted | scripted | not yet: sheetmetal is not scripted for Onshape yet | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| S13a | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
+| S13b | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| S13c | scripted | scripted | scripted | scripted | scripted | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
+| S13d | scripted | scripted | scripted | scripted | not yet: sheetmetal flat_pattern: the flat pattern is Unfold followed by Refold; Refold's toRefold query needs the unfolded fa… | not yet: Alibre has linear and circular feature patterns in its user interface, but the AlibreX API (IADPartFeatures) has no c… |
 | S14a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S15a | scripted | — | scripted | scripted | — | — |
 | S15b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| A01a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A01b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A01c | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A01d | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A01e | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A02a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A02b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A03a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A03b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A05a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A05b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A07a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A07b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly is not scripted for Onshape yet | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A10a | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
-| A10b | scripted | scripted | scripted | scripted | not yet: assembly is not scripted for Onshape yet | scripted |
+| A01a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01c | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01d | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01e | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A02a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A02b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A03a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A03b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A05a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A05b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A07a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A07b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
+| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
+| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
+| A10a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A10b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
@@ -373,9 +373,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. | — |
 | O02a | — | — | — | — | scripted | — |
 | O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. | — |
-| O04a | — | — | — | — | not yet: construction sketch entities are not scripted for Onshape yet | — |
+| O04a | — | — | — | — | scripted | — |
 | O05a | — | — | — | — | not yet: The R2 fillet follows the whole top loop through Onshape tangent propagation, which the recipe vocabulary does not st… | — |
 | O06a | — | — | — | — | not yet: The tapped M6 hole needs a thread standard and tapped depth, which the hole vocabulary does not state. | — |
 | O07a | — | — | — | — | not yet: Onshape Variable features and expressions that reference them have no operation in the recipe vocabulary. | — |
-| O08a | — | — | — | — | not yet: shell is not scripted for Onshape yet | — |
+| O08a | — | — | — | — | scripted | — |
 | O09a | — | — | — | — | scripted | — |

@@ -1,4 +1,5 @@
 import json
+import math
 import sys
 import tempfile
 import unittest
@@ -45,6 +46,10 @@ def build(design_id):
     return row, client
 
 
+def enum_param(pid, name, value):
+    return runtime.enum(pid, name, value)
+
+
 def params(feat):
     return {p['parameterId']: p for p in feat['parameters']}
 
@@ -67,7 +72,7 @@ class RevolveTest(unittest.TestCase):
         self.assertEqual(len([e for e in sketch['entities'] if not e.get('isConstruction')]), 4)
         p = params(revolve)
         self.assertEqual(revolve['featureType'], 'revolve')
-        self.assertEqual(p['revolveType']['value'], 'FULL')
+        self.assertTrue(p['fullRevolve']['value'])
         self.assertNotIn('angle', p)
         self.assertEqual(p['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
         # sketch, axis evaluation, revolve, measurement; the first Part Studio comes with the document.
@@ -77,8 +82,14 @@ class RevolveTest(unittest.TestCase):
         row, client = build('P02b')
         self.assertEqual(row['status'], 'ok', row['error'])
         p = params(client.features[1])
-        self.assertEqual(p['revolveType']['value'], 'ONE_DIRECTION')
+        self.assertFalse(p['fullRevolve']['value'])
+        self.assertEqual(p['endBound'], enum_param('endBound', 'RevolveBoundingType', 'BLIND'))
+        # The featurespecs response lists revolve as fullRevolve + endBound + angle; revolveType and revolveAngle do not exist,
+        # so Onshape ignored them and built a full turn.
         self.assertEqual(p['angle']['expression'], '270.0 deg')
+        self.assertEqual(p['angle']['btType'], 'BTMParameterQuantity-147')
+        self.assertNotIn('revolveAngle', p)
+        self.assertNotIn('revolveType', p)
 
     def test_a_null_bound_is_free_and_a_stated_bound_is_checked(self):
         runtime.check_expect({'bbox': [[None, None, 0], [None, None, 40]]},
@@ -102,7 +113,272 @@ class PortalFileListTest(unittest.TestCase):
         done = subprocess.run([sys.executable, str(script), '--check'], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         listed = (ROOT.parent / 'portal' / 'src' / 'onshape-files.txt').read_text().split()
-        self.assertEqual(listed, 'P01a P01b P02a P02b P03a P03b P04a P04b P04c P05a P05b P05c P05d P16a'.split())
+        capability = json.loads((ROOT / 'dist' / 'onshape' / 'capability.json').read_text())
+        scripted = sorted(k for k, v in capability.items() if v.get('scripted') and k[0] in 'PX')
+        self.assertEqual(listed, scripted)
+        self.assertIn('P13a', listed)
+        self.assertIn('X01a', listed)
+
+
+class PartOpsTest(unittest.TestCase):
+    def ok(self, design_id):
+        row, client = build(design_id)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        return client.features
+
+    def test_an_offset_plane_is_a_cplane_feature_and_the_sketch_sits_on_it(self):
+        sketch_plane, = [f for f in self.ok('P13a') if f['featureType'] == 'cPlane']
+        p = params(sketch_plane)
+        self.assertEqual(p['cplaneType']['value'], 'OFFSET')
+        self.assertEqual(p['offset']['expression'], '15.0 mm')
+        self.assertFalse(p['oppositeDirection']['value'])
+        sketch = self.ok('P13a')[1]
+        self.assertEqual(sketch['featureType'], 'newSketch')
+        self.assertEqual(params(sketch)['sketchPlane']['queries'][0]['btType'], 'BTMIndividualQuery-138')
+
+    def test_an_offset_against_the_plane_normal_is_flipped(self):
+        d = json.loads(json.dumps(design('P13a')))
+        d['ops'][0]['plane'] = {'base': 'XZ', 'offset': 30}
+        d['ops'][0]['entities'] = [{'type': 'circle', 'c': [0, 30, 15], 'r': 5}]
+        d['ops'][1]['axis'] = 'Y'
+        d['ops'][1]['direction'] = '+'
+        client = Recorder(d)
+        with tempfile.TemporaryDirectory() as out:
+            [row] = runtime.run(client, out, designs=[d])
+        self.assertEqual(row['status'], 'ok', row['error'])
+        plane, sketch, extrude = client.features
+        self.assertTrue(params(plane)['oppositeDirection']['value'])  # Front faces -Y; the recipe offsets toward +Y
+        # the plane keeps its -Y normal, so a +Y extrude runs against it
+        self.assertTrue(params(extrude)['oppositeDirection']['value'])
+
+    def test_sketch_arcs_are_counter_clockwise_circle_segments(self):
+        sweep_path = self.ok('P10a')[0]
+        arcs = [e for e in sweep_path['entities'] if e['geometry']['btType'] == 'BTCurveGeometryCircle-115']
+        self.assertEqual(len(arcs), 1)
+        g = arcs[0]['geometry']
+        self.assertEqual((g['xCenter'], g['yCenter'], g['radius'], g['clockwise']), (0.03, 0.01, 0.01, False))
+        # (30, 0) to (40, 10) about (30, 10): from -90 degrees through a quarter turn.
+        self.assertAlmostEqual(arcs[0]['startParam'], 3 * math.pi / 2)
+        self.assertAlmostEqual(arcs[0]['endParam'] - arcs[0]['startParam'], math.pi / 2)
+        self.assertEqual(len([c for c in sweep_path['constraints'] if c['constraintType'] == 'COINCIDENT']), 2)
+
+    def test_a_clockwise_arc_swaps_its_ends(self):
+        frame = runtime.Frame((0, 0, 0), (1, 0, 0), (0, 0, 1))
+        a, b, c = runtime.arc_ends({'a': [10, 0, 0], 'through': [0, 10, 0], 'b': [-10, 0, 0]}, frame)
+        self.assertEqual((a, b), ((10.0, 0.0), (-10.0, 0.0)))
+        a, b, c = runtime.arc_ends({'a': [-10, 0, 0], 'through': [0, 10, 0], 'b': [10, 0, 0]}, frame)
+        self.assertEqual((a, b), ((10.0, 0.0), (-10.0, 0.0)))  # drawn clockwise, stored counter-clockwise
+        self.assertAlmostEqual(c[1], 0.0)
+
+    def test_construction_entities_are_flagged_and_an_axis_line_is_reused(self):
+        sketch = self.ok('O04a')[0]
+        flagged = [e for e in sketch['entities'] if e.get('isConstruction')]
+        self.assertEqual([e['entityId'] for e in flagged], ['e1'])  # the recipe's own centre line; no second one is added
+        self.assertEqual(len(sketch['entities']), 7)
+
+    def test_shell_removes_the_named_face_inward(self):
+        shell, = [f for f in self.ok('P06a') if f['featureType'] == 'shell']
+        p = params(shell)
+        self.assertEqual(p['thickness']['expression'], '1.5 mm')
+        self.assertFalse(p['oppositeDirection']['value'])
+        self.assertEqual(len(p['entities']['queries'][0]['deterministicIds']), 1)
+
+    def test_loft_takes_its_profiles_as_an_array_parameter(self):
+        loft = [f for f in self.ok('P11a') if f['featureType'] == 'loft'][0]
+        arr = params(loft)['sheetProfilesArray']
+        self.assertEqual(arr['btType'], 'BTMParameterArray-2025')
+        self.assertEqual(len(arr['items']), 2)
+        self.assertEqual(arr['items'][0]['parameters'][0]['parameterId'], 'sheetProfileEntities')
+
+    def test_sweep_follows_every_edge_of_the_path_sketch(self):
+        sweep = [f for f in self.ok('P10a') if f['featureType'] == 'sweep'][0]
+        p = params(sweep)
+        self.assertEqual(len(p['path']['queries'][0]['deterministicIds']), 3)
+        self.assertEqual(p['profiles']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
+
+    def test_what_is_not_scripted_names_its_reason(self):
+        for design_id, text in (('P15a', 'appearance'), ('X09a', 'spline'), ('X10f', 'spiral'), ('S05a', 'Refold'),
+                                ('S06a', 'bend relief'), ('S02g', 'part-width'), ('A01a', 'Assembly element')):
+            self.assertIn(text, design(design_id)['not_scripted'], design_id)
+
+
+SPECS = json.loads((ROOT / 'tests' / 'onshape_featurespecs.json').read_text(encoding='utf-8'))
+KINDS = {'BTMParameterEnum-145': 'enum', 'BTMParameterQuantity-147': 'quantity', 'BTMParameterBoolean-144': 'boolean',
+         'BTMParameterQueryList-148': 'query', 'BTMParameterString-149': 'string', 'BTMParameterArray-2025': 'array',
+         'BTMParameterFeatureList-1749': 'featureList'}
+
+
+def spec_errors(parameters, table, where):
+    """Every parameter the builder posts, checked against Onshape's featurespecs: id, kind, enum name and value."""
+    errors = []
+    for p in parameters:
+        spec = table.get(p['parameterId'])
+        if spec is None:
+            errors.append('%s: no parameter %s' % (where, p['parameterId']))
+            continue
+        if KINDS[p['btType']] != spec['kind']:
+            errors.append('%s: %s is %s, the spec says %s' % (where, p['parameterId'], KINDS[p['btType']], spec['kind']))
+        if spec['kind'] == 'enum' and (p['enumName'] != spec['enum'] or p['value'] not in spec['options']):
+            errors.append('%s: %s %s=%s is not %s%s' % (where, p['parameterId'], p['enumName'], p['value'], spec['enum'], spec['options']))
+        if spec['kind'] == 'array':
+            for item in p['items']:
+                errors += spec_errors(item['parameters'], spec['items'], where + '.' + p['parameterId'])
+    return errors
+
+
+class GroundingTest(unittest.TestCase):
+    def test_every_posted_feature_matches_the_featurespecs(self):
+        checked, errors = set(), []
+        for d in designs(SPEC):
+            if d.get('not_scripted'):
+                continue
+            row, client = build(d['id'])
+            self.assertEqual(row['status'], 'ok', (d['id'], row['error']))
+            for f in client.features:
+                if f['featureType'] == 'newSketch':
+                    continue
+                self.assertIn(f['featureType'], SPECS, d['id'])
+                checked.add(f['featureType'])
+                errors += spec_errors(f['parameters'], SPECS[f['featureType']], d['id'] + ' ' + f['featureType'])
+        self.assertEqual(sorted(set(errors)), [])
+        self.assertTrue({'extrude', 'revolve', 'cPlane', 'shell', 'loft', 'sweep', 'linearPattern', 'circularPattern', 'mirror',
+                         'splitPart', 'helix', 'assignVariable', 'sheetMetalStart', 'sheetMetalFlange'} <= checked, checked)
+
+
+class FeatureFamiliesTest(unittest.TestCase):
+    def features(self, design_id, kind):
+        row, client = build(design_id)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        return [f for f in client.features if f['featureType'] == kind]
+
+    def test_a_picked_region_is_a_deterministic_id_query_of_its_face(self):
+        # Onshape rebuilds a BTMIndividualSketchRegionQuery from qSketchRegion(sketch), so picks on one extruded every region.
+        for design_id, picks in (('X01c', 1), ('X02b', 1), ('X03a', 1), ('X01a', 2)):
+            extrude = self.features(design_id, 'extrude')[0]
+            query, = params(extrude)['entities']['queries']
+            self.assertEqual(query['btType'], 'BTMIndividualQuery-138', design_id)
+            self.assertEqual(len(query['deterministicIds']), picks, design_id)
+        extrude = self.features('P01a', 'extrude')[0]
+        self.assertEqual(params(extrude)['entities']['queries'][0]['btType'], 'BTMIndividualSketchRegionQuery-140')
+
+    def test_two_extrudes_of_one_sketch_each_pick_their_own_region(self):
+        first, second = self.features('X05a', 'extrude')
+        ids = [params(f)['entities']['queries'][0]['deterministicIds'] for f in (first, second)]
+        self.assertEqual(len(ids[0]) + len(ids[1]), 2)
+        self.assertNotEqual(ids[0], ids[1])
+        self.assertEqual([params(f)['operationType']['value'] for f in (first, second)], ['NEW', 'NEW'])
+
+    def test_join_cut_and_intersect_send_the_operation_and_merge_scope(self):
+        for design_id, kind in (('E02b', 'ADD'), ('E02c', 'REMOVE'), ('E02d', 'INTERSECT')):
+            p = params(self.features(design_id, 'extrude')[1])
+            self.assertEqual((p['operationType']['enumName'], p['operationType']['value']), ('NewBodyOperationType', kind))
+            self.assertTrue(p['defaultScope']['value'])
+
+    def test_fewer_featurescript_calls_per_design(self):
+        row, client = build('S02a')
+        evaluations = [c for c in client.log if c[1].endswith('/featurescript')]
+        # a sheet metal flange measures once: the direction check and the answer key share one measurement
+        self.assertEqual(len(evaluations), 3)  # blank body, flange edge, one measurement
+        d = design('P10a')
+        shared = Recorder(d)
+        runtime.Builder(shared, 'd', 'w', 'e', []).default_plane_ids('YZ')
+        runtime.Builder(shared, 'd', 'w', 'f', []).default_plane_ids('YZ')
+        self.assertEqual(len([c for c in shared.log if c[1].endswith('/featurescript')]), 1)
+
+    def test_a_rectangular_pattern_repeats_the_hole_feature_along_plane_normals(self):
+        pattern, = self.features('P07a', 'linearPattern')
+        p = params(pattern)
+        self.assertEqual(p['patternType']['value'], 'FEATURE')
+        self.assertEqual(len(p['instanceFunction']['featureIds']), 1)
+        self.assertEqual((p['instanceCount']['expression'], p['distance']['expression']), ('3', '10.0 mm'))
+        self.assertFalse(p['oppositeDirection']['value'])  # Right faces +X
+        self.assertTrue(p['hasSecondDir']['value'])
+        self.assertEqual(p['instanceCountTwo']['expression'], '2')
+        self.assertTrue(p['oppositeDirectionTwo']['value'])  # Front faces -Y, the recipe runs +Y
+
+    def test_a_circular_pattern_uses_the_circular_edge_on_the_axis(self):
+        pattern, = self.features('P08a', 'circularPattern')
+        p = params(pattern)
+        self.assertEqual((p['instanceCount']['expression'], p['angle']['expression']), ('6', '360.0 deg'))
+        self.assertEqual(len(p['axis']['queries'][0]['deterministicIds']), 1)
+
+    def test_a_mirror_takes_the_named_features_and_the_plane(self):
+        mirror, = self.features('X14a', 'mirror')
+        p = params(mirror)
+        self.assertEqual(len(p['instanceFunction']['featureIds']), 2)
+        self.assertEqual(p['patternType']['enumName'], 'MirrorType')
+
+    def test_a_variable_fillet_gives_each_end_vertex_its_radius(self):
+        fillet, = self.features('P04d', 'fillet')
+        p = params(fillet)
+        self.assertTrue(p['isVariable']['value'])
+        radii = [i['parameters'][1]['expression'] for i in p['vertexSettings']['items']]
+        self.assertEqual(radii, ['1.0 mm', '3.0 mm'])
+
+    def test_distance_angle_chamfer_is_rebuilt_flipped_when_it_trims_the_other_face(self):
+        chamfer, = self.features('P05e', 'chamfer')
+        self.assertEqual(params(chamfer)['chamferType']['value'], 'OFFSET_ANGLE')
+        self.assertFalse(params(chamfer)['oppositeDirection']['value'])
+        row, client = build('P05f')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertTrue(params(client.features[-1])['oppositeDirection']['value'])
+
+    def test_split_trim_keeps_the_side_the_recipe_keeps(self):
+        keep = lambda i: params(self.features(i, 'splitPart')[0])
+        self.assertTrue(keep('E03b')['keepBothSides']['value'] is False)
+        self.assertFalse(keep('E03b')['keepFront']['value'])  # remove +X: keep the -X side, against the plane's +X normal
+        self.assertTrue(keep('E03c')['keepFront']['value'])
+        self.assertNotIn('keepBothSides', keep('E03a'))  # the default keeps both sides
+        self.assertEqual(keep('E03d')['splitType']['value'], 'FACE')
+
+    def test_a_coil_is_a_helix_swept_along(self):
+        helix, = self.features('X10a', 'helix')
+        p = params(helix)
+        self.assertEqual((p['pathType']['value'], p['revolutions']['expression'], p['helicalPitch']['expression']),
+                         ('TURNS_PITCH', '4', '5.0 mm'))
+        self.assertEqual(params(self.features('X10b', 'helix')[0])['oppositeDirection']['value'], True)
+        self.assertEqual(params(self.features('X10c', 'helix')[0])['handedness']['value'], 'CCW')
+        self.assertEqual(params(self.features('X10d', 'helix')[0])['pathType']['value'], 'TURNS')
+        self.assertEqual(params(self.features('X10e', 'helix')[0])['height']['expression'], '20.0 mm')
+
+    def test_a_variable_is_assigned_then_referenced_by_expression(self):
+        variable, = self.features('P12a', 'assignVariable')
+        self.assertEqual(params(variable)['name']['value'], 'plate_w')
+        row, client = build('P12a')
+        extrude = [f for f in client.features if f['featureType'] == 'extrude'][0]
+        self.assertEqual(params(extrude)['depth']['expression'], '#plate_w/2')
+        sketch = [f for f in client.features if f['featureType'] == 'newSketch'][0]
+        self.assertIn('#plate_w', [c['parameters'][2]['expression'] for c in sketch['constraints'] if c['constraintType'] == 'LENGTH'])
+
+    def test_a_3d_path_is_one_planar_sketch_per_line(self):
+        row, client = build('P14a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        sketches = [f for f in client.features if f['featureType'] == 'newSketch']
+        self.assertEqual(len(sketches), 3)  # two path lines and the profile
+        sweep = [f for f in client.features if f['featureType'] == 'sweep'][0]
+        self.assertEqual(len(params(sweep)['path']['queries'][0]['deterministicIds']), 2)
+
+    def test_extents_between_planes_two_sides_and_taper(self):
+        between = params(self.features('E01e', 'extrude')[0])
+        self.assertEqual(between['endBound']['value'], 'UP_TO_SURFACE')
+        self.assertTrue(between['startOffset']['value'])
+        self.assertEqual(between['startOffsetBound']['value'], 'ENTITY')
+        two = params(self.features('E01c', 'extrude')[0])
+        self.assertEqual(two['secondDirectionDepth']['expression'], '4.0 mm')
+        self.assertEqual(two['secondDirectionBound']['enumName'], 'BoundingType')
+        taper = params(self.features('E01f', 'extrude')[0])
+        self.assertEqual(taper['draftAngle']['expression'], '5.0 deg')
+
+    def test_sheet_metal_converts_a_blank_then_flanges_and_hems(self):
+        start, = self.features('S04a', 'sheetMetalStart')
+        p = params(start)
+        self.assertEqual((p['process']['value'], p['thickness']['expression'], p['kFactor']['expression']), ('CONVERT', '2.0 mm', '0.44'))
+        self.assertEqual(p['defaultCornerStyle']['value'], 'SIZED_ROUND')
+        flange, = self.features('S04a', 'sheetMetalFlange')
+        self.assertEqual(params(flange)['distance']['expression'], '20.0 mm')
+        hem, = self.features('S04a', 'sheetMetalHem')
+        self.assertEqual(params(hem)['length']['expression'], '8.0 mm')
+        self.assertEqual(len(self.features('S07a', 'sheetMetalCornerBreak')), 1)
 
 
 if __name__ == '__main__':

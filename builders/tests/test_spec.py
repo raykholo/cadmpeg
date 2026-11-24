@@ -63,6 +63,8 @@ def booklet_rows(app):
         include = section == app or (section == 'cam' and app == 'fusion')
         if app in ('solidworks', 'solidedge', 'onshape', 'alibre') and section == 'inventor':
             include = rid[0] in 'PSA' and not marked_programs(text)
+        if app == 'onshape' and section == 'inventor':
+            include = rid[0] in 'PSAXE' and not marked_programs(text)
         if section == 'drawings':
             programs = marked_programs(text)
             include = ((app == 'fusion' and 'Fusion' in programs and rid not in ('D04', 'D06')) or
