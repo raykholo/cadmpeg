@@ -490,7 +490,10 @@ Private Sub FinishRun()
     zipPath = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastZip", "")
     If Len(zipPath) = 0 Or Not fs.FileExists(zipPath) Then
         LogLine "builder finished but wrote no LastZip"
-        MsgBox "The builder finished but no zip was recorded. Look in the output folder it names, and send the zip to Dutchy in a Discord direct message.", vbExclamation, "Dutchman Fixtures"
+        ' The builder's own finish text says how to zip the folder by hand when it could not make the zip.
+        finishText = GetSetting(SETTINGS_APP, SETTINGS_SECTION, "LastFinish", "")
+        If Len(finishText) = 0 Then finishText = "The builder finished but no zip was recorded. Look in the output folder it names, and send the zip to Dutchy in a Discord direct message."
+        MsgBox finishText, vbExclamation, "Dutchman Fixtures"
         Exit Sub
     End If
     LogLine "zip: " & zipPath

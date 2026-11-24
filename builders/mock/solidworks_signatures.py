@@ -47,6 +47,8 @@ METHODS = {
         'SetUserPreferenceIntegerValue': 'II', 'GetExecutablePath': '',
         'GetCurrentLanguage': '', 'NewDocument': 'SIDD', 'RevisionNumber': '',
         'GetMathUtility': '', 'OpenDoc6': 'SIISLL', 'ActivateDoc3': 'SBIL', 'CloseDoc': 'S',
+        # Round 20: ISldWorks.CloseAllDocuments(IncludeUnsaved As Boolean) closes every open document (the zip retry, so no file is held open).
+        'CloseAllDocuments': 'B',
     },
     'IModelDoc2': {
         'GetEquationMgr': '', 'FirstFeature': '', 'ClearSelection2': 'B', 'AddDimension2': 'DDD',
@@ -73,7 +75,8 @@ METHODS = {
     # Round 11 (interop dump 32.1.0): GetRegionParameterAtIndex(Index, RegionParameter) -> Double, SetRegionParameterAtIndex(Index, Parameter,
     # PitchValue) -> Int32 (swSetHelixRegionParameterStatus_e), InsertRecord(Index) -> Boolean, AddLastRecord(HelixPointValue) -> Boolean.
     'IHelixFeatureData': {'GetRegionParameterAtIndex': 'II', 'SetRegionParameterAtIndex': 'IID', 'InsertRecord': 'I', 'AddLastRecord': 'O'},
-    'IPartDoc': {'GetBodies2': 'IB'},
+    # Round 20: IPartDoc.GetPartBox(VisibleOnly As Boolean) -> Variant (6 doubles, metres).
+    'IPartDoc': {'GetBodies2': 'IB', 'GetPartBox': 'B'},
     'IAssemblyDoc': {'GetComponentByName': 'S', 'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': '',
                      # Round 6: IAssemblyDoc.GetComponents(TopLevelOnly) -> array of IComponent2.
@@ -166,7 +169,8 @@ METHODS = {
     # Round 7: IDisplayDimension.GetNext3() -> the next display dimension of the view (Nothing at the end).
     'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': ''},
     # Round 19b: IDimension.SetSystemValue3(NewValue, WhichConfigurations, Config_names) -> Int32 (swSetValueReturnStatus_e).
-    'IDimension': {'SetSystemValue3': 'DIO'},
+    # Round 20: IDimension.GetSystemValue3(WhichConfigurations, Config_names) -> Variant (one value per configuration name).
+    'IDimension': {'SetSystemValue3': 'DIO', 'GetSystemValue3': 'IO'},
     'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
     # Round 6: GetBox(IncludeRefPlanes, IncludeSketches) -> double[6] (assembly coordinates, metres);
     # IsSuppressed() -> Boolean; SetVisibility(State, Config_opt, Config_names) is a Sub.
@@ -181,7 +185,8 @@ METHODS = {
                     'IsPatternInstance': '', 'IsMirrored': ''},
     'IEntity': {'Select4': 'BO'},
     'IMassProperty2': {'Recalculate': ''},  # Round 15
-    'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},
+    # Round 20: IBody2.GetBodyBox() -> Variant (x low, y low, z low, x high, y high, z high; metres).
+    'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR', 'GetBodyBox': ''},
     # S02j: the flange's own bend allowance. IEdgeFlangeFeatureData.GetCustomBendAllowance() -> CustomBendAllowance and
     # SetCustomBendAllowance(CustomBendAllowance) -> Void exist in both interop assemblies (25.5.0 and 32.1.0).
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO', 'SetCustomBendAllowance': 'O', 'GetCustomBendAllowance': ''},
@@ -279,7 +284,7 @@ PROPERTIES = {
         ('AutoReliefType', 'I'), ('UseReliefRatio', 'B'), ('ReliefRatio', 'D'), ('ReliefWidth', 'D'),
         ('ReliefDepth', 'D'), ('GapDistance', 'D'))},
 }
-VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'),
+VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDoc'), ('ISldWorks', 'CloseAllDocuments'),
     ('IModelDoc2', 'ClearSelection2'), ('IModelDoc2', 'InsertFeatureShell'),
     ('IModelDoc2', 'EditSketch'), ('IModelDoc2', 'GraphicsRedraw2'),
     ('IModelDoc2', 'InsertHelix'), ('IModelDoc2', 'SketchAddConstraints'),

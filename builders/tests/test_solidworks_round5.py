@@ -96,12 +96,14 @@ class BaseFlangeChainTests(Round4Base):
         self.assertEqual(self.calls(app, 'EditUndo2'), [('EditUndo2', 1)])
 
     def test_vba_has_the_same_three_attempts(self):
+        # Round 20b moved the feature-data attempt and the K-factor step into BaseFlangeByData and SetSheetKFactor (and added a fourth attempt).
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        body = macro.split('Private Function BaseFlangeFeature(', 1)[1].split('End Function', 1)[0]
+        body = ''.join(macro.split('Private %s' % name, 1)[1].split('End ' + name.split()[0], 1)[0]
+                       for name in ('Function BaseFlangeFeature(', 'Function BaseFlangeByData(', 'Sub SetSheetKFactor('))
         for text in ('RecordMitigation "baseflange-doc-example", True, True', 'RecordMitigation "baseflange-featuredata", True, True',
                      'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True',
                      'swEndCondBlind, swEndCondBlind, 0, Nothing, True', 'CreateDefinition(swFmBaseFlange)',
-                     'sheet.ModifyDefinition(sheetData, doc, Nothing)', 'Base flange failed three ways'):
+                     'sheet.ModifyDefinition(sheetData, doc, Nothing)', 'Base flange failed four ways'):
             self.assertIn(text, body)
 
 
@@ -372,7 +374,7 @@ class SignaturesAndRegressionTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         lint_vba(macro)
         validate_vba_dispatch(macro)
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.3"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.4"', macro)
 
     def test_everything_scripted_before_round_5_still_builds(self):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')

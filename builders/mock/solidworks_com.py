@@ -238,6 +238,30 @@ PROPERTY_ENUMS = {('ICustomBendAllowance', 'Type'): 'swBendAllowanceTypes_e',
                   ('IEdgeFlangeFeatureData', 'AutoReliefType'): 'swSheetMetalReliefTypes_e'}
 
 
+class EmptyVariant:
+    """pythoncom.Empty: a VT_EMPTY argument (VBA's unassigned Variant). Behaves as an empty sequence where a mock reads it as one."""
+    def __len__(self):
+        return 0
+
+    def __iter__(self):
+        return iter(())
+
+    def __bool__(self):
+        return False
+
+    def __repr__(self):
+        return 'Empty'
+
+
+EMPTY_VARIANT = EmptyVariant()
+
+
+class RefPlaneObject:
+    """The IRefPlane of a reference plane feature (IFeature.GetSpecificFeature2), not the IFeature."""
+    def __init__(self, feature):
+        self.feature = feature
+
+
 class Variant:
     def __init__(self, kind, value):
         self.kind, self.value = kind, value
@@ -252,6 +276,7 @@ def install_pywin32():
     pythoncom.VT_DISPATCH = 9
     pythoncom.VT_VARIANT = 12
     pythoncom.VT_BSTR = 8
+    pythoncom.Empty = EMPTY_VARIANT
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
     client.Dispatch = lambda obj: obj
@@ -353,6 +378,8 @@ class Feature:
         self.app.record('GetSpecificFeature2', self.kind)
         if self.kind == 'MateFeature' and not self.app.mate_variation_unreadable:
             return MateInfo(self.app, self.mate)
+        if self.kind == 'RefPlane' and isinstance(getattr(self, 'plane', None), tuple):
+            return RefPlaneObject(self)
         return ReferenceCurve(self.app, self) if self.kind == 'Helix' else None
 
     def GetNextFeature(self):
@@ -367,6 +394,7 @@ class Feature:
         if not append:
             self.app.selections = []
         self.app.selections = getattr(self.app, 'selections', []) + [(self, mark)]
+        self.app.sketch_select_route = 'Select2'
         if hasattr(self, 'plane'):
             self.app.currentdoc.SketchManager.ActiveSketch.__dict__['plane'] = self.plane
         tilted_plane = self.kind == 'RefPlane' and isinstance(getattr(self, 'plane', None), tuple) and self.plane[0] == 'matrix'
@@ -442,7 +470,16 @@ class MateInfo:
     def __init__(self, app, mate):
         typ, align, flip, distance, upper, lower, angle, angle_upper, angle_lower = mate.arguments
         self.app, self.Type, self.Alignment = app, typ, align
-        self.MaximumVariation, self.MinimumVariation = (angle_upper, angle_lower) if typ == 6 else (upper, lower)
+        # Round 20 (field 2026.11.24.3): the variations are RELATIVE to the mate's own value (its distance or angle), not absolute:
+        # -20..20 mm asked with the distance 20 mm read back -40..0, 0..45 deg with the angle 45 read -45..0. Set app.mate_variation_absolute
+        # for the earlier (wrong) model.
+        if self.app.mate_variation_absolute:
+            pose = 0.0
+        else:
+            pose = angle if typ == 6 else (distance if typ == 5 else 0.0)
+        self.MaximumVariation, self.MinimumVariation = ((angle_upper, angle_lower) if typ == 6 else (upper, lower))
+        self.MaximumVariation -= pose
+        self.MinimumVariation -= pose
 
 
 def _same_entity(a, b):
@@ -487,6 +524,9 @@ class BaseFlangeFeatureData:
         self.allowance = None
 
     def Initialize(self, use_material, override_allowance, allowance, override_relief, relief_type, use_ratio, ratio, width, depth):
+        if getattr(self.app, 'sw2021_sheet_metal', False):
+            # SolidWorks 2021 (revision 29, field 2026.11.24.3): the base flange feature data has no Initialize (Err 438).
+            raise AttributeError("Object doesn't support this property or method: Initialize")
         self.app.record('InitializeBaseFlange', use_material, override_allowance, relief_type, ratio)
         validate_enum('swSheetMetalReliefTypes_e', relief_type)
         self.allowance = allowance
@@ -856,6 +896,13 @@ def compose_transforms(child, parent):
     rotation = [sum(child[3*i + k] * parent[3*k + j] for k in range(3)) for i in range(3) for j in range(3)]
     translation = [sum(child[9 + k] * parent[3*k + j] for k in range(3)) + parent[9 + j] for j in range(3)]
     return tuple(rotation + translation + [child[12] * parent[12], 0.0, 0.0, 0.0])
+
+
+def invert_transform(values):
+    """The inverse of a rigid transform of the ArrayData layout (rotation rows, translation, scale)."""
+    rotation = [values[3 * j + i] for i in range(3) for j in range(3)]          # the transpose
+    translation = [-sum(values[9 + k] * values[3 * j + k] for k in range(3)) for j in range(3)]
+    return tuple(rotation + translation + [1.0 / values[12], 0.0, 0.0, 0.0])
 
 
 def transform_point(values, point):
@@ -1508,6 +1555,10 @@ class FeatureManager:
         self.app.baseflange_calls = calls + 1
         if calls < getattr(self.app, 'baseflange_nothing_calls', 0):
             return None
+        # SolidWorks 2021 (revision 29, field 2026.11.24.3): a profile selected with IFeature.Select2 gives no base flange;
+        # the same sketch selected with SelectByID2 does.
+        if getattr(self.app, 'sw2021_sheet_metal', False) and getattr(self.app, 'sketch_select_route', 'Select2') != 'SelectByID2':
+            return None
         return self._build_base_flange(args[0], args[2], allowance, args[1], True)
 
     def CreateDefinition(self, kind):
@@ -1763,9 +1814,10 @@ class Extension:
             return not self.app.select_by_id2_returns_false
         if typ == 'SKETCH':
             sketch = next((f for f in self.app.currentdoc.tree if f.kind == 'Sketch' and f.Name == name), None)
-            if sketch is None:
+            if sketch is None or getattr(self.app, 'sketch_select_by_id2_fails', False):
                 return False
             self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(sketch, mark)]
+            self.app.sketch_select_route = 'SelectByID2'
             return True
         if typ == 'REFERENCECURVES':
             helix = next((f for f in self.app.currentdoc.tree if f.kind == 'Helix' and f.Name == name), None)
@@ -1834,6 +1886,7 @@ class PartDimension(DimensionValue):
     def __init__(self, app, name, state, base):
         DimensionValue.__init__(self, app, name)
         self.state, self.base, self.by_config = state, base, {}
+        self.last_written = None
 
     @property
     def SystemValue(self):
@@ -1843,11 +1896,21 @@ class PartDimension(DimensionValue):
     def SystemValue(self, value):
         self.app.record('DimensionValue', value)
         self.by_config[self.state.active] = value
+        self.last_written = value
         self.state.dirty = True
+
+    def depth_of(self, name):
+        """The depth the part's geometry really has in a configuration (metres)."""
+        return self.by_config.get(name, self.base)
+
+    def GetSystemValue3(self, which, names):
+        self.app.record('GetSystemValue3', which, tuple(getattr(names, 'value', names) or ()))
+        return tuple(self.depth_of(n) for n in tuple(getattr(names, 'value', names) or ()))
 
     def SetSystemValue3(self, value, which, names):
         self.app.record('SetSystemValue3', value, which, tuple(getattr(names, 'value', names) or ()))
         self.state.dirty = True
+        self.last_written = value
         if which == 3:
             if self.app.specific_configuration_ignored:
                 return 0
@@ -1856,9 +1919,50 @@ class PartDimension(DimensionValue):
         elif which == 2:
             self.base = value
             self.by_config = {n: value for n in self.state.configs}
+        elif self.app.this_configuration_writes_all:
+            self.base = value
+            self.by_config = {n: value for n in self.state.configs}
         else:
             self.by_config[self.state.active] = value
         return 0
+
+
+class PartDimensionHandle:
+    """Round 20 (field 2026.11.24.3, A26): a handle on a part's depth dimension. With app.stale_dimension_handles a handle fetched before the last
+    configuration switch or addition reads the last value written through any handle, whatever the configuration (the field read 0.012 in
+    both after the Tall depth was set); a fresh handle reads the depth of the active configuration. With app.stale_handle_writes_ignored a
+    stale handle's SetSystemValue3 for this configuration changes nothing."""
+    def __init__(self, truth):
+        self.truth, self.born = truth, truth.state.serial
+
+    @property
+    def stale(self):
+        return bool(self.truth.app.stale_dimension_handles) and self.born != self.truth.state.serial
+
+    @property
+    def SystemValue(self):
+        if self.stale and self.truth.last_written is not None:
+            return self.truth.last_written
+        return self.truth.SystemValue
+
+    @SystemValue.setter
+    def SystemValue(self, value):
+        self.truth.SystemValue = value
+
+    def GetSystemValue3(self, which, names):
+        if self.stale and self.truth.last_written is not None:
+            self.truth.app.record('GetSystemValue3', which, tuple(getattr(names, 'value', names) or ()))
+            return tuple(self.truth.last_written for _ in tuple(getattr(names, 'value', names) or ()))
+        return self.truth.GetSystemValue3(which, names)
+
+    def SetSystemValue3(self, value, which, names):
+        if self.stale and self.truth.app.stale_handle_writes_ignored and which == 1:
+            self.truth.app.record('SetSystemValue3', value, which, tuple(getattr(names, 'value', names) or ()))
+            return 0
+        return self.truth.SetSystemValue3(value, which, names)
+
+    def __getattr__(self, name):
+        return getattr(self.truth, name)
 
 
 class DisplayDimension:
@@ -1868,6 +1972,8 @@ class DisplayDimension:
     def GetDimension2(self, index):
         if not hasattr(self, 'dimension'):
             self.dimension = DimensionValue(self.app, self.name)
+        if isinstance(self.dimension, PartDimension):
+            return PartDimensionHandle(self.dimension)          # a new handle every time, like the real one
         return self.dimension
 
 
@@ -1885,6 +1991,8 @@ class AssemblyState:
         self.rebuilt = False
         # Round 19c: a document that was closed (its components must not be used any more) and one with changes that are not saved.
         self.closed = self.dirty = False
+        # Round 20: counts the configuration switches and additions: a dimension handle fetched before one is stale (app.stale_dimension_handles).
+        self.serial = 0
 
     def snapshot(self):
         return dict(configs=list(self.configs), active=self.active, suppressed=dict(self.suppressed),
@@ -1930,6 +2038,7 @@ class ConfigurationManager:
             return None
         self.state.configs.append(name)
         self.state.dirty = True
+        self.state.serial += 1
         if not self.app.new_configuration_stays_inactive:
             self.state.active = name
         if self.app.stale_components_after_add:
@@ -1984,6 +2093,13 @@ class Component:
         self.alive()
         self.app.record('GetBox', self.name, include_planes, include_sketches)
         kind = part_kind(self.name)
+        if kind is None and 'P16a' in str(self.name) and self.box == self.DEFAULT_BOX:
+            # Round 20: the pin (a cylinder about its axis, 5 mm across, 20 mm long) has its box where the component really is: the local box
+            # carried by the total transform (top assembly), not padded. This is the box the A24 drag is judged by.
+            total = self.total()
+            low, high = self.DEFAULT_BOX[:3], self.DEFAULT_BOX[3:]
+            corners = [transform_point(total, (x, y, z)) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+            return tuple([min(c[i] for c in corners) for i in range(3)] + [max(c[i] for c in corners) for i in range(3)])
         if kind is None or self.box != self.DEFAULT_BOX:
             return self.box
         # A box part or P04a: its local box (the depth of the configuration it references), moved by the total transform, padded.
@@ -2052,7 +2168,13 @@ class Component:
         if self.parent is None or self.parent._solving != 1:
             return False        # a part of a rigid subassembly is not moved
         if not self.app.set_transform_ignored:
-            self.transform = transform
+            # Round 20 (field 2026.11.24.3, A24): the transform of a child of a flexible instance is a WORLD (top assembly) transform: the old
+            # model took it as the child's own local one (app.flexible_child_takes_local), which put the pin at the local value in the world.
+            if self.app.flexible_child_takes_local:
+                self.transform = transform
+            else:
+                self.transform = MathTransform(self.app, compose_transforms(tuple(transform.ArrayData), invert_transform(self.parent.total())))
+            self._moved_by_solve = True
         return True
 
     def IsSuppressed(self):
@@ -2107,6 +2229,8 @@ class Component:
     def GetTotalTransform(self, include_presentation):
         self.alive()
         self.app.record('GetTotalTransform', self.name, include_presentation)
+        if self.app.flexible_total_misreads and getattr(self, '_moved_by_solve', False):
+            return MathTransform(self.app, tuple(self.transform.ArrayData))        # the field: the child's LOCAL transform after a drag
         return MathTransform(self.app, self.total())
 
     def GetChildren(self):
@@ -2203,6 +2327,7 @@ class Document:
         if kind == 'P04a':
             # Round 19c: the part's rounded corner (radius 2 mm at (10, 15)): a body with its fillet's cylindrical face, axis along Z (metres).
             self.part_bodies = [Body(faces=(Face(self.app, (0.008, 0.013, 0.005), (0.0, 0.0, 1.0), cylinder=((0.008, 0.013, 0.0), (0.0, 0.0, 1.0), 0.002)),))]
+            self.part_bodies[0].depth_source = lambda: dimension.depth_of(self.state.active)
         object.__setattr__(self, 'Extension', Extension(self.app, self))
 
     def AddComponent5(self, path, option, new_config, use_reference, config, x, y, z):
@@ -2236,11 +2361,32 @@ class Document:
         file is turned by the component orientation (the right one for the plane's normal is shifted by app.mirror_orientation_shift) about its
         centre of mass; a mirrored part is a new part file and document placed at the mirror image of the origin."""
         raw = lambda v: getattr(v, 'value', v)
-        size = lambda v: None if raw(v) is None else len(raw(v))
-        self.app.record('MirrorComponents3', 'plane' if isinstance(plane, Feature) else repr(plane), size(instances), size(orientations), about_com,
-                        size(to_mirror), derived, size(names), name_type, modifier, pathlib.Path(location).name, import_options, break_links,
-                        preserve_z, sync)
+        size = lambda v: None if raw(v) is None else ('Empty' if raw(v) is EMPTY_VARIANT else len(raw(v)))
+        as_object = isinstance(plane, RefPlaneObject)
+        self.app.record('MirrorComponents3', 'refplane' if as_object else ('plane' if isinstance(plane, Feature) else repr(plane)), size(instances),
+                        size(orientations), about_com, size(to_mirror), derived, size(names), name_type, modifier, pathlib.Path(location).name,
+                        import_options, break_links, preserve_z, sync)
         listed = [raw(instances), raw(orientations), raw(to_mirror), raw(names)]
+        # Round 20 (field 2026.11.24.3, A20): with app.mirror_only_form set, the call makes a component only in that form of the builder's ladder
+        # (0 empty arrays, 1 Nothing, 2 Empty, 3 empty arrays with the plane selected and ImportOptions 0, 4 the plane as IRefPlane); in every
+        # other form it answers an EMPTY array and makes nothing, as SolidWorks did.
+        if self.app.mirror_only_form is not None:
+            selected = any(e is plane for e, _ in getattr(self.app, 'selections', []))
+            if as_object:
+                form = 4
+            elif any(v is EMPTY_VARIANT for v in listed):
+                form = 2
+            elif any(v is None for v in listed):
+                form = 1
+            elif selected and import_options == 0 and not about_com:
+                form = 3
+            else:
+                form = 0
+            self.app.mirror_forms_seen.append(form)
+            if form != self.app.mirror_only_form:
+                return ()
+        if as_object:
+            plane = plane.feature
         if self.app.mirror_returns_nothing_for_empty_arrays and any(v is not None and len(v) == 0 for v in listed):
             return None
         if not isinstance(plane, Feature) or plane.kind != 'RefPlane' or not isinstance(getattr(plane, 'plane', None), tuple):
@@ -2341,6 +2487,11 @@ class Document:
             return None
         # Round 19 failure injection: a limit mate (Upper != Lower) comes back as error 0, like the A05b distance mate did.
         if self.app.limit_mate_error and ((typ == 5 and upper != lower) or (typ == 6 and angle_upper != angle_lower)):
+            errors.value = 0
+            return None
+        # Round 20 field (A18c): a distance limit mate whose distance is negative came back error 0 with no mate; the same with the distance
+        # positive (and Flip toggled) was accepted, and negative limits are accepted. Set app.negative_limit_distance_ok for the earlier model.
+        if typ == 5 and upper != lower and distance < 0 and not self.app.negative_limit_distance_ok:
             errors.value = 0
             return None
         if typ == 4 and errors.value == 1 and self.app.entity_owners:
@@ -2578,6 +2729,11 @@ class Document:
         self.dimension_count = getattr(self, 'dimension_count', 0) + 1
         return DisplayDimension(self.app, 'D%d@Sketch%d' % (self.dimension_count, getattr(self.app, 'sketch_count', 1)))
 
+    def GetPartBox(self, visible_only):
+        """Round 20: IPartDoc.GetPartBox, the box of the whole part (metres), from the same geometry as the body."""
+        self.app.record('GetPartBox', visible_only)
+        return (-.01, -.015, 0.0, .01, .015, self.extrusion_dimension.depth_of(self.state.active))
+
     def GetEquationMgr(self):
         self.app.record('GetEquationMgr')
         if not hasattr(self, 'equation_manager'):
@@ -2588,6 +2744,10 @@ class Document:
         bodies = self.part_bodies if self.part_bodies is not None else self.app.bodies
         for body in bodies:
             body.app = self.app
+        if self.extrusion_dimension is not None and self.part_bodies is None:
+            # Round 20: a part opened from a file: its bodies also know the box of the extrusion depth in the active configuration.
+            dimension = self.extrusion_dimension
+            bodies = [BoxedBody(body, lambda: dimension.depth_of(self.state.active)) for body in bodies]
         self.app.record('GetBodies2', typ, visible)
         return bodies
 
@@ -2661,7 +2821,8 @@ class Document:
         self.app.record('EditRebuild3')
         if getattr(self, 'state', None) is not None:
             self.state.rebuilt = True
-        return True
+        # Round 20: the real SolidWorks answers False when nothing needed rebuilding (app.rebuild_returns_false).
+        return not self.app.rebuild_returns_false
 
     def GetConfigurationNames(self):
         return tuple(self.state.configs)
@@ -2674,6 +2835,7 @@ class Document:
         if self.app.show_configuration_false_when_active and name == self.state.active:
             return False
         self.state.active = name
+        self.state.serial += 1
         return True
 
     def GetTitle(self):
@@ -2839,9 +3001,30 @@ HEM_BASE_COM, HEM_ADDED_MM3, HEM_LEG_Z = (50.0, 36.7, 3.3), 970.8, 17.7
 DEFAULT_GEOMETRY = dict(volume=1000.0, bbox=[[0, 0, 0], [10, 10, 10]])
 
 
+class BoxedBody:
+    """A body of a part opened from a file with the box of its extrusion depth (IBody2.GetBodyBox); everything else is the body's."""
+    def __init__(self, body, depth_source):
+        self.body, self.depth_source = body, depth_source
+
+    def GetBodyBox(self):
+        self.body.app.record('GetBodyBox')
+        return (-.01, -.015, 0.0, .01, .015, self.depth_source())
+
+    def __getattr__(self, name):
+        return getattr(self.body, name)
+
+
 class Body:
     def __init__(self, edges=(), faces=()):
         self.edges, self.faces = edges, faces
+        self.depth_source = None
+
+    def GetBodyBox(self):
+        """Round 20: IBody2.GetBodyBox, metres (x low, y low, z low, x high, y high, z high). A part opened from a file is the 20 x 30 mm box of
+        its extrusion depth in the ACTIVE configuration: the geometry, which no dimension handle can misreport."""
+        if self.depth_source is None:
+            raise AttributeError('the mock body has no box')
+        return (-.01, -.015, 0.0, .01, .015, self.depth_source())
 
     def GetEdges(self):
         return self.edges
@@ -3245,6 +3428,15 @@ class Application:
         # mate rejects non-zero limits; ShowConfiguration2 is False for the active configuration; the variable fillet
         # data object disconnects at AccessSelections.
         self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
+        self.mate_variation_absolute = self.negative_limit_distance_ok = False
+        self.mirror_only_form, self.mirror_forms_seen = None, []
+        self.rebuild_returns_false = False
+        # Round 20: A24: a child of a flexible instance takes its SetTransformAndSolve2 transform as a local one (the earlier model); a dragged
+        # child's GetTotalTransform reads its local transform (the field's misreport; the box is right).
+        self.flexible_child_takes_local = self.flexible_total_misreads = False
+        # Round 20: A26: dimension handles go stale after a configuration switch (reads the last value written); a stale handle's write for this
+        # configuration is lost; SetSystemValue3 for this configuration changes every configuration.
+        self.stale_dimension_handles = self.stale_handle_writes_ignored = self.this_configuration_writes_all = False
         self.distance_mate_limits_error = self.show_configuration_false_when_active = False
         self.fillet_access_selections_disconnects = False
         # Round 11 failure injection (P04d/e): every variable-radius fillet call returns no feature; only the ones without the
@@ -3415,6 +3607,11 @@ class Application:
                     self.lost_changes.append(title)
                 doc.state.closed = True
                 break
+
+    def CloseAllDocuments(self, include_unsaved):
+        self.record('CloseAllDocuments', include_unsaved)
+        for doc in list(self.open_docs) + list(self.file_docs):
+            self.CloseDoc(doc.GetTitle())
 
 
 class ProcessDied(BaseException):

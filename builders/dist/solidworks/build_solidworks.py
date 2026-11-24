@@ -99,7 +99,9 @@ SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
 LAST_ZIP = []
-BUILDER_VERSION = '2026.11.24.3'
+LAST_FINISH = []
+LAST_FOLDER = []
+BUILDER_VERSION = '2026.11.24.4'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -812,13 +814,98 @@ def log_line(folder, label, text):
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
-def finish_message(rows, zip_path):
-    """The outcome and the next step, in plain words."""
+def finish_message(rows, zip_path, zip_made=True, folder=None):
+    """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
 
     def count(status):
         return sum((1 for row in rows if row['status'] == status))
     earlier = count('skipped_built')
-    return '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).\nNext: send this zip to Dutchy in a Discord direct message:\n%s' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '', zip_path)
+    counts = '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '')
+    if zip_made:
+        return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
+    return counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s' % (folder, folder)
+
+def zip_ready(archive):
+    """The zip exists and holds something (an empty zip is 22 bytes)."""
+    try:
+        return pathlib.Path(archive).is_file() and pathlib.Path(archive).stat().st_size > 22
+    except OSError:
+        return False
+
+def make_zip(app, folder, results, archive):
+    """The run's zip, checked by looking for the file. An old zip or error file of the same name (a manual Send to, an earlier run) is deleted first and
+    before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
+    every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
+    macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
+    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    if (folder / 'FixtureBuilder.log').exists():
+        names.append('FixtureBuilder.log')
+    error_file = folder.parent / (folder.name + '-zip-error.txt')
+    counts = {}
+
+    def count(name, primary_failed=False, ok=False):
+        entry = counts.setdefault(name, dict(count=0, primary_failed=0, fallback_ok=0))
+        entry['count'] += 0 if ok else 1
+        entry['primary_failed'] += 1 if primary_failed else 0
+        entry['fallback_ok'] += 1 if ok else 0
+
+    def remove_old():
+        for old in (archive, error_file):
+            try:
+                pathlib.Path(old).unlink()
+            except OSError:
+                pass
+
+    def attempt(method):
+        remove_old()
+        try:
+            with zipfile.ZipFile(archive, 'w', method) as bundle:
+                for name in names:
+                    bundle.write(folder / name, folder.name + '/' + name)
+        except Exception as exc:
+            try:
+                pathlib.Path(archive).unlink()
+            except OSError:
+                pass
+            try:
+                error_file.write_text(safe_error(exc), encoding='ascii', errors='replace')
+            except Exception:
+                pass
+            return False
+        return zip_ready(archive)
+
+    def error_head():
+        try:
+            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+        except Exception:
+            return 'no error text'
+
+    def finish(made):
+        if counts:
+            log_line(folder, 'zip', 'mitigations: ' + ' '.join(('%s=%d,primary-failed=%d,fallback-ok=%d' % (n, c['count'], c['primary_failed'], c['fallback_ok']) for n, c in counts.items())))
+        return made
+    remove_old()
+    if attempt(zipfile.ZIP_DEFLATED):
+        return True
+    log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
+    count('zip-verify-retry', primary_failed=True)
+    try:
+        set_step('CloseAllDocuments')
+        app.CloseAllDocuments(True)
+    except Exception:
+        pass
+    if attempt(zipfile.ZIP_DEFLATED):
+        count('zip-verify-retry', ok=True)
+        log_line(folder, 'zip', 'zip-verify-retry: the second attempt wrote the zip')
+        return finish(True)
+    log_line(folder, 'zip', 'zip-verify-retry: still no zip; ' + error_head())
+    count('zip-shell-application', primary_failed=True)
+    if attempt(zipfile.ZIP_STORED):
+        count('zip-shell-application', ok=True)
+        log_line(folder, 'zip', 'zip-shell-application: the stored zip was written')
+        return finish(True)
+    log_line(folder, 'zip', 'zip-shell-application: no zip either; the folder is complete, the person zips it by hand')
+    return finish(False)
 
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
@@ -1314,6 +1401,18 @@ def tangent_arguments(align):
     return (swMateTANGENT, align, False, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0)
 MATE_ALIGN = {'aligned': 0, 'anti': 1, 'closest': 2}
 
+def limit_mate_frame(c):
+    """The frame a limit mate is asked and read back in (mm for a distance, degrees for an angle).
+
+    IMate2.MinimumVariation / MaximumVariation are relative to the mate's own value, not absolute (field 2026.11.24.3: -20..20 mm asked with
+    the distance 20 came back -40..0). `pose` is the value passed to AddMate5, so read-back = stored + pose. AddMate5 refused a distance limit
+    mate whose value is negative (A18c: -0.02 error 0, +0.02 accepted, negative lower limits accepted): then |value| is passed with Flip
+    toggled and the limits [min, max] become [-max, -min] (limit-mate-negative-flip); the read-back is compared in that same frame."""
+    value, low, high = (float(c['value']), float(c['min']), float(c['max']))
+    if c['type'] == 'distance' and value < 0:
+        return dict(pose=-value, low=-high, high=-low, negative=True)
+    return dict(pose=value, low=low, high=high, negative=False)
+
 def new_mate_plans(c, flip=False, align=None):
     """[(label, AddMate5 arguments)] for a coincident, distance or limit_angle constraint, in the order they are tried.
 
@@ -1330,11 +1429,14 @@ def new_mate_plans(c, flip=False, align=None):
     if c['type'] == 'distance':
         d = float(c['value']) * MM
         if 'min' in c:
-            low, high = (float(c['min']) * MM, float(c['max']) * MM)
-            return [('limits %.6g..%.6g' % (low, high), (swMateDISTANCE, align, flip, d, high, low) + plain)]
+            frame = limit_mate_frame(c)
+            d, low, high = (frame['pose'] * MM, frame['low'] * MM, frame['high'] * MM)
+            flip = flip != frame['negative']
+            return [('limits %.6g..%.6g%s' % (low, high, ', |value| with Flip toggled (negative value)' if frame['negative'] else ''), (swMateDISTANCE, align, flip, d, high, low) + plain)]
         return [('Dist=Upper=Lower', (swMateDISTANCE, align, flip, d, d, d) + plain), ('limits 0', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
     angle, low, high = (math.radians(float(c[k])) for k in ('value', 'min', 'max'))
     return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0))]
+MIRROR_FORMS = (('empty arrays', None), ('Nothing for the unused arrays', 'mirror-empty-array-nothing'), ('Empty for the unused arrays', 'mirror-empty-variant'), ('empty arrays, the plane selected, ImportOptions 0, not about the centre of mass', 'mirror-plane-selected'), ('the plane as the IRefPlane object', 'mirror-refplane-object'))
 
 def mate_limit_text(c):
     unit = 'deg' if c['type'] == 'limit_angle' else 'mm'
@@ -1601,6 +1703,28 @@ def drawing_dimension_values(drawing):
         view = view.GetNextView()
     return found
 
+def part_geometry_depth(model):
+    """The depth of a part from its own geometry (metres): the z extent of its first solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox
+    (x low, y low, z low, x high, y high, z high); if no body gives a box, IPartDoc.GetPartBox(True). The arbiter of a configuration's depth
+    (field 2026.11.24.3: a dimension handle read the last value written in every configuration)."""
+    box, reason = (None, '')
+    try:
+        set_step('GetBodies2')
+        bodies = api_interface(model, 'PartDoc').GetBodies2(swSolidBody, True) or ()
+        for body in bodies:
+            set_step('GetBodyBox')
+            box = body.GetBodyBox()
+            break
+    except Exception as exc:
+        reason = diagnostic_error(exc)
+    if box is None:
+        try:
+            set_step('GetPartBox')
+            box = api_interface(model, 'PartDoc').GetPartBox(True)
+        except Exception as exc:
+            raise RuntimeError('the part has no box to read its depth from (GetBodyBox: %s; GetPartBox: %s)' % (reason or 'no body', diagnostic_error(exc)))
+    return float(box[5]) - float(box[2])
+
 def activate_configuration(model, name, what):
     """IModelDoc2.ShowConfiguration2 with the active configuration checked first.
 
@@ -1675,6 +1799,8 @@ class Builder:
         self.placement_report = ''
         self.patterns, self.config_of, self.part_files, self.recipe_of = ({}, {}, {}, {})
         self.expected, self.limit_notes, self.limit_degraded, self.final_mates = ({}, [], False, set())
+        self.mirror_form = 0
+        self.moved = {}
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -2697,11 +2823,60 @@ class Builder:
             steps.append('ERR(%s)' % type(exc).__name__)
         return 'items ' + ' '.join(steps)
 
+    def profile_note(self, profile):
+        """What is selected as the base flange profile, for the log: the feature's type and name, and the sketch's segment count when readable."""
+        global step
+        saved = step
+        try:
+            try:
+                set_step('GetTypeName2')
+                text = 'profile feature type=%s name=%s' % (profile.GetTypeName2(), profile.Name)
+            except Exception as exc:
+                return ' [profile feature unreadable: %s]' % exc
+            try:
+                set_step('GetSketchSegments')
+                text += ' segments=%d' % len(profile.GetSpecificFeature2().GetSketchSegments())
+            except Exception:
+                text += ' segments=unreadable'
+            return ' [' + text + ']'
+        finally:
+            step = saved
+
+    def note_attempt(self, failures, text):
+        """One failed base flange attempt: kept for the final error and written to the log at once (revision 29 lost them in a 438)."""
+        failures.append(text)
+        if self.folder is not None:
+            log_line(self.folder, 'base flange attempt failed', text)
+
+    def set_sheet_k_factor(self, k, what):
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature after the %s' % what)
+        set_step('GetDefinition')
+        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+        set_step('AccessSelections')
+        check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        try:
+            set_step('BendAllowanceType')
+            data.BendAllowanceType = swBendAllowanceKFactor
+            set_step('KFactor')
+            data.KFactor = k
+            set_step('ModifyDefinition')
+            modified = sheet.ModifyDefinition(data, self.doc, None)
+        finally:
+            set_step('ReleaseSelectionAccess')
+            data.ReleaseSelectionAccess()
+        check(modified, 'ModifyDefinition could not set the K-factor on the %s: %s' % (what, call_inputs))
+
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
-        recipe on revision 34.4.0 (round 4). Three attempts, each failure kept:
-        the corrected call, the API Help example's argument shape, and the
-        IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange))."""
+        recipe on revision 34.4.0 (round 4) and on revision 29 (SolidWorks 2021,
+        field 2026.11.24.3, where IBaseFlangeFeatureData also has no Initialize).
+        Four attempts, each failure kept AND logged as it happens: the corrected
+        call, the API Help example's argument shape, the IBaseFlangeFeatureData
+        route (CreateDefinition(swFmBaseFlange); without Initialize if that
+        raises), and the corrected call again with the profile sketch selected
+        by SelectByID2 instead of IFeature.Select2. InsertSheetMetalBaseFlange
+        (the older, non-2 method) is not tried: its argument list is not
+        documented anywhere in this repository."""
         global call_inputs
         set_step('FeatureManager')
         doc, fm = (self.doc, self.doc.FeatureManager)
@@ -2709,7 +2884,7 @@ class Builder:
         self.base_route = None
         base = 'Thickness(m)=%g ThickenDir=%s Radius(m)=%g KFactor=%g' % (t, reverse, r, k)
 
-        def prepare(with_allowance=True):
+        def prepare(with_allowance=True, by_id=False):
             allowance = None
             if with_allowance:
                 set_step('CreateCustomBendAllowance')
@@ -2720,8 +2895,12 @@ class Builder:
                 allowance.KFactor = k
             set_step('ClearSelection2')
             doc.ClearSelection2(True)
-            set_step('Select2')
-            check(profile.Select2(False, 0), 'base flange profile selection failed')
+            if by_id:
+                set_step('SelectByID2')
+                check(doc.Extension.SelectByID2(profile.Name, 'SKETCH', 0.0, 0.0, 0.0, False, 0, None, 0), 'base flange profile selection by SelectByID2 failed')
+            else:
+                set_step('Select2')
+                check(profile.Select2(False, 0), 'base flange profile selection failed')
             return allowance
         allowance = prepare()
         call_inputs = base + ' first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False'
@@ -2730,7 +2909,7 @@ class Builder:
         if feature is not None:
             self.base_route = 'insert'
             return feature
-        failures.append('InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc))
+        self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         record_mitigation('baseflange-doc-example', primary_failed=True, always=True)
         prepare(False)
         call_inputs = base + ' doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True'
@@ -2738,56 +2917,70 @@ class Builder:
         feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 0, None, True, swSheetMetalReliefRectangular, 0.0, 0.0, 0.5, False, True, False, False)
         if feature is not None:
             mitigations['baseflange-doc-example']['fallback_ok'] += 1
-            sheet = check(find_feature(doc, 'SheetMetal'), 'no Sheet-Metal feature after the doc-example base flange')
-            set_step('GetDefinition')
-            data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
-            set_step('AccessSelections')
-            check(data.AccessSelections(doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
-            try:
-                set_step('BendAllowanceType')
-                data.BendAllowanceType = swBendAllowanceKFactor
-                set_step('KFactor')
-                data.KFactor = k
-                set_step('ModifyDefinition')
-                modified = sheet.ModifyDefinition(data, doc, None)
-            finally:
-                set_step('ReleaseSelectionAccess')
-                data.ReleaseSelectionAccess()
-            check(modified, 'ModifyDefinition could not set the K-factor on the doc-example base flange: ' + call_inputs)
+            self.set_sheet_k_factor(k, 'doc-example base flange')
             self.base_route = 'insert'
             return feature
-        failures.append('InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc))
+        self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
-        allowance = prepare()
-        call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
-        set_step('CreateDefinition')
-        data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing; ' + '; '.join(failures))
-        set_step('Initialize')
-        data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
-        set_step('Thickness')
-        data.Thickness = t
-        if member == 'ReverseDirection':
+        feature, no_initialize = (None, False)
+        try:
+            allowance = prepare()
+            call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
+            set_step('CreateDefinition')
+            data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing')
+            try:
+                set_step('Initialize')
+                data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
+            except Exception as exc:
+                no_initialize = True
+                record_mitigation('baseflange-featuredata-no-initialize', primary_failed=True, always=True)
+                self.note_attempt(failures, 'IBaseFlangeFeatureData.Initialize raised %s: %s' % (type(exc).__name__, exc))
+                call_inputs = base + ' feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature'
+            set_step('Thickness')
+            data.Thickness = t
+            if member == 'ReverseDirection':
+                set_step('ReverseThickness')
+                data.ReverseThickness = False
+                set_step('ReverseDirection')
+                data.ReverseDirection = reverse
+            else:
+                set_step('ReverseThickness')
+                data.ReverseThickness = reverse
+            set_step('BendRadius')
+            data.BendRadius = r
+            set_step('UseGaugeTable')
+            data.UseGaugeTable = False
             set_step('ReverseThickness')
-            data.ReverseThickness = False
-            set_step('ReverseDirection')
-            data.ReverseDirection = reverse
-        else:
-            set_step('ReverseThickness')
-            data.ReverseThickness = reverse
-        set_step('BendRadius')
-        data.BendRadius = r
-        set_step('UseGaugeTable')
-        data.UseGaugeTable = False
-        set_step('ReverseThickness')
-        call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
-        set_step('CreateFeature')
-        feature = fm.CreateFeature(data)
+            call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
+            set_step('CreateFeature')
+            feature = fm.CreateFeature(data)
+        except Exception as exc:
+            self.note_attempt(failures, 'IBaseFlangeFeatureData route failed with %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + selection_summary(doc) + self.profile_note(profile))
         if feature is not None:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
+            if no_initialize:
+                self.set_sheet_k_factor(k, 'base flange built without Initialize')
+                mitigations['baseflange-featuredata-no-initialize']['fallback_ok'] += 1
             self.base_route = 'featuredata'
             return feature
-        failures.append('CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc))
-        raise RuntimeError('base flange failed three ways: ' + '; '.join(failures))
+        if not failures[-1].startswith('IBaseFlangeFeatureData route failed'):
+            self.note_attempt(failures, 'CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        record_mitigation('baseflange-selectbyid', primary_failed=True, always=True)
+        try:
+            allowance = prepare(True, True)
+            call_inputs = base + ' SelectByID2 selection: corrected call'
+            set_step('InsertSheetMetalBaseFlange2')
+            feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, t * 0.5, t * 0.5, 0.5, True, True, False, False)
+        except Exception as exc:
+            feature = None
+            self.note_attempt(failures, 'SelectByID2 route failed with %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + self.profile_note(profile))
+        if feature is not None:
+            mitigations['baseflange-selectbyid']['fallback_ok'] += 1
+            self.base_route = 'insert'
+            return feature
+        if not failures[-1].startswith('SelectByID2 route failed'):
+            self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        raise RuntimeError('base flange failed four ways: ' + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
@@ -3908,6 +4101,8 @@ class Builder:
         plans = new_mate_plans(c, flip, align)
         limit = c['type'] == 'limit_angle' or 'min' in c
         fallback = 'limit-mate-plain' if limit else 'distance-mate-no-limits'
+        if limit and limit_mate_frame(c)['negative']:
+            record_mitigation('limit-mate-negative-flip')
         for number, (label, arguments) in enumerate(plans):
             feature = self.mate_once(c, number, label + suffix, arguments)
             if feature is not None:
@@ -3935,17 +4130,23 @@ class Builder:
                 low, high = (float(info.MinimumVariation), float(info.MaximumVariation))
         except Exception as exc:
             self.note_option('mate %s: IMate2 read-back failed (%s)' % (c['name'], diagnostic_error(exc)))
-        unit = math.degrees if c['type'] == 'limit_angle' else lambda v: v / MM
+        angular = c['type'] == 'limit_angle'
+        unit = math.degrees if angular else lambda v: v / MM
         if low is None:
             self.limit_notes.append('%s: limits %s requested, limits not read back' % (c['name'], mate_limit_text(c)))
             return
-        want_low, want_high = (float(c['min']), float(c['max']))
-        stored = '%.6g..%.6g %s' % (unit(low), unit(high), 'deg' if c['type'] == 'limit_angle' else 'mm')
-        if abs(unit(low) - want_low) > 1e-06 or abs(unit(high) - want_high) > 1e-06:
+        frame = limit_mate_frame(c)
+        got_low, got_high = (unit(low) + frame['pose'], unit(high) + frame['pose'])
+        mine, theirs = (-got_high, -got_low) if frame['negative'] else (got_low, got_high)
+        stored = '%.6g..%.6g %s' % (mine, theirs, 'deg' if angular else 'mm')
+        pose = '%.6g %s' % (float(c['value']), 'deg' if angular else 'mm')
+        if frame['negative']:
+            pose += ', passed as %.6g mm with Flip toggled' % frame['pose']
+        if abs(got_low - frame['low']) > 1e-06 or abs(got_high - frame['high']) > 1e-06:
             self.limit_degraded = True
-            self.limit_notes.append('%s: limits %s requested but %s stored (read back)' % (c['name'], mate_limit_text(c), stored))
+            self.limit_notes.append('%s: limits %s requested but %s stored (read back relative to the pose %s)' % (c['name'], mate_limit_text(c), stored, pose))
             return
-        self.limit_notes.append('%s: limits %s stored (read back)' % (c['name'], stored))
+        self.limit_notes.append('%s: limits %s stored (read back relative to the pose %s)' % (c['name'], stored, pose))
 
     def add_assembly_mate(self, c):
         """A coincident, distance (with or without limits) or angle limit mate between faces, origin points and default planes.
@@ -4005,6 +4206,28 @@ class Builder:
                 raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
             component, file = (matches[0], child_file)
         return component
+
+    def note_flexible_child(self, path, total):
+        """Only for a part a `move` dragged: its GetTotalTransform t0 and box centre b0 were recorded before the move. If GetTotalTransform now
+        disagrees in X or Y by more than 0.01 mm with t0 + (box centre now - b0) (the field: it read the local position after a drag), X/Y are
+        judged by that (the box moved by the same as the part; no assumption that the part is symmetric about its origin), Z stays the transform's
+        (placement-flexible-box). Returns the translation to judge (mm); unchanged for any other part or where the box is unavailable."""
+        if path not in self.moved:
+            return total
+        t0, b0 = self.moved[path]
+        try:
+            centre = self.box_centre(self.locate(path))
+        except Exception:
+            return total
+        if centre is None:
+            return total
+        expected = [t0[i] + centre[i] - b0[i] for i in range(3)]
+        self.note_option('placement %s (moved part): GetTotalTransform (%s) mm, box centre (%s) mm, before the move (%s) and (%s), so the part is at (%s)' % (path, mm_list(total), mm_list(centre), mm_list(t0), mm_list(b0), mm_list(expected)))
+        if max(abs(expected[0] - total[0]), abs(expected[1] - total[1])) > 0.01:
+            record_mitigation('placement-flexible-box')
+            self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box centre' % path)
+            return [expected[0], expected[1], total[2]]
+        return total
 
     def state_problems(self, item):
         """What expect.json says of the instance beyond its pose: config (the configuration the component references), external (a file link
@@ -4078,6 +4301,7 @@ class Builder:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
                 continue
             checked += 1
+            t = self.note_flexible_child(item['path'], t)
             if expected.get('score_t', True) and max((abs(a - b) for a, b in zip(t, item['t']))) > 0.01:
                 problems.append('%s: t = (%s) mm, expected (%s)' % (item['path'], mm_list(t), mm_list(item['t'])))
             if expected.get('score_R', True) and item.get('R_scored', True):
@@ -4098,6 +4322,12 @@ class Builder:
         if self.folder is not None:
             log_line(self.folder, 'placement check', self.placement_report)
         return self.placement_report
+
+    def rebuild_noted(self, model, what):
+        """EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure."""
+        set_step('EditRebuild3')
+        if not model.EditRebuild3():
+            self.note_option('EditRebuild3 returned False after %s (nothing needed rebuilding); carrying on' % what)
 
     def note_option(self, text):
         if self.folder is not None:
@@ -4148,42 +4378,77 @@ class Builder:
         set_step('Name2')
         self.note_option('component %s solves as %s (Solving = %d)' % (component.Name2, 'flexible' if flexible else 'rigid', got))
 
+    @staticmethod
+    def box_centre(component):
+        """The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres) in mm, or None where it cannot be read. A pin
+        modelled as a cylinder about its axis has its axis at the centre X and Y; the box is padded the same on every side."""
+        try:
+            set_step('GetBox')
+            box = [float(v) for v in component.GetBox(False, False)]
+            return [(box[i] + box[i + 3]) / 2.0 * 1000.0 for i in range(3)]
+        except Exception:
+            return None
+
     def move_component(self, p):
-        """Drag a part of a flexible subassembly in the top assembly: IComponent2.SetTransformAndSolve2 with the child's transform
-        moved by `by` (mm); if the child did not move by that much, the same transform is put on Transform2 (flexible-move-transform2).
-        The new world position is read back (GetTotalTransform); the move is by `by` in the top assembly's axes, which is the parent's
-        axes where the subassembly instance is not turned (A24: it is not)."""
-        child = self.locate(p['component'])
+        """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
+        field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
+        the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
+        flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by `by`), 3 Transform2 put and
+        the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
+        and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
+        path, by = (p['component'], p['by'])
+        child = self.locate(path)
         set_step('ArrayData')
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        set_step('ArrayData')
-        values = [float(v) for v in child.Transform2.ArrayData]
-        for i in range(3):
-            values[9 + i] += p['by'][i] * MM
-        set_step('CreateTransform')
-        transform = check(self.app.GetMathUtility().CreateTransform(double_array(values)), 'component transform creation failed')
-        wanted = [b + v for b, v in zip(before, p['by'])]
+        box_before = self.box_centre(child)
+        if box_before is not None:
+            self.moved[path] = (before, box_before)
+        wanted = [b + v for b, v in zip(before, by)]
 
-        def moved():
+        def moved_by(values):
+            transform = [float(v) for v in values]
+            for i in range(3):
+                transform[9 + i] += by[i] * MM
+            set_step('CreateTransform')
+            return check(self.app.GetMathUtility().CreateTransform(double_array(transform)), 'component transform creation failed')
+        set_step('ArrayData')
+        world = moved_by(child.GetTotalTransform(True).ArrayData)
+        set_step('ArrayData')
+        local = moved_by(child.Transform2.ArrayData)
+
+        def read(label):
+            fresh = self.locate(path)
             set_step('ArrayData')
-            now = pose_of(self.locate(p['component']).GetTotalTransform(True).ArrayData)[0]
-            return (now, max((abs(a - b) for a, b in zip(now, wanted))) <= 0.01)
+            total = pose_of(fresh.GetTotalTransform(True).ArrayData)[0]
+            box = self.box_centre(fresh)
+            by_total = max((abs(a - b) for a, b in zip(total, wanted))) <= 0.01
+            by_box = None if box is None or box_before is None else max((abs(c - b0 - v) for c, b0, v in zip(box, box_before, by))) <= 0.01
+            verdict = 'the box is unreadable' if by_box is None else 'the box says moved' if by_box else 'the box says not moved'
+            if by_box is not None and by_box != by_total:
+                verdict += ', GetTotalTransform disagrees'
+            set_step('ArrayData')
+            self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total), mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
+            return (total, by_total if by_box is None else by_box)
+        record_mitigation('flexible-move-world-transform')
         set_step('SetTransformAndSolve2')
-        solved = child.SetTransformAndSolve2(transform)
-        now, ok = moved()
-        self.note_option('move %s by %s mm: SetTransformAndSolve2 returned %s, now at (%s), wanted (%s)' % (p['component'], p['by'], solved, mm_list(now), mm_list(wanted)))
+        solved_world = child.SetTransformAndSolve2(world)
+        now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
+        if ok:
+            return self.locate(path)
+        record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
+        set_step('SetTransformAndSolve2')
+        solved_local = self.locate(path).SetTransformAndSolve2(local)
+        now, ok = read('SetTransformAndSolve2 with the local transform returned %s' % solved_local)
         if not ok:
-            record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
             set_step('Transform2')
-            self.locate(p['component']).Transform2 = transform
+            self.locate(path).Transform2 = local
             set_step('EditRebuild3')
             check(self.doc.EditRebuild3(), 'rebuild after moving the component failed')
-            now, ok = moved()
-            self.note_option('move %s: Transform2 put, now at (%s)' % (p['component'], mm_list(now)))
+            now, ok = read('Transform2 put and the assembly rebuilt')
             if not ok:
-                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s, it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (p['component'], p['by'], solved, mm_list(before), mm_list(now), mm_list(wanted)))
-            mitigations['flexible-move-transform2']['fallback_ok'] += 1
-        return child
+                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (path, by, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
+        mitigations['flexible-move-transform2']['fallback_ok'] += 1
+        return self.locate(path)
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
@@ -4290,12 +4555,11 @@ class Builder:
             if str(model.ConfigurationManager.ActiveConfiguration.Name) != entry['active']:
                 set_step('Name')
                 raise RuntimeError('saved part %s.sldprt has configuration %r active, expected %r' % (entry['file'], str(model.ConfigurationManager.ActiveConfiguration.Name), entry['active']))
-            dimension = self.depth_dimension(model, None)
             report = []
             for name, wanted in entry['depths'].items():
                 activate_configuration(model, name, 'the saved part configuration')
-                set_step('SystemValue')
-                got = float(dimension.SystemValue)
+                self.rebuild_noted(model, 'activating the saved part configuration')
+                got = part_geometry_depth(model)
                 if abs(got - wanted) > 1e-06:
                     raise RuntimeError('saved part %s.sldprt: the depth in configuration %r reads %.6g m, expected %.6g m (the change was not saved)' % (entry['file'], name, got, wanted))
                 report.append('%s=%.6g m' % (name, got))
@@ -4306,19 +4570,46 @@ class Builder:
             self.app.CloseDoc(model.GetTitle())
 
     def configuration_depths(self, model, dimension, names):
+        """{configuration: depth (m)} by the part's GEOMETRY (the arbiter: the z extent of its solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox,
+        else IPartDoc.GetPartBox) after activating each configuration and a rebuild. The dimension is read two more ways and logged beside it:
+        IDimension.GetSystemValue3(3, [name]) and IDimension.SystemValue (field 2026.11.24.3: a dimension handle read the last value written in
+        both configurations)."""
         values = {}
         for name in names:
             activate_configuration(model, name, 'the part configuration')
-            set_step('EditRebuild3')
-            check(model.EditRebuild3(), 'part rebuild failed')
-            set_step('SystemValue')
-            values[name] = float(dimension.SystemValue)
+            self.rebuild_noted(model, 'activating configuration %s' % name)
+            geometry = part_geometry_depth(model)
+            texts = ['geometry %.6g m' % geometry]
+            set_step('GetSystemValue3')
+            for label, read in (('GetSystemValue3', lambda: float(dimension.GetSystemValue3(swSetValue_InSpecificConfigurations, string_array([name]))[0])), ('SystemValue', lambda: float(dimension.SystemValue))):
+                try:
+                    got = read()
+                    texts.append('%s %.6g m%s' % (label, got, '' if abs(got - geometry) <= 1e-06 else ' (disagrees with the geometry)'))
+                except Exception as exc:
+                    texts.append('%s unreadable (%s)' % (label, diagnostic_error(exc)))
+            self.note_option('configuration %s depth: %s' % (name, ', '.join(texts)))
+            values[name] = geometry
         return values
 
+    def set_depth(self, dimension, value, which, name=None):
+        """IDimension.SetSystemValue3, its swSetValueReturnStatus_e logged."""
+        if which == swSetValue_InSpecificConfigurations:
+            set_step('SetSystemValue3')
+            status = dimension.SetSystemValue3(value, which, string_array([name]))
+            self.note_option('SetSystemValue3(%.6g, InSpecificConfigurations, [%s]) returned %s' % (value, name, status))
+        else:
+            set_step('SetSystemValue3')
+            status = dimension.SetSystemValue3(value, which, None)
+            self.note_option('SetSystemValue3(%.6g, InThisConfiguration) returned %s' % (value, status))
+        return status
+
     def part_configuration(self, p):
-        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm (IDimension.SetSystemValue3 for that one
-        configuration; if both depths do not read back right, the configuration is activated and the value set in this configuration:
-        config-dimension-this-configuration). Saved with p['active'] active."""
+        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm. Every write is checked by the part's GEOMETRY
+        (configuration_depths), not by the dimension handle. The routes, in order: 1 IDimension.SetSystemValue3 for the one configuration; 2 the
+        configuration activated and SetSystemValue3 for this configuration (config-dimension-this-configuration); 3 the configuration activated, the
+        dimension fetched again (a fresh handle) and SetSystemValue3 for this configuration (config-dimension-fresh-handle). When a route left the
+        new depth right but changed the original configuration too, the original depth is set back for its own configuration with a fresh handle
+        in it (also config-dimension-fresh-handle). Saved with p['active'] active."""
         model = self.copy_part_file(p['recipe'], p['file'])
         original = p['original'] * MM
         height = p['height'] * MM
@@ -4327,29 +4618,55 @@ class Builder:
         manager = check(model.ConfigurationManager, 'configuration manager unavailable')
         set_step('Name')
         default = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
+        name = p['name']
+        geometry = part_geometry_depth(model)
+        if abs(geometry - original) > 1e-06:
+            raise RuntimeError('the part geometry is %.6g m along Z in configuration %r but its extrusion depth is %.6g m: the depth is not the Z extent of its box' % (geometry, default, original))
         set_step('AddConfiguration')
-        check(manager.AddConfiguration(p['name'], '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % p['name'])
-        set_step('SetSystemValue3')
-        dimension.SetSystemValue3(height, swSetValue_InSpecificConfigurations, string_array([p['name']]))
-        values = self.configuration_depths(model, dimension, [p['name'], default])
-        right = lambda v: abs(v[p['name']] - height) <= 1e-06 and abs(v[default] - original) <= 1e-06
+        check(manager.AddConfiguration(name, '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % name)
+        self.set_depth(dimension, height, swSetValue_InSpecificConfigurations, name)
+        values = self.configuration_depths(model, dimension, [name, default])
+        right = lambda v: abs(v[name] - height) <= 1e-06 and abs(v[default] - original) <= 1e-06
+        entered, used = ([], None)
+
+        def enter(mitigation):
+            if mitigation not in entered:
+                entered.append(mitigation)
+                record_mitigation(mitigation, primary_failed=True, always=True)
+
+        def settled(values):
+            """The new depth is right and the original is not: set the original back with a fresh handle in its own configuration."""
+            nonlocal used
+            if abs(values[name] - height) <= 1e-06 and abs(values[default] - original) > 1e-06:
+                enter('config-dimension-fresh-handle')
+                activate_configuration(model, default, 'the original configuration')
+                self.set_depth(self.depth_dimension(model, None), original, swSetValue_InSpecificConfigurations, default)
+                used = 'config-dimension-fresh-handle'
+                values = self.configuration_depths(model, dimension, [name, default])
+            return values
         if not right(values):
-            record_mitigation('config-dimension-this-configuration', primary_failed=True, always=True)
-            activate_configuration(model, p['name'], 'the new configuration')
-            set_step('SetSystemValue3')
-            dimension.SetSystemValue3(height, swSetValue_InThisConfiguration, None)
-            values = self.configuration_depths(model, dimension, [p['name'], default])
-            if not right(values):
-                raise RuntimeError('configuration depths read back %s m, wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration and for this configuration' % (values, p['name'], height, default, original))
-            mitigations['config-dimension-this-configuration']['fallback_ok'] += 1
+            values = settled(values)
+        for route in ('config-dimension-this-configuration', 'config-dimension-fresh-handle'):
+            if right(values):
+                break
+            enter(route)
+            activate_configuration(model, name, 'the new configuration')
+            handle = dimension if route == 'config-dimension-this-configuration' else self.depth_dimension(model, None)
+            self.set_depth(handle, height, swSetValue_InThisConfiguration)
+            used = route
+            values = settled(self.configuration_depths(model, dimension, [name, default]))
+        if not right(values):
+            raise RuntimeError('configuration depths read back %s m (by the geometry), wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration, for this configuration, with a fresh handle, and the original set back' % (values, name, height, default, original))
+        if used:
+            mitigations[used]['fallback_ok'] += 1
         active = p.get('active', 'Default')
         activate_configuration(model, default if active == 'Default' else active, 'the part configuration')
-        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], p['name'], values[p['name']]))
+        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], name, values[name]))
         privacy(model)
         save(model, self.folder / (p['file'] + '.sldprt'))
         set_step('GetSaveFlag')
         check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
-        self.part_readback(model, p['file'], [default, p['name']], values, default if active == 'Default' else active)
+        self.part_readback(model, p['file'], [default, name], values, default if active == 'Default' else active)
         set_step('CloseDoc')
         self.app.CloseDoc(model.GetTitle())
         return self.doc
@@ -4436,35 +4753,92 @@ class Builder:
     def mirror_plane(self, plane):
         return self.reference_plane({'base': {'X': 'YZ', 'Y': 'XZ', 'Z': 'XY'}[plane['normal']], 'offset': plane['offset']})
 
-    def mirror_call(self, assembly, plane, p, source, path, orientation):
-        """One MirrorComponents3 call, with empty array arguments as empty arrays and, if SolidWorks refuses that, as Nothing."""
+    def last_feature_type(self):
+        """GetTypeName2 of the last feature of the FeatureManager tree ('none' for an empty tree, 'unreadable' if the walk fails)."""
+        try:
+            set_step('FirstFeature')
+            feature, last = (self.doc.FirstFeature(), None)
+            for _ in range(5000):
+                if feature is None:
+                    break
+                set_step('GetNextFeature')
+                last, feature = (feature, feature.GetNextFeature())
+            set_step('GetTypeName2')
+            return 'none' if last is None else str(last.GetTypeName2())
+        except Exception:
+            return 'unreadable'
+
+    @staticmethod
+    def mirror_result_text(result):
+        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects)."""
+        if result is None:
+            return 'nothing'
+        if isinstance(result, (tuple, list)):
+            return 'an array of %d item(s), %d object(s)' % (len(result), sum((1 for r in result if hasattr(r, 'Name2'))))
+        return 'an object' if hasattr(result, 'Name2') else 'a %s' % type(result).__name__
+
+    def mirror_call(self, assembly, plane, p, source, path, orientation, before):
+        """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
+        component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an EMPTY
+        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component."""
+        import pythoncom
         new_part = p.get('mode') == 'new_part'
-        for form in (0, 1):
-            arrays = form == 0
-            empty = object_array(()) if arrays else None
-            instance = empty if new_part else object_array([source])
-            mirrored = object_array([source]) if new_part else empty
-            names = string_array([str(path)]) if new_part else string_array(()) if arrays else None
-            orientations = (int_array(()) if arrays else None) if new_part else int_array([orientation])
+        start, summaries = (self.mirror_form, [])
+        for form in range(start, len(MIRROR_FORMS)):
+            text, name = MIRROR_FORMS[form]
+            if form > start:
+                record_mitigation(name, primary_failed=True, always=True)
+
+            def unused(kind):
+                if form == 1:
+                    return None
+                if form == 2:
+                    set_step('Empty')
+                    return pythoncom.Empty
+                return {'object': object_array, 'int': int_array, 'string': string_array}[kind](())
+            instance = unused('object') if new_part else object_array([source])
+            mirrored = object_array([source]) if new_part else unused('object')
+            names = string_array([str(path)]) if new_part else unused('string')
+            orientations = unused('int') if new_part else int_array([orientation])
+            about_center, import_options = (False, 0) if form == 3 else (True, 1)
             set_step('ClearSelection2')
             self.doc.ClearSelection2(True)
+            if form == 3:
+                set_step('Select2')
+                plane.Select2(False, 0)
+            argument = plane
+            if form == 4:
+                set_step('GetSpecificFeature2')
+                argument = plane.GetSpecificFeature2()
+                if argument is None:
+                    self.note_option('MirrorComponents3 form %d (%s): the plane feature gave no IRefPlane' % (form, text))
+                    summaries.append('form %d: no IRefPlane' % form)
+                    continue
             set_step('MirrorComponents3')
-            result = assembly.MirrorComponents3(plane, instance, orientations, True, mirrored, False, names, swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), 1, False, False, False)
-            self.note_option('MirrorComponents3 (%s arrays, orientation %s) returned %s' % ('empty' if arrays else 'Nothing for the empty', orientation, 'a result' if result else 'nothing'))
-            if result:
-                if form:
-                    mitigations['mirror-empty-array-nothing']['fallback_ok'] += 1
-                return result
-            if arrays:
-                record_mitigation('mirror-empty-array-nothing', primary_failed=True, always=True)
-        raise RuntimeError('MirrorComponents3 returned nothing with empty arrays and with Nothing for them (orientation %s)' % orientation)
+            result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names, swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
+            made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
+            if made is None:
+                self.rebuild_noted(self.doc, 'MirrorComponents3')
+                set_step('GetComponents')
+                made = next((c for c in assembly.GetComponents(True) or () if str(c.Name2) not in before), None)
+            set_step('Name2')
+            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % made.Name2 if made is not None else 'no new component', self.last_feature_type())
+            self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
+            summaries.append('form %d %s' % (form, summary))
+            if made is not None:
+                if form > start:
+                    mitigations[name]['fallback_ok'] += 1
+                self.mirror_form = form
+                return made
+        raise RuntimeError('MirrorComponents3 made no component in %s (orientation %s): %s' % ('any of its forms' if start == 0 else 'the forms from %d on' % start, orientation, '; '.join(summaries)))
 
     def mirror(self, p):
         """A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset, once as a same-file
         instance (a/b) and once as a new part file saved beside the top file (c). For an instance the component orientation (an enum
         whose axes depend on the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next);
-        an empty array argument that is refused is passed as Nothing (mirror-empty-array-nothing); a mirrored part file that is not on disk is
-        saved from its document (mirror-part-saved)."""
+        a call that makes no component (an empty answer is not one) is made again in the next form of MIRROR_FORMS (mirror-empty-array-nothing,
+        mirror-empty-variant, mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document
+        (mirror-part-saved)."""
         assembly = api_interface(self.doc, 'AssemblyDoc')
         source = self.components[p['component']]
         normal, offset = (p['plane']['normal'], float(p['plane']['offset']))
@@ -4484,11 +4858,7 @@ class Builder:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
                 set_step('EditUndo2')
                 self.doc.EditUndo2(1)
-            result = self.mirror_call(assembly, plane, p, source, path, orientation)
-            made = [r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')]
-            set_step('GetComponents')
-            fresh = [c for c in assembly.GetComponents(True) or () if str(c.Name2) not in before]
-            created = check(made[0] if made else fresh[0] if fresh else None, 'MirrorComponents3 made no new component')
+            created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             problem = self.mirror_geometry_problem(created, source, normal, offset)
             set_step('ArrayData')
             world = pose_of(created.GetTotalTransform(True).ArrayData)
@@ -4516,8 +4886,7 @@ class Builder:
         if new_part and path.name not in self.extra_files:
             self.extra_files.append(path.name)
         self.components[p['name']] = created
-        set_step('EditRebuild3')
-        check(self.doc.EditRebuild3(), 'rebuild after the mirror failed')
+        self.rebuild_noted(self.doc, 'the mirror')
         set_step('Name2')
         self.note_option('%s is %s (%s)' % (p['name'], created.Name2, 'new part ' + path.name if new_part else 'an instance of ' + str(source.Name2)))
         return created
@@ -5404,14 +5773,11 @@ def run_quiet(app, output, run_mode='left', previous=None):
         if checked:
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (sum((p.startswith('pass') for p in checked)), sum((p.startswith('fail') for p in checked))))
         archive = folder.parent / (folder.name + '.zip')
-        LAST_ZIP[:] = [archive]
-        log_line(folder, 'summary', finish_message(results, archive))
-        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-            names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
-            if (folder / 'FixtureBuilder.log').exists():
-                names.append('FixtureBuilder.log')
-            for name in names:
-                bundle.write(folder / name, folder.name + '/' + name)
+        zip_made = make_zip(app, folder, results, archive)
+        LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_FOLDER[:] = [folder]
+        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
+        log_line(folder, 'summary', LAST_FINISH[0])
     except Exception as exc:
         log_error(folder, exc)
         raise
@@ -5426,8 +5792,7 @@ if __name__ == '__main__':
     set_step('Visible')
     application.Visible = True
     outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
-    if LAST_ZIP:
-        message = finish_message(outcome, LAST_ZIP[0])
-        print(message)
+    if LAST_FINISH:
+        print(LAST_FINISH[0])
         if not unattended():
-            reveal_file(LAST_ZIP[0])
+            reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])

@@ -80,8 +80,8 @@ class LauncherTests(unittest.TestCase):
 
     def test_the_builder_records_its_zip(self):
         text = self.builder.decode('utf-8')
-        self.assertIn('SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"', text)
-        self.assertLess(text.index('"Zip creation failed"'), text.index('"LastZip"'))
+        self.assertIn('If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"', text)
+        self.assertLess(text.index('zipMade = MakeZip(folder)'), text.index('"LastZip"'))
 
     def test_launcher_passes_the_vba_lint(self):
         self.assertEqual(bare_references(self.launcher), [])

@@ -372,8 +372,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.3'
-LAST_PUBLISHED = '2026.11.24.3'
+BUILDER_VERSION = '2026.11.24.4'
+LAST_PUBLISHED = '2026.11.24.4'
 
 
 def next_version(last_published=None, today=None):
@@ -402,6 +402,8 @@ SUPPORTED = set(SUPPORTED_NAMES)
 step = 'setup'
 current_identity = 'setup'
 LAST_ZIP = []
+LAST_FINISH = []
+LAST_FOLDER = []
 BUILDER_VERSION = '@@BUILDER_VERSION@@'
 sw_major = 26
 api_inputs = ''
@@ -1217,15 +1219,105 @@ def log_line(folder, label, text):
         stream.write(json.dumps(entry) + '\n')
 
 
-def finish_message(rows, zip_path):
-    """The outcome and the next step, in plain words."""
+def finish_message(rows, zip_path, zip_made=True, folder=None):
+    """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
     def count(status):
         return sum(1 for row in rows if row['status'] == status)
     earlier = count('skipped_built')
-    return ('%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).\n'
-            'Next: send this zip to Dutchy in a Discord direct message:\n%s'
-            % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
-               ', %d already built in an earlier run' % earlier if earlier else '', zip_path))
+    counts = ('%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).'
+              % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
+                 ', %d already built in an earlier run' % earlier if earlier else ''))
+    if zip_made:
+        return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
+    return (counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\n'
+            'Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s'
+            % (folder, folder))
+
+
+def zip_ready(archive):
+    """The zip exists and holds something (an empty zip is 22 bytes)."""
+    try:
+        return pathlib.Path(archive).is_file() and pathlib.Path(archive).stat().st_size > 22
+    except OSError:
+        return False
+
+
+def make_zip(app, folder, results, archive):
+    """The run's zip, checked by looking for the file. An old zip or error file of the same name (a manual Send to, an earlier run) is deleted first and
+    before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
+    every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
+    macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
+    # Only this run's successful files; stale or failed partial files never enter the zip.
+    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    if (folder / 'FixtureBuilder.log').exists():
+        names.append('FixtureBuilder.log')
+    error_file = folder.parent / (folder.name + '-zip-error.txt')
+    counts = {}
+
+    def count(name, primary_failed=False, ok=False):
+        entry = counts.setdefault(name, dict(count=0, primary_failed=0, fallback_ok=0))
+        entry['count'] += 0 if ok else 1
+        entry['primary_failed'] += 1 if primary_failed else 0
+        entry['fallback_ok'] += 1 if ok else 0
+
+    def remove_old():
+        for old in (archive, error_file):
+            try:
+                pathlib.Path(old).unlink()
+            except OSError:
+                pass
+
+    def attempt(method):
+        remove_old()
+        try:
+            with zipfile.ZipFile(archive, 'w', method) as bundle:
+                for name in names:
+                    bundle.write(folder / name, folder.name + '/' + name)
+        except Exception as exc:
+            try:
+                pathlib.Path(archive).unlink()          # a partial zip (results.json first) is not a zip
+            except OSError:
+                pass
+            try:
+                error_file.write_text(safe_error(exc), encoding='ascii', errors='replace')
+            except Exception:
+                pass
+            return False
+        return zip_ready(archive)
+
+    def error_head():
+        try:
+            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+        except Exception:
+            return 'no error text'
+
+    def finish(made):
+        if counts:
+            log_line(folder, 'zip', 'mitigations: ' + ' '.join('%s=%d,primary-failed=%d,fallback-ok=%d' % (n, c['count'], c['primary_failed'], c['fallback_ok'])
+                                                                 for n, c in counts.items()))
+        return made
+
+    remove_old()
+    if attempt(zipfile.ZIP_DEFLATED):
+        return True
+    log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
+    count('zip-verify-retry', primary_failed=True)
+    try:
+        app.CloseAllDocuments(True)
+    except Exception:
+        pass
+    if attempt(zipfile.ZIP_DEFLATED):
+        count('zip-verify-retry', ok=True)
+        log_line(folder, 'zip', 'zip-verify-retry: the second attempt wrote the zip')
+        return finish(True)
+    log_line(folder, 'zip', 'zip-verify-retry: still no zip; ' + error_head())
+    count('zip-shell-application', primary_failed=True)
+    if attempt(zipfile.ZIP_STORED):
+        count('zip-shell-application', ok=True)
+        log_line(folder, 'zip', 'zip-shell-application: the stored zip was written')
+        return finish(True)
+    log_line(folder, 'zip', 'zip-shell-application: no zip either; the folder is complete, the person zips it by hand')
+    return finish(False)
 
 
 def unattended():
@@ -1800,6 +1892,19 @@ def tangent_arguments(align):
 MATE_ALIGN = {'aligned': 0, 'anti': 1, 'closest': 2}
 
 
+def limit_mate_frame(c):
+    """The frame a limit mate is asked and read back in (mm for a distance, degrees for an angle).
+
+    IMate2.MinimumVariation / MaximumVariation are relative to the mate's own value, not absolute (field 2026.11.24.3: -20..20 mm asked with
+    the distance 20 came back -40..0). `pose` is the value passed to AddMate5, so read-back = stored + pose. AddMate5 refused a distance limit
+    mate whose value is negative (A18c: -0.02 error 0, +0.02 accepted, negative lower limits accepted): then |value| is passed with Flip
+    toggled and the limits [min, max] become [-max, -min] (limit-mate-negative-flip); the read-back is compared in that same frame."""
+    value, low, high = float(c['value']), float(c['min']), float(c['max'])
+    if c['type'] == 'distance' and value < 0:
+        return dict(pose=-value, low=-high, high=-low, negative=True)
+    return dict(pose=value, low=low, high=high, negative=False)
+
+
 def new_mate_plans(c, flip=False, align=None):
     """[(label, AddMate5 arguments)] for a coincident, distance or limit_angle constraint, in the order they are tried.
 
@@ -1816,12 +1921,26 @@ def new_mate_plans(c, flip=False, align=None):
     if c['type'] == 'distance':
         d = float(c['value']) * MM
         if 'min' in c:
-            low, high = float(c['min']) * MM, float(c['max']) * MM
-            return [('limits %.6g..%.6g' % (low, high), (swMateDISTANCE, align, flip, d, high, low) + plain)]
+            frame = limit_mate_frame(c)
+            d, low, high = frame['pose'] * MM, frame['low'] * MM, frame['high'] * MM
+            flip = flip != frame['negative']
+            return [('limits %.6g..%.6g%s' % (low, high, ', |value| with Flip toggled (negative value)' if frame['negative'] else ''),
+                     (swMateDISTANCE, align, flip, d, high, low) + plain)]
         return [('Dist=Upper=Lower', (swMateDISTANCE, align, flip, d, d, d) + plain),
                 ('limits 0', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
     angle, low, high = (math.radians(float(c[k])) for k in ('value', 'min', 'max'))
     return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0))]
+
+
+# Round 20 (field 2026.11.24.3, A20 a/b/c): MirrorComponents3 with empty arrays answered an EMPTY array and made no component. The ladder of
+# call forms, (what is passed, mitigation of the form); form 0 is the first try. The macro has the same five, in the same order.
+MIRROR_FORMS = (
+    ('empty arrays', None),
+    ('Nothing for the unused arrays', 'mirror-empty-array-nothing'),
+    ('Empty for the unused arrays', 'mirror-empty-variant'),
+    ('empty arrays, the plane selected, ImportOptions 0, not about the centre of mass', 'mirror-plane-selected'),
+    ('the plane as the IRefPlane object', 'mirror-refplane-object'),
+)
 
 
 def mate_limit_text(c):
@@ -2107,6 +2226,26 @@ def drawing_dimension_values(drawing):
     return found
 
 
+def part_geometry_depth(model):
+    """The depth of a part from its own geometry (metres): the z extent of its first solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox
+    (x low, y low, z low, x high, y high, z high); if no body gives a box, IPartDoc.GetPartBox(True). The arbiter of a configuration's depth
+    (field 2026.11.24.3: a dimension handle read the last value written in every configuration)."""
+    box, reason = None, ''
+    try:
+        bodies = api_interface(model, 'PartDoc').GetBodies2(swSolidBody, True) or ()
+        for body in bodies:
+            box = body.GetBodyBox()
+            break
+    except Exception as exc:
+        reason = diagnostic_error(exc)
+    if box is None:
+        try:
+            box = api_interface(model, 'PartDoc').GetPartBox(True)
+        except Exception as exc:
+            raise RuntimeError('the part has no box to read its depth from (GetBodyBox: %s; GetPartBox: %s)' % (reason or 'no body', diagnostic_error(exc)))
+    return float(box[5]) - float(box[2])
+
+
 def activate_configuration(model, name, what):
     """IModelDoc2.ShowConfiguration2 with the active configuration checked first.
 
@@ -2186,6 +2325,10 @@ class Builder:
         # Round 19c: the pose each top-level component must have (the answer key's, {label: (t mm, R or None)}; where there is none, the pose it
         # was inserted at), what each limit mate stored (limit_notes) and whether one could not be stored (limit_degraded).
         self.expected, self.limit_notes, self.limit_degraded, self.final_mates = {}, [], False, set()
+        # Round 20: the form of MirrorComponents3 that made a component last (the next call starts there).
+        self.mirror_form = 0
+        # Round 20: the parts a `move` dragged: path -> (GetTotalTransform t0 mm, box centre b0 mm) from before the move.
+        self.moved = {}
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -3083,25 +3226,70 @@ class Builder:
             steps.append('ERR(%s)' % type(exc).__name__)
         return 'items ' + ' '.join(steps)
 
+    def profile_note(self, profile):
+        """What is selected as the base flange profile, for the log: the feature's type and name, and the sketch's segment count when readable."""
+        global step
+        saved = step  # a log note must not change which call the next error is attributed to
+        try:
+            try:
+                text = 'profile feature type=%s name=%s' % (profile.GetTypeName2(), profile.Name)
+            except Exception as exc:
+                return ' [profile feature unreadable: %s]' % exc
+            try:
+                text += ' segments=%d' % len(profile.GetSpecificFeature2().GetSketchSegments())
+            except Exception:
+                text += ' segments=unreadable'
+            return ' [' + text + ']'
+        finally:
+            step = saved
+
+    def note_attempt(self, failures, text):
+        """One failed base flange attempt: kept for the final error and written to the log at once (revision 29 lost them in a 438)."""
+        failures.append(text)
+        if self.folder is not None:
+            log_line(self.folder, 'base flange attempt failed', text)
+
+    def set_sheet_k_factor(self, k, what):
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature after the %s' % what)
+        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+        check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        try:
+            data.BendAllowanceType = swBendAllowanceKFactor
+            data.KFactor = k
+            modified = sheet.ModifyDefinition(data, self.doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        check(modified, 'ModifyDefinition could not set the K-factor on the %s: %s' % (what, call_inputs))
+
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
-        recipe on revision 34.4.0 (round 4). Three attempts, each failure kept:
-        the corrected call, the API Help example's argument shape, and the
-        IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange))."""
+        recipe on revision 34.4.0 (round 4) and on revision 29 (SolidWorks 2021,
+        field 2026.11.24.3, where IBaseFlangeFeatureData also has no Initialize).
+        Four attempts, each failure kept AND logged as it happens: the corrected
+        call, the API Help example's argument shape, the IBaseFlangeFeatureData
+        route (CreateDefinition(swFmBaseFlange); without Initialize if that
+        raises), and the corrected call again with the profile sketch selected
+        by SelectByID2 instead of IFeature.Select2. InsertSheetMetalBaseFlange
+        (the older, non-2 method) is not tried: its argument list is not
+        documented anywhere in this repository."""
         global call_inputs
         doc, fm = self.doc, self.doc.FeatureManager
         failures = []
         self.base_route = None
         base = 'Thickness(m)=%g ThickenDir=%s Radius(m)=%g KFactor=%g' % (t, reverse, r, k)
 
-        def prepare(with_allowance=True):
+        def prepare(with_allowance=True, by_id=False):
             allowance = None
             if with_allowance:
                 allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
                 allowance.Type = swBendAllowanceKFactor
                 allowance.KFactor = k
             doc.ClearSelection2(True)
-            check(profile.Select2(False, 0), 'base flange profile selection failed')
+            if by_id:
+                check(doc.Extension.SelectByID2(profile.Name, 'SKETCH', 0.0, 0.0, 0.0, False, 0, None, 0),
+                      'base flange profile selection by SelectByID2 failed')
+            else:
+                check(profile.Select2(False, 0), 'base flange profile selection failed')
             return allowance
 
         # Attempt 1. Round 5 corrections to the 19 arguments: ExtrudeDist2 0 and
@@ -3115,7 +3303,7 @@ class Builder:
         if feature is not None:
             self.base_route = 'insert'
             return feature
-        failures.append('InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc))
+        self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         # Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
         # (default bend allowance, default relief, ratio 0.5, DirToUse 0). The
         # help pages were not retrievable while this was written (script-rendered);
@@ -3128,45 +3316,68 @@ class Builder:
         if feature is not None:
             mitigations['baseflange-doc-example']['fallback_ok'] += 1
             # No allowance object was passed: set the K-factor on the Sheet-Metal feature.
-            sheet = check(find_feature(doc, 'SheetMetal'), 'no Sheet-Metal feature after the doc-example base flange')
-            data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
-            check(data.AccessSelections(doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
-            try:
-                data.BendAllowanceType = swBendAllowanceKFactor
-                data.KFactor = k
-                modified = sheet.ModifyDefinition(data, doc, None)
-            finally:
-                data.ReleaseSelectionAccess()
-            check(modified, 'ModifyDefinition could not set the K-factor on the doc-example base flange: ' + call_inputs)
+            self.set_sheet_k_factor(k, 'doc-example base flange')
             self.base_route = 'insert'
             return feature
-        failures.append('InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc))
+        self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         # Attempt 3: the feature-data route that InsertSheetMetalBaseFlange2 is
-        # documented as superseded by.
+        # documented as superseded by. SolidWorks 2021 has no Initialize on it (Err 438):
+        # then the members are set directly and the K-factor goes on the Sheet-Metal feature afterwards.
         record_mitigation('baseflange-featuredata', primary_failed=True, always=True)
-        allowance = prepare()
-        call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
-        data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing; ' + '; '.join(failures))
-        data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
-        data.Thickness = t
-        # Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side.
-        # It is set after Initialize and Thickness; the member that is set is named by the caller
-        # (ReverseThickness first, then ReverseDirection), and the value read back is kept.
-        if member == 'ReverseDirection':
-            data.ReverseThickness = False
-            data.ReverseDirection = reverse
-        else:
-            data.ReverseThickness = reverse
-        data.BendRadius = r
-        data.UseGaugeTable = False
-        call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
-        feature = fm.CreateFeature(data)
+        feature, no_initialize = None, False
+        try:
+            allowance = prepare()
+            call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
+            data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing')
+            try:
+                data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
+            except Exception as exc:
+                no_initialize = True
+                record_mitigation('baseflange-featuredata-no-initialize', primary_failed=True, always=True)
+                self.note_attempt(failures, 'IBaseFlangeFeatureData.Initialize raised %s: %s' % (type(exc).__name__, exc))
+                call_inputs = base + ' feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature'
+            data.Thickness = t
+            # Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side.
+            # It is set after Initialize and Thickness; the member that is set is named by the caller
+            # (ReverseThickness first, then ReverseDirection), and the value read back is kept.
+            if member == 'ReverseDirection':
+                data.ReverseThickness = False
+                data.ReverseDirection = reverse
+            else:
+                data.ReverseThickness = reverse
+            data.BendRadius = r
+            data.UseGaugeTable = False
+            call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
+            feature = fm.CreateFeature(data)
+        except Exception as exc:
+            self.note_attempt(failures, 'IBaseFlangeFeatureData route failed with %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + selection_summary(doc) + self.profile_note(profile))
         if feature is not None:
             mitigations['baseflange-featuredata']['fallback_ok'] += 1
+            if no_initialize:
+                self.set_sheet_k_factor(k, 'base flange built without Initialize')
+                mitigations['baseflange-featuredata-no-initialize']['fallback_ok'] += 1
             self.base_route = 'featuredata'
             return feature
-        failures.append('CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc))
-        raise RuntimeError('base flange failed three ways: ' + '; '.join(failures))
+        if not failures[-1].startswith('IBaseFlangeFeatureData route failed'):
+            self.note_attempt(failures, 'CreateFeature(IBaseFlangeFeatureData) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        # Attempt 4 (SolidWorks 2021): the profile sketch selected by name with SelectByID2
+        # instead of IFeature.Select2, then the corrected call once more.
+        record_mitigation('baseflange-selectbyid', primary_failed=True, always=True)
+        try:
+            allowance = prepare(True, True)
+            call_inputs = base + ' SelectByID2 selection: corrected call'
+            feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance,
+                True, swSheetMetalReliefRectangular, t*0.5, t*0.5, 0.5, True, True, False, False)
+        except Exception as exc:
+            feature = None
+            self.note_attempt(failures, 'SelectByID2 route failed with %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + self.profile_note(profile))
+        if feature is not None:
+            mitigations['baseflange-selectbyid']['fallback_ok'] += 1
+            self.base_route = 'insert'
+            return feature
+        if not failures[-1].startswith('SelectByID2 route failed'):
+            self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        raise RuntimeError('base flange failed four ways: ' + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
@@ -4169,6 +4380,8 @@ class Builder:
         plans = new_mate_plans(c, flip, align)
         limit = c['type'] == 'limit_angle' or 'min' in c
         fallback = 'limit-mate-plain' if limit else 'distance-mate-no-limits'
+        if limit and limit_mate_frame(c)['negative']:
+            record_mitigation('limit-mate-negative-flip')
         for number, (label, arguments) in enumerate(plans):
             feature = self.mate_once(c, number, label + suffix, arguments)
             if feature is not None:
@@ -4195,17 +4408,24 @@ class Builder:
                 low, high = float(info.MinimumVariation), float(info.MaximumVariation)
         except Exception as exc:
             self.note_option('mate %s: IMate2 read-back failed (%s)' % (c['name'], diagnostic_error(exc)))
-        unit = math.degrees if c['type'] == 'limit_angle' else (lambda v: v / MM)
+        angular = c['type'] == 'limit_angle'
+        unit = math.degrees if angular else (lambda v: v / MM)
         if low is None:
             self.limit_notes.append('%s: limits %s requested, limits not read back' % (c['name'], mate_limit_text(c)))
             return
-        want_low, want_high = float(c['min']), float(c['max'])
-        stored = '%.6g..%.6g %s' % (unit(low), unit(high), 'deg' if c['type'] == 'limit_angle' else 'mm')
-        if abs(unit(low) - want_low) > 1e-6 or abs(unit(high) - want_high) > 1e-6:
+        # The values read are relative to the mate's own value (the one passed to AddMate5): add it back, in the frame the mate was asked in.
+        frame = limit_mate_frame(c)
+        got_low, got_high = unit(low) + frame['pose'], unit(high) + frame['pose']
+        mine, theirs = (-got_high, -got_low) if frame['negative'] else (got_low, got_high)
+        stored = '%.6g..%.6g %s' % (mine, theirs, 'deg' if angular else 'mm')
+        pose = '%.6g %s' % (float(c['value']), 'deg' if angular else 'mm')
+        if frame['negative']:
+            pose += ', passed as %.6g mm with Flip toggled' % frame['pose']
+        if abs(got_low - frame['low']) > 1e-6 or abs(got_high - frame['high']) > 1e-6:
             self.limit_degraded = True
-            self.limit_notes.append('%s: limits %s requested but %s stored (read back)' % (c['name'], mate_limit_text(c), stored))
+            self.limit_notes.append('%s: limits %s requested but %s stored (read back relative to the pose %s)' % (c['name'], mate_limit_text(c), stored, pose))
             return
-        self.limit_notes.append('%s: limits %s stored (read back)' % (c['name'], stored))
+        self.limit_notes.append('%s: limits %s stored (read back relative to the pose %s)' % (c['name'], stored, pose))
 
     def add_assembly_mate(self, c):
         """A coincident, distance (with or without limits) or angle limit mate between faces, origin points and default planes.
@@ -4261,6 +4481,29 @@ class Builder:
                 raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
             component, file = matches[0], child_file
         return component
+
+    def note_flexible_child(self, path, total):
+        """Only for a part a `move` dragged: its GetTotalTransform t0 and box centre b0 were recorded before the move. If GetTotalTransform now
+        disagrees in X or Y by more than 0.01 mm with t0 + (box centre now - b0) (the field: it read the local position after a drag), X/Y are
+        judged by that (the box moved by the same as the part; no assumption that the part is symmetric about its origin), Z stays the transform's
+        (placement-flexible-box). Returns the translation to judge (mm); unchanged for any other part or where the box is unavailable."""
+        if path not in self.moved:
+            return total
+        t0, b0 = self.moved[path]
+        try:
+            centre = self.box_centre(self.locate(path))
+        except Exception:
+            return total
+        if centre is None:
+            return total
+        expected = [t0[i] + centre[i] - b0[i] for i in range(3)]
+        self.note_option('placement %s (moved part): GetTotalTransform (%s) mm, box centre (%s) mm, before the move (%s) and (%s), so the part is at (%s)' % (
+            path, mm_list(total), mm_list(centre), mm_list(t0), mm_list(b0), mm_list(expected)))
+        if max(abs(expected[0] - total[0]), abs(expected[1] - total[1])) > 0.01:
+            record_mitigation('placement-flexible-box')
+            self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box centre' % path)
+            return [expected[0], expected[1], total[2]]
+        return total
 
     def state_problems(self, item):
         """What expect.json says of the instance beyond its pose: config (the configuration the component references), external (a file link
@@ -4322,6 +4565,7 @@ class Builder:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
                 continue
             checked += 1
+            t = self.note_flexible_child(item['path'], t)
             if expected.get('score_t', True) and max(abs(a - b) for a, b in zip(t, item['t'])) > 0.01:
                 problems.append('%s: t = (%s) mm, expected (%s)' % (item['path'], mm_list(t), mm_list(item['t'])))
             if expected.get('score_R', True) and item.get('R_scored', True):
@@ -4347,6 +4591,11 @@ class Builder:
         return self.placement_report
 
     # ---- Round 19b (A20 to A26): mirror, component patterns, flexible, virtual and linked parts, part copies, configurations ----
+
+    def rebuild_noted(self, model, what):
+        """EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure."""
+        if not model.EditRebuild3():
+            self.note_option('EditRebuild3 returned False after %s (nothing needed rebuilding); carrying on' % what)
 
     def note_option(self, text):
         if self.folder is not None:
@@ -4387,35 +4636,68 @@ class Builder:
         check(self.doc.EditRebuild3(), 'rebuild after changing the solving option failed')
         self.note_option('component %s solves as %s (Solving = %d)' % (component.Name2, 'flexible' if flexible else 'rigid', got))
 
+    @staticmethod
+    def box_centre(component):
+        """The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres) in mm, or None where it cannot be read. A pin
+        modelled as a cylinder about its axis has its axis at the centre X and Y; the box is padded the same on every side."""
+        try:
+            box = [float(v) for v in component.GetBox(False, False)]
+            return [(box[i] + box[i + 3]) / 2.0 * 1000.0 for i in range(3)]
+        except Exception:
+            return None
+
     def move_component(self, p):
-        """Drag a part of a flexible subassembly in the top assembly: IComponent2.SetTransformAndSolve2 with the child's transform
-        moved by `by` (mm); if the child did not move by that much, the same transform is put on Transform2 (flexible-move-transform2).
-        The new world position is read back (GetTotalTransform); the move is by `by` in the top assembly's axes, which is the parent's
-        axes where the subassembly instance is not turned (A24: it is not)."""
-        child = self.locate(p['component'])
+        """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
+        field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
+        the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
+        flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by `by`), 3 Transform2 put and
+        the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
+        and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
+        path, by = p['component'], p['by']
+        child = self.locate(path)
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        values = [float(v) for v in child.Transform2.ArrayData]
-        for i in range(3):
-            values[9 + i] += p['by'][i] * MM
-        transform = check(self.app.GetMathUtility().CreateTransform(double_array(values)), 'component transform creation failed')
-        wanted = [b + v for b, v in zip(before, p['by'])]
-        def moved():
-            now = pose_of(self.locate(p['component']).GetTotalTransform(True).ArrayData)[0]
-            return now, max(abs(a - b) for a, b in zip(now, wanted)) <= 0.01
-        solved = child.SetTransformAndSolve2(transform)
-        now, ok = moved()
-        self.note_option('move %s by %s mm: SetTransformAndSolve2 returned %s, now at (%s), wanted (%s)' % (p['component'], p['by'], solved, mm_list(now), mm_list(wanted)))
+        box_before = self.box_centre(child)
+        if box_before is not None:
+            self.moved[path] = (before, box_before)
+        wanted = [b + v for b, v in zip(before, by)]
+        def moved_by(values):
+            transform = [float(v) for v in values]
+            for i in range(3):
+                transform[9 + i] += by[i] * MM
+            return check(self.app.GetMathUtility().CreateTransform(double_array(transform)), 'component transform creation failed')
+        world = moved_by(child.GetTotalTransform(True).ArrayData)
+        local = moved_by(child.Transform2.ArrayData)
+        def read(label):
+            fresh = self.locate(path)
+            total = pose_of(fresh.GetTotalTransform(True).ArrayData)[0]
+            box = self.box_centre(fresh)
+            by_total = max(abs(a - b) for a, b in zip(total, wanted)) <= 0.01
+            by_box = None if box is None or box_before is None else max(abs(c - b0 - v) for c, b0, v in zip(box, box_before, by)) <= 0.01
+            verdict = 'the box is unreadable' if by_box is None else ('the box says moved' if by_box else 'the box says not moved')
+            if by_box is not None and by_box != by_total:
+                verdict += ', GetTotalTransform disagrees'
+            self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (
+                path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total),
+                mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
+            return total, (by_total if by_box is None else by_box)
+        record_mitigation('flexible-move-world-transform')
+        solved_world = child.SetTransformAndSolve2(world)
+        now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
+        if ok:
+            return self.locate(path)
+        record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
+        solved_local = self.locate(path).SetTransformAndSolve2(local)
+        now, ok = read('SetTransformAndSolve2 with the local transform returned %s' % solved_local)
         if not ok:
-            record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
-            self.locate(p['component']).Transform2 = transform
+            self.locate(path).Transform2 = local
             check(self.doc.EditRebuild3(), 'rebuild after moving the component failed')
-            now, ok = moved()
-            self.note_option('move %s: Transform2 put, now at (%s)' % (p['component'], mm_list(now)))
+            now, ok = read('Transform2 put and the assembly rebuilt')
             if not ok:
-                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s, it stayed at (%s) and after Transform2 it is at (%s), '
-                                   'wanted (%s); is its subassembly flexible?' % (p['component'], p['by'], solved, mm_list(before), mm_list(now), mm_list(wanted)))
-            mitigations['flexible-move-transform2']['fallback_ok'] += 1
-        return child
+                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, '
+                                   'it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (
+                                       path, by, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
+        mitigations['flexible-move-transform2']['fallback_ok'] += 1
+        return self.locate(path)
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
@@ -4500,11 +4782,11 @@ class Builder:
             if str(model.ConfigurationManager.ActiveConfiguration.Name) != entry['active']:
                 raise RuntimeError('saved part %s.sldprt has configuration %r active, expected %r' % (
                     entry['file'], str(model.ConfigurationManager.ActiveConfiguration.Name), entry['active']))
-            dimension = self.depth_dimension(model, None)
             report = []
             for name, wanted in entry['depths'].items():
                 activate_configuration(model, name, 'the saved part configuration')
-                got = float(dimension.SystemValue)
+                self.rebuild_noted(model, 'activating the saved part configuration')
+                got = part_geometry_depth(model)          # the geometry, not a dimension handle (round 20)
                 if abs(got - wanted) > 1e-6:
                     raise RuntimeError('saved part %s.sldprt: the depth in configuration %r reads %.6g m, expected %.6g m (the change was not saved)' % (
                         entry['file'], name, got, wanted))
@@ -4515,43 +4797,100 @@ class Builder:
             self.app.CloseDoc(model.GetTitle())
 
     def configuration_depths(self, model, dimension, names):
+        """{configuration: depth (m)} by the part's GEOMETRY (the arbiter: the z extent of its solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox,
+        else IPartDoc.GetPartBox) after activating each configuration and a rebuild. The dimension is read two more ways and logged beside it:
+        IDimension.GetSystemValue3(3, [name]) and IDimension.SystemValue (field 2026.11.24.3: a dimension handle read the last value written in
+        both configurations)."""
         values = {}
         for name in names:
             activate_configuration(model, name, 'the part configuration')
-            check(model.EditRebuild3(), 'part rebuild failed')
-            values[name] = float(dimension.SystemValue)
+            self.rebuild_noted(model, 'activating configuration %s' % name)
+            geometry = part_geometry_depth(model)
+            texts = ['geometry %.6g m' % geometry]
+            for label, read in (('GetSystemValue3', lambda: float(dimension.GetSystemValue3(swSetValue_InSpecificConfigurations, string_array([name]))[0])),
+                                ('SystemValue', lambda: float(dimension.SystemValue))):
+                try:
+                    got = read()
+                    texts.append('%s %.6g m%s' % (label, got, '' if abs(got - geometry) <= 1e-6 else ' (disagrees with the geometry)'))
+                except Exception as exc:
+                    texts.append('%s unreadable (%s)' % (label, diagnostic_error(exc)))
+            self.note_option('configuration %s depth: %s' % (name, ', '.join(texts)))
+            values[name] = geometry
         return values
 
+    def set_depth(self, dimension, value, which, name=None):
+        """IDimension.SetSystemValue3, its swSetValueReturnStatus_e logged."""
+        if which == swSetValue_InSpecificConfigurations:
+            status = dimension.SetSystemValue3(value, which, string_array([name]))
+            self.note_option('SetSystemValue3(%.6g, InSpecificConfigurations, [%s]) returned %s' % (value, name, status))
+        else:
+            status = dimension.SetSystemValue3(value, which, None)
+            self.note_option('SetSystemValue3(%.6g, InThisConfiguration) returned %s' % (value, status))
+        return status
+
     def part_configuration(self, p):
-        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm (IDimension.SetSystemValue3 for that one
-        configuration; if both depths do not read back right, the configuration is activated and the value set in this configuration:
-        config-dimension-this-configuration). Saved with p['active'] active."""
+        """A26: a copy of P01a with a second configuration whose extrusion depth is p['height'] mm. Every write is checked by the part's GEOMETRY
+        (configuration_depths), not by the dimension handle. The routes, in order: 1 IDimension.SetSystemValue3 for the one configuration; 2 the
+        configuration activated and SetSystemValue3 for this configuration (config-dimension-this-configuration); 3 the configuration activated, the
+        dimension fetched again (a fresh handle) and SetSystemValue3 for this configuration (config-dimension-fresh-handle). When a route left the
+        new depth right but changed the original configuration too, the original depth is set back for its own configuration with a fresh handle
+        in it (also config-dimension-fresh-handle). Saved with p['active'] active."""
         model = self.copy_part_file(p['recipe'], p['file'])
         original = p['original'] * MM
         height = p['height'] * MM
         dimension = self.depth_dimension(model, original)
         manager = check(model.ConfigurationManager, 'configuration manager unavailable')
         default = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
-        check(manager.AddConfiguration(p['name'], '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % p['name'])
-        dimension.SetSystemValue3(height, swSetValue_InSpecificConfigurations, string_array([p['name']]))
-        values = self.configuration_depths(model, dimension, [p['name'], default])
-        right = lambda v: abs(v[p['name']] - height) <= 1e-6 and abs(v[default] - original) <= 1e-6
+        name = p['name']
+        # The depth is the Z extent of the body: checked once in the original configuration, so a wrong axis assumption is an error, not a silent one.
+        geometry = part_geometry_depth(model)
+        if abs(geometry - original) > 1e-6:
+            raise RuntimeError('the part geometry is %.6g m along Z in configuration %r but its extrusion depth is %.6g m: the depth is not the Z extent of its box' % (
+                geometry, default, original))
+        check(manager.AddConfiguration(name, '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % name)
+        self.set_depth(dimension, height, swSetValue_InSpecificConfigurations, name)
+        values = self.configuration_depths(model, dimension, [name, default])
+        right = lambda v: abs(v[name] - height) <= 1e-6 and abs(v[default] - original) <= 1e-6
+        entered, used = [], None
+
+        def enter(mitigation):
+            if mitigation not in entered:
+                entered.append(mitigation)
+                record_mitigation(mitigation, primary_failed=True, always=True)
+
+        def settled(values):
+            """The new depth is right and the original is not: set the original back with a fresh handle in its own configuration."""
+            nonlocal used
+            if abs(values[name] - height) <= 1e-6 and abs(values[default] - original) > 1e-6:
+                enter('config-dimension-fresh-handle')
+                activate_configuration(model, default, 'the original configuration')
+                self.set_depth(self.depth_dimension(model, None), original, swSetValue_InSpecificConfigurations, default)
+                used = 'config-dimension-fresh-handle'
+                values = self.configuration_depths(model, dimension, [name, default])
+            return values
         if not right(values):
-            record_mitigation('config-dimension-this-configuration', primary_failed=True, always=True)
-            activate_configuration(model, p['name'], 'the new configuration')
-            dimension.SetSystemValue3(height, swSetValue_InThisConfiguration, None)
-            values = self.configuration_depths(model, dimension, [p['name'], default])
-            if not right(values):
-                raise RuntimeError('configuration depths read back %s m, wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration '
-                                   'and for this configuration' % (values, p['name'], height, default, original))
-            mitigations['config-dimension-this-configuration']['fallback_ok'] += 1
+            values = settled(values)
+        for route in ('config-dimension-this-configuration', 'config-dimension-fresh-handle'):
+            if right(values):
+                break
+            enter(route)
+            activate_configuration(model, name, 'the new configuration')
+            handle = dimension if route == 'config-dimension-this-configuration' else self.depth_dimension(model, None)
+            self.set_depth(handle, height, swSetValue_InThisConfiguration)
+            used = route
+            values = settled(self.configuration_depths(model, dimension, [name, default]))
+        if not right(values):
+            raise RuntimeError('configuration depths read back %s m (by the geometry), wanted %r %.6g and %r %.6g, after SetSystemValue3 for the specific configuration, '
+                               'for this configuration, with a fresh handle, and the original set back' % (values, name, height, default, original))
+        if used:
+            mitigations[used]['fallback_ok'] += 1
         active = p.get('active', 'Default')
         activate_configuration(model, default if active == 'Default' else active, 'the part configuration')
-        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], p['name'], values[p['name']]))
+        self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], name, values[name]))
         privacy(model)
         save(model, self.folder / (p['file'] + '.sldprt'))
         check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
-        self.part_readback(model, p['file'], [default, p['name']], values, default if active == 'Default' else active)
+        self.part_readback(model, p['file'], [default, name], values, default if active == 'Default' else active)
         self.app.CloseDoc(model.GetTitle())
         return self.doc
 
@@ -4622,34 +4961,87 @@ class Builder:
     def mirror_plane(self, plane):
         return self.reference_plane({'base': {'X': 'YZ', 'Y': 'XZ', 'Z': 'XY'}[plane['normal']], 'offset': plane['offset']})
 
-    def mirror_call(self, assembly, plane, p, source, path, orientation):
-        """One MirrorComponents3 call, with empty array arguments as empty arrays and, if SolidWorks refuses that, as Nothing."""
+    def last_feature_type(self):
+        """GetTypeName2 of the last feature of the FeatureManager tree ('none' for an empty tree, 'unreadable' if the walk fails)."""
+        try:
+            feature, last = self.doc.FirstFeature(), None
+            for _ in range(5000):
+                if feature is None:
+                    break
+                last, feature = feature, feature.GetNextFeature()
+            return 'none' if last is None else str(last.GetTypeName2())
+        except Exception:
+            return 'unreadable'
+
+    @staticmethod
+    def mirror_result_text(result):
+        """What MirrorComponents3 answered: nothing, an object, or an array (its length and how many of the items are objects)."""
+        if result is None:
+            return 'nothing'
+        if isinstance(result, (tuple, list)):
+            return 'an array of %d item(s), %d object(s)' % (len(result), sum(1 for r in result if hasattr(r, 'Name2')))
+        return 'an object' if hasattr(result, 'Name2') else 'a %s' % type(result).__name__
+
+    def mirror_call(self, assembly, plane, p, source, path, orientation, before):
+        """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
+        component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an EMPTY
+        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component."""
+        import pythoncom
+        # Form 0 in the macro is VBA's Array(), a Variant empty array: what the field run passed. Form 3 there is the typed empty arrays. The twin
+        # passes typed empty arrays in both, so it cannot tell form 0 and form 3 apart by the arrays (only by the selection and ImportOptions).
         new_part = p.get('mode') == 'new_part'
-        for form in (0, 1):
-            arrays = form == 0
-            empty = object_array(()) if arrays else None
-            instance = empty if new_part else object_array([source])
-            mirrored = object_array([source]) if new_part else empty
-            names = string_array([str(path)]) if new_part else (string_array(()) if arrays else None)
-            orientations = (int_array(()) if arrays else None) if new_part else int_array([orientation])
+        start, summaries = self.mirror_form, []
+        for form in range(start, len(MIRROR_FORMS)):
+            text, name = MIRROR_FORMS[form]
+            if form > start:
+                record_mitigation(name, primary_failed=True, always=True)
+
+            def unused(kind):
+                if form == 1:
+                    return None
+                if form == 2:
+                    return pythoncom.Empty
+                return {'object': object_array, 'int': int_array, 'string': string_array}[kind](())
+            instance = unused('object') if new_part else object_array([source])
+            mirrored = object_array([source]) if new_part else unused('object')
+            names = string_array([str(path)]) if new_part else unused('string')
+            orientations = unused('int') if new_part else int_array([orientation])
+            about_center, import_options = (False, 0) if form == 3 else (True, 1)
             self.doc.ClearSelection2(True)
-            result = assembly.MirrorComponents3(plane, instance, orientations, True, mirrored, False, names,
-                                                swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), 1, False, False, False)
-            self.note_option('MirrorComponents3 (%s arrays, orientation %s) returned %s' % ('empty' if arrays else 'Nothing for the empty', orientation, 'a result' if result else 'nothing'))
-            if result:
-                if form:
-                    mitigations['mirror-empty-array-nothing']['fallback_ok'] += 1
-                return result
-            if arrays:
-                record_mitigation('mirror-empty-array-nothing', primary_failed=True, always=True)
-        raise RuntimeError('MirrorComponents3 returned nothing with empty arrays and with Nothing for them (orientation %s)' % orientation)
+            if form == 3:
+                plane.Select2(False, 0)
+            argument = plane
+            if form == 4:
+                argument = plane.GetSpecificFeature2()
+                if argument is None:
+                    self.note_option('MirrorComponents3 form %d (%s): the plane feature gave no IRefPlane' % (form, text))
+                    summaries.append('form %d: no IRefPlane' % form)
+                    continue
+            result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names,
+                                                swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
+            made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
+            if made is None:
+                self.rebuild_noted(self.doc, 'MirrorComponents3')
+                made = next((c for c in (assembly.GetComponents(True) or ()) if str(c.Name2) not in before), None)
+            summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % made.Name2 if made is not None else 'no new component',
+                                                            self.last_feature_type())
+            self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
+            summaries.append('form %d %s' % (form, summary))
+            if made is not None:
+                if form > start:
+                    mitigations[name]['fallback_ok'] += 1
+                self.mirror_form = form
+                return made
+        raise RuntimeError('MirrorComponents3 made no component in %s (orientation %s): %s' % (
+            'any of its forms' if start == 0 else 'the forms from %d on' % start, orientation, '; '.join(summaries)))
 
     def mirror(self, p):
         """A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset, once as a same-file
         instance (a/b) and once as a new part file saved beside the top file (c). For an instance the component orientation (an enum
         whose axes depend on the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next);
-        an empty array argument that is refused is passed as Nothing (mirror-empty-array-nothing); a mirrored part file that is not on disk is
-        saved from its document (mirror-part-saved)."""
+        a call that makes no component (an empty answer is not one) is made again in the next form of MIRROR_FORMS (mirror-empty-array-nothing,
+        mirror-empty-variant, mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document
+        (mirror-part-saved)."""
         assembly = api_interface(self.doc, 'AssemblyDoc')
         source = self.components[p['component']]
         normal, offset = p['plane']['normal'], float(p['plane']['offset'])
@@ -4667,10 +5059,7 @@ class Builder:
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
                 self.doc.EditUndo2(1)
-            result = self.mirror_call(assembly, plane, p, source, path, orientation)
-            made = [r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')]
-            fresh = [c for c in (assembly.GetComponents(True) or ()) if str(c.Name2) not in before]
-            created = check(made[0] if made else (fresh[0] if fresh else None), 'MirrorComponents3 made no new component')
+            created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             # The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own
             # geometry) lands against the mirror image of the original's.
             problem = self.mirror_geometry_problem(created, source, normal, offset)
@@ -4703,7 +5092,7 @@ class Builder:
         if new_part and path.name not in self.extra_files:
             self.extra_files.append(path.name)
         self.components[p['name']] = created
-        check(self.doc.EditRebuild3(), 'rebuild after the mirror failed')
+        self.rebuild_noted(self.doc, 'the mirror')
         self.note_option('%s is %s (%s)' % (p['name'], created.Name2, 'new part ' + path.name if new_part else 'an instance of ' + str(source.Name2)))
         return created
 
@@ -5571,16 +5960,12 @@ def run_quiet(app, output, run_mode='left', previous=None):
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (
                 sum(p.startswith('pass') for p in checked), sum(p.startswith('fail') for p in checked)))
         archive = folder.parent / (folder.name + '.zip')
-        LAST_ZIP[:] = [archive]
-        log_line(folder, 'summary', finish_message(results, archive))
+        zip_made = make_zip(app, folder, results, archive)
         # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
-        with zipfile.ZipFile(archive, 'w', zipfile.ZIP_DEFLATED) as bundle:
-            # Only this run's successful files; stale or failed partial files never enter the zip.
-            names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
-            if (folder / 'FixtureBuilder.log').exists():
-                names.append('FixtureBuilder.log')
-            for name in names:
-                bundle.write(folder / name, folder.name + '/' + name)
+        LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_FOLDER[:] = [folder]
+        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
+        log_line(folder, 'summary', LAST_FINISH[0])
     except Exception as exc:
         log_error(folder, exc)
         raise
@@ -5594,11 +5979,10 @@ if __name__ == '__main__':
     application = win32com.client.Dispatch('SldWorks.Application')
     application.Visible = True
     outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
-    if LAST_ZIP:
-        message = finish_message(outcome, LAST_ZIP[0])
-        print(message)
+    if LAST_FINISH:
+        print(LAST_FINISH[0])
         if not unattended():
-            reveal_file(LAST_ZIP[0])
+            reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])
 '''
 
 
@@ -5646,6 +6030,8 @@ Private placementReport As String
 Private placementProblemCount As Long
 Private limitNotes As String
 Private limitDegraded As Boolean
+Private mirrorFormStart As Long
+Private movedParts As Object
 Private keepFiles As Boolean
 Private step As String
 Private currentIdentity As String
@@ -5716,7 +6102,7 @@ Private attemptErrorsSaved As Boolean
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
     Dim target As String, folder As String, i As Long, attempt As Long
-    Dim oldStep As Long, fs As Object, shell As Object, command As String, preferenceSet As Boolean
+    Dim oldStep As Long, fs As Object, preferenceSet As Boolean
     Dim oldInput As Boolean, inputSaved As Boolean, oldRebuild As Boolean, rebuildSaved As Boolean
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
@@ -5800,14 +6186,10 @@ Public Sub main()
     Next i
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
-    Set shell = CreateObject("WScript.Shell")
-    command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
-        "Compress-Archive -LiteralPath '" & Replace(folder, "'", "''") & _
-        "' -DestinationPath '" & Replace(folder & ".zip", "'", "''") & "' -Force" & Chr$(34)
-    If shell.Run(command, 0, True) <> 0 Then Err.Raise 5, , "Zip creation failed"
-    SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
+    zipMade = MakeZip(folder)
+    If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
     finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped_built"), _
-        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip")
+        CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip", zipMade, folder)
     AppendLog folder, "setup", "finish", 0, 0, finishText
     SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastFinish", finishText
     GoTo Cleanup
@@ -5841,7 +6223,11 @@ Cleanup:
         If Not IsUnattended() Then MsgBox finalMessage
     ElseIf Len(finishText) > 0 And Not launched And Not IsUnattended() Then
         ' A person is at the screen: show the zip in Explorer (never waits, errors ignored), then the message.
-        CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
+        If zipMade Then
+            CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
+        Else
+            CreateObject("WScript.Shell").Run "explorer.exe """ & folder & """", 1, False
+        End If
         Err.Clear
         MsgBox finishText, vbInformation, "SolidWorks fixtures"
     End If
@@ -5851,13 +6237,168 @@ Private Function IsUnattended() As Boolean
     IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
 End Function
 
-Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String) As String
-    Dim noun As String, earlier As String
+Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String, ByVal zipMade As Boolean, ByVal folder As String) As String
+    Dim noun As String, earlier As String, counts As String
     noun = "recipes"
     If total = 1 Then noun = "recipe"
     If alreadyBuilt > 0 Then earlier = ", " & CStr(alreadyBuilt) & " already built in an earlier run"
-    FinishMessage = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
-        " not scripted" & earlier & " (details in FixtureBuilder.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+    counts = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
+        " not scripted" & earlier & " (details in FixtureBuilder.log)."
+    If zipMade Then
+        FinishMessage = counts & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
+    Else
+        FinishMessage = counts & vbLf & "The zip could not be made (the reason is in FixtureBuilder.log and " & folder & "-zip-error.txt)." & vbLf & _
+            "Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:" & vbLf & folder
+    End If
+End Function
+
+Private Function ZipReady(ByVal zipPath As String) As Boolean
+    ' The zip exists and holds something (an empty zip is 22 bytes).
+    Dim fs As Object
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    ZipReady = fs.FileExists(zipPath)
+    If ZipReady Then ZipReady = (fs.GetFile(zipPath).Size > 22)
+    If Err.Number <> 0 Then ZipReady = False
+    Err.Clear
+End Function
+
+Private Function ZipErrorHead(ByVal errorFile As String) As String
+    ' The first 300 characters of the PowerShell error file, one line, or "no error text".
+    Dim fs As Object, stream As Object, text As String
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If fs.FileExists(errorFile) Then
+        Set stream = fs.OpenTextFile(errorFile, 1)
+        text = stream.ReadAll
+        stream.Close
+    End If
+    text = Trim$(Replace(Replace(text, vbCr, " "), vbLf, " "))
+    If Len(text) > 300 Then text = Left$(text, 300)
+    If Len(text) = 0 Then text = "no error text"
+    ZipErrorHead = text
+    Err.Clear
+End Function
+
+Private Sub ZipRemoveOld(ByVal folder As String)
+    ' An old zip or error file of the same name (a manual Send to, an earlier run) never counts and is never shown.
+    Dim fs As Object
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If fs.FileExists(folder & ".zip") Then fs.DeleteFile folder & ".zip", True
+    If fs.FileExists(folder & "-zip-error.txt") Then fs.DeleteFile folder & "-zip-error.txt", True
+    Err.Clear
+End Sub
+
+Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Boolean
+    ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. True only if the exit code is 0, the zip exists and holds something,
+    ' and no error file was written. The old zip and error file are deleted first.
+    Dim command As String, quotedFolder As String, quotedZip As String, quotedError As String, code As Long, fs As Object
+    ZipRemoveOld folder
+    quotedFolder = Replace(folder, "'", "''")
+    quotedZip = Replace(folder & ".zip", "'", "''")
+    quotedError = Replace(errorFile, "'", "''")
+    command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
+        "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
+        "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
+    code = CreateObject("WScript.Shell").Run(command, 0, True)
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
+End Function
+
+Private Function ZipWithShell(ByVal folder As String) As Boolean
+    ' In-process zip: an empty zip file, then Shell.Application copies the folder into it. The copy is asynchronous: wait until the
+    ' folder's items are all inside, the zip stops growing, or about 120 seconds pass.
+    Dim fs As Object, stream As Object, shellObject As Object, zipSpace As Object, parentSpace As Object, innerSpace As Object
+    Dim zipPath As String, wanted As Long, started As Date, size As Double, lastSize As Double, steady As Long, pause As Double, complete As Boolean
+    On Error GoTo Failed
+    zipPath = folder & ".zip"
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    ZipRemoveOld folder
+    Set stream = fs.CreateTextFile(zipPath, True)
+    stream.Write "PK" & Chr(5) & Chr(6) & String(18, 0)
+    stream.Close
+    Set shellObject = CreateObject("Shell.Application")
+    Set parentSpace = shellObject.Namespace(CVar(fs.GetParentFolderName(folder)))
+    wanted = shellObject.Namespace(CVar(folder)).Items.Count
+    Set zipSpace = shellObject.Namespace(CVar(zipPath))
+    zipSpace.CopyHere parentSpace.ParseName(fs.GetFileName(folder))
+    started = Now
+    lastSize = -1
+    Do While DateDiff("s", started, Now) < 120
+        pause = Timer + 0.25
+        Do While Timer >= pause - 0.25 And Timer < pause
+            DoEvents
+        Loop
+        size = 0
+        If fs.FileExists(zipPath) Then size = fs.GetFile(zipPath).Size
+        If zipSpace.Items.Count >= 1 Then
+            Set innerSpace = zipSpace.Items.Item(0).GetFolder
+            If Not innerSpace Is Nothing Then
+                If innerSpace.Items.Count >= wanted And size > 22 Then
+                    If size = lastSize Then steady = steady + 1 Else steady = 0
+                    If steady >= 8 Then
+                        complete = True
+                        Exit Do
+                    End If
+                End If
+            End If
+        End If
+        lastSize = size
+    Loop
+    ' Only if every item arrived and the zip stopped growing; a timeout part way is not a zip.
+    ZipWithShell = complete And ZipReady(zipPath)
+    Exit Function
+Failed:
+    ZipWithShell = False
+End Function
+
+Private Function ZipMitigationLine() As String
+    ' A `mitigations:` line of the zip step alone (the recipes' lines are written before the zip).
+    Dim name As Variant, text As String
+    For Each name In Array("zip-verify-retry", "zip-shell-application")
+        If mitigations.Exists(CStr(name)) Then
+            If Len(text) > 0 Then text = text & " "
+            text = text & CStr(name) & "=" & CStr(mitigations(name)) & ",primary-failed=" & CStr(primaryFailures(name)) & ",fallback-ok=" & CStr(fallbackSuccesses(name))
+        End If
+    Next name
+    ZipMitigationLine = "mitigations: " & text
+End Function
+
+Private Function MakeZip(ByVal folder As String) As Boolean
+    ' folder & ".zip" for the run. Compress-Archive is checked by looking for the file and the error file, not by its exit code alone (field
+    ' 2026.11.24.3: exit code 0 and no zip). An old zip or error file is deleted first and before every attempt. Then: all documents closed and a
+    ' second Compress-Archive with its error text kept (zip-verify-retry), then a zip written in-process (zip-shell-application). Never raises: the
+    ' finish message tells the person what to do by hand. The mitigations are logged in a line of their own.
+    Dim zipPath As String, errorFile As String
+    zipPath = folder & ".zip"
+    errorFile = folder & "-zip-error.txt"
+    On Error Resume Next
+    ZipRemoveOld folder
+    If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
+    Err.Clear
+    AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)
+    RecordMitigation "zip-verify-retry", True, True
+    app.CloseAllDocuments True
+    Err.Clear
+    If ZipPowerShell(folder, errorFile) Then
+        fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
+        AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
+        AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
+        MakeZip = True: Exit Function
+    End If
+    Err.Clear
+    AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip; " & ZipErrorHead(errorFile)
+    RecordMitigation "zip-shell-application", True, True
+    If ZipWithShell(folder) Then
+        fallbackSuccesses("zip-shell-application") = fallbackSuccesses("zip-shell-application") + 1
+        AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: Shell.Application wrote the zip"
+        MakeZip = True
+    Else
+        Err.Clear
+        AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
+    End If
+    AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
 End Function
 
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
@@ -6831,6 +7372,13 @@ Private Sub ResetAssemblyState()
     placementProblemCount = 0
     limitNotes = ""
     limitDegraded = False
+    mirrorFormStart = 0
+    Set movedParts = CreateObject("Scripting.Dictionary")
+End Sub
+
+Private Sub RebuildNoted(ByVal target As Object, ByVal what As String)
+    ' EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure.
+    If Not target.EditRebuild3() Then NoteOption "EditRebuild3 returned False after " & what & " (nothing needed rebuilding); carrying on"
 End Sub
 
 Private Sub NoteOption(ByVal text As String)
@@ -6934,36 +7482,88 @@ Private Function SamePoint(ByVal a As Variant, ByVal b As Variant, ByVal toleran
     Next i
 End Function
 
-Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double)
-    ' Drag a part of a flexible subassembly in the top assembly: IComponent2.SetTransformAndSolve2 with the child's transform moved by the
-    ' shift (mm); if the child did not move by that much, the same transform is put on Transform2 (flexible-move-transform2).
-    Dim component As Object, before As Variant, current As Variant, wanted As Variant, original As Variant, values(15) As Double, i As Long
-    Dim transform As Object, solved As Boolean
-    Set component = LocateComponent(path)
-    before = WorldPosition(path)
-    original = component.Transform2.ArrayData
+Private Function BoxCentre(ByVal component As Object) As Variant
+    ' The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres), mm; Empty where it cannot be read.
+    Dim box As Variant
+    BoxCentre = Empty
+    On Error Resume Next
+    box = component.GetBox(False, False)
+    If Err.Number = 0 Then
+        If IsArray(box) Then BoxCentre = Array((CDbl(box(0)) + CDbl(box(3))) / 2# * 1000#, (CDbl(box(1)) + CDbl(box(4))) / 2# * 1000#, (CDbl(box(2)) + CDbl(box(5))) / 2# * 1000#)
+    End If
+    If Err.Number <> 0 Then BoxCentre = Empty
+    Err.Clear
+End Function
+
+Private Function MovedTransform(ByVal original As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double) As Object
+    ' A transform of the 16 numbers of `original` with its translation moved by the shift (mm).
+    Dim values(15) As Double, i As Long, made As Object
     For i = 0 To 15
         values(i) = CDbl(original(i))
     Next i
     values(9) = values(9) + shiftX * 0.001
     values(10) = values(10) + shiftY * 0.001
     values(11) = values(11) + shiftZ * 0.001
-    wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
-    Set transform = app.GetMathUtility().CreateTransform(values)
-    Require transform, "Component transform creation failed"
-    solved = component.SetTransformAndSolve2(transform)
-    current = WorldPosition(path)
-    NoteOption "move " & path & ": SetTransformAndSolve2 returned " & CStr(solved) & ", now at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & ")"
-    If Not SamePoint(current, wanted, 0.01) Then
-        RecordMitigation "flexible-move-transform2", True, True
-        Set component = LocateComponent(path)
-        Set component.Transform2 = transform
-        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
-        current = WorldPosition(path)
-        NoteOption "move " & path & ": Transform2 put, now at (" & NoteList(current) & ")"
-        If Not SamePoint(current, wanted, 0.01) Then Err.Raise 5, , "The part " & path & " did not move: SetTransformAndSolve2 returned " & CStr(solved) & ", it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
-        fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
+    Set made = app.GetMathUtility().CreateTransform(values)
+    Require made, "Component transform creation failed"
+    Set MovedTransform = made
+End Function
+
+Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByRef total As Variant) As Boolean
+    ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box centre are logged; the box is the
+    ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
+    Dim fresh As Object, localValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
+    Set fresh = LocateComponent(path)
+    localValues = fresh.Transform2.ArrayData
+    total = WorldPosition(path)
+    byTotal = SamePoint(total, wanted, 0.01)
+    centre = BoxCentre(fresh)
+    boxText = "unreadable"
+    If IsArray(centre) And IsArray(boxBefore) Then
+        haveBox = True
+        byBox = SamePoint(Array(CDbl(centre(0)) - CDbl(boxBefore(0)), CDbl(centre(1)) - CDbl(boxBefore(1)), CDbl(centre(2)) - CDbl(boxBefore(2))), Array(shiftX, shiftY, shiftZ), 0.01)
+        boxText = NoteList(centre)
     End If
+    If haveBox Then
+        text = IIf(byBox, "the box says moved", "the box says not moved")
+        If byBox <> byTotal Then text = text & ", GetTotalTransform disagrees"
+    Else
+        text = "the box is unreadable"
+    End If
+    NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box centre (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
+    MoveRead = IIf(haveBox, byBox, byTotal)
+End Function
+
+Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double)
+    ' Drag a part of a flexible subassembly in the top assembly (A24). Where it ends up is read from IComponent2.GetBox, the truth when GetTotalTransform
+    ' disagrees (field 2026.11.24.3). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by the shift,
+    ' flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by the shift), 3 Transform2 put and the
+    ' assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read.
+    Dim component As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
+    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String
+    Set component = LocateComponent(path)
+    before = WorldPosition(path)
+    boxBefore = BoxCentre(component)
+    If IsArray(boxBefore) Then movedParts(path) = Array(before, boxBefore)
+    wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
+    shiftText = "[" & NoteNumber(shiftX) & ", " & NoteNumber(shiftY) & ", " & NoteNumber(shiftZ) & "]"
+    Set worldTransform = MovedTransform(component.GetTotalTransform(True).ArrayData, shiftX, shiftY, shiftZ)
+    Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
+    RecordMitigation "flexible-move-world-transform"
+    solvedWorld = component.SetTransformAndSolve2(worldTransform)
+    If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then Exit Sub
+    RecordMitigation "flexible-move-transform2", True, True
+    Set component = LocateComponent(path)
+    solvedLocal = component.SetTransformAndSolve2(localTransform)
+    If Not MoveRead(path, "SetTransformAndSolve2 with the local transform returned " & CStr(solvedLocal), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then
+        Set component = LocateComponent(path)
+        Set component.Transform2 = localTransform
+        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
+        If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then
+            Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
+        End If
+    End If
+    fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
 End Sub
 
 Private Function VirtualComponent() As Object
@@ -7042,18 +7642,79 @@ Private Sub CopyPart(ByVal recipe As String, ByVal file As String)
     NoteOption file & ".sldprt is a copy of " & recipe & ".sldprt; the original file is not touched"
 End Sub
 
-Private Function ConfigurationDepth(ByVal model As Object, ByVal lastDimension As Object, ByVal configName As String) As Double
-    ActivateConfiguration model, configName, "the part configuration"
-    If Not model.EditRebuild3() Then Err.Raise 5, , "Part rebuild failed"
-    ConfigurationDepth = CDbl(lastDimension.SystemValue)
+Private Function PartDepthGeometry(ByVal model As Object) As Double
+    ' The depth of a part from its own geometry, the arbiter of a configuration's depth (field 2026.11.24.3: a dimension handle read the last value
+    ' written in every configuration): the z extent of its first solid body (IPartDoc.GetBodies2 + IBody2.GetBodyBox: x low, y low, z low, x high,
+    ' y high, z high, metres), else IPartDoc.GetPartBox.
+    Dim bodies As Variant, body As Object, box As Variant, found As Boolean
+    On Error Resume Next
+    bodies = PartDocument(model).GetBodies2(swSolidBody, True)
+    If Err.Number = 0 Then
+        If IsArray(bodies) Then
+            Set body = bodies(0)
+            box = body.GetBodyBox()
+            If Err.Number = 0 Then found = IsArray(box)
+        End If
+    End If
+    Err.Clear
+    If Not found Then
+        box = PartDocument(model).GetPartBox(True)
+        If Err.Number = 0 Then found = IsArray(box)
+    End If
+    On Error GoTo 0
+    If Not found Then Err.Raise 5, , "The part has no box to read its depth from (GetBodyBox and GetPartBox gave none)"
+    PartDepthGeometry = CDbl(box(5)) - CDbl(box(2))
 End Function
 
+Private Function ConfigurationDepth(ByVal model As Object, ByVal lastDimension As Object, ByVal configName As String) As Double
+    ' The depth of the configuration by the part's GEOMETRY (the arbiter), after activating it and a rebuild; IDimension.GetSystemValue3 and
+    ' IDimension.SystemValue are read too and logged beside it.
+    Dim geometry As Double, text As String, got As Double, values As Variant
+    ActivateConfiguration model, configName, "the part configuration"
+    RebuildNoted model, "activating configuration " & configName
+    geometry = PartDepthGeometry(model)
+    text = "geometry " & NoteNumber(geometry) & " m"
+    On Error Resume Next
+    values = lastDimension.GetSystemValue3(swSetValue_InSpecificConfigurations, StringArray1(configName))
+    If Err.Number = 0 And IsArray(values) Then
+        got = CDbl(values(0))
+        text = text & ", GetSystemValue3 " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
+    Else
+        text = text & ", GetSystemValue3 unreadable (" & Err.Description & ")"
+    End If
+    Err.Clear
+    got = CDbl(lastDimension.SystemValue)
+    If Err.Number = 0 Then
+        text = text & ", SystemValue " & NoteNumber(got) & " m" & IIf(Abs(got - geometry) <= 0.000001, "", " (disagrees with the geometry)")
+    Else
+        text = text & ", SystemValue unreadable (" & Err.Description & ")"
+    End If
+    Err.Clear
+    On Error GoTo 0
+    NoteOption "configuration " & configName & " depth: " & text
+    ConfigurationDepth = geometry
+End Function
+
+Private Sub SetDepth(ByVal lastDimension As Object, ByVal depth As Double, ByVal which As Long, ByVal configName As String)
+    ' IDimension.SetSystemValue3 with its return value (swSetValueReturnStatus_e) logged.
+    Dim status As Long
+    If which = swSetValue_InSpecificConfigurations Then
+        status = lastDimension.SetSystemValue3(depth, which, StringArray1(configName))
+        NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InSpecificConfigurations, [" & configName & "]) returned " & CStr(status)
+    Else
+        status = lastDimension.SetSystemValue3(depth, which, Nothing)
+        NoteOption "SetSystemValue3(" & NoteNumber(depth) & ", InThisConfiguration) returned " & CStr(status)
+    End If
+End Sub
+
 Private Sub PartConfiguration(ByVal recipe As String, ByVal file As String, ByVal configName As String, ByVal originalMm As Double, ByVal heightMm As Double, ByVal activeName As String)
-    ' A26: a copy of the part with a second configuration whose extrusion depth is heightMm (IDimension.SetSystemValue3 for that one
-    ' configuration; if both depths do not read back right, the configuration is activated and the value set in this configuration:
-    ' config-dimension-this-configuration). Saved with activeName active.
+    ' A26: a copy of the part with a second configuration whose extrusion depth is heightMm. Every write is checked by the part's GEOMETRY
+    ' (ConfigurationDepth), not by the dimension handle. Routes: 1 IDimension.SetSystemValue3 for the one configuration; 2 the configuration activated and
+    ' SetSystemValue3 for this configuration (config-dimension-this-configuration); 3 the configuration activated, the dimension fetched again (a fresh
+    ' handle) and SetSystemValue3 for this configuration (config-dimension-fresh-handle). When a route left the new depth right but changed the original
+    ' configuration too, the original depth is set back for its own configuration with a fresh handle in it (also config-dimension-fresh-handle).
     Dim model As Object, lastDimension As Object, configManager As Object, defaultName As String, original As Double, height As Double
-    Dim tallDepth As Double, defaultDepth As Double, addedConfig As Object
+    Dim tallDepth As Double, defaultDepth As Double, addedConfig As Object, route As Long, enteredThis As Boolean, enteredFresh As Boolean, usedName As String
     Set model = CopyPartFile(recipe, file)
     original = originalMm * 0.001
     height = heightMm * 0.001
@@ -7061,20 +7722,43 @@ Private Sub PartConfiguration(ByVal recipe As String, ByVal file As String, ByVa
     Set configManager = model.ConfigurationManager
     Require configManager, "Configuration configManager unavailable"
     defaultName = CStr(configManager.ActiveConfiguration.Name)
+    ' The depth is the Z extent of the body: checked once in the original configuration, so a wrong axis assumption is an error, not a silent one.
+    If Abs(PartDepthGeometry(model) - original) > 0.000001 Then Err.Raise 5, , "The part geometry is " & CStr(PartDepthGeometry(model)) & " m along Z in configuration " & defaultName & " but its extrusion depth is " & CStr(original) & " m: the depth is not the Z extent of its box"
     Set addedConfig = configManager.AddConfiguration(configName, "", "", 0, "", "")
     Require addedConfig, "AddConfiguration returned no configuration: name=" & configName
-    lastDimension.SetSystemValue3 height, swSetValue_InSpecificConfigurations, StringArray1(configName)
+    SetDepth lastDimension, height, swSetValue_InSpecificConfigurations, configName
     tallDepth = ConfigurationDepth(model, lastDimension, configName)
     defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
-    If Abs(tallDepth - height) > 0.000001 Or Abs(defaultDepth - original) > 0.000001 Then
-        RecordMitigation "config-dimension-this-configuration", True, True
-        ActivateConfiguration model, configName, "the new configuration"
-        lastDimension.SetSystemValue3 height, swSetValue_InThisConfiguration, Nothing
+    For route = 0 To 2
+        If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) > 0.000001 Then
+            ' The new depth is right and the original is not: set the original back in its own configuration with a fresh handle.
+            If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
+            enteredFresh = True
+            ActivateConfiguration model, defaultName, "the original configuration"
+            SetDepth DepthDimension(model, -1#), original, swSetValue_InSpecificConfigurations, defaultName
+            usedName = "config-dimension-fresh-handle"
+            tallDepth = ConfigurationDepth(model, lastDimension, configName)
+            defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
+        End If
+        If Abs(tallDepth - height) <= 0.000001 And Abs(defaultDepth - original) <= 0.000001 Then Exit For
+        If route = 2 Then Err.Raise 5, , "Configuration depths read back " & configName & " " & CStr(tallDepth) & " m and " & defaultName & " " & CStr(defaultDepth) & " m (by the geometry), wanted " & CStr(height) & " and " & CStr(original) & ", after SetSystemValue3 for the specific configuration, for this configuration, with a fresh handle, and the original set back"
+        If route = 0 Then
+            If Not enteredThis Then RecordMitigation "config-dimension-this-configuration", True, True
+            enteredThis = True
+            ActivateConfiguration model, configName, "the new configuration"
+            SetDepth lastDimension, height, swSetValue_InThisConfiguration, ""
+            usedName = "config-dimension-this-configuration"
+        Else
+            If Not enteredFresh Then RecordMitigation "config-dimension-fresh-handle", True, True
+            enteredFresh = True
+            ActivateConfiguration model, configName, "the new configuration"
+            SetDepth DepthDimension(model, -1#), height, swSetValue_InThisConfiguration, ""
+            usedName = "config-dimension-fresh-handle"
+        End If
         tallDepth = ConfigurationDepth(model, lastDimension, configName)
         defaultDepth = ConfigurationDepth(model, lastDimension, defaultName)
-        If Abs(tallDepth - height) > 0.000001 Or Abs(defaultDepth - original) > 0.000001 Then Err.Raise 5, , "Configuration depths read back " & configName & " " & CStr(tallDepth) & " m and " & defaultName & " " & CStr(defaultDepth) & " m, wanted " & CStr(height) & " and " & CStr(original) & ", after SetSystemValue3 for the specific configuration and for this configuration"
-        fallbackSuccesses("config-dimension-this-configuration") = fallbackSuccesses("config-dimension-this-configuration") + 1
-    End If
+    Next route
+    If Len(usedName) > 0 Then fallbackSuccesses(usedName) = fallbackSuccesses(usedName) + 1
     ActivateConfiguration model, IIf(activeName = "Default", defaultName, activeName), "the part configuration"
     NoteOption file & ".sldprt: configurations " & defaultName & " depth " & CStr(defaultDepth) & " m, " & configName & " depth " & CStr(tallDepth) & " m"
     SaveModel model, currentFolder & "\" & file & ".sldprt", True
@@ -7100,7 +7784,7 @@ End Sub
 Private Function ReadBackPart(ByVal entry As Object) As String
     ' Close the part (it is not referenced any more: the assembly is closed), open the file that was saved and read the depths back.
     Dim model As Object, errors As Long, warnings As Long, existing As Variant, item As Variant, configs As Variant, depths As Variant
-    Dim names As String, found As Long, count As Long, i As Long, got As Double, report As String, message As String, lastDimension As Object, listed As Boolean
+    Dim names As String, found As Long, count As Long, i As Long, got As Double, report As String, message As String, listed As Boolean
     app.CloseDoc CStr(entry("title"))
     app.CloseDoc CStr(entry("file")) & ".sldprt"
     Set model = app.OpenDoc6(currentFolder & "\" & CStr(entry("file")) & ".sldprt", swDocPART, swOpenDocOptions_Silent, "", errors, warnings)
@@ -7122,10 +7806,10 @@ Private Function ReadBackPart(ByVal entry As Object) As String
     Next item
     If count <> UBound(configs) + 1 Or found <> count Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configurations " & names & ", expected " & Join(configs, ", ")
     If CStr(model.ConfigurationManager.ActiveConfiguration.Name) <> CStr(entry("active")) Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configuration " & CStr(model.ConfigurationManager.ActiveConfiguration.Name) & " active, expected " & CStr(entry("active"))
-    Set lastDimension = DepthDimension(model, -1#)
     For i = 0 To UBound(configs)
         ActivateConfiguration model, CStr(configs(i)), "the saved part configuration"
-        got = CDbl(lastDimension.SystemValue)
+        RebuildNoted model, "activating the saved part configuration"
+        got = PartDepthGeometry(model)
         If Abs(got - CDbl(depths(i))) > 0.000001 Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt: the depth in configuration " & CStr(configs(i)) & " reads " & CStr(got) & " m, expected " & CStr(depths(i)) & " m (the change was not saved)"
         If Len(report) > 0 Then report = report & ", "
         report = report & CStr(configs(i)) & "=" & CStr(got) & " m"
@@ -7299,50 +7983,173 @@ Private Function MirrorGeometryProblem(ByVal newComponent As Object, ByVal origi
     If worst > 0.0005 Then MirrorGeometryProblem = "the rounded corner of " & CStr(newComponent.Name2) & " is at (" & NoteList(Array(CDbl(after(0)) * 1000#, CDbl(after(1)) * 1000#, CDbl(after(2)) * 1000#)) & ") mm, the mirror image of the original is at (" & NoteList(Array(wanted(0) * 1000#, wanted(1) * 1000#, wanted(2) * 1000#)) & ")"
 End Function
 
-Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Object, ByVal newPart As Boolean, ByVal path As String, ByVal orientation As Long) As Variant
-    ' One MirrorComponents3 call, with empty array arguments as empty arrays and, if SolidWorks refuses that, as Nothing.
-    Dim form As Long, arrays As Boolean, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
-    For form = 0 To 1
-        arrays = (form = 0)
-        If arrays Then
-            instance = Array()
-            mirrored = Array()
-            names = Array()
-            orientations = Array()
-        Else
-            Set instance = Nothing
-            Set mirrored = Nothing
-            Set names = Nothing
-            Set orientations = Nothing
-        End If
+Private Function MirrorFormText(ByVal form As Long) As String
+    Select Case form
+        Case 0: MirrorFormText = "empty arrays"
+        Case 1: MirrorFormText = "Nothing for the unused arrays"
+        Case 2: MirrorFormText = "Empty for the unused arrays"
+        Case 3: MirrorFormText = "empty arrays, the plane selected, ImportOptions 0, not about the centre of mass"
+        Case Else: MirrorFormText = "the plane as the IRefPlane object"
+    End Select
+End Function
+
+Private Function MirrorFormName(ByVal form As Long) As String
+    Select Case form
+        Case 1: MirrorFormName = "mirror-empty-array-nothing"
+        Case 2: MirrorFormName = "mirror-empty-variant"
+        Case 3: MirrorFormName = "mirror-plane-selected"
+        Case Else: MirrorFormName = "mirror-refplane-object"
+    End Select
+End Function
+
+Private Function LastFeatureType() As String
+    ' GetTypeName2 of the last feature of the FeatureManager tree.
+    Dim feature As Object, lastOne As Object, guard As Long
+    On Error Resume Next
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing And guard < 5000
+        Set lastOne = feature
+        Set feature = Nothing
+        Set feature = lastOne.GetNextFeature()
+        If Err.Number <> 0 Then Exit Do
+        guard = guard + 1
+    Loop
+    If lastOne Is Nothing Then
+        LastFeatureType = "none"
+    Else
+        LastFeatureType = CStr(lastOne.GetTypeName2())
+    End If
+    If Err.Number <> 0 Then LastFeatureType = "unreadable"
+    Err.Clear
+End Function
+
+Private Function MirrorResultText(ByVal result As Variant) As String
+    ' What MirrorComponents3 answered: its type, UBound and how many of the items are objects.
+    Dim upper As Long, objects As Long, item As Variant
+    On Error Resume Next
+    If IsArray(result) Then
+        upper = UBound(result)
+        If Err.Number <> 0 Then upper = -1
+        Err.Clear
+        For Each item In result
+            If IsObject(item) Then objects = objects + 1
+        Next item
+        Err.Clear
+        MirrorResultText = "an array (UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
+    ElseIf IsObject(result) Then
+        If result Is Nothing Then MirrorResultText = "nothing" Else MirrorResultText = "an object"
+    Else
+        MirrorResultText = "a " & TypeName(result)
+    End If
+    Err.Clear
+End Function
+
+Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As Object
+    ' The component a MirrorComponents3 answer yields: an object in it, else a top-level component that is new after a rebuild.
+    Dim item As Variant, fresh As Variant, found As Object
+    If IsArray(result) Then
+        For Each item In result
+            If IsObject(item) And found Is Nothing Then Set found = item
+        Next item
+    ElseIf IsObject(result) Then
+        Set found = result
+    End If
+    If found Is Nothing Then
+        RebuildNoted doc, "MirrorComponents3"
+        fresh = NewComponents(before)
+        If UBound(fresh) >= 0 Then Set found = fresh(0)
+    End If
+    Set MirrorMade = found
+End Function
+
+Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Object, ByVal newPart As Boolean, ByVal path As String, ByVal orientation As Long, ByVal before As Object) As Object
+    ' MirrorComponents3 in the five forms in turn (MirrorFormText), starting from the one that made a component last. A form succeeds only if it
+    ' yields a component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an
+    ' EMPTY array and made nothing, which was taken for success). Nothing is undone between forms.
+    Dim form As Long, startForm As Long, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
+    Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String
+    Dim emptyObjects() As Object, emptyLongs() As Long, emptyStrings() As String
+    ReDim emptyObjects(0 To -1)
+    ReDim emptyLongs(0 To -1)
+    ReDim emptyStrings(0 To -1)
+    startForm = mirrorFormStart
+    For form = startForm To 4
+        If form > startForm Then RecordMitigation MirrorFormName(form), True, True
+        Select Case form
+            Case 1
+                Set instance = Nothing
+                Set mirrored = Nothing
+                Set names = Nothing
+                Set orientations = Nothing
+            Case 2
+                instance = Empty
+                mirrored = Empty
+                names = Empty
+                orientations = Empty
+            Case 3
+                instance = emptyObjects
+                mirrored = emptyObjects
+                names = emptyStrings
+                orientations = emptyLongs
+            Case Else
+                ' Form 0 is VBA's Array(), a Variant empty array: what the field run passed. Form 3 above is the typed empty arrays.
+                instance = Array()
+                mirrored = Array()
+                names = Array()
+                orientations = Array()
+        End Select
         If newPart Then
             mirrored = ObjectArray1(sourceComponent)
             names = StringArray1(path)
         Else
             instance = ObjectArray1(sourceComponent)
             orientations = LongArray1(orientation)
-            If arrays Then names = Array() Else Set names = Nothing
         End If
+        aboutCenter = (form <> 3)
+        importOptions = 1
+        If form = 3 Then importOptions = 0
         doc.ClearSelection2 True
-        result = AssemblyDocument(doc).MirrorComponents3(plane, instance, orientations, True, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, 1, False, False, False)
-        NoteOption "MirrorComponents3 (" & IIf(arrays, "empty", "Nothing for the empty") & " arrays, orientation " & CStr(orientation) & ") returned " & IIf(IsArray(result) Or IsObject(result), "a result", "nothing")
-        If IsArray(result) Or IsObject(result) Then
-            If form = 1 Then fallbackSuccesses("mirror-empty-array-nothing") = fallbackSuccesses("mirror-empty-array-nothing") + 1
-            MirrorCall = result
-            Exit Function
+        If form = 3 Then plane.Select2 False, 0
+        Set planeArgument = plane
+        If form = 4 Then
+            On Error Resume Next
+            Set planeArgument = Nothing
+            Set planeArgument = plane.GetSpecificFeature2()
+            Err.Clear
+            On Error GoTo 0
         End If
-        If arrays Then RecordMitigation "mirror-empty-array-nothing", True, True
+        If planeArgument Is Nothing Then
+            NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & "): the plane feature gave no IRefPlane"
+            summaries = summaries & "; form " & CStr(form) & ": no IRefPlane"
+        Else
+            result = AssemblyDocument(doc).MirrorComponents3(planeArgument, instance, orientations, aboutCenter, mirrored, False, names, IIf(newPart, swMirrorNameCustom, swMirrorNameSuffix), "", currentFolder, importOptions, False, False, False)
+            Set madeComponent = MirrorMade(result, before)
+            If madeComponent Is Nothing Then
+                summary = "no new component"
+            Else
+                summary = "made " & CStr(madeComponent.Name2)
+            End If
+            summary = "returned " & MirrorResultText(result) & "; " & summary & "; last feature " & LastFeatureType()
+            NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & ") " & summary
+            summaries = summaries & "; form " & CStr(form) & " " & summary
+            If Not madeComponent Is Nothing Then
+                If form > startForm Then fallbackSuccesses(MirrorFormName(form)) = fallbackSuccesses(MirrorFormName(form)) + 1
+                mirrorFormStart = form
+                Set MirrorCall = madeComponent
+                Exit Function
+            End If
+        End If
     Next form
-    Err.Raise 5, , "MirrorComponents3 returned nothing with empty arrays and with Nothing for them (orientation " & CStr(orientation) & ")"
+    Err.Raise 5, , "MirrorComponents3 made no component in " & IIf(startForm = 0, "any of its forms", "the forms from " & CStr(startForm) & " on") & " (orientation " & CStr(orientation) & ")" & Mid$(summaries, 2)
 End Function
 
 Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As String, ByVal normal As String, ByVal offset As Double, ByVal newPart As Boolean, ByVal partFile As String, ByVal corner As Variant, ByVal orientationList As Variant)
     ' A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset (metres), once as a same-file instance
     ' (a/b) and once as a new part file saved beside the top file (c). For an instance the component orientation (an enum whose axes depend on
     ' the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next); an empty array argument
-    ' that is refused is passed as Nothing (mirror-empty-array-nothing); a mirrored part file that is not on disk is saved from its document
-    ' (mirror-part-saved).
-    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, result As Variant, item As Variant, madeComponent As Object
+    ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
+    ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
+    Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
     Dim values As Variant, point(2) As Double, wanted(2) As Double, axisIndex As Long, r As Long, c As Long, worst As Double, path As String, problem As String
     Set sourceComponent = components(sourceLabel)
     axisIndex = InStr(1, "XYZ", normal, vbBinaryCompare) - 1
@@ -7359,20 +8166,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
             RecordMitigation "mirror-orientation-next", True, True
             doc.EditUndo2 1
         End If
-        result = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(number)))
-        Set madeComponent = Nothing
-        If IsArray(result) Then
-            For Each item In result
-                If IsObject(item) And madeComponent Is Nothing Then Set madeComponent = item
-            Next item
-        ElseIf IsObject(result) Then
-            Set madeComponent = result
-        End If
-        If madeComponent Is Nothing Then
-            result = NewComponents(before)
-            If UBound(result) >= 0 Then Set madeComponent = result(0)
-        End If
-        Require madeComponent, "MirrorComponents3 made no new component"
+        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(number)), before)
         ' The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own geometry)
         ' lands against the mirror image of the original's.
         problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
@@ -7410,7 +8204,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
         If InStr(extraFiles, Quote(partFile & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(partFile & ".sldprt")
     End If
     Set components(newLabel) = madeComponent
-    If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after the mirror failed"
+    RebuildNoted doc, "the mirror"
     NoteOption newLabel & " is " & CStr(madeComponent.Name2) & IIf(newPart, " (new part " & partFile & ".sldprt)", " (an instance of " & CStr(sourceComponent.Name2) & ")")
 End Sub
 
@@ -7854,10 +8648,11 @@ Private Sub LimitNotStored(ByVal mateName As String, ByVal limitText As String)
     NoteOption "mate " & mateName & ": SolidWorks refused the limits; no plain mate is made (it would lock the motion): limits not stored"
 End Sub
 
-Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, ByVal wantedLow As Double, ByVal wantedHigh As Double, ByVal limitText As String)
+Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, ByVal wantedLow As Double, ByVal wantedHigh As Double, ByVal limitText As String, ByVal poseValue As Double, ByVal flipped As Boolean, ByVal poseText As String)
     ' The limits SolidWorks stored for the mate just made: IMate2.MinimumVariation / MaximumVariation of the newest mate (via IFeature.GetSpecificFeature2),
-    ' in metres or radians. Said on the row; "limits not read back" where the API gives none.
-    Dim info As Object, low As Double, high As Double, haveLimits As Boolean, storedText As String, unitName As String
+    ' in metres or radians, RELATIVE to the mate's own value (field 2026.11.24.3): poseValue (mm or degrees, the value passed to AddMate5) is added back.
+    ' wantedLow / wantedHigh are in the frame the mate was asked in (flipped: a negative distance passed as |value| with Flip toggled, limits [-max, -min]).
+    Dim info As Object, low As Double, high As Double, haveLimits As Boolean, storedText As String, unitName As String, shownLow As Double, shownHigh As Double
     On Error Resume Next
     Set info = NewestMate().GetSpecificFeature2()
     If Err.Number = 0 Then
@@ -7882,13 +8677,21 @@ Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, B
         low = low * 1000#
         high = high * 1000#
     End If
-    storedText = NoteNumber(low) & ".." & NoteNumber(high) & " " & unitName
+    low = low + poseValue
+    high = high + poseValue
+    shownLow = low
+    shownHigh = high
+    If flipped Then
+        shownLow = -high
+        shownHigh = -low
+    End If
+    storedText = NoteNumber(shownLow) & ".." & NoteNumber(shownHigh) & " " & unitName
     If Abs(low - wantedLow) > 0.000001 Or Abs(high - wantedHigh) > 0.000001 Then
         limitDegraded = True
-        AddLimitNote mateName & ": limits " & limitText & " requested but " & storedText & " stored (read back)"
+        AddLimitNote mateName & ": limits " & limitText & " requested but " & storedText & " stored (read back relative to the pose " & poseText & ")"
         Exit Sub
     End If
-    AddLimitNote mateName & ": limits " & storedText & " stored (read back)"
+    AddLimitNote mateName & ": limits " & storedText & " stored (read back relative to the pose " & poseText & ")"
 End Sub
 
 Private Sub SuppressMate(ByVal mateName As String)
@@ -7945,10 +8748,32 @@ Private Function LocateComponent(ByVal path As String) As Object
     Set LocateComponent = component
 End Function
 
+Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, ByRef position As Variant)
+    ' Only for a part a `move` dragged (MoveComponent kept its GetTotalTransform t0 and box centre b0). If GetTotalTransform now disagrees in X or Y by
+    ' more than 0.01 mm with t0 + (box centre now - b0), X/Y are judged by that, Z stays (placement-flexible-box). position is in mm.
+    Dim saved As Variant, t0 As Variant, b0 As Variant, centre As Variant, expected As Variant
+    If Not movedParts.Exists(path) Then Exit Sub
+    saved = movedParts(path)
+    t0 = saved(0)
+    b0 = saved(1)
+    On Error Resume Next
+    centre = BoxCentre(component)
+    If Err.Number <> 0 Then Exit Sub
+    If Not IsArray(centre) Then Exit Sub
+    expected = Array(CDbl(t0(0)) + CDbl(centre(0)) - CDbl(b0(0)), CDbl(t0(1)) + CDbl(centre(1)) - CDbl(b0(1)), CDbl(t0(2)) + CDbl(centre(2)) - CDbl(b0(2)))
+    NoteOption "placement " & path & " (moved part): GetTotalTransform (" & NoteList(position) & ") mm, box centre (" & NoteList(centre) & ") mm, before the move (" & NoteList(t0) & ") and (" & NoteList(b0) & "), so the part is at (" & NoteList(expected) & ")"
+    If Abs(CDbl(expected(0)) - CDbl(position(0))) > 0.01 Or Abs(CDbl(expected(1)) - CDbl(position(1))) > 0.01 Then
+        RecordMitigation "placement-flexible-box"
+        NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box centre"
+        position = Array(CDbl(expected(0)), CDbl(expected(1)), CDbl(position(2)))
+    End If
+    Err.Clear
+End Sub
+
 Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotation As Variant, ByVal scoreT As Boolean, ByVal scoreR As Boolean)
     ' Round 19: the world transform of one leaf instance against expect.json (t 0.01 mm, R 1e-4). ArrayData is row-vector: array row i is
     ' the world image of local axis i, so R(i, j) = values(3 * j + i). A mismatch is a problem for the report, never an error.
-    Dim component As Object, values As Variant, i As Long, j As Long, worst As Double, worstSame As Double, worstFlipped As Double, reason As String
+    Dim component As Object, values As Variant, position As Variant, i As Long, j As Long, worst As Double, worstSame As Double, worstFlipped As Double, reason As String
     On Error Resume Next
     Set component = LocateComponent(path)
     If Err.Number = 0 Then values = component.GetTotalTransform(True).ArrayData
@@ -7959,11 +8784,13 @@ Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotat
         Exit Sub
     End If
     placementChecked = placementChecked + 1
+    position = Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)
+    NoteFlexibleChild path, component, position
     If scoreT Then
         For i = 0 To 2
-            If Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i))) > worst Then worst = Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i)))
+            If Abs(CDbl(position(i)) - CDbl(t(i))) > worst Then worst = Abs(CDbl(position(i)) - CDbl(t(i)))
         Next i
-        If worst > 0.01 Then AddPlacementProblem path & ": t = (" & NoteList(Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)) & ") mm, expected (" & NoteList(t) & ")"
+        If worst > 0.01 Then AddPlacementProblem path & ": t = (" & NoteList(position) & ") mm, expected (" & NoteList(t) & ")"
     End If
     If scoreR Then
         For i = 0 To 2
@@ -8934,8 +9761,9 @@ Private Sub FinishChecks()
     If Len(checkReport) > 0 Then AppendLog currentFolder, currentIdentity, "expect check", 0, 0, Trim$(checkReport)
 End Sub
 
-Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor As Double, ByVal withAllowance As Boolean) As Object
-    ' Fresh K-factor allowance (or Nothing) and the profile sketch selected at mark 0.
+Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor As Double, ByVal withAllowance As Boolean, Optional ByVal byId As Boolean = False) As Object
+    ' Fresh K-factor allowance (or Nothing) and the profile sketch selected at mark 0: with IFeature.Select2, or (byId, SolidWorks 2021) by name
+    ' with SelectByID2.
     Dim allowance As Object
     If withAllowance Then
         Set allowance = doc.FeatureManager.CreateCustomBendAllowance()
@@ -8944,60 +9772,79 @@ Private Function PrepareBaseFlange(ByVal profileFeature As Object, ByVal kFactor
         allowance.KFactor = kFactor
     End If
     doc.ClearSelection2 True
-    If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
+    If byId Then
+        If Not doc.Extension.SelectByID2(profileFeature.Name, "SKETCH", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "Base flange profile selection by SelectByID2 failed"
+    Else
+        If Not profileFeature.Select2(False, 0) Then Err.Raise 5, , "Base flange profile selection failed"
+    End If
     Set PrepareBaseFlange = allowance
 End Function
 
-Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String) As Object
-    ' Round 5. InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
-    ' recipe on revision 34.4.0 (round 4). Three attempts, each failure kept: the
-    ' corrected call, the API Help example's argument shape, then the
-    ' IBaseFlangeFeatureData route (CreateDefinition(swFmBaseFlange)).
-    Dim allowance As Object, feature As Object, failures As String, baseInputs As String
-    Dim sheet As Object, sheetData As Object, baseData As Object, modified As Boolean
-    baseRoute = ""
-    baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
-    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
-    callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
-    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
-    If Not feature Is Nothing Then
-        baseRoute = "insert"
-        Set BaseFlangeFeature = feature
-        Exit Function
+Private Function ProfileNote(ByVal profileFeature As Object) As String
+    ' What is selected as the base flange profile, for the log: the feature's type and name, and the sketch's segment count when readable.
+    Dim text As String, profileSketch As Object, segments As Variant
+    On Error Resume Next
+    text = " [profile feature type=" & profileFeature.GetTypeName2() & " name=" & profileFeature.Name
+    If Err.Number <> 0 Then
+        text = " [profile feature unreadable: " & Err.Description
+        Err.Clear
     End If
-    failures = "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary()
-    ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
-    ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
-    ' pages were script-rendered and not retrievable; this shape is reconstructed.
-    RecordMitigation "baseflange-doc-example", True, True
-    PrepareBaseFlange profileFeature, kFactor, False
-    callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
-    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
-    If Not feature Is Nothing Then
-        fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
-        ' No allowance object was passed: set the K-factor on the Sheet-Metal feature.
-        Set sheet = FindFeature("SheetMetal")
-        Require sheet, "No Sheet-Metal feature after the doc-example base flange"
-        Set sheetData = sheet.GetDefinition()
-        Require sheetData, "Sheet-Metal feature data unavailable"
-        If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
-        sheetData.BendAllowanceType = swBendAllowanceKFactor
-        sheetData.KFactor = kFactor
-        modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
-        sheetData.ReleaseSelectionAccess
-        If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the doc-example base flange: " & callInputs
-        baseRoute = "insert"
-        Set BaseFlangeFeature = feature
-        Exit Function
+    Set profileSketch = profileFeature.GetSpecificFeature2()
+    segments = profileSketch.GetSketchSegments()
+    If Err.Number = 0 And IsArray(segments) Then
+        text = text & " segments=" & CStr(UBound(segments) + 1)
+    Else
+        text = text & " segments=unreadable"
     End If
-    failures = failures & "; InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary()
-    ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
-    RecordMitigation "baseflange-featuredata", True, True
+    Err.Clear
+    On Error GoTo 0
+    ProfileNote = text & "]"
+End Function
+
+Private Sub NoteBaseFlangeAttempt(ByRef failures As String, ByVal text As String)
+    ' One failed base flange attempt: kept for the final error and written to the log at once (revision 29 lost them in an Err 438).
+    If Len(failures) > 0 Then failures = failures & "; "
+    failures = failures & text
+    AppendLog currentFolder, currentIdentity, "base flange attempt failed", 0, 0, text
+End Sub
+
+Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
+    ' No allowance object was passed to the base flange: set the K-factor on the Sheet-Metal feature.
+    Dim sheet As Object, sheetData As Object, modified As Boolean
+    Set sheet = FindFeature("SheetMetal")
+    Require sheet, "No Sheet-Metal feature after the " & what
+    Set sheetData = sheet.GetDefinition()
+    Require sheetData, "Sheet-Metal feature data unavailable"
+    If Not sheetData.AccessSelections(doc, Nothing) Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+    sheetData.BendAllowanceType = swBendAllowanceKFactor
+    sheetData.KFactor = kFactor
+    modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+    sheetData.ReleaseSelectionAccess
+    If Not modified Then Err.Raise 5, , "ModifyDefinition could not set the K-factor on the " & what & ": " & callInputs
+End Sub
+
+Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String, ByVal baseInputs As String, ByRef failures As String, ByRef noInitialize As Boolean) As Object
+    ' Attempt 3: IBaseFlangeFeatureData. SolidWorks 2021 has no Initialize on it (Err 438): then the members are set directly and the caller
+    ' sets the K-factor on the Sheet-Metal feature afterwards. Any error is logged and kept, and the answer is Nothing.
+    Dim allowance As Object, baseData As Object, initError As String, errText As String
+    On Error GoTo Failed
     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
     callInputs = baseInputs & " feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False"
     Set baseData = doc.FeatureManager.CreateDefinition(swFmBaseFlange)
-    If baseData Is Nothing Then Err.Raise 5, , "CreateDefinition(swFmBaseFlange) returned nothing; " & failures
+    Require baseData, "CreateDefinition(swFmBaseFlange) returned nothing"
+    On Error Resume Next
     baseData.Initialize False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0#, 0#
+    If Err.Number <> 0 Then
+        initError = "Err " & CStr(Err.Number) & " " & Err.Description
+        Err.Clear
+    End If
+    On Error GoTo Failed
+    If Len(initError) > 0 Then
+        noInitialize = True
+        RecordMitigation "baseflange-featuredata-no-initialize", True, True
+        NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData.Initialize raised " & initError
+        callInputs = baseInputs & " feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature"
+    End If
     baseData.Thickness = thickness
     ' Round 7 (field, 34.4.0): ReverseThickness set before CreateFeature had no effect on the built side. The
     ' member named by the caller (ReverseThickness first, then ReverseDirection) is set after Initialize and Thickness.
@@ -9010,15 +9857,88 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     baseData.BendRadius = radius
     baseData.UseGaugeTable = False
     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
-    Set feature = doc.FeatureManager.CreateFeature(baseData)
+    Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
+    If BaseFlangeByData Is Nothing Then NoteBaseFlangeAttempt failures, "CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Exit Function
+Failed:
+    errText = "Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+    Set BaseFlangeByData = Nothing
+End Function
+
+Private Function BaseFlangeBySelectId(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
+    ' Attempt 4 (SolidWorks 2021): the profile sketch selected by name with SelectByID2 instead of IFeature.Select2, then the corrected call once more.
+    Dim allowance As Object, errText As String
+    On Error GoTo Failed
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True, True)
+    callInputs = baseInputs & " SelectByID2 selection: corrected call"
+    Set BaseFlangeBySelectId = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+    If BaseFlangeBySelectId Is Nothing Then NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Exit Function
+Failed:
+    errText = "Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    NoteBaseFlangeAttempt failures, "SelectByID2 route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+    Set BaseFlangeBySelectId = Nothing
+End Function
+
+Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal reverseMember As String) As Object
+    ' Round 5. InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal recipe on revision 34.4.0 (round 4), and on revision 29
+    ' (SolidWorks 2021, field 2026.11.24.3, where IBaseFlangeFeatureData also has no Initialize: Err 438). Four attempts, each failure kept and
+    ' logged as it happens: the corrected call, the API Help example's argument shape, the IBaseFlangeFeatureData route
+    ' (CreateDefinition(swFmBaseFlange), without Initialize if that raises), and the corrected call with the profile selected by SelectByID2.
+    ' InsertSheetMetalBaseFlange (the older, non-2 method) is not tried: its argument list is not documented in this repository.
+    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean
+    baseRoute = ""
+    baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+    callInputs = baseInputs & " first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False"
+    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, thickness * 0.5, thickness * 0.5, 0.5, True, True, False, False)
+    If Not feature Is Nothing Then
+        baseRoute = "insert"
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
+    ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
+    ' pages were script-rendered and not retrievable; this shape is reconstructed.
+    RecordMitigation "baseflange-doc-example", True, True
+    PrepareBaseFlange profileFeature, kFactor, False
+    callInputs = baseInputs & " doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True"
+    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 0, Nothing, True, swSheetMetalReliefRectangular, 0#, 0#, 0.5, False, True, False, False)
+    If Not feature Is Nothing Then
+        fallbackSuccesses("baseflange-doc-example") = fallbackSuccesses("baseflange-doc-example") + 1
+        SetSheetKFactor kFactor, "doc-example base flange"
+        baseRoute = "insert"
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    ' Attempt 3: the feature-data route InsertSheetMetalBaseFlange2 is superseded by.
+    RecordMitigation "baseflange-featuredata", True, True
+    Set feature = BaseFlangeByData(profileFeature, thickness, radius, kFactor, reverseSide, reverseMember, baseInputs, failures, noInitialize)
     If Not feature Is Nothing Then
         fallbackSuccesses("baseflange-featuredata") = fallbackSuccesses("baseflange-featuredata") + 1
+        If noInitialize Then
+            SetSheetKFactor kFactor, "base flange built without Initialize"
+            fallbackSuccesses("baseflange-featuredata-no-initialize") = fallbackSuccesses("baseflange-featuredata-no-initialize") + 1
+        End If
         baseRoute = "featuredata"
         Set BaseFlangeFeature = feature
         Exit Function
     End If
-    failures = failures & "; CreateFeature(IBaseFlangeFeatureData) returned no feature: " & callInputs & SelectionSummary()
-    Err.Raise 5, , "Base flange failed three ways: " & failures
+    ' Attempt 4: the profile sketch selected with SelectByID2.
+    RecordMitigation "baseflange-selectbyid", True, True
+    Set feature = BaseFlangeBySelectId(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
+    If Not feature Is Nothing Then
+        fallbackSuccesses("baseflange-selectbyid") = fallbackSuccesses("baseflange-selectbyid") + 1
+        baseRoute = "insert"
+        Set BaseFlangeFeature = feature
+        Exit Function
+    End If
+    Err.Raise 5, , "Base flange failed four ways: " & failures
 End Function
 
 Private Sub FlipBuiltBaseFlange(ByVal member As String, ByRef tried As String)
@@ -11210,6 +12130,8 @@ def _vb_ops(ops, helpers):
                 final = constraint['name'] in helpers['final_mates'](ops)
                 retry = helpers['mate_retry_plan'](constraint)
                 lines.append('    callInputs = ' + _vb('mate ' + constraint['name'] + ' ' + constraint['type'] + ' a=' + json.dumps(constraint['a'], sort_keys=True) + ' b=' + json.dumps(constraint['b'], sort_keys=True)))
+                if limit and helpers['limit_mate_frame'](constraint)['negative']:
+                    lines.append('    RecordMitigation ' + _vb('limit-mate-negative-flip'))
                 lines += make('    ', plans, '', fallback, limit)
                 if limit:
                     # No plain mate: it would drive and lock the motion. The limits are reported as not stored.
@@ -11227,6 +12149,8 @@ def _vb_ops(ops, helpers):
                         lines.append('            Err.Raise 5, , ' + _vb('Mate %s left %s ' % (constraint['name'], moving)) + ' & mateFirst & ' + _vb('; there is no other alignment to try'))
                     else:
                         again = helpers['new_mate_plans'](constraint, **{k: v for k, v in retry.items() if k != 'suffix'})
+                        if limit and helpers['limit_mate_frame'](constraint)['negative']:
+                            lines.append('            RecordMitigation ' + _vb('limit-mate-negative-flip'))
                         lines += make('            ', again, retry['suffix'], fallback, limit)
                         lines += ['            If feature Is Nothing Then Err.Raise 5, , ' + _vb('Mate %s left %s ' % (constraint['name'], moving)) + ' & mateFirst & ' + _vb('; the other way of asking was refused'),
                                   '            If ' + off % 'mateSecond' + ' Then',
@@ -11236,8 +12160,13 @@ def _vb_ops(ops, helpers):
                                   '            fallbackSuccesses("mate-flip-retry") = fallbackSuccesses("mate-flip-retry") + 1']
                     lines += ['        End If', '    End If']
                 if limit:
-                    lines.append('    If Not feature Is Nothing Then ReadBackLimits ' + ', '.join([_vb(constraint['name']), _vb(constraint['type'] == 'limit_angle'), _vb(float(constraint['min'])), _vb(float(constraint['max'])),
-                                                                                                    _vb(helpers['mate_limit_text'](constraint))]))
+                    frame = helpers['limit_mate_frame'](constraint)
+                    angular = constraint['type'] == 'limit_angle'
+                    pose_text = '%.6g %s' % (float(constraint['value']), 'deg' if angular else 'mm')
+                    if frame['negative']:
+                        pose_text += ', passed as %.6g mm with Flip toggled' % frame['pose']
+                    lines.append('    If Not feature Is Nothing Then ReadBackLimits ' + ', '.join([_vb(constraint['name']), _vb(angular), _vb(frame['low']), _vb(frame['high']),
+                                                                                                    _vb(helpers['mate_limit_text'](constraint)), _vb(frame['pose']), _vb(frame['negative']), _vb(pose_text)]))
                 if constraint['name'] in wanted_mates:
                     lines.append('    If Not feature Is Nothing Then RememberMate ' + _vb(constraint['name']))
                 lines.append('    If feature Is Nothing Then Set feature = doc')
