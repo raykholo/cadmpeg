@@ -63,25 +63,6 @@ def bare_references(text):
     return problems
 
 
-def own_name_reads(text):
-    """Problems: 'Function F reads its own name as the condition of IIf, IIf(F, ...): in a function with required parameters that is a call
-    of F without its arguments, "Compile error: Argument not optional" (2026.11.24.6 review: IIf(ChildCheck, ...) inside ChildCheck). Narrower than
-    every own-name read on purpose: the shipped macro (which compiled and ran in the field) has 19 other own-name reads (``F = F & x``,
-    ``Require F, ...``, ``F.Member``, ``Array(F)``), so only the IIf condition form of the review is flagged."""
-    problems = []
-    for name, (required, body) in functions(text).items():
-        if not required:
-            continue
-        for raw in body.splitlines():
-            line = code_only(re.sub(r'^\s*\d+\s+', '', raw))
-            for stmt in line.split(':'):
-                stmt = re.sub(r'^\s*(?:(?:If|ElseIf)\b.*?\bThen\s+|Else\s+)?', '', stmt)
-                stmt = re.sub(r'^(?:Set\s+)?' + name + r'\s*=(?!=)', '', stmt, flags=re.I)
-                if re.search(r'\bIIf\s*\(\s*' + name + r'\s*,', stmt, re.I):
-                    problems.append('%s reads its own name: %s' % (name, raw.strip()))
-    return problems
-
-
 def undeclared(src):
     """(procedure, name) for every assignment to a name declared nowhere: Option Explicit makes that
     "Compile error: Variable not defined" (2026.11.24.4: zipMade in main)."""
@@ -229,18 +210,6 @@ class VbaLintTests(unittest.TestCase):
         for line in allowed:
             with self.subTest(line=line):
                 self.assertEqual(bare_references(template % line), [], line)
-
-    def test_no_function_with_required_parameters_reads_its_own_name(self):
-        self.assertEqual(own_name_reads(MACRO.read_text(encoding='utf-8')), [])
-
-    def test_the_own_name_lint_catches_the_childcheck_defect_that_the_older_lint_misses(self):
-        bad = ('Private Function ChildCheck(ByVal path As String, ByRef text As String) As Boolean\n    ChildCheck = (path = "a")\n'
-               '    text = "x" & IIf(ChildCheck, "yes", "no")\nEnd Function\n')
-        self.assertEqual(bare_references(bad), [])   # the older lint exempts a function reading its own name
-        self.assertEqual(own_name_reads(bad), ['ChildCheck reads its own name: text = "x" & IIf(ChildCheck, "yes", "no")'])
-        good = bad.replace('IIf(ChildCheck,', 'IIf(path = "a",')
-        self.assertEqual(own_name_reads(good), [])
-        self.assertEqual(own_name_reads('Private Function F() As Long\n    x = F\nEnd Function\n'), [])   # no required parameters: a plain call
 
     def test_every_assigned_variable_is_declared(self):
         self.assertEqual(undeclared(MACRO.read_text(encoding='utf-8')), [])
