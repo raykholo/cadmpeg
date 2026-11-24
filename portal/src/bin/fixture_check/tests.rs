@@ -1119,12 +1119,15 @@ mod public_worker {
 
     struct FakeClock {
         now: Cell<Duration>,
+        unix: u64,
         sleeps: RefCell<Vec<Duration>>,
     }
     impl FakeClock {
         fn new() -> Self {
             Self {
                 now: Cell::new(Duration::ZERO),
+                // 2026-11-24T21:41:00Z
+                unix: 1_795_556_460,
                 sleeps: RefCell::new(Vec::new()),
             }
         }
@@ -1132,6 +1135,9 @@ mod public_worker {
     impl Clock for FakeClock {
         fn elapsed(&self) -> Duration {
             self.now.get()
+        }
+        fn unix_now(&self) -> u64 {
+            self.unix
         }
         async fn sleep(&self, duration: Duration) {
             self.now.set(self.now.get() + duration);
@@ -1147,6 +1153,8 @@ mod public_worker {
         polls_until_done: u32,
         result: RefCell<Value>,
         fail_dispatch: bool,
+        /// Assets already on the `check-inputs` release, as GitHub lists them.
+        on_release: Value,
     }
     impl FakeGh {
         fn new(result: Value) -> Self {
@@ -1157,7 +1165,17 @@ mod public_worker {
                 polls_until_done: 1,
                 result: RefCell::new(result),
                 fail_dispatch: false,
+                on_release: json!([]),
             }
+        }
+        /// Ids of the assets the worker deleted.
+        fn deleted(&self) -> Vec<u64> {
+            self.calls
+                .borrow()
+                .iter()
+                .filter(|c| c.join(" ").contains("--method DELETE"))
+                .filter_map(|c| c.last()?.rsplit('/').next()?.parse().ok())
+                .collect()
         }
         fn count(&self, first: &str) -> usize {
             self.calls
@@ -1173,9 +1191,8 @@ mod public_worker {
             let line = args.join(" ");
             let ok = |v: Value| Ok(v.to_string().into_bytes());
             if line.contains("--paginate") {
-                return ok(
-                    json!([{"id": 7, "tag_name": "check-inputs", "draft": true, "assets": []}]),
-                );
+                return ok(json!([{"id": 7, "tag_name": "check-inputs", "draft": true,
+                    "assets": self.on_release.clone()}]));
             }
             if line.contains("--method POST") && line.contains("https://uploads.github.com") {
                 let n = self
@@ -1425,6 +1442,51 @@ mod public_worker {
             (2, 2)
         );
         assert_eq!(gh.count("run list"), 0);
+    }
+
+    #[tokio::test]
+    async fn a_failed_check_keeps_its_inputs_for_a_rerun() {
+        let mut other = result();
+        other["native_sha256"] = json!("00".repeat(32));
+        let (gh, clock) = (FakeGh::new(other), FakeClock::new());
+        assert!(check(&gh, &clock, LIMIT).await.is_err());
+        assert_eq!(gh.count("uploads.github.com"), 2);
+        assert!(gh.deleted().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_successful_check_deletes_exactly_its_own_inputs() {
+        let (gh, clock) = (FakeGh::new(result()), FakeClock::new());
+        check(&gh, &clock, LIMIT).await.unwrap();
+        assert_eq!(gh.deleted(), vec![101, 102]);
+    }
+
+    #[tokio::test]
+    async fn the_cleanup_deletes_failed_inputs_only_after_seven_days() {
+        let mut gh = FakeGh::new(result());
+        gh.on_release = json!([
+            {"id": 11, "name": "pair-9-aa.f3d", "created_at": "2026-11-17T21:40:00Z"},
+            {"id": 12, "name": "pair-9-aa-step.step", "created_at": "2026-11-17T21:42:00Z"},
+            {"id": 13, "name": "pair-427-82c84f166c3e31d8.f3d", "created_at": "2026-11-24T20:41:00Z"},
+            {"id": 14, "name": "pair-8-bb.prt"},
+            {"id": 15, "name": "notes.txt", "created_at": "2026-01-01T00:00:00Z"}
+        ]);
+        let clock = FakeClock::new();
+        check(&gh, &clock, LIMIT).await.unwrap();
+        // 11: just over 7 days old, 14: no readable date; 12 and 13 are younger; 15 is not ours.
+        let mut deleted = gh.deleted();
+        deleted.sort_unstable();
+        assert_eq!(deleted, vec![11, 14, 101, 102]);
+    }
+
+    #[test]
+    fn github_timestamps_are_read() {
+        let unix = crate::public::unix_of;
+        assert_eq!(unix("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(unix("2026-11-24T21:41:00Z"), Some(1_795_556_460));
+        assert_eq!(unix("2024-02-29T12:00:00Z"), Some(1_709_208_000));
+        assert_eq!(unix("yesterday"), None);
+        assert_eq!(unix("2026-13-01T00:00:00Z"), None);
     }
 
     #[tokio::test]
