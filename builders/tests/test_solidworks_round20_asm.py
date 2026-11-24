@@ -432,13 +432,39 @@ class FlexibleDragField(Round19bBase):
 
     def test_the_box_is_the_arbiter_when_gettotaltransform_misreports_after_the_drag(self):
         rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
-        # The move is judged by the box (one rung, no fallback); the placement self-check still reads GetTotalTransform, so it reports what
-        # SolidWorks says: the row fails there, not in the move.
-        self.assertTrue(rows['A24a']['error'].startswith('placement check: fail (1 of 4): pair2/pin: t = (6,0,10) mm'), rows['A24a'])
+        # The move is judged by the box (one rung, no fallback); the placement self-check judges X/Y of a flexible child by the box centre too.
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        self.assertEqual(rows['A24a']['placements'][:4], 'pass')
         text = self.moves(entries)[0]
         # The field: the transform read (6,0,10), the unmoved local position, the box says the pin is at X 56.
         self.assertIn('GetTotalTransform (6,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved, GetTotalTransform disagrees', text)
-        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-world-transform': {'count': 1}})
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-world-transform': {'count': 1}, 'placement-flexible-box': {'count': 1}})
+
+    def test_the_placement_check_judges_x_y_of_a_flexible_child_by_the_box_centre(self):
+        rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
+        texts = self.options(entries, 'A24a')
+        self.assertIn('placement pair2/pin: GetTotalTransform misreports a flexible child; X/Y judged by the box centre', texts)
+        self.assertEqual(rows['A24a']['placements'][:4], 'pass')
+
+    def test_a_wrong_box_fails_the_placement_check(self):
+        real = sw.Component.GetBox
+        def shifted(component, *args):
+            box = real(component, *args)
+            return tuple(v + (.003 if i in (0, 3) else 0) for i, v in enumerate(box)) if 'P16a' in str(component.name) else box
+        with patch.object(sw.Component, 'GetBox', shifted):
+            rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
+        self.assertEqual(rows['A24a']['status'], 'failed')
+        self.assertIn('pair2/pin: t = (59,0,10)', rows['A24a']['error'])
+
+    def test_an_unreadable_box_keeps_the_transform_verdict_in_the_placement_check(self):
+        def unreadable(component, *args):
+            raise RuntimeError('no box')
+        with patch.object(sw.Component, 'GetBox', unreadable):
+            rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
+        # No box: today's behaviour, the transform decides (it misreports, so the move itself is judged not made).
+        self.assertEqual(rows['A24a']['status'], 'failed')
+        self.assertIn('did not move by [6, 0, 0] mm', rows['A24a']['error'])
+        self.assertNotIn('placement-flexible-box', rows['A24a']['mitigations'])
 
     def test_a_box_that_cannot_be_read_falls_back_to_the_transform(self):
         def unreadable(component, *args):
@@ -472,7 +498,8 @@ class FlexibleDragField(Round19bBase):
         self.assertIn('BoxCentre(fresh)', read)
         self.assertIn('MoveRead = IIf(haveBox, byBox, byTotal)', read)
         self.assertIn('component.GetBox(False, False)', re.search(r'Private Function BoxCentre\(.*?\nEnd Function', MACRO, re.S).group(0))
-        self.assertIn('NoteFlexibleChild path, component, values', MACRO)
+        self.assertIn('NoteFlexibleChild path, component, position', MACRO)
+        self.assertIn('RecordMitigation "placement-flexible-box"', MACRO)
 
 
 class ConfigurationByGeometry(Round19bBase):

@@ -4112,19 +4112,27 @@ class Builder:
         return component
 
     def note_flexible_child(self, path, total):
-        """A child of a flexible instance: the box centre is logged beside GetTotalTransform (the field run: the two disagreed after a drag)."""
+        """A child of a flexible instance: the box centre is logged beside GetTotalTransform. Where its X/Y differ from the transform's by more than
+        0.01 mm (the field: GetTotalTransform read the local position after a drag) X/Y are judged by the box centre (a pin is symmetric about its
+        axis), Z and R stay the transform's (placement-flexible-box). Returns the translation to judge (mm); unchanged where the box is unavailable."""
         top = self.components.get(path.split('/')[0].split('#')[0])
         if '/' not in path or top is None:
-            return
+            return total
         try:
             set_step('Solving')
             if int(top.Solving) != swComponentFlexibleSolving:
-                return
+                return total
             centre = self.box_centre(self.locate(path))
         except Exception:
-            return
-        if centre is not None:
-            self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
+            return total
+        if centre is None:
+            return total
+        self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
+        if max(abs(centre[0] - total[0]), abs(centre[1] - total[1])) > 0.01:
+            record_mitigation('placement-flexible-box')
+            self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box centre' % path)
+            return [centre[0], centre[1], total[2]]
+        return total
 
     def state_problems(self, item):
         """What expect.json says of the instance beyond its pose: config (the configuration the component references), external (a file link
@@ -4198,7 +4206,7 @@ class Builder:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
                 continue
             checked += 1
-            self.note_flexible_child(item['path'], t)
+            t = self.note_flexible_child(item['path'], t)
             if expected.get('score_t', True) and max((abs(a - b) for a, b in zip(t, item['t']))) > 0.01:
                 problems.append('%s: t = (%s) mm, expected (%s)' % (item['path'], mm_list(t), mm_list(item['t'])))
             if expected.get('score_R', True) and item.get('R_scored', True):

@@ -4384,18 +4384,26 @@ class Builder:
         return component
 
     def note_flexible_child(self, path, total):
-        """A child of a flexible instance: the box centre is logged beside GetTotalTransform (the field run: the two disagreed after a drag)."""
+        """A child of a flexible instance: the box centre is logged beside GetTotalTransform. Where its X/Y differ from the transform's by more than
+        0.01 mm (the field: GetTotalTransform read the local position after a drag) X/Y are judged by the box centre (a pin is symmetric about its
+        axis), Z and R stay the transform's (placement-flexible-box). Returns the translation to judge (mm); unchanged where the box is unavailable."""
         top = self.components.get(path.split('/')[0].split('#')[0])
         if '/' not in path or top is None:
-            return
+            return total
         try:
             if int(top.Solving) != swComponentFlexibleSolving:
-                return
+                return total
             centre = self.box_centre(self.locate(path))
         except Exception:
-            return
-        if centre is not None:
-            self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
+            return total
+        if centre is None:
+            return total
+        self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
+        if max(abs(centre[0] - total[0]), abs(centre[1] - total[1])) > 0.01:
+            record_mitigation('placement-flexible-box')
+            self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box centre' % path)
+            return [centre[0], centre[1], total[2]]
+        return total
 
     def state_problems(self, item):
         """What expect.json says of the instance beyond its pose: config (the configuration the component references), external (a file link
@@ -4457,7 +4465,7 @@ class Builder:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
                 continue
             checked += 1
-            self.note_flexible_child(item['path'], t)
+            t = self.note_flexible_child(item['path'], t)
             if expected.get('score_t', True) and max(abs(a - b) for a, b in zip(t, item['t'])) > 0.01:
                 problems.append('%s: t = (%s) mm, expected (%s)' % (item['path'], mm_list(t), mm_list(item['t'])))
             if expected.get('score_R', True) and item.get('R_scored', True):
@@ -8582,8 +8590,9 @@ Private Function LocateComponent(ByVal path As String) As Object
     Set LocateComponent = component
 End Function
 
-Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, ByVal values As Variant)
-    ' A child of a flexible instance: the box centre is logged beside GetTotalTransform (the field run: the two disagreed after a drag).
+Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, ByRef position As Variant)
+    ' A child of a flexible instance: the box centre is logged beside GetTotalTransform (position, mm). Where its X/Y differ from the transform's by
+    ' more than 0.01 mm, X/Y are judged by the box centre, Z stays (placement-flexible-box).
     Dim topLabel As String, centre As Variant
     If InStr(path, "/") = 0 Then Exit Sub
     topLabel = Left$(path, InStr(path, "/") - 1)
@@ -8593,14 +8602,21 @@ Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, B
     If CLng(components(topLabel).Solving) <> swComponentFlexibleSolving Then Exit Sub
     If Err.Number <> 0 Then Exit Sub
     centre = BoxCentre(component)
-    If IsArray(centre) Then NoteOption "placement " & path & " (child of a flexible instance): GetTotalTransform (" & NoteList(Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)) & ") mm, box centre (" & NoteList(centre) & ") mm"
+    If IsArray(centre) Then
+        NoteOption "placement " & path & " (child of a flexible instance): GetTotalTransform (" & NoteList(position) & ") mm, box centre (" & NoteList(centre) & ") mm"
+        If Abs(CDbl(centre(0)) - CDbl(position(0))) > 0.01 Or Abs(CDbl(centre(1)) - CDbl(position(1))) > 0.01 Then
+            RecordMitigation "placement-flexible-box"
+            NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box centre"
+            position = Array(CDbl(centre(0)), CDbl(centre(1)), CDbl(position(2)))
+        End If
+    End If
     Err.Clear
 End Sub
 
 Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotation As Variant, ByVal scoreT As Boolean, ByVal scoreR As Boolean)
     ' Round 19: the world transform of one leaf instance against expect.json (t 0.01 mm, R 1e-4). ArrayData is row-vector: array row i is
     ' the world image of local axis i, so R(i, j) = values(3 * j + i). A mismatch is a problem for the report, never an error.
-    Dim component As Object, values As Variant, i As Long, j As Long, worst As Double, worstSame As Double, worstFlipped As Double, reason As String
+    Dim component As Object, values As Variant, position As Variant, i As Long, j As Long, worst As Double, worstSame As Double, worstFlipped As Double, reason As String
     On Error Resume Next
     Set component = LocateComponent(path)
     If Err.Number = 0 Then values = component.GetTotalTransform(True).ArrayData
@@ -8611,12 +8627,13 @@ Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotat
         Exit Sub
     End If
     placementChecked = placementChecked + 1
-    NoteFlexibleChild path, component, values
+    position = Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)
+    NoteFlexibleChild path, component, position
     If scoreT Then
         For i = 0 To 2
-            If Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i))) > worst Then worst = Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i)))
+            If Abs(CDbl(position(i)) - CDbl(t(i))) > worst Then worst = Abs(CDbl(position(i)) - CDbl(t(i)))
         Next i
-        If worst > 0.01 Then AddPlacementProblem path & ": t = (" & NoteList(Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)) & ") mm, expected (" & NoteList(t) & ")"
+        If worst > 0.01 Then AddPlacementProblem path & ": t = (" & NoteList(position) & ") mm, expected (" & NoteList(t) & ")"
     End If
     If scoreR Then
         For i = 0 To 2
