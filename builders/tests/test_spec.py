@@ -56,15 +56,22 @@ def marked_programs(text):
     return re.split(r', | and ', found[1]) if found else []
 
 
+PROGRAM_NAMES = {'solidworks': 'SolidWorks', 'solidedge': 'Solid Edge', 'onshape': 'Onshape', 'alibre': 'Alibre Design'}
+
+
 def booklet_rows(app):
     parser = Booklet()
     parser.feed((ROOT/'recipes.html').read_text())
     for section, rid, rev, text, twins in parser.rows:
         include = section == app or (section == 'cam' and app == 'fusion')
+        # An assembly row the booklet marks "... only" belongs to the programs it names (A24 names Solid Edge, Onshape, ...);
+        # the marked sheet-metal rows (S08 to S15) are common recipes, built from the Inventor spec.
+        marked = marked_programs(text)
+        named = not marked or (rid[0] == 'A' and PROGRAM_NAMES.get(app) in marked)
         if app in ('solidworks', 'solidedge', 'onshape', 'alibre') and section == 'inventor':
-            include = rid[0] in 'PSA' and not marked_programs(text)
+            include = rid[0] in 'PSA' and named
         if app == 'onshape' and section == 'inventor':
-            include = rid[0] in 'PSAXE' and not marked_programs(text)
+            include = rid[0] in 'PSAXE' and named
         if section == 'drawings':
             programs = marked_programs(text)
             include = ((app == 'fusion' and 'Fusion' in programs and rid not in ('D04', 'D06')) or
