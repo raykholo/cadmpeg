@@ -888,17 +888,17 @@ class InventorAssemblyV2Tests(unittest.TestCase):
 
     def test_the_motion_recipes_set_limits_in_the_measured_order_and_read_every_value_back(self):
         def definition_sets(app):
-            return [(c[0].split('.')[1], c[1]) for c in app.calls if c[0].startswith('AssemblyJointDefinition.')]
+            return [(c[0].split('.')[1], c[1]) for c in app.calls if c[0].startswith('AssemblyJointDefinition.') and not c[0].endswith(('Direction', 'Offset'))]
         app, row, _ = self.run_design('A15b')
-        self.assertEqual(definition_sets(app), [('HasAngularPositionLimits', True), ('AngularPositionStartLimit', '-45 deg'),
-                                                 ('AngularPositionEndLimit', '90 deg'), ('AngularPosition', '30 deg')])
+        self.assertEqual(definition_sets(app), [('HasAngularPositionLimits', True), ('AngularPositionStartLimit', '-90 deg'),
+                                                 ('AngularPositionEndLimit', '45 deg'), ('AngularPosition', '-30 deg')])   # the ring's bottom face looks down: Z of the joint is -Z
         add = next(c for c in app.calls if c[0] == 'Joints.Add')
         self.assertEqual(add[1], 102402)
         # the moving part is the FIRST origin, the grounded one the second
         self.assertEqual((add[2], add[3]), ('block', 'ring'))
         app, row, _ = self.run_design('A17b')
-        self.assertEqual(definition_sets(app), [('AngularPosition', '45 deg'), ('HasLinearPositionStartLimit', True), ('HasLinearPositionEndLimit', True),
-                                                 ('LinearPositionStartLimit', '0 mm'), ('LinearPositionEndLimit', '40 mm'), ('LinearPosition', '35 mm')])
+        self.assertEqual(definition_sets(app), [('AngularPosition', '-45 deg'), ('HasLinearPositionStartLimit', True), ('HasLinearPositionEndLimit', True),
+                                                 ('LinearPositionStartLimit', '-40 mm'), ('LinearPositionEndLimit', '0 mm'), ('LinearPosition', '-35 mm')])
         app, row, _ = self.run_design('A16c')
         self.assertEqual(definition_sets(app)[2:4], [('LinearPositionStartLimit', '0 mm'), ('LinearPositionEndLimit', '40 mm')])
         for did, kind in (('A14a', 102401), ('A16c', 102403), ('A17a', 102404), ('A18a', 102405), ('A19a', 102406)):
@@ -957,7 +957,8 @@ class InventorAssemblyV2Tests(unittest.TestCase):
         self.assertEqual(row['status'], 'ok', row['error'])
         self.assertTrue(any('un-turned' in n for n in row['notes']))
         kinds = [c[0] for c in app.calls if c[0].startswith('AssemblyConstraints.Add') or c[0] == 'AssemblyJoint.Delete']
-        self.assertEqual(kinds, ['AssemblyJoint.Delete', 'AssemblyConstraints.AddMateConstraint', 'AssemblyConstraints.AddFlushConstraint', 'AssemblyConstraints.AddFlushConstraint'])
+        # three flip settings tried and discarded, then the last one deleted for the constraints
+        self.assertEqual(kinds, ['AssemblyJoint.Delete']*4 + ['AssemblyConstraints.AddMateConstraint', 'AssemblyConstraints.AddFlushConstraint', 'AssemblyConstraints.AddFlushConstraint'])
         app, row, _ = self.run_design('A14c')
         self.assertNotIn('notes', row)
         app, row, _ = self.run_design('A14b', configure=lambda a: setattr(a, 'rigid_unturns', True))
