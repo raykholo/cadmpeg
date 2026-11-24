@@ -1364,7 +1364,7 @@ mod public_worker {
     }
 
     #[tokio::test]
-    async fn a_run_that_outlasts_the_limit_is_cancelled_and_cleaned_up() {
+    async fn a_run_that_outlasts_the_limit_is_cancelled_and_keeps_its_inputs() {
         let mut gh = FakeGh::new(result());
         gh.polls_until_done = u32::MAX;
         let clock = FakeClock::new();
@@ -1372,7 +1372,7 @@ mod public_worker {
         assert!(matches!(outcome, Err(Error::Retry("timeout"))));
         assert_eq!(
             (gh.count("run cancel 42"), gh.count("--method DELETE")),
-            (1, 2)
+            (1, 0)
         );
         assert!(clock.elapsed() <= Duration::from_secs(600) + POLL);
     }
@@ -1386,7 +1386,7 @@ mod public_worker {
             check(&gh, &clock, LIMIT).await,
             Err(Error::Retry("hash mismatch"))
         ));
-        assert_eq!(gh.count("--method DELETE"), 2);
+        assert_eq!(gh.count("--method DELETE"), 0);
         let mut other = result();
         other["step_sha256"] = Value::Null;
         let gh = FakeGh::new(other);
@@ -1424,12 +1424,12 @@ mod public_worker {
                 ),
                 "{tool}"
             );
-            assert_eq!(gh.count("--method DELETE"), 2);
+            assert_eq!(gh.count("--method DELETE"), 0);
         }
     }
 
     #[tokio::test]
-    async fn inputs_are_deleted_when_the_run_cannot_start() {
+    async fn inputs_are_kept_when_the_run_cannot_start() {
         let mut gh = FakeGh::new(result());
         gh.fail_dispatch = true;
         let clock = FakeClock::new();
@@ -1439,7 +1439,7 @@ mod public_worker {
         ));
         assert_eq!(
             (gh.count("uploads.github.com"), gh.count("--method DELETE")),
-            (2, 2)
+            (2, 0)
         );
         assert_eq!(gh.count("run list"), 0);
     }
