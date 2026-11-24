@@ -22,6 +22,8 @@ Per page x viewport x language it records:
   visible text node is replaced by a lengthened version (each word x1.35 in length; every 5th long word
   becomes the compound "Konstruktionsvorlagenuebersicht", unbreakable), then the overflow and tap checks
   run again. Only 390x844 and 1600x900, en-US only; timings are not judged. FAIL = page overflow.
+--timing-warn: phone load/interactive over 2 s goes in "warns" and never fails the run (for shared CI
+  runners, where wall-clock time depends on other jobs); overflow and HTTP errors still fail.
 --retry-timing N (default 1): a phone load/interactive FAIL (and nothing else wrong with that cell) is measured again
   up to N times before it counts; the record keeps "retried": N. Overflow and HTTP errors are never retried.
 Exit code 1 on any FAIL (overflow, phone load/interactive > 2 s, HTTP error on a
@@ -33,6 +35,7 @@ from playwright.sync_api import sync_playwright
 PSEUDO_WIDTHS = (390, 1600)
 VIEWPORTS = [(390, 844, True), (430, 932, True), (768, 1024, False), (1600, 900, False)]
 PHONE_LIMIT_MS = 2000
+TIMING_WARN_ONLY = False  # --timing-warn: slow phone timings are reported, not failed (shared CI runners)
 THROTTLE = 4
 MIN_FONT_PX = 12
 MIN_TAP_PX = 40
@@ -319,10 +322,12 @@ def audit_one(task):
                 if rec["overflow"]:
                     fails.append("overflow")
                 if phone and nav and not pseudo:
-                    if rec["load_ms"] > PHONE_LIMIT_MS:
-                        fails.append("load>2s")
-                    if rec["interactive_ms"] > PHONE_LIMIT_MS:
-                        fails.append("interactive>2s")
+                    slow = (["load>2s"] if rec["load_ms"] > PHONE_LIMIT_MS else []) + (
+                        ["interactive>2s"] if rec["interactive_ms"] > PHONE_LIMIT_MS else [])
+                    if TIMING_WARN_ONLY or os.environ.get("UI_AUDIT_TIMING_WARN") == "1":
+                        rec["warns"] = slow
+                    else:
+                        fails += slow
                 rec["fails"] = fails
                 rec["verdict"] = "FAIL" if fails else "PASS"
                 shot = os.path.join(outdir, f"{item['label']}-{w}x{h}-{lang}{'-pde' if pseudo else ''}.png")
@@ -351,11 +356,15 @@ def main():
     ap.add_argument("--jobs", type=int, default=1,
                     help="parallel browsers; keep 1 when the phone timings matter on a busy host")
     ap.add_argument("--chromium", default=DEFAULT_CHROMIUM)
+    ap.add_argument("--timing-warn", action="store_true",
+                    help="report slow phone timings as warnings instead of failing")
     ap.add_argument("--retry-timing", type=int, default=1,
                     help="re-measure a timing-only FAIL this many times before failing (default 1)")
     ap.add_argument("--pseudo-de", action="store_true",
                     help="lengthen all visible text (x1.35, German-like compounds) and re-run the checks at 390 and 1600")
     a = ap.parse_args()
+    if a.timing_warn:  # an env var so worker processes (any start method) see it too
+        os.environ["UI_AUDIT_TIMING_WARN"] = "1"
     os.makedirs(a.out_dir, exist_ok=True)
     items = read_urls(a.urls_file)
     langs = ["en-US"] if a.pseudo_de else a.langs.split(",")

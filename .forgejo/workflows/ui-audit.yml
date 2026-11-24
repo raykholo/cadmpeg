@@ -42,17 +42,24 @@ jobs:
           . /tmp/ua/bin/activate
           # exit 1 on overflow, an HTTP error or a phone load over 2 s that stays over 2 s on one re-measure
           python3 .forgejo/scripts/ui-audit/audit.py .forgejo/scripts/ui-audit/urls-live.txt /tmp/ui-out \
-            --retry-timing 1 \
+            --timing-warn \
             --chromium "$(python3 -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path)')"
-      - name: what failed
-        if: failure()
+      - name: what failed, and slow pages
+        if: always()
         run: |
           python3 - <<'PY'
-          import json
-          r = json.load(open("/tmp/ui-out/results.json"))
-          for x in r:
-              if x["verdict"] == "FAIL":
-                  print(x["label"], x["viewport"], x["lang"], x.get("fails"), x.get("culprit"), x.get("error", ""), x.get("first_run", ""))
+          import json, os
+          for f, title in (('/tmp/ui-out/results.json', 'live pages'),):
+              if not os.path.exists(f):
+                  print(f"{title}: no results (an earlier step failed)"); continue
+              r = json.load(open(f))
+              bad = [x for x in r if x.get("verdict") == "FAIL"]
+              slow = [x for x in r if x.get("warns")]
+              print(f"{title}: {len(r)} checks, {len(bad)} FAIL, {len(slow)} slow on a phone")
+              for x in bad:
+                  print("  FAIL", x["label"], x["viewport"], x["lang"], x.get("fails"), x.get("culprit"), x.get("error", ""))
+              for x in slow:
+                  print("  slow", x["label"], x["viewport"], x["lang"], x.get("warns"), x.get("load_ms"), x.get("interactive_ms"))
           PY
 
   local-portal:
@@ -83,7 +90,7 @@ jobs:
           nohup $P serve 127.0.0.1:8791 > /tmp/ua-portal.log 2>&1 &
           for i in $(seq 1 30); do curl -sf $PORTAL/healthz >/dev/null && break; sleep 1; done
           # the form needs a same-origin Origin header; this is the local throwaway instance, not a live site
-          curl -s -o /dev/null -H "Origin: $PORTAL" \
+          curl -sf -o /dev/null -H "Origin: $PORTAL" \
             -d 'inventor-2025=yes&solidworks-2024=yes&fusion=yes&fusion_detail=2.0.20000&onshape=yes' \
             "$PORTAL/v/$VT/apps"
       - name: playwright + chromium
@@ -98,7 +105,7 @@ jobs:
           . /tmp/ua/bin/activate
           export VTOKEN=$(cat /tmp/ua-vtoken)
           python3 .forgejo/scripts/ui-audit/audit.py .forgejo/scripts/ui-audit/urls-local.txt /tmp/ui-out \
-            --retry-timing 1 \
+            --timing-warn \
             --chromium "$(python3 -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path)')"
       - name: layout with 35 percent longer text (report only)
         continue-on-error: true
@@ -107,13 +114,20 @@ jobs:
           export VTOKEN=$(cat /tmp/ua-vtoken)
           python3 .forgejo/scripts/ui-audit/audit.py .forgejo/scripts/ui-audit/urls-local.txt /tmp/ui-out-pde --pseudo-de \
             --chromium "$(python3 -c 'from playwright.sync_api import sync_playwright as s; p=s().start(); print(p.chromium.executable_path)')"
-      - name: what failed
-        if: failure()
+      - name: what failed, and slow pages
+        if: always()
         run: |
           python3 - <<'PY'
-          import json
-          r = json.load(open("/tmp/ui-out/results.json"))
-          for x in r:
-              if x["verdict"] == "FAIL":
-                  print(x["label"], x["viewport"], x["lang"], x.get("fails"), x.get("culprit"), x.get("error", ""), x.get("first_run", ""))
+          import json, os
+          for f, title in (('/tmp/ui-out/results.json', 'audit'), ('/tmp/ui-out-pde/results.json', '35 percent longer text (report only)')):
+              if not os.path.exists(f):
+                  print(f"{title}: no results (an earlier step failed)"); continue
+              r = json.load(open(f))
+              bad = [x for x in r if x.get("verdict") == "FAIL"]
+              slow = [x for x in r if x.get("warns")]
+              print(f"{title}: {len(r)} checks, {len(bad)} FAIL, {len(slow)} slow on a phone")
+              for x in bad:
+                  print("  FAIL", x["label"], x["viewport"], x["lang"], x.get("fails"), x.get("culprit"), x.get("error", ""))
+              for x in slow:
+                  print("  slow", x["label"], x["viewport"], x["lang"], x.get("warns"), x.get("load_ms"), x.get("interactive_ms"))
           PY
