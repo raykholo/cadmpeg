@@ -2812,7 +2812,8 @@ class Document:
         self.app.record('EditRebuild3')
         if getattr(self, 'state', None) is not None:
             self.state.rebuilt = True
-        return True
+        # Round 20: the real SolidWorks answers False when nothing needed rebuilding (app.rebuild_returns_false).
+        return not self.app.rebuild_returns_false
 
     def GetConfigurationNames(self):
         return tuple(self.state.configs)
@@ -3420,6 +3421,7 @@ class Application:
         self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
         self.mate_variation_absolute = self.negative_limit_distance_ok = False
         self.mirror_only_form, self.mirror_forms_seen = None, []
+        self.rebuild_returns_false = False
         # Round 20: A24: a child of a flexible instance takes its SetTransformAndSolve2 transform as a local one (the earlier model); a dragged
         # child's GetTotalTransform reads its local transform (the field's misreport; the box is right).
         self.flexible_child_takes_local = self.flexible_total_misreads = False

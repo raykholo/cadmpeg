@@ -1243,24 +1243,46 @@ def zip_ready(archive):
 
 
 def make_zip(app, folder, results, archive):
-    """The run's zip, checked by looking for the file. A second try after closing every document (zip-verify-retry, its error text kept
-    in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the macro's Shell.Application route). Never raises."""
+    """The run's zip, checked by looking for the file. An old zip or error file of the same name (a manual Send to, an earlier run) is deleted first and
+    before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
+    every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
+    macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
     # Only this run's successful files; stale or failed partial files never enter the zip.
     names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
     error_file = folder.parent / (folder.name + '-zip-error.txt')
+    counts = {}
+
+    def count(name, primary_failed=False, ok=False):
+        entry = counts.setdefault(name, dict(count=0, primary_failed=0, fallback_ok=0))
+        entry['count'] += 0 if ok else 1
+        entry['primary_failed'] += 1 if primary_failed else 0
+        entry['fallback_ok'] += 1 if ok else 0
+
+    def remove_old():
+        for old in (archive, error_file):
+            try:
+                pathlib.Path(old).unlink()
+            except OSError:
+                pass
 
     def attempt(method):
+        remove_old()
         try:
             with zipfile.ZipFile(archive, 'w', method) as bundle:
                 for name in names:
                     bundle.write(folder / name, folder.name + '/' + name)
         except Exception as exc:
             try:
+                pathlib.Path(archive).unlink()          # a partial zip (results.json first) is not a zip
+            except OSError:
+                pass
+            try:
                 error_file.write_text(safe_error(exc), encoding='ascii', errors='replace')
             except Exception:
                 pass
+            return False
         return zip_ready(archive)
 
     def error_head():
@@ -1269,26 +1291,33 @@ def make_zip(app, folder, results, archive):
         except Exception:
             return 'no error text'
 
+    def finish(made):
+        if counts:
+            log_line(folder, 'zip', 'mitigations: ' + ' '.join('%s=%d,primary-failed=%d,fallback-ok=%d' % (n, c['count'], c['primary_failed'], c['fallback_ok'])
+                                                                 for n, c in counts.items()))
+        return made
+
+    remove_old()
     if attempt(zipfile.ZIP_DEFLATED):
         return True
     log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
-    record_mitigation('zip-verify-retry', primary_failed=True, always=True)
+    count('zip-verify-retry', primary_failed=True)
     try:
         app.CloseAllDocuments(True)
     except Exception:
         pass
     if attempt(zipfile.ZIP_DEFLATED):
-        mitigations['zip-verify-retry']['fallback_ok'] += 1
+        count('zip-verify-retry', ok=True)
         log_line(folder, 'zip', 'zip-verify-retry: the second attempt wrote the zip')
-        return True
+        return finish(True)
     log_line(folder, 'zip', 'zip-verify-retry: still no zip; ' + error_head())
-    record_mitigation('zip-shell-application', primary_failed=True, always=True)
+    count('zip-shell-application', primary_failed=True)
     if attempt(zipfile.ZIP_STORED):
-        mitigations['zip-shell-application']['fallback_ok'] += 1
+        count('zip-shell-application', ok=True)
         log_line(folder, 'zip', 'zip-shell-application: the stored zip was written')
-        return True
+        return finish(True)
     log_line(folder, 'zip', 'zip-shell-application: no zip either; the folder is complete, the person zips it by hand')
-    return False
+    return finish(False)
 
 
 def unattended():
@@ -2298,6 +2327,8 @@ class Builder:
         self.expected, self.limit_notes, self.limit_degraded, self.final_mates = {}, [], False, set()
         # Round 20: the form of MirrorComponents3 that made a component last (the next call starts there).
         self.mirror_form = 0
+        # Round 20: the parts a `move` dragged: path -> (GetTotalTransform t0 mm, box centre b0 mm) from before the move.
+        self.moved = {}
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -4384,25 +4415,26 @@ class Builder:
         return component
 
     def note_flexible_child(self, path, total):
-        """A child of a flexible instance: the box centre is logged beside GetTotalTransform. Where its X/Y differ from the transform's by more than
-        0.01 mm (the field: GetTotalTransform read the local position after a drag) X/Y are judged by the box centre (a pin is symmetric about its
-        axis), Z and R stay the transform's (placement-flexible-box). Returns the translation to judge (mm); unchanged where the box is unavailable."""
-        top = self.components.get(path.split('/')[0].split('#')[0])
-        if '/' not in path or top is None:
+        """Only for a part a `move` dragged: its GetTotalTransform t0 and box centre b0 were recorded before the move. If GetTotalTransform now
+        disagrees in X or Y by more than 0.01 mm with t0 + (box centre now - b0) (the field: it read the local position after a drag), X/Y are
+        judged by that (the box moved by the same as the part; no assumption that the part is symmetric about its origin), Z stays the transform's
+        (placement-flexible-box). Returns the translation to judge (mm); unchanged for any other part or where the box is unavailable."""
+        if path not in self.moved:
             return total
+        t0, b0 = self.moved[path]
         try:
-            if int(top.Solving) != swComponentFlexibleSolving:
-                return total
             centre = self.box_centre(self.locate(path))
         except Exception:
             return total
         if centre is None:
             return total
-        self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
-        if max(abs(centre[0] - total[0]), abs(centre[1] - total[1])) > 0.01:
+        expected = [t0[i] + centre[i] - b0[i] for i in range(3)]
+        self.note_option('placement %s (moved part): GetTotalTransform (%s) mm, box centre (%s) mm, before the move (%s) and (%s), so the part is at (%s)' % (
+            path, mm_list(total), mm_list(centre), mm_list(t0), mm_list(b0), mm_list(expected)))
+        if max(abs(expected[0] - total[0]), abs(expected[1] - total[1])) > 0.01:
             record_mitigation('placement-flexible-box')
             self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box centre' % path)
-            return [centre[0], centre[1], total[2]]
+            return [expected[0], expected[1], total[2]]
         return total
 
     def state_problems(self, item):
@@ -4492,6 +4524,11 @@ class Builder:
 
     # ---- Round 19b (A20 to A26): mirror, component patterns, flexible, virtual and linked parts, part copies, configurations ----
 
+    def rebuild_noted(self, model, what):
+        """EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure."""
+        if not model.EditRebuild3():
+            self.note_option('EditRebuild3 returned False after %s (nothing needed rebuilding); carrying on' % what)
+
     def note_option(self, text):
         if self.folder is not None:
             log_line(self.folder, 'option', text)
@@ -4552,6 +4589,8 @@ class Builder:
         child = self.locate(path)
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
         box_before = self.box_centre(child)
+        if box_before is not None:
+            self.moved[path] = (before, box_before)
         wanted = [b + v for b, v in zip(before, by)]
         def moved_by(values):
             transform = [float(v) for v in values]
@@ -4678,7 +4717,7 @@ class Builder:
             report = []
             for name, wanted in entry['depths'].items():
                 activate_configuration(model, name, 'the saved part configuration')
-                check(model.EditRebuild3(), 'saved part rebuild failed')
+                self.rebuild_noted(model, 'activating the saved part configuration')
                 got = part_geometry_depth(model)          # the geometry, not a dimension handle (round 20)
                 if abs(got - wanted) > 1e-6:
                     raise RuntimeError('saved part %s.sldprt: the depth in configuration %r reads %.6g m, expected %.6g m (the change was not saved)' % (
@@ -4697,7 +4736,7 @@ class Builder:
         values = {}
         for name in names:
             activate_configuration(model, name, 'the part configuration')
-            check(model.EditRebuild3(), 'part rebuild failed')
+            self.rebuild_noted(model, 'activating configuration %s' % name)
             geometry = part_geometry_depth(model)
             texts = ['geometry %.6g m' % geometry]
             for label, read in (('GetSystemValue3', lambda: float(dimension.GetSystemValue3(swSetValue_InSpecificConfigurations, string_array([name]))[0])),
@@ -4735,6 +4774,11 @@ class Builder:
         manager = check(model.ConfigurationManager, 'configuration manager unavailable')
         default = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
         name = p['name']
+        # The depth is the Z extent of the body: checked once in the original configuration, so a wrong axis assumption is an error, not a silent one.
+        geometry = part_geometry_depth(model)
+        if abs(geometry - original) > 1e-6:
+            raise RuntimeError('the part geometry is %.6g m along Z in configuration %r but its extrusion depth is %.6g m: the depth is not the Z extent of its box' % (
+                geometry, default, original))
         check(manager.AddConfiguration(name, '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % name)
         self.set_depth(dimension, height, swSetValue_InSpecificConfigurations, name)
         values = self.configuration_depths(model, dimension, [name, default])
@@ -4875,6 +4919,8 @@ class Builder:
         component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an EMPTY
         array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component."""
         import pythoncom
+        # Form 0 in the macro is VBA's Array(), a Variant empty array: what the field run passed. Form 3 there is the typed empty arrays. The twin
+        # passes typed empty arrays in both, so it cannot tell form 0 and form 3 apart by the arrays (only by the selection and ImportOptions).
         new_part = p.get('mode') == 'new_part'
         start, summaries = self.mirror_form, []
         for form in range(start, len(MIRROR_FORMS)):
@@ -4907,7 +4953,7 @@ class Builder:
                                                 swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
             made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
             if made is None:
-                check(self.doc.EditRebuild3(), 'rebuild after MirrorComponents3 failed')
+                self.rebuild_noted(self.doc, 'MirrorComponents3')
                 made = next((c for c in (assembly.GetComponents(True) or ()) if str(c.Name2) not in before), None)
             summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % made.Name2 if made is not None else 'no new component',
                                                             self.last_feature_type())
@@ -4978,7 +5024,7 @@ class Builder:
         if new_part and path.name not in self.extra_files:
             self.extra_files.append(path.name)
         self.components[p['name']] = created
-        check(self.doc.EditRebuild3(), 'rebuild after the mirror failed')
+        self.rebuild_noted(self.doc, 'the mirror')
         self.note_option('%s is %s (%s)' % (p['name'], created.Name2, 'new part ' + path.name if new_part else 'an instance of ' + str(source.Name2)))
         return created
 
@@ -5917,6 +5963,7 @@ Private placementProblemCount As Long
 Private limitNotes As String
 Private limitDegraded As Boolean
 Private mirrorFormStart As Long
+Private movedParts As Object
 Private keepFiles As Boolean
 Private step As String
 Private currentIdentity As String
@@ -6165,27 +6212,41 @@ Private Function ZipErrorHead(ByVal errorFile As String) As String
     Err.Clear
 End Function
 
-Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Long
-    ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. Returns the exit code.
-    Dim command As String, quotedFolder As String, quotedZip As String, quotedError As String
+Private Sub ZipRemoveOld(ByVal folder As String)
+    ' An old zip or error file of the same name (a manual Send to, an earlier run) never counts and is never shown.
+    Dim fs As Object
+    On Error Resume Next
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    If fs.FileExists(folder & ".zip") Then fs.DeleteFile folder & ".zip", True
+    If fs.FileExists(folder & "-zip-error.txt") Then fs.DeleteFile folder & "-zip-error.txt", True
+    Err.Clear
+End Sub
+
+Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Boolean
+    ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. True only if the exit code is 0, the zip exists and holds something,
+    ' and no error file was written. The old zip and error file are deleted first.
+    Dim command As String, quotedFolder As String, quotedZip As String, quotedError As String, code As Long, fs As Object
+    ZipRemoveOld folder
     quotedFolder = Replace(folder, "'", "''")
     quotedZip = Replace(folder & ".zip", "'", "''")
     quotedError = Replace(errorFile, "'", "''")
     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
         "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
-    ZipPowerShell = CreateObject("WScript.Shell").Run(command, 0, True)
+    code = CreateObject("WScript.Shell").Run(command, 0, True)
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
 End Function
 
 Private Function ZipWithShell(ByVal folder As String) As Boolean
     ' In-process zip: an empty zip file, then Shell.Application copies the folder into it. The copy is asynchronous: wait until the
     ' folder's items are all inside, the zip stops growing, or about 120 seconds pass.
     Dim fs As Object, stream As Object, shellObject As Object, zipSpace As Object, parentSpace As Object, innerSpace As Object
-    Dim zipPath As String, wanted As Long, started As Date, size As Double, lastSize As Double, steady As Long, pause As Double
+    Dim zipPath As String, wanted As Long, started As Date, size As Double, lastSize As Double, steady As Long, pause As Double, complete As Boolean
     On Error GoTo Failed
     zipPath = folder & ".zip"
     Set fs = CreateObject("Scripting.FileSystemObject")
-    If fs.FileExists(zipPath) Then fs.DeleteFile zipPath, True
+    ZipRemoveOld folder
     Set stream = fs.CreateTextFile(zipPath, True)
     stream.Write "PK" & Chr(5) & Chr(6) & String(18, 0)
     stream.Close
@@ -6208,49 +6269,68 @@ Private Function ZipWithShell(ByVal folder As String) As Boolean
             If Not innerSpace Is Nothing Then
                 If innerSpace.Items.Count >= wanted And size > 22 Then
                     If size = lastSize Then steady = steady + 1 Else steady = 0
-                    If steady >= 8 Then Exit Do
+                    If steady >= 8 Then
+                        complete = True
+                        Exit Do
+                    End If
                 End If
             End If
         End If
         lastSize = size
     Loop
-    ZipWithShell = ZipReady(zipPath)
+    ' Only if every item arrived and the zip stopped growing; a timeout part way is not a zip.
+    ZipWithShell = complete And ZipReady(zipPath)
     Exit Function
 Failed:
     ZipWithShell = False
 End Function
 
+Private Function ZipMitigationLine() As String
+    ' A `mitigations:` line of the zip step alone (the recipes' lines are written before the zip).
+    Dim name As Variant, text As String
+    For Each name In Array("zip-verify-retry", "zip-shell-application")
+        If mitigations.Exists(CStr(name)) Then
+            If Len(text) > 0 Then text = text & " "
+            text = text & CStr(name) & "=" & CStr(mitigations(name)) & ",primary-failed=" & CStr(primaryFailures(name)) & ",fallback-ok=" & CStr(fallbackSuccesses(name))
+        End If
+    Next name
+    ZipMitigationLine = "mitigations: " & text
+End Function
+
 Private Function MakeZip(ByVal folder As String) As Boolean
-    ' folder & ".zip" for the run. Compress-Archive is checked by looking for the file, not by its exit code (field 2026.11.24.3: exit
-    ' code 0 and no zip). Then: all documents closed and a second Compress-Archive with its error text kept (zip-verify-retry), then a zip
-    ' written in-process (zip-shell-application). Never raises: the finish message tells the person what to do by hand.
-    Dim zipPath As String, errorFile As String, code As Long
+    ' folder & ".zip" for the run. Compress-Archive is checked by looking for the file and the error file, not by its exit code alone (field
+    ' 2026.11.24.3: exit code 0 and no zip). An old zip or error file is deleted first and before every attempt. Then: all documents closed and a
+    ' second Compress-Archive with its error text kept (zip-verify-retry), then a zip written in-process (zip-shell-application). Never raises: the
+    ' finish message tells the person what to do by hand. The mitigations are logged in a line of their own.
+    Dim zipPath As String, errorFile As String
     zipPath = folder & ".zip"
     errorFile = folder & "-zip-error.txt"
     On Error Resume Next
-    code = ZipPowerShell(folder, errorFile)
-    If ZipReady(zipPath) Then MakeZip = True: Exit Function
+    ZipRemoveOld folder
+    If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
     Err.Clear
-    AppendLog folder, "setup", "zip", 0, 0, "zip: Compress-Archive returned " & CStr(code) & " but no zip was written; " & ZipErrorHead(errorFile)
+    AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)
     RecordMitigation "zip-verify-retry", True, True
     app.CloseAllDocuments True
     Err.Clear
-    code = ZipPowerShell(folder, errorFile)
-    If ZipReady(zipPath) Then
+    If ZipPowerShell(folder, errorFile) Then
         fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
         AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
+        AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
         MakeZip = True: Exit Function
     End If
     Err.Clear
-    AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip (Compress-Archive returned " & CStr(code) & "); " & ZipErrorHead(errorFile)
+    AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip; " & ZipErrorHead(errorFile)
     RecordMitigation "zip-shell-application", True, True
     If ZipWithShell(folder) Then
         fallbackSuccesses("zip-shell-application") = fallbackSuccesses("zip-shell-application") + 1
         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: Shell.Application wrote the zip"
-        MakeZip = True: Exit Function
+        MakeZip = True
+    Else
+        Err.Clear
+        AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
     End If
-    Err.Clear
-    AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
+    AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
 End Function
 
 Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version As String, ByVal build As String, ByVal major As Long)
@@ -7225,6 +7305,12 @@ Private Sub ResetAssemblyState()
     limitNotes = ""
     limitDegraded = False
     mirrorFormStart = 0
+    Set movedParts = CreateObject("Scripting.Dictionary")
+End Sub
+
+Private Sub RebuildNoted(ByVal target As Object, ByVal what As String)
+    ' EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure.
+    If Not target.EditRebuild3() Then NoteOption "EditRebuild3 returned False after " & what & " (nothing needed rebuilding); carrying on"
 End Sub
 
 Private Sub NoteOption(ByVal text As String)
@@ -7390,6 +7476,7 @@ Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     Set component = LocateComponent(path)
     before = WorldPosition(path)
     boxBefore = BoxCentre(component)
+    If IsArray(boxBefore) Then movedParts(path) = Array(before, boxBefore)
     wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
     shiftText = "[" & NoteNumber(shiftX) & ", " & NoteNumber(shiftY) & ", " & NoteNumber(shiftZ) & "]"
     Set worldTransform = MovedTransform(component.GetTotalTransform(True).ArrayData, shiftX, shiftY, shiftZ)
@@ -7516,7 +7603,7 @@ Private Function ConfigurationDepth(ByVal model As Object, ByVal lastDimension A
     ' IDimension.SystemValue are read too and logged beside it.
     Dim geometry As Double, text As String, got As Double, values As Variant
     ActivateConfiguration model, configName, "the part configuration"
-    If Not model.EditRebuild3() Then Err.Raise 5, , "Part rebuild failed"
+    RebuildNoted model, "activating configuration " & configName
     geometry = PartDepthGeometry(model)
     text = "geometry " & NoteNumber(geometry) & " m"
     On Error Resume Next
@@ -7567,6 +7654,8 @@ Private Sub PartConfiguration(ByVal recipe As String, ByVal file As String, ByVa
     Set configManager = model.ConfigurationManager
     Require configManager, "Configuration configManager unavailable"
     defaultName = CStr(configManager.ActiveConfiguration.Name)
+    ' The depth is the Z extent of the body: checked once in the original configuration, so a wrong axis assumption is an error, not a silent one.
+    If Abs(PartDepthGeometry(model) - original) > 0.000001 Then Err.Raise 5, , "The part geometry is " & CStr(PartDepthGeometry(model)) & " m along Z in configuration " & defaultName & " but its extrusion depth is " & CStr(original) & " m: the depth is not the Z extent of its box"
     Set addedConfig = configManager.AddConfiguration(configName, "", "", 0, "", "")
     Require addedConfig, "AddConfiguration returned no configuration: name=" & configName
     SetDepth lastDimension, height, swSetValue_InSpecificConfigurations, configName
@@ -7651,7 +7740,7 @@ Private Function ReadBackPart(ByVal entry As Object) As String
     If CStr(model.ConfigurationManager.ActiveConfiguration.Name) <> CStr(entry("active")) Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt has configuration " & CStr(model.ConfigurationManager.ActiveConfiguration.Name) & " active, expected " & CStr(entry("active"))
     For i = 0 To UBound(configs)
         ActivateConfiguration model, CStr(configs(i)), "the saved part configuration"
-        If Not model.EditRebuild3() Then Err.Raise 5, , "Saved part rebuild failed"
+        RebuildNoted model, "activating the saved part configuration"
         got = PartDepthGeometry(model)
         If Abs(got - CDbl(depths(i))) > 0.000001 Then Err.Raise 5, , "Saved part " & CStr(entry("file")) & ".sldprt: the depth in configuration " & CStr(configs(i)) & " reads " & CStr(got) & " m, expected " & CStr(depths(i)) & " m (the change was not saved)"
         If Len(report) > 0 Then report = report & ", "
@@ -7898,7 +7987,7 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
         Set found = result
     End If
     If found Is Nothing Then
-        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after MirrorComponents3 failed"
+        RebuildNoted doc, "MirrorComponents3"
         fresh = NewComponents(before)
         If UBound(fresh) >= 0 Then Set found = fresh(0)
     End If
@@ -7935,6 +8024,7 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
                 names = emptyStrings
                 orientations = emptyLongs
             Case Else
+                ' Form 0 is VBA's Array(), a Variant empty array: what the field run passed. Form 3 above is the typed empty arrays.
                 instance = Array()
                 mirrored = Array()
                 names = Array()
@@ -8046,7 +8136,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
         If InStr(extraFiles, Quote(partFile & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(partFile & ".sldprt")
     End If
     Set components(newLabel) = madeComponent
-    If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after the mirror failed"
+    RebuildNoted doc, "the mirror"
     NoteOption newLabel & " is " & CStr(madeComponent.Name2) & IIf(newPart, " (new part " & partFile & ".sldprt)", " (an instance of " & CStr(sourceComponent.Name2) & ")")
 End Sub
 
@@ -8591,24 +8681,23 @@ Private Function LocateComponent(ByVal path As String) As Object
 End Function
 
 Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, ByRef position As Variant)
-    ' A child of a flexible instance: the box centre is logged beside GetTotalTransform (position, mm). Where its X/Y differ from the transform's by
-    ' more than 0.01 mm, X/Y are judged by the box centre, Z stays (placement-flexible-box).
-    Dim topLabel As String, centre As Variant
-    If InStr(path, "/") = 0 Then Exit Sub
-    topLabel = Left$(path, InStr(path, "/") - 1)
-    If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
-    If Not components.Exists(topLabel) Then Exit Sub
+    ' Only for a part a `move` dragged (MoveComponent kept its GetTotalTransform t0 and box centre b0). If GetTotalTransform now disagrees in X or Y by
+    ' more than 0.01 mm with t0 + (box centre now - b0), X/Y are judged by that, Z stays (placement-flexible-box). position is in mm.
+    Dim saved As Variant, t0 As Variant, b0 As Variant, centre As Variant, expected As Variant
+    If Not movedParts.Exists(path) Then Exit Sub
+    saved = movedParts(path)
+    t0 = saved(0)
+    b0 = saved(1)
     On Error Resume Next
-    If CLng(components(topLabel).Solving) <> swComponentFlexibleSolving Then Exit Sub
-    If Err.Number <> 0 Then Exit Sub
     centre = BoxCentre(component)
-    If IsArray(centre) Then
-        NoteOption "placement " & path & " (child of a flexible instance): GetTotalTransform (" & NoteList(position) & ") mm, box centre (" & NoteList(centre) & ") mm"
-        If Abs(CDbl(centre(0)) - CDbl(position(0))) > 0.01 Or Abs(CDbl(centre(1)) - CDbl(position(1))) > 0.01 Then
-            RecordMitigation "placement-flexible-box"
-            NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box centre"
-            position = Array(CDbl(centre(0)), CDbl(centre(1)), CDbl(position(2)))
-        End If
+    If Err.Number <> 0 Then Exit Sub
+    If Not IsArray(centre) Then Exit Sub
+    expected = Array(CDbl(t0(0)) + CDbl(centre(0)) - CDbl(b0(0)), CDbl(t0(1)) + CDbl(centre(1)) - CDbl(b0(1)), CDbl(t0(2)) + CDbl(centre(2)) - CDbl(b0(2)))
+    NoteOption "placement " & path & " (moved part): GetTotalTransform (" & NoteList(position) & ") mm, box centre (" & NoteList(centre) & ") mm, before the move (" & NoteList(t0) & ") and (" & NoteList(b0) & "), so the part is at (" & NoteList(expected) & ")"
+    If Abs(CDbl(expected(0)) - CDbl(position(0))) > 0.01 Or Abs(CDbl(expected(1)) - CDbl(position(1))) > 0.01 Then
+        RecordMitigation "placement-flexible-box"
+        NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box centre"
+        position = Array(CDbl(expected(0)), CDbl(expected(1)), CDbl(position(2)))
     End If
     Err.Clear
 End Sub

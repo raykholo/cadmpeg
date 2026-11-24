@@ -223,8 +223,19 @@ class NegativeLimitDistance(Round19Base):
         return [c for c in self.calls(app, 'AddMate5') if c[1] == 5]
 
     def test_the_mock_refuses_a_negative_limit_distance_like_the_field(self):
-        rows, app, entries = self.build_asm(('A18c',), negative_limit_distance_ok=False)
-        self.assertEqual(rows['A18c']['status'], 'ok')
+        def add(app, distance, upper, lower):
+            document = sw.Document(app)
+            errors = sw.Variant('byref', 0)
+            made = self.scope['api_interface'](document, 'AssemblyDoc').AddMate5(5, 2, False, distance, upper, lower, 1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0, errors)
+            return made, errors.value
+        default = sw.Application('26.5.0')
+        self.assertEqual(add(default, -0.02, 0.02, -0.02), (None, 0))                          # the field: error 0, no mate
+        self.assertIsNotNone(add(default, 0.02, 0.02, -0.02)[0])                               # the same value positive is accepted
+        self.assertIsNotNone(add(default, -0.02, 0.02, 0.02)[0])                               # a plain (upper = lower) negative distance is not refused
+        earlier = sw.Application('26.5.0')
+        earlier.negative_limit_distance_ok = True
+        self.assertIsNotNone(add(earlier, -0.02, 0.02, -0.02)[0])                              # the earlier model accepted it
+        rows, app, entries = self.build_asm(('A18c',))
         self.assertTrue(all(c[4] >= 0 for c in self.mate_calls(app)), self.mate_calls(app))
 
     def test_a_negative_value_is_passed_as_its_size_with_flip_toggled_and_the_limits_mirrored(self):
@@ -247,11 +258,11 @@ class NegativeLimitDistance(Round19Base):
         self.assertIn('block2-planar-3: limits -20..20 mm stored (read back relative to the pose -20 mm, passed as 20 mm with Flip toggled)', rows['A18c']['limits'])
 
     def test_an_asymmetric_negative_limit_is_mapped_min_max_to_minus_max_minus_min_and_read_back_in_that_frame(self):
-        c = dict(name='m', type='distance', value=-20, min=-10, max=30)
+        c = dict(name='m', type='distance', value=-20, min=-30, max=10)          # the value is inside [min, max], as every recipe's is
         frame = self.scope['limit_mate_frame'](c)
-        self.assertEqual((frame['pose'], frame['low'], frame['high'], frame['negative']), (20.0, -30.0, 10.0, True))
+        self.assertEqual((frame['pose'], frame['low'], frame['high'], frame['negative']), (20.0, -10.0, 30.0, True))
         label, arguments = self.scope['new_mate_plans'](c)[0]
-        self.assertEqual(arguments[2:6], (True, 0.02, 0.01, -0.03))
+        self.assertEqual(arguments[2:6], (True, 0.02, 0.03, -0.01))
         self.assertIn('negative value', label)
         # Asked flip toggled already (the retry): the two cancel.
         self.assertEqual(self.scope['new_mate_plans'](c, flip=True)[0][1][2], False)
@@ -358,7 +369,7 @@ class MirrorLadder(Round19bBase):
         self.assertIn('LastFeatureType()', call)
         self.assertIn('MirrorResultText(result)', call)
         made = re.search(r'Private Function MirrorMade\(.*?\nEnd Function', MACRO, re.S).group(0)
-        self.assertLess(made.index('If IsArray(result) Then'), made.index('doc.EditRebuild3()'))
+        self.assertLess(made.index('If IsArray(result) Then'), made.index('RebuildNoted doc, "MirrorComponents3"'))
         self.assertIn('NewComponents(before)', made)
 
     def test_the_typed_arrays_are_what_solidworks_takes(self):
@@ -446,15 +457,31 @@ class FlexibleDragField(Round19bBase):
         self.assertIn('placement pair2/pin: GetTotalTransform misreports a flexible child; X/Y judged by the box centre', texts)
         self.assertEqual(rows['A24a']['placements'][:4], 'pass')
 
-    def test_a_wrong_box_fails_the_placement_check(self):
+    def test_a_box_that_is_wrong_after_the_move_fails_the_recipe(self):
         real = sw.Component.GetBox
         def shifted(component, *args):
             box = real(component, *args)
-            return tuple(v + (.003 if i in (0, 3) else 0) for i, v in enumerate(box)) if 'P16a' in str(component.name) else box
+            if 'P16a' in str(component.name) and component.total()[9] > .0505:        # only once the pin has been moved (x 56 mm)
+                return tuple(v + (.003 if i in (0, 3) else 0) for i, v in enumerate(box))
+            return box
         with patch.object(sw.Component, 'GetBox', shifted):
             rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
+        # The box moved 9 mm, not the 6 asked for: not moved by the box, not by the transform either.
         self.assertEqual(rows['A24a']['status'], 'failed')
-        self.assertIn('pair2/pin: t = (59,0,10)', rows['A24a']['error'])
+        self.assertIn('did not move by [6, 0, 0] mm', rows['A24a']['error'])
+
+    def test_a_part_that_was_not_moved_is_never_judged_by_its_box(self):
+        # A pin whose box centre is off its origin axis (an asymmetric part), in a flexible instance but not dragged: the transform decides.
+        real = sw.Component.GetBox
+        def off_axis(component, *args):
+            box = real(component, *args)
+            return tuple(v + (.004 if i in (0, 3) else 0) for i, v in enumerate(box)) if 'P16a' in str(component.name) else box
+        with patch.object(sw.Component, 'GetBox', off_axis):
+            rows, app, entries = self.build_asm(('A24b',))
+        # A24b drags pair2/pin and pair1/pin; every other part keeps GetTotalTransform. All pass: the delta of the box is the delta of the part.
+        self.assertEqual(rows['A24b']['status'], 'ok', rows['A24b'])
+        self.assertNotIn('placement pair2/block: GetTotalTransform misreports a flexible child; X/Y judged by the box centre', self.options(entries, 'A24b'))
+        self.assertEqual(rows['A24b']['mitigations'].get('placement-flexible-box'), None)
 
     def test_an_unreadable_box_keeps_the_transform_verdict_in_the_placement_check(self):
         def unreadable(component, *args):
@@ -481,11 +508,11 @@ class FlexibleDragField(Round19bBase):
         self.assertIn('SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
         self.assertEqual(len(self.moves(entries)), 3)
 
-    def test_the_placement_check_logs_the_box_centre_beside_the_transform_of_a_child_of_a_flexible_instance(self):
+    def test_the_placement_check_logs_the_box_centre_beside_the_transform_of_a_moved_part(self):
         rows, app, entries = self.build_asm(('A24a',))
         texts = [t for t in self.options(entries, 'A24a') if t.startswith('placement ')]
-        self.assertIn('placement pair2/pin (child of a flexible instance): GetTotalTransform (56,0,10) mm, box centre (56,0,20) mm', texts)
-        self.assertIn('placement pair2/block (child of a flexible instance): GetTotalTransform (50,0,0) mm, box centre (50,0,5) mm', texts)
+        self.assertIn('placement pair2/pin (moved part): GetTotalTransform (56,0,10) mm, box centre (56,0,20) mm, before the move (50,0,10) and (50,0,20), so the part is at (56,0,10)', texts)
+        self.assertFalse([t for t in texts if t.startswith('placement pair2/block')], texts)
 
     def test_the_macro_has_the_same_ladder_and_the_box_read(self):
         move = re.search(r'Private Sub MoveComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
@@ -617,6 +644,156 @@ class ConfigurationByGeometry(Round19bBase):
         read_back = re.search(r'Private Function ReadBackPart\(.*?\nEnd Function', MACRO, re.S).group(0)
         self.assertIn('got = PartDepthGeometry(model)', read_back)
         self.assertNotIn('lastDimension.SystemValue', read_back)
+
+
+class ReviewFixes(Round19bBase):
+    """The independent review of PR 394: each test fails on the branch as it was."""
+
+    # ---- zip
+    def run_with(self, fake_zipfile):
+        self.scope['DESIGNS'] = self.designs[:1]
+        app = sw.Application('26.5.0')
+        sw.prepare_topology(self.scope, app)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output, patch.dict(self.scope, {'zipfile': fake_zipfile}):
+            results = self.scope['run'](app, output)
+            folder = next(p for p in Path(output).iterdir() if p.is_dir())
+            lines = [json.loads(l)['Err.Description'] for l in (folder / 'FixtureBuilder.log').read_text().splitlines()]
+            return results, lines, Path(str(folder) + '.zip').exists(), Path(str(folder) + '-zip-error.txt').exists()
+
+    def test_an_exception_part_way_through_the_zip_leaves_no_partial_zip_and_is_not_success(self):
+        import zipfile
+        class Boom(zipfile.ZipFile):
+            writes = 0
+            def write(inner, *args, **kwargs):
+                Boom.writes += 1
+                if Boom.writes % 2 == 0:
+                    raise OSError('disk full')
+                return super().write(*args, **kwargs)
+        fake = NoZipFile(zipfile, [])
+        fake.ZipFile = Boom
+        results, lines, zip_exists, error_exists = self.run_with(fake)
+        self.assertFalse(zip_exists)                     # results.json was written first: a partial zip of more than 22 bytes was left before
+        self.assertEqual(self.scope['LAST_ZIP'], [])
+        self.assertTrue(any('The zip could not be made' in l for l in lines), lines)
+        self.assertTrue(error_exists)
+
+    def test_an_old_zip_and_an_old_error_file_never_count_and_are_never_shown(self):
+        import zipfile
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            folder = Path(output) / 'run'
+            folder.mkdir()
+            (folder / 'results.json').write_text('[]')
+            archive = Path(output) / 'run.zip'
+            error = Path(output) / 'run-zip-error.txt'
+            archive.write_bytes(b'old zip ' * 20)
+            error.write_text('OLD ERROR TEXT')
+            app = sw.Application('26.5.0')
+            with patch.dict(self.scope, {'zipfile': NoZipFile(zipfile, [8, 0])}):
+                made = self.scope['make_zip'](app, folder, [{'status': 'ok', 'files': []}], archive)
+            lines = [json.loads(l)['Err.Description'] for l in (folder / 'FixtureBuilder.log').read_text().splitlines()]
+            self.assertFalse(made)
+            self.assertFalse(archive.exists())
+            self.assertFalse(any('OLD ERROR TEXT' in l for l in lines), lines)
+            self.assertFalse(error.exists() and 'OLD ERROR TEXT' in error.read_text())
+
+    def test_the_zip_mitigations_are_logged_after_the_zip_step(self):
+        import zipfile
+        calls = {'n': 0}
+        class FirstSilent(NoZipFile):
+            def ZipFile(inner, archive, mode, method=None, *a, **k):
+                calls['n'] += 1
+                return super().ZipFile(archive, mode, method, *a, **k) if calls['n'] == 1 else zipfile.ZipFile(archive, mode, method, *a, **k)
+        results, lines, zip_exists, error_exists = self.run_with(FirstSilent(zipfile, [8]))
+        self.assertTrue(zip_exists)
+        self.assertIn('mitigations: zip-verify-retry=1,primary-failed=1,fallback-ok=1', lines)
+        self.assertGreater(len(lines) - 1 - lines[::-1].index('mitigations: zip-verify-retry=1,primary-failed=1,fallback-ok=1'), -1)
+
+    def test_the_macro_zip_steps(self):
+        body = lambda name: re.search(r'Private (?:Function|Sub) %s\(.*?\nEnd (?:Function|Sub)' % name, MACRO, re.S).group(0)
+        power = body('ZipPowerShell')
+        self.assertIn('ZipRemoveOld folder', power)
+        self.assertIn('ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)', power)
+        make = body('MakeZip')
+        self.assertLess(make.index('ZipRemoveOld folder'), make.index('If ZipPowerShell(folder, errorFile)'))
+        self.assertGreaterEqual(make.count('ZipMitigationLine()'), 2)
+        old = body('ZipRemoveOld')
+        self.assertIn('folder & ".zip"', old)
+        self.assertIn('folder & "-zip-error.txt"', old)
+        shell = body('ZipWithShell')
+        self.assertIn('complete = True', shell)
+        self.assertIn('ZipWithShell = complete And ZipReady(zipPath)', shell)
+        self.assertLess(shell.index('ZipRemoveOld folder'), shell.index('stream.Write'))
+        self.assertIn('mitigations: ', body('ZipMitigationLine'))
+
+    # ---- EditRebuild3 returning False
+    def test_a_rebuild_that_answers_false_does_not_stop_the_mirror(self):
+        real = self.scope['Builder'].mirror
+        def mirror(builder, p):
+            builder.app.rebuild_returns_false = True          # SolidWorks answers False when nothing needed rebuilding
+            try:
+                return real(builder, p)
+            finally:
+                builder.app.rebuild_returns_false = False
+        with patch.object(self.scope['Builder'], 'mirror', mirror):
+            rows, app, entries = self.build_asm(('A20a', 'A20c'), mirror_only_form=2)
+        for design_id in ('A20a', 'A20c'):
+            self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
+        self.assertTrue(any('EditRebuild3 returned False after MirrorComponents3' in t for t in self.options(entries, 'A20a')))
+
+    def test_a_rebuild_that_answers_false_does_not_stop_the_saved_part_read_back(self):
+        real = self.scope['Builder'].read_back_part
+        def read_back(builder, entry):
+            builder.app.rebuild_returns_false = True
+            try:
+                return real(builder, entry)
+            finally:
+                builder.app.rebuild_returns_false = False
+        with patch.object(self.scope['Builder'], 'read_back_part', read_back):
+            rows, app, entries = self.build_asm(('A26a',))
+        self.assertEqual(rows['A26a']['status'], 'ok', rows['A26a'])
+        self.assertTrue(any('EditRebuild3 returned False after activating the saved part configuration' in t for t in self.options(entries, 'A26a')))
+
+    def test_the_macro_notes_a_false_rebuild(self):
+        self.assertIn('RebuildNoted doc, "MirrorComponents3"', MACRO)
+        self.assertIn('RebuildNoted model, "activating the saved part configuration"', MACRO)
+        self.assertIn('If Not target.EditRebuild3() Then NoteOption', MACRO)
+        self.assertNotIn('Err.Raise 5, , "Saved part rebuild failed"', MACRO)
+        self.assertNotIn('Err.Raise 5, , "Rebuild after MirrorComponents3 failed"', MACRO)
+
+    # ---- the moved part only, by delta
+    def test_an_asymmetric_part_that_was_moved_is_still_judged_right(self):
+        real = sw.Component.GetBox
+        def off_axis(component, *args):
+            box = real(component, *args)
+            return tuple(v + (.004 if i in (0, 3) else 0) for i, v in enumerate(box)) if 'P16a' in str(component.name) else box
+        with patch.object(sw.Component, 'GetBox', off_axis):
+            rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
+        # The box centre is 4 mm off the pin's axis, but only its change counts: t0 (50) + (60 - 54) = 56.
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        self.assertEqual(rows['A24a']['placements'][:4], 'pass')
+        self.assertIn('placement pair2/pin: GetTotalTransform misreports a flexible child; X/Y judged by the box centre', self.options(entries, 'A24a'))
+
+    def test_the_macro_keeps_t0_and_b0_of_a_moved_part_only(self):
+        child = re.search(r'Private Sub NoteFlexibleChild\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        self.assertIn('If Not movedParts.Exists(path) Then Exit Sub', child)
+        self.assertIn('CDbl(t0(0)) + CDbl(centre(0)) - CDbl(b0(0))', child)
+        self.assertIn('RecordMitigation "placement-flexible-box"', child)
+        move = re.search(r'Private Sub MoveComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        self.assertIn('movedParts(path) = Array(before, boxBefore)', move)
+        read = re.search(r'Private Function MoveRead\(.*?\nEnd Function', MACRO, re.S).group(0)
+        self.assertIn('CDbl(centre(0)) - CDbl(boxBefore(0))', read)          # the move itself is judged by delta, not by the absolute centre
+
+    # ---- depth axis
+    def test_a_geometry_depth_that_is_not_the_extrusion_depth_is_caught(self):
+        with patch.dict(self.scope, {'part_geometry_depth': lambda model: .03}):
+            rows, app, entries = self.build_asm(('A26a',))
+        self.assertEqual(rows['A26a']['status'], 'failed')
+        self.assertIn('the depth is not the Z extent of its box', rows['A26a']['error'])
+
+    def test_the_macro_checks_the_geometry_depth_once_in_the_original_configuration(self):
+        body = re.search(r'Private Sub PartConfiguration\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        self.assertLess(body.index('If Abs(PartDepthGeometry(model) - original) > 0.000001'), body.index('configManager.AddConfiguration'))
+        self.assertIn('the depth is not the Z extent of its box', body)
 
 
 if __name__ == '__main__':

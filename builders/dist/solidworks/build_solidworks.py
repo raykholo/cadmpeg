@@ -833,23 +833,45 @@ def zip_ready(archive):
         return False
 
 def make_zip(app, folder, results, archive):
-    """The run's zip, checked by looking for the file. A second try after closing every document (zip-verify-retry, its error text kept
-    in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the macro's Shell.Application route). Never raises."""
+    """The run's zip, checked by looking for the file. An old zip or error file of the same name (a manual Send to, an earlier run) is deleted first and
+    before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
+    every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
+    macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
     names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
     if (folder / 'FixtureBuilder.log').exists():
         names.append('FixtureBuilder.log')
     error_file = folder.parent / (folder.name + '-zip-error.txt')
+    counts = {}
+
+    def count(name, primary_failed=False, ok=False):
+        entry = counts.setdefault(name, dict(count=0, primary_failed=0, fallback_ok=0))
+        entry['count'] += 0 if ok else 1
+        entry['primary_failed'] += 1 if primary_failed else 0
+        entry['fallback_ok'] += 1 if ok else 0
+
+    def remove_old():
+        for old in (archive, error_file):
+            try:
+                pathlib.Path(old).unlink()
+            except OSError:
+                pass
 
     def attempt(method):
+        remove_old()
         try:
             with zipfile.ZipFile(archive, 'w', method) as bundle:
                 for name in names:
                     bundle.write(folder / name, folder.name + '/' + name)
         except Exception as exc:
             try:
+                pathlib.Path(archive).unlink()
+            except OSError:
+                pass
+            try:
                 error_file.write_text(safe_error(exc), encoding='ascii', errors='replace')
             except Exception:
                 pass
+            return False
         return zip_ready(archive)
 
     def error_head():
@@ -857,27 +879,33 @@ def make_zip(app, folder, results, archive):
             return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
         except Exception:
             return 'no error text'
+
+    def finish(made):
+        if counts:
+            log_line(folder, 'zip', 'mitigations: ' + ' '.join(('%s=%d,primary-failed=%d,fallback-ok=%d' % (n, c['count'], c['primary_failed'], c['fallback_ok']) for n, c in counts.items())))
+        return made
+    remove_old()
     if attempt(zipfile.ZIP_DEFLATED):
         return True
     log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
-    record_mitigation('zip-verify-retry', primary_failed=True, always=True)
+    count('zip-verify-retry', primary_failed=True)
     try:
         set_step('CloseAllDocuments')
         app.CloseAllDocuments(True)
     except Exception:
         pass
     if attempt(zipfile.ZIP_DEFLATED):
-        mitigations['zip-verify-retry']['fallback_ok'] += 1
+        count('zip-verify-retry', ok=True)
         log_line(folder, 'zip', 'zip-verify-retry: the second attempt wrote the zip')
-        return True
+        return finish(True)
     log_line(folder, 'zip', 'zip-verify-retry: still no zip; ' + error_head())
-    record_mitigation('zip-shell-application', primary_failed=True, always=True)
+    count('zip-shell-application', primary_failed=True)
     if attempt(zipfile.ZIP_STORED):
-        mitigations['zip-shell-application']['fallback_ok'] += 1
+        count('zip-shell-application', ok=True)
         log_line(folder, 'zip', 'zip-shell-application: the stored zip was written')
-        return True
+        return finish(True)
     log_line(folder, 'zip', 'zip-shell-application: no zip either; the folder is complete, the person zips it by hand')
-    return False
+    return finish(False)
 
 def unattended():
     """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
@@ -1772,6 +1800,7 @@ class Builder:
         self.patterns, self.config_of, self.part_files, self.recipe_of = ({}, {}, {}, {})
         self.expected, self.limit_notes, self.limit_degraded, self.final_mates = ({}, [], False, set())
         self.mirror_form = 0
+        self.moved = {}
 
     def reference(self, name):
         return self.last if name in (None, 'last') else self.refs[name]
@@ -4112,26 +4141,25 @@ class Builder:
         return component
 
     def note_flexible_child(self, path, total):
-        """A child of a flexible instance: the box centre is logged beside GetTotalTransform. Where its X/Y differ from the transform's by more than
-        0.01 mm (the field: GetTotalTransform read the local position after a drag) X/Y are judged by the box centre (a pin is symmetric about its
-        axis), Z and R stay the transform's (placement-flexible-box). Returns the translation to judge (mm); unchanged where the box is unavailable."""
-        top = self.components.get(path.split('/')[0].split('#')[0])
-        if '/' not in path or top is None:
+        """Only for a part a `move` dragged: its GetTotalTransform t0 and box centre b0 were recorded before the move. If GetTotalTransform now
+        disagrees in X or Y by more than 0.01 mm with t0 + (box centre now - b0) (the field: it read the local position after a drag), X/Y are
+        judged by that (the box moved by the same as the part; no assumption that the part is symmetric about its origin), Z stays the transform's
+        (placement-flexible-box). Returns the translation to judge (mm); unchanged for any other part or where the box is unavailable."""
+        if path not in self.moved:
             return total
+        t0, b0 = self.moved[path]
         try:
-            set_step('Solving')
-            if int(top.Solving) != swComponentFlexibleSolving:
-                return total
             centre = self.box_centre(self.locate(path))
         except Exception:
             return total
         if centre is None:
             return total
-        self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
-        if max(abs(centre[0] - total[0]), abs(centre[1] - total[1])) > 0.01:
+        expected = [t0[i] + centre[i] - b0[i] for i in range(3)]
+        self.note_option('placement %s (moved part): GetTotalTransform (%s) mm, box centre (%s) mm, before the move (%s) and (%s), so the part is at (%s)' % (path, mm_list(total), mm_list(centre), mm_list(t0), mm_list(b0), mm_list(expected)))
+        if max(abs(expected[0] - total[0]), abs(expected[1] - total[1])) > 0.01:
             record_mitigation('placement-flexible-box')
             self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box centre' % path)
-            return [centre[0], centre[1], total[2]]
+            return [expected[0], expected[1], total[2]]
         return total
 
     def state_problems(self, item):
@@ -4228,6 +4256,12 @@ class Builder:
             log_line(self.folder, 'placement check', self.placement_report)
         return self.placement_report
 
+    def rebuild_noted(self, model, what):
+        """EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure."""
+        set_step('EditRebuild3')
+        if not model.EditRebuild3():
+            self.note_option('EditRebuild3 returned False after %s (nothing needed rebuilding); carrying on' % what)
+
     def note_option(self, text):
         if self.folder is not None:
             log_line(self.folder, 'option', text)
@@ -4300,6 +4334,8 @@ class Builder:
         set_step('ArrayData')
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
         box_before = self.box_centre(child)
+        if box_before is not None:
+            self.moved[path] = (before, box_before)
         wanted = [b + v for b, v in zip(before, by)]
 
         def moved_by(values):
@@ -4455,8 +4491,7 @@ class Builder:
             report = []
             for name, wanted in entry['depths'].items():
                 activate_configuration(model, name, 'the saved part configuration')
-                set_step('EditRebuild3')
-                check(model.EditRebuild3(), 'saved part rebuild failed')
+                self.rebuild_noted(model, 'activating the saved part configuration')
                 got = part_geometry_depth(model)
                 if abs(got - wanted) > 1e-06:
                     raise RuntimeError('saved part %s.sldprt: the depth in configuration %r reads %.6g m, expected %.6g m (the change was not saved)' % (entry['file'], name, got, wanted))
@@ -4475,8 +4510,7 @@ class Builder:
         values = {}
         for name in names:
             activate_configuration(model, name, 'the part configuration')
-            set_step('EditRebuild3')
-            check(model.EditRebuild3(), 'part rebuild failed')
+            self.rebuild_noted(model, 'activating configuration %s' % name)
             geometry = part_geometry_depth(model)
             texts = ['geometry %.6g m' % geometry]
             set_step('GetSystemValue3')
@@ -4518,6 +4552,9 @@ class Builder:
         set_step('Name')
         default = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
         name = p['name']
+        geometry = part_geometry_depth(model)
+        if abs(geometry - original) > 1e-06:
+            raise RuntimeError('the part geometry is %.6g m along Z in configuration %r but its extrusion depth is %.6g m: the depth is not the Z extent of its box' % (geometry, default, original))
         set_step('AddConfiguration')
         check(manager.AddConfiguration(name, '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % name)
         self.set_depth(dimension, height, swSetValue_InSpecificConfigurations, name)
@@ -4714,8 +4751,7 @@ class Builder:
             result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names, swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
             made = next((r for r in (list(result) if isinstance(result, (tuple, list)) else [result]) if hasattr(r, 'Name2')), None)
             if made is None:
-                set_step('EditRebuild3')
-                check(self.doc.EditRebuild3(), 'rebuild after MirrorComponents3 failed')
+                self.rebuild_noted(self.doc, 'MirrorComponents3')
                 set_step('GetComponents')
                 made = next((c for c in assembly.GetComponents(True) or () if str(c.Name2) not in before), None)
             set_step('Name2')
@@ -4783,8 +4819,7 @@ class Builder:
         if new_part and path.name not in self.extra_files:
             self.extra_files.append(path.name)
         self.components[p['name']] = created
-        set_step('EditRebuild3')
-        check(self.doc.EditRebuild3(), 'rebuild after the mirror failed')
+        self.rebuild_noted(self.doc, 'the mirror')
         set_step('Name2')
         self.note_option('%s is %s (%s)' % (p['name'], created.Name2, 'new part ' + path.name if new_part else 'an instance of ' + str(source.Name2)))
         return created
