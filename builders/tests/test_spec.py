@@ -72,6 +72,10 @@ def booklet_rows(app):
                        (app == 'solidworks' and 'SolidWorks' in programs))
         if include:
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
+            if app != 'solidworks':
+                # A twin the booklet marks "SolidWorks only" (S02j) is not in any other program's spec.
+                only = re.findall(r'(?:^|\s·\s)([b-z]):\s*SolidWorks only', twins)
+                letters = [letter for letter in letters if letter not in only]
             yield rid, rev, text, letters
 
 

@@ -22,7 +22,7 @@ from builders.tests.test_solidworks_api import validate_vba_dispatch
 NEW = ('S01a S01b S02a S02b S02c S02d S02e S02f S02g S02h S04a S04b S04f S04g '
        'S06a S06b S06c S06d S07a S07b S07c S13a S13b S13c S13d').split()
 STILL_NOT = {
-    'S02i': 'bend-transition member', 'S04c': 'hem double',
+    'S02i': 'bend-transition member', 'S04c': 'SolidWorks has no Double hem type',
     'S04d': 'hem teardrop', 'S04e': 'hem rolled',
 }
 
@@ -81,7 +81,7 @@ class SheetMetalScriptedTests(Round4Base):
                 self.assertIn(reason, by_id[design_id]['why_not'])
                 with self.assertRaises(self.scope['NotScripted']):
                     self.scope['preflight'](by_id[design_id])
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 103)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 104)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(self.designs):
             if design['id'] in STILL_NOT:
@@ -276,8 +276,8 @@ class ExpectCheckFailureTests(Round4Base):
         rows, app, entries = self.build([d['id'] for d in self.designs])
         ok = {i for i, r in rows.items() if r['status'] == 'ok'}
         # Revision 26.5 (this default): the seven Corner Relief recipes are gated to 2022+.
-        self.assertEqual(len(ok), 96)
-        self.assertEqual(len(ok - set(NEW)), 71)
+        self.assertEqual(len(ok), 97)
+        self.assertEqual(len(ok - set(NEW)), 72)
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
 
 
@@ -380,7 +380,7 @@ class Round4VbaTests(Round4Base):
 
     def test_sheet_metal_calls_and_checks_are_emitted(self):
         self.assertIn('Set feature = BaseFlange(0.0025#, 0.001#, 0.44#, 2, 1, 0.0#)', self.body('S01b'))
-        self.assertIn('EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#)', self.body('S02a'))
+        self.assertIn('EdgeFlange(segment, 1.5707963267948966#, 0.02#, 2, 1, Empty, Empty, 1, 1, 0.0#, 0, 1, 0.0#, 0.0#, 0)', self.body('S02a'))
         self.assertIn('span = FlangeSpan(segment, "width", Array(0.0#, 0.06#, 0.002#), 0.02#, 0.05#)', self.body('S02f'))
         self.assertIn('span(0), span(1)', self.body('S02g'))
         self.assertIn('p(2) = FlangeTop(p(2), 2, 1)', self.body('S04a'))
@@ -425,3 +425,15 @@ class Round4VbaTests(Round4Base):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SkippedInSolidWorks(Round4Base):
+    """S02i (no Bend Transition on an Edge Flange) and S04c (no Double hem, booklet 1.64) are skipped in SolidWorks: the
+    reason says no file is needed, so a volunteer does not try to make them by hand."""
+    def test_the_two_skipped_recipes_say_no_file_is_needed(self):
+        for design_id in ('S02i', 'S04c'):
+            reason = next(d['why_not'] for d in self.designs if d['id'] == design_id)
+            self.assertTrue(reason.startswith('skipped in SolidWorks, no file needed'), reason)
+        for design_id in ('S04d', 'S04e'):
+            reason = next(d['why_not'] for d in self.designs if d['id'] == design_id)
+            self.assertNotIn('no file needed', reason)

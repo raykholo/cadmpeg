@@ -676,6 +676,18 @@ class EdgeFlangeFeatureData:
         self.app = app
         self.edges, self.sketches = (), ()
         self.settings = {}
+        self.allowance = None
+
+    def SetCustomBendAllowance(self, allowance):
+        # S02j: the flange's own bend allowance (ICustomBendAllowance, SolidWorks 2017+).
+        if not isinstance(allowance, CustomBendAllowance):
+            raise TypeError('SetCustomBendAllowance requires an ICustomBendAllowance')
+        self.app.record('SetCustomBendAllowance', allowance.Type, allowance.KFactor)
+        self.allowance = allowance
+
+    def GetCustomBendAllowance(self):
+        self.app.record('GetCustomBendAllowance', 'EdgeFlange')
+        return self.allowance if self.allowance is not None else CustomBendAllowance(self.app)
 
     def AddEdges(self, edges, sketches):
         for array in (edges, sketches):
@@ -1375,6 +1387,7 @@ class FeatureManager:
         if not data.edges:
             return None
         feature = Feature(self.app, 'EdgeFlange')
+        feature.definition = data  # IFeature.GetDefinition: the flange's bend radius and allowance read back from it
         self.app.flange_corner_count = max(0, len(data.edges) - 1)
         # Round 10 (field, 34.4.0, S03a-f/S05a): a flange on several edges reaches OffsetDistance + one sheet thickness (22 mm for 20),
         # whatever the profile sketch height is; a single edge reaches OffsetDistance. app.multi_edge_flange_exact = True removes it.

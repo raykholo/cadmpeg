@@ -179,8 +179,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.6'
-LAST_PUBLISHED = '2026.11.23.6'
+BUILDER_VERSION = '2026.11.24.1'
+LAST_PUBLISHED = '2026.11.24.1'
 
 
 def next_version(last_published=None, today=None):
@@ -952,6 +952,19 @@ def sheet_metal_data(doc):
     return check(feature.GetDefinition(), 'Sheet-Metal feature data unavailable')
 
 
+def flange_bend_override(doc):
+    """(radius mm or None, K-factor or None) of the first Edge-Flange that has its own bend radius / bend allowance
+    (UseDefaultBendRadius / UseDefaultBendAllowance False), read from the built part; the portal reads the flange's values
+    the same way, so the check does too (S02j). (None, None) when every flange uses the Sheet-Metal defaults."""
+    feature = find_feature(doc, 'EdgeFlange')
+    data = None if feature is None else feature.GetDefinition()
+    if data is None:
+        return None, None
+    radius = None if data.UseDefaultBendRadius else float(data.BendRadius) * 1000
+    allowance = None if data.UseDefaultBendAllowance else data.GetCustomBendAllowance()
+    return radius, allowance
+
+
 def verify_expect(doc, expect):
     """Fail the recipe unless the built part matches expect.json; return what was measured."""
     failures, report = [], []
@@ -986,9 +999,11 @@ def verify_expect(doc, expect):
             if key == 'thickness':
                 measured = float(data.Thickness) * 1000
             elif key == 'bend_radius':
-                measured = float(data.BendRadius) * 1000
+                flange_radius, _ = flange_bend_override(doc)
+                measured = float(data.BendRadius) * 1000 if flange_radius is None else flange_radius
             elif key == 'k_factor':
-                allowance = check(data.GetCustomBendAllowance(), 'Sheet-Metal bend allowance unavailable')
+                _, flange_allowance = flange_bend_override(doc)
+                allowance = flange_allowance or check(data.GetCustomBendAllowance(), 'Sheet-Metal bend allowance unavailable')
                 if allowance.Type != swBendAllowanceKFactor:
                     failures.append('bend allowance type %s, expected K-factor (%d)' % (allowance.Type, swBendAllowanceKFactor))
                 measured = float(allowance.KFactor)
@@ -1238,7 +1253,7 @@ def helix_sketch_preflight(op, previous):
 
 SHEET_FLANGE_KEYS = {'edges', 'height', 'angle', 'direction', 'height_datum', 'bend_position', 'bend_radius',
                      'corner_relief', 'corner_relief_size', 'corner_gap', 'width_type', 'offset', 'width', 'from_corner',
-                     'offset1', 'offset2', 'bend_relief', 'bend_relief_width', 'bend_relief_depth'}
+                     'offset1', 'offset2', 'bend_relief', 'bend_relief_width', 'bend_relief_depth', 'k_factor'}
 CORNER_RELIEF = {'round': swCornerCircularRelief, 'square': swCornerSquareRelief, 'tear': swCornerTearRelief}
 SHEET_BASE_KEYS = {'thickness', 'bend_radius', 'k_factor', 'corner_relief', 'corner_relief_size', 'corner_gap',
                    'bend_relief', 'direction', 'profile'}
@@ -1329,7 +1344,8 @@ def sheetmetal_preflight(op, previous):
         raise NotScripted('sheetmetal ' + str(action) + ': needs a preceding base flange')
     if action == 'flange':
         if 'bend_transition' in p:
-            raise NotScripted('sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member '
+            raise NotScripted('skipped in SolidWorks, no file needed (its Edge Flange has no Bend Transition; Tangent To Bend is a flange position, S02e): '
+                              'sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member '
                               '(read from the interop: 26 members in sldworks 25.5.0 / SolidWorks 2017, 30 in 32.1.0 / 2024; '
                               'the four added in 2024 are AngleReference, LockAngle, PerpendicularToFace and NormalToFlangePlane, and '
                               'none is a bend transition; the others cover relief type, ratio, width and depth only); not mapped')
@@ -1346,6 +1362,11 @@ def sheetmetal_preflight(op, previous):
             for key in ('corner_relief_size', 'corner_gap'):
                 if not isinstance(p.get(key), (int, float)) or p[key] < 0:
                     raise NotScripted('sheetmetal flange on several edges: ' + key + ' must be a number, got ' + repr(p.get(key)))
+        for key in ('bend_radius', 'k_factor'):
+            if key in p and not (isinstance(p[key], (int, float)) and not isinstance(p[key], bool) and p[key] > 0):
+                raise NotScripted('sheetmetal flange ' + key + ' must be a positive number, got ' + repr(p[key]))
+        if 'k_factor' in p and p['k_factor'] >= 1:
+            raise NotScripted('sheetmetal flange k_factor must be below 1, got ' + repr(p['k_factor']))
         if p.get('height_datum', 'default') not in ('default', 'alternative_default_record_option'):
             raise NotScripted('sheetmetal flange height datum ' + str(p.get('height_datum')))
         if p.get('bend_position', 'default') not in ('default', 'alternative_default_record_option'):
@@ -1364,6 +1385,9 @@ def sheetmetal_preflight(op, previous):
         signed_axis(p.get('direction', '+Z'))
         return
     if action == 'hem':
+        if p.get('hem_type') == 'double':
+            # Booklet 1.64: SolidWorks has no Double hem type, so the recipe is skipped there.
+            raise NotScripted('skipped in SolidWorks, no file needed (booklet 1.64: SolidWorks has no Double hem type)')
         if p.get('hem_type') != 'single':
             # Round 7: the route through the feature data that carries SolidWorks' own defaults was
             # read out of the interop and does not exist (see the audit, "Round 7", section 1).
@@ -1401,6 +1425,8 @@ def flange_settings(p, sheet):
     dim = 2 if p.get('height_datum', 'default') != 'default' else 1
     position = 2 if p.get('bend_position', 'default') != 'default' else 1
     radius = p['bend_radius'] if 'bend_radius' in p and p['bend_radius'] != sheet.get('bend_radius', 1) else 0
+    # S02j: the flange's own K-factor (Custom Bend Allowance) when it differs from the Sheet-Metal feature's; 0 = the default.
+    k_factor = p['k_factor'] if 'k_factor' in p and p['k_factor'] != sheet.get('k_factor', 0.44) else 0
     shape = p.get('bend_relief', 'default')
     width, depth = p.get('bend_relief_width', 'default'), p.get('bend_relief_depth', 'default')
     if shape == 'default' and width == 'default' and depth == 'default':
@@ -1414,7 +1440,7 @@ def flange_settings(p, sheet):
             # Volunteer SolidWorks 2023/2024 builds: with the ratio off, the width
             # and depth that come up are 0.5 x thickness (1.00 for 2 mm).
             relief = (2, relief_type, width if width != 'default' else 0.5*t, depth if depth != 'default' else 0.5*t)
-    return dict(dim=dim, position=position, radius=radius, relief=relief)
+    return dict(dim=dim, position=position, radius=radius, k_factor=k_factor, relief=relief)
 
 
 def flange_span(p, a, b):
@@ -2934,7 +2960,13 @@ class Builder:
         data.OffsetDimType = settings['dim']
         data.PositionType = settings['position']
         data.UsePositionOffset = False
-        data.UseDefaultBendAllowance = True
+        data.UseDefaultBendAllowance = not settings['k_factor']
+        if settings['k_factor']:
+            # S02j: the flange's own K-factor. ICustomBendAllowance and SetCustomBendAllowance are in the 25.5.0 interop (SolidWorks 2017+).
+            allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
+            allowance.Type = swBendAllowanceKFactor
+            allowance.KFactor = settings['k_factor']
+            data.SetCustomBendAllowance(allowance)
         data.UseDefaultBendRadius = not settings['radius']
         if settings['radius']:
             data.BendRadius = settings['radius']*MM
@@ -2951,12 +2983,15 @@ class Builder:
         if many:
             # IEdgeFlangeFeatureData.GapDistance: the gap between adjacent flanges at their corner.
             data.GapDistance = p['corner_gap']*MM
-        call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s relief=%s span=%s edges=%d%s'
-                       % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['relief'],
+        call_inputs = ('OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s k_factor=%s relief=%s span=%s edges=%d%s'
+                       % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default',
+                          settings['k_factor'] or 'default', settings['relief'],
                           ends[0] or 'full', len(edges), (' GapDistance(m)=%g profile(m)=%g flange=%s' % (p['corner_gap']*MM, profile_height, flange_reference)) if many else ''))
         feature = check(fm.CreateFeature(data), 'CreateFeature(edge flange) returned no feature: ' + call_inputs)
         if feature.GetTypeName2() != 'EdgeFlange':
             raise RuntimeError('CreateFeature(edge flange) returned a %s feature' % feature.GetTypeName2())
+        if settings['radius'] or settings['k_factor']:
+            self.flange_bend_readback(feature, settings)
         if self.folder is not None and (settings['dim'] != 1 or settings['position'] != 1):
             log_line(self.folder, 'option', 'flange option chosen: length measured to the %s, position %s'
                      % ('inner virtual sharp' if settings['dim'] == 2 else 'outer virtual sharp',
@@ -2965,6 +3000,28 @@ class Builder:
         if many:
             self.corner_relief(p, feature)
         return feature
+
+    def flange_bend_readback(self, feature, settings):
+        """S02j: IFeature.GetDefinition on the built flange; its own bend radius and K-factor must have stuck."""
+        data = check(feature.GetDefinition(), 'edge flange feature data unavailable for the bend read-back')
+        text, failures = [], []
+        use_radius, radius = bool(data.UseDefaultBendRadius), float(data.BendRadius)*1000
+        text.append('UseDefaultBendRadius=%s BendRadius=%.6g mm' % (use_radius, radius))
+        if settings['radius'] and (use_radius or abs(radius - settings['radius']) > 1e-4):
+            failures.append('bend radius %.6g mm (default %s), wanted %.6g' % (radius, use_radius, settings['radius']))
+        use_allowance = bool(data.UseDefaultBendAllowance)
+        allowance = data.GetCustomBendAllowance()
+        k_value = None if allowance is None else float(allowance.KFactor)
+        text.append('UseDefaultBendAllowance=%s allowance type=%s KFactor=%s' % (
+            use_allowance, None if allowance is None else allowance.Type, 'unavailable' if k_value is None else '%.6g' % k_value))
+        if settings['k_factor'] and (use_allowance or allowance is None or allowance.Type != swBendAllowanceKFactor
+                                      or abs(k_value - settings['k_factor']) > 1e-6):
+            failures.append('K-factor %s (default %s), wanted %.6g' % (k_value, use_allowance, settings['k_factor']))
+        text = 'edge flange bend read-back: ' + '; '.join(text)
+        if self.folder is not None:
+            log_line(self.folder, 'option', text)
+        if failures:
+            raise RuntimeError('the flange kept ' + ' and '.join(failures) + ': ' + text)
 
     def corner_relief(self, p, flange):
         """Two-bend Corner Relief feature (ICornerReliefFeatureData, SolidWorks 2022+) on
@@ -6317,15 +6374,26 @@ End Sub
 
 Private Sub ExpectSheet(ByVal key As String, ByVal expected As Double)
     Dim feature As Object, sheetData As Object, allowance As Object, measured As Double
+    Dim flangeFeature As Object, flangeData As Object
     Set feature = FindFeature("SheetMetal")
     Require feature, "No Sheet-Metal feature in the part"
     Set sheetData = feature.GetDefinition()
     Require sheetData, "Sheet-Metal feature data unavailable"
+    ' S02j: an Edge-Flange with its own bend radius / bend allowance is what the portal reads, so it is what is checked.
+    Set flangeFeature = FindFeature("EdgeFlange")
+    If Not flangeFeature Is Nothing Then Set flangeData = flangeFeature.GetDefinition()
     Select Case key
         Case "thickness": measured = sheetData.Thickness * 1000#
-        Case "bend_radius": measured = sheetData.BendRadius * 1000#
+        Case "bend_radius"
+            measured = sheetData.BendRadius * 1000#
+            If Not flangeData Is Nothing Then
+                If Not flangeData.UseDefaultBendRadius Then measured = flangeData.BendRadius * 1000#
+            End If
         Case Else
             Set allowance = sheetData.GetCustomBendAllowance()
+            If Not flangeData Is Nothing Then
+                If Not flangeData.UseDefaultBendAllowance Then Set allowance = flangeData.GetCustomBendAllowance()
+            End If
             Require allowance, "Sheet-Metal bend allowance unavailable"
             If allowance.Type <> swBendAllowanceKFactor Then checkFailures = checkFailures & "; bend allowance type " & CStr(allowance.Type) & ", expected K-factor (" & CStr(swBendAllowanceKFactor) & ")"
             measured = allowance.KFactor
@@ -6583,17 +6651,17 @@ Private Function FlangeProfile(ByVal edge As Object, ByVal angle As Double, ByVa
     Set FlangeProfile = profileSketch
 End Function
 
-Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double) As Object
+Private Function EdgeFlange(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal kFactor As Double) As Object
     Set flangeEdges(0) = edge
     Set flangeSketches(0) = FlangeProfile(edge, angle, height, axisIndex, side, spanStart, spanEnd)
-    Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#)
+    Set EdgeFlange = FlangeFeature(1, angle, height, dimType, positionType, radius, reliefMode, reliefType, reliefWidth, reliefDepth, -1#, kFactor)
 End Function
 
-Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double) As Object
+Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal height As Double, ByVal dimType As Long, ByVal positionType As Long, ByVal radius As Double, ByVal reliefMode As Long, ByVal reliefType As Long, ByVal reliefWidth As Double, ByVal reliefDepth As Double, ByVal cornerGap As Double, ByVal kFactor As Double) As Object
     ' count edges in flangeEdges/flangeSketches (typed Object arrays: the API wants
     ' dispatch arrays). cornerGap >= 0 sets IEdgeFlangeFeatureData.GapDistance (several edges).
     Dim edges() As Object, sketches() As Object, edgeList As Variant, sketchList As Variant, i As Long
-    Dim result As Long, feature As Object, flangeData As Object
+    Dim result As Long, feature As Object, flangeData As Object, flangeAllowance As Object
     ReDim edges(count - 1)
     ReDim sketches(count - 1)
     For i = 0 To count - 1
@@ -6612,7 +6680,15 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
     flangeData.OffsetDimType = dimType
     flangeData.PositionType = positionType
     flangeData.UsePositionOffset = False
-    flangeData.UseDefaultBendAllowance = True
+    flangeData.UseDefaultBendAllowance = (kFactor <= 0#)
+    If kFactor > 0# Then
+        ' S02j: the flange's own K-factor (ICustomBendAllowance, SetCustomBendAllowance: both in the 25.5.0 interop, SolidWorks 2017+).
+        Set flangeAllowance = doc.FeatureManager.CreateCustomBendAllowance()
+        Require flangeAllowance, "CreateCustomBendAllowance returned nothing"
+        flangeAllowance.Type = swBendAllowanceKFactor
+        flangeAllowance.KFactor = kFactor
+        flangeData.SetCustomBendAllowance flangeAllowance
+    End If
     flangeData.UseDefaultBendRadius = (radius <= 0#)
     If radius > 0# Then flangeData.BendRadius = radius
     flangeData.UseDefaultBendRelief = (reliefMode = 0)
@@ -6627,15 +6703,44 @@ Private Function FlangeFeature(ByVal count As Long, ByVal angle As Double, ByVal
         End If
     End If
     If cornerGap >= 0# Then flangeData.GapDistance = cornerGap
-    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
+    callInputs = "OffsetDistance(m)=" & NumberList(Array(height)) & " BendAngle(rad)=" & NumberList(Array(angle)) & " OffsetDimType=" & CStr(dimType) & " PositionType=" & CStr(positionType) & " radius(m)=" & NumberList(Array(radius)) & " k_factor=" & NumberList(Array(kFactor)) & " relief=" & NumberList(Array(reliefMode, reliefType, reliefWidth, reliefDepth)) & " edges=" & CStr(count) & IIf(cornerGap >= 0#, " GapDistance(m)=" & NumberList(Array(cornerGap)) & " flange=" & probeCandidate, "")
     Set feature = doc.FeatureManager.CreateFeature(flangeData)
     If feature Is Nothing Then Err.Raise 5, , "CreateFeature(edge flange) returned no feature: " & callInputs
     If feature.GetTypeName2() <> "EdgeFlange" Then Err.Raise 5, , "CreateFeature(edge flange) returned a " & feature.GetTypeName2() & " feature"
+    If radius > 0# Or kFactor > 0# Then FlangeBendReadBack feature, radius, kFactor
     If dimType <> swFlangeDimTypeOuterVirtualSharp Or positionType <> swFlangePositionTypeMaterialInside Then
         AppendLog currentFolder, currentIdentity, "option", 0, 0, "flange option chosen: length to the " & IIf(dimType = swFlangeDimTypeInnerVirtualSharp, "inner", "outer") & " virtual sharp, position material " & IIf(positionType = swFlangePositionTypeMaterialOutside, "outside", "inside")
     End If
     Set FlangeFeature = feature
 End Function
+
+Private Sub FlangeBendReadBack(ByVal feature As Object, ByVal radius As Double, ByVal kFactor As Double)
+    ' S02j: IFeature.GetDefinition on the built flange; its own bend radius and K-factor must have stuck.
+    Dim readData As Object, readAllowance As Object, readText As String, readFailures As String, readK As Double
+    Set readData = feature.GetDefinition()
+    Require readData, "Edge flange feature data unavailable for the bend read-back"
+    readText = "edge flange bend read-back: UseDefaultBendRadius=" & CStr(readData.UseDefaultBendRadius) & " BendRadius(mm)=" & NumberList(Array(readData.BendRadius * 1000#))
+    If radius > 0# Then
+        If readData.UseDefaultBendRadius Or Abs(readData.BendRadius - radius) > 0.0000001 Then readFailures = readFailures & " bend radius " & NumberList(Array(readData.BendRadius * 1000#)) & " mm (default " & CStr(readData.UseDefaultBendRadius) & "), wanted " & NumberList(Array(radius * 1000#))
+    End If
+    Set readAllowance = readData.GetCustomBendAllowance()
+    readText = readText & "; UseDefaultBendAllowance=" & CStr(readData.UseDefaultBendAllowance)
+    If readAllowance Is Nothing Then
+        readText = readText & " allowance=unavailable"
+    Else
+        readK = readAllowance.KFactor
+        readText = readText & " allowance type=" & CStr(readAllowance.Type) & " KFactor=" & NumberList(Array(readK))
+    End If
+    If kFactor > 0# Then
+        If readData.UseDefaultBendAllowance Or readAllowance Is Nothing Then
+            readFailures = readFailures & " K-factor from the default allowance, wanted " & NumberList(Array(kFactor))
+        ElseIf readAllowance.Type <> swBendAllowanceKFactor Or Abs(readK - kFactor) > 0.000001 Then
+            readFailures = readFailures & " K-factor " & NumberList(Array(readK)) & " type " & CStr(readAllowance.Type) & ", wanted " & NumberList(Array(kFactor))
+        End If
+    End If
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, readText
+    If Len(readFailures) > 0 Then Err.Raise 5, , "The flange kept" & readFailures & ": " & readText
+End Sub
 
 Private Sub CheckCornerSize(ByVal cornerItem As Object, ByVal index As Long, ByVal reliefType As Long, ByVal sizeValue As Double)
     ' Round 10 (field, 34.4.0): a corner keeps only the one slot dimension its relief type uses (round SlotWidth, square SlotLength, tear none).
@@ -8359,7 +8464,7 @@ def _vb_sheetmetal(op, previous, helpers):
                           '    Set flangeSketches(%d) = FlangeProfile(segment, %s, MultiEdgeLength(%s, %s, False), %d, %d, Empty, Empty)'
                           % (i, _vb(math.radians(p['angle'])), _vb(p['height']*mm), _vb(thickness*mm), axis_index, sign)]
             args = [len(p['edges']), math.radians(p['angle'])]
-            rest = [settings['dim'], settings['position'], settings['radius']*mm, mode, relief_type, width*mm, depth*mm, p['corner_gap']*mm]
+            rest = [settings['dim'], settings['position'], settings['radius']*mm, mode, relief_type, width*mm, depth*mm, p['corner_gap']*mm, settings['k_factor']]
             lines.append('    Set feature = FlangeFeature(' + ', '.join(map(_vb, args)) + ', MultiEdgeLength(' + _vb(p['height']*mm) + ', '
                          + _vb(thickness*mm) + ', True), ' + ', '.join(map(_vb, rest)) + ')')
             lines.append('    Set feature = CornerReliefFeature(%d, %s, %s, %s)' % (
@@ -8374,7 +8479,7 @@ def _vb_sheetmetal(op, previous, helpers):
             lines.append('    span = FlangeSpan(segment, "offset", Empty, ' + _vb(p['offset1']*mm) + ', ' + _vb(p['offset2']*mm) + ')')
         mode, relief_type, width, depth = settings['relief']
         args = ([math.radians(p['angle']), p['height']*mm, axis_index, sign], [settings['dim'], settings['position'],
-                settings['radius']*mm, mode, relief_type, width*mm, depth*mm])
+                settings['radius']*mm, mode, relief_type, width*mm, depth*mm, settings['k_factor']])
         spans = 'span(0), span(1)' if kind != 'full' else 'Empty, Empty'
         lines.append('    Set feature = EdgeFlange(segment, ' + ', '.join(map(_vb, args[0])) + ', ' + spans + ', '
                      + ', '.join(map(_vb, args[1])) + ')')

@@ -42,7 +42,7 @@ class ScopeTests(Round4Base):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['D05a']['scripted'])
         self.scope['preflight'](by_id['D05a'])
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 103)
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 104)
         self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), list(STILL_NOT))
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for design_id in STILL_NOT:
@@ -54,7 +54,8 @@ class ScopeTests(Round4Base):
 
     def test_hem_reason_names_the_enum_that_has_no_hem_member(self):
         by_id = {d['id']: d for d in self.designs}
-        for design_id, kind in (('S04c', 'double'), ('S04d', 'teardrop'), ('S04e', 'rolled')):
+        # S04c is skipped in SolidWorks (round 17): its reason says no file is needed.
+        for design_id, kind in (('S04d', 'teardrop'), ('S04e', 'rolled')):
             reason = by_id[design_id]['why_not']
             with self.subTest(design=design_id):
                 self.assertIn('sheetmetal hem ' + kind, reason)
@@ -84,12 +85,12 @@ class ScopeTests(Round4Base):
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.23.6')
+        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.24.1')
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.23.6')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.24.1')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.23.6"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.1"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -495,7 +496,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.23.6'
+VERSION = '2026.11.24.1'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 

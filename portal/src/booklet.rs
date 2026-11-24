@@ -374,7 +374,7 @@ mod tests {
         );
         assert!(p04.figs.contains(&1));
         let s02 = b.recipe("S02").expect("S02");
-        assert_eq!(s02.twins.len(), 8);
+        assert_eq!(s02.twins.len(), 9);
         assert!(s02.figs.contains(&3) && s02.figs.contains(&4));
         let twin_figs: Vec<Vec<u32>> = s02.twins.iter().map(|t| t.figs.clone()).collect();
         assert_eq!(
@@ -387,9 +387,14 @@ mod tests {
                 vec![],
                 vec![],
                 vec![],
+                vec![],
                 vec![]
             ]
         );
+        // S02j is SolidWorks only: every other program skips it.
+        assert!(s02.twins.iter().any(|t| t.letter == 'j'
+            && !t.skipped.iter().any(|a| a == "solidworks")
+            && t.skipped.len() == 8));
         assert_eq!(b.figures.len(), 7);
         assert!(b.fig_defs.contains("lshape"));
         assert!(b.sw_table.contains("Hole Wizard"));
@@ -398,7 +403,7 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.78");
+        assert_eq!(b.version, "1.79");
         // The skip marks in the tool tables, per recipe twin.
         let skipped = |id: &str, letter: char| {
             b.recipe(id)
@@ -416,8 +421,9 @@ mod tests {
                 .flat_map(|r| &r.twins)
                 .filter(|t| !t.skipped.is_empty())
                 .count(),
-            3
+            4
         );
+        assert!(skipped("S02", 'j').len() == 8 && !skipped("S02", 'j').contains(&"solidworks".to_string()));
         assert!(b.sw_table.contains("S04c: SolidWorks has no Double hem type"));
         assert_eq!(b.date, "2026-11-23");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();

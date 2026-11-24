@@ -205,17 +205,17 @@ class SolidWorksTests(unittest.TestCase):
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
-        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.23.6.zip')
+        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.24.1.zip')
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
             for row in rows:
                 self.assertEqual(row['version'], '2018')
                 self.assertEqual(row['build'], '5-0')
                 for name in row['files']:
-                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.23.6/'+name,names)
-            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.23.6/results.json'))
+                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.1/'+name,names)
+            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.24.1/results.json'))
             self.assertEqual(stored, rows)
-            self.assertIn('FixtureBuilder-SolidWorks-2026.11.23.6/FixtureBuilder.log', names)
+            self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.1/FixtureBuilder.log', names)
             self.assertEqual(len(names),2+sum(len(r['files']) for r in rows))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
 
