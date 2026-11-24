@@ -2633,12 +2633,12 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
             Next i
         End If
     ElseIf IsObject(result) Then
-2636         If Not result Is Nothing Then
-2637             If ReadName2(result, nameText) Then
-2638                 Set found = result
-            Else
-2640                 NoteOption "MirrorComponents3 answered an object whose Name2 cannot be read: " & nameText
-            End If
+2636         Set found = result
+2637         If found Is Nothing Then
+            ' nothing was answered
+        ElseIf Not ReadName2(found, nameText) Then
+2640             NoteOption "MirrorComponents3 answered an object whose Name2 cannot be read: " & nameText
+2641             Set found = Nothing
         End If
     End If
 2644     If found Is Nothing Then

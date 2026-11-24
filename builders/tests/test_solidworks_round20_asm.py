@@ -506,7 +506,8 @@ class FlexibleDragField(Round19bBase):
             rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
         self.assertEqual(rows['A24a']['status'], 'failed')
         self.assertIn('SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
-        self.assertEqual(len(self.moves(entries)), 3)
+        # Round 21: the part is dragged on each of the four routes that find it (3 tries each); on this mock every route's handle is the same part.
+        self.assertEqual(len(self.moves(entries)), 12)
 
     def test_the_placement_check_logs_the_box_centre_beside_the_transform_of_a_moved_part(self):
         rows, app, entries = self.build_asm(('A24a',))
@@ -515,7 +516,8 @@ class FlexibleDragField(Round19bBase):
         self.assertFalse([t for t in texts if t.startswith('placement pair2/block')], texts)
 
     def test_the_macro_has_the_same_ladder_and_the_box_read(self):
-        move = re.search(r'Private Sub MoveComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        # Round 21: the ladder is DragComponent (MoveComponent chooses the route and calls it).
+        move = re.search(r'Private Sub DragComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
         self.assertLess(move.index('SetTransformAndSolve2(worldTransform)'), move.index('SetTransformAndSolve2(localTransform)'))
         self.assertLess(move.index('SetTransformAndSolve2(localTransform)'), move.index('Set component.Transform2 = localTransform'))
         self.assertIn('MovedTransform(component.GetTotalTransform(True).ArrayData', move)
@@ -778,7 +780,7 @@ class ReviewFixes(Round19bBase):
         self.assertIn('If Not movedParts.Exists(path) Then Exit Sub', child)
         self.assertIn('CDbl(t0(0)) + CDbl(centre(0)) - CDbl(b0(0))', child)
         self.assertIn('RecordMitigation "placement-flexible-box"', child)
-        move = re.search(r'Private Sub MoveComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        move = re.search(r'Private Sub DragComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)   # round 21: the drag ladder moved there
         self.assertIn('movedParts(path) = Array(before, boxBefore)', move)
         read = re.search(r'Private Function MoveRead\(.*?\nEnd Function', MACRO, re.S).group(0)
         self.assertIn('CDbl(centre(0)) - CDbl(boxBefore(0))', read)          # the move itself is judged by delta, not by the absolute centre
