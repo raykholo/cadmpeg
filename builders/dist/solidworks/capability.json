@@ -235,6 +235,14 @@
   "scripted": false,
   "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit)"
  },
+ "A24a": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly)"
+ },
+ "A24b": {
+  "scripted": false,
+  "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly)"
+ },
  "A25a": {
   "scripted": true,
   "why_not": ""

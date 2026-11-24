@@ -1366,6 +1366,26 @@
             "object"
           ]
         },
+        "move": {
+          "type": "object",
+          "required": [
+            "component",
+            "by"
+          ],
+          "properties": {
+            "component": {
+              "type": "string"
+            },
+            "by": {
+              "type": "array",
+              "minItems": 3,
+              "maxItems": 3,
+              "items": {
+                "type": "number"
+              }
+            }
+          }
+        },
         "part_configuration": {
           "type": "object",
           "required": [

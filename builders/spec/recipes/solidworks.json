@@ -6237,6 +6237,154 @@
           "ops": [
             {
               "type": "assembly",
+              "subassembly": {
+                "file": "A24-pair",
+                "ops": [
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P01a",
+                      "name": "block",
+                      "at": [
+                        0,
+                        0,
+                        0
+                      ],
+                      "grounded": true
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "insert": {
+                      "recipe": "P16a",
+                      "name": "pin",
+                      "at": [
+                        0,
+                        0,
+                        10
+                      ],
+                      "grounded": false
+                    }
+                  },
+                  {
+                    "type": "assembly",
+                    "constraint": {
+                      "type": "mate",
+                      "name": "pin_top",
+                      "a": {
+                        "face": {
+                          "contains": [
+                            0,
+                            0,
+                            0
+                          ],
+                          "normal": "-Z"
+                        },
+                        "component": "pin"
+                      },
+                      "b": {
+                        "face": {
+                          "contains": [
+                            0,
+                            0,
+                            10
+                          ],
+                          "normal": "+Z"
+                        },
+                        "component": "block"
+                      },
+                      "offset": 0
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "assembly": "A24-pair",
+                "name": "pair1",
+                "at": [
+                  0,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "insert": {
+                "assembly": "A24-pair",
+                "name": "pair2",
+                "at": [
+                  50,
+                  0,
+                  0
+                ],
+                "grounded": true
+              }
+            },
+            {
+              "type": "assembly",
+              "component": "pair2",
+              "flexible": true
+            },
+            {
+              "type": "assembly",
+              "move": {
+                "component": "pair2/pin",
+                "by": [
+                  6,
+                  0,
+                  0
+                ]
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: the subassembly's Flexible setting (to verify in the builder run). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance."
+        },
+        "b": {
+          "from": "a",
+          "edit": [],
+          "source_text": "both instances flexible: pair1's pin moved 6 along −X (centre (−6, 0, 10)), pair2's pin at (56, 0, 10)",
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "pair1",
+              "flexible": true
+            },
+            {
+              "type": "assembly",
+              "move": {
+                "component": "pair1/pin",
+                "by": [
+                  -6,
+                  0,
+                  0
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "A24",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "A flexible subassembly.",
+      "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: the subassembly's Flexible setting (to verify in the builder run). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
+      "expect": {},
+      "scripted": false,
+      "why_not": "the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly)",
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "assembly",
               "insert": {
                 "recipe": "P01a",
                 "name": "block",

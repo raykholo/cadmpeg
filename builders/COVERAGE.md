@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 211 | 201 | 10 |
-| SolidWorks | 150 | 126 | 24 |
+| SolidWorks | 152 | 126 | 26 |
 | Fusion | 391 | 318 | 73 |
 | Solid Edge | 242 | 233 | 9 |
 | Onshape | 161 | 111 | 50 |
@@ -214,8 +214,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A23a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit) | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
 | A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit) | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
 | A23c | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: make virtual and source edit) | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
-| A24a | scripted | — | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A24b | scripted | — | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A24a | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly) | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A24b | scripted | not yet: the SolidWorks emitter does not build this recipe yet (lane 2 of the A11 to A26 work: flexible subassembly) | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
 | A25a | scripted | scripted | scripted | scripted | — | scripted |
 | A25b | scripted | scripted | scripted | scripted | — | scripted |
 | A25c | scripted | scripted | scripted | scripted | — | scripted |

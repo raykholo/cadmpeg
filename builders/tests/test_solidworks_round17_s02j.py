@@ -86,14 +86,14 @@ class S02jSpecTests(unittest.TestCase):
                 self.assertNotIn('S02j', capability.read_text(), name)
         capability = json.loads((ROOT / 'builders/dist/solidworks/capability.json').read_text())
         self.assertEqual(capability['S02j'], {'scripted': True, 'why_not': ''})
-        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']['designs'], 150)
+        self.assertEqual(json.loads((ROOT / 'builders/dist/coverage.json').read_text())['solidworks']['designs'], 152)
 
 
 class S02jBuildTests(Round4Base):
-    def test_s02j_is_scripted_and_the_total_is_150(self):
+    def test_s02j_is_scripted_and_the_total_is_152(self):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['S02j']['scripted'])
-        self.assertEqual(len(self.designs), 150)
+        self.assertEqual(len(self.designs), 152)
         # S02i and S04c are skipped by name; S02j is one more scripted design (round 4's count was 103); round 19 adds 29
         # scripted assembly designs (A11 to A19, A25) and 13 specified but not scripted (A20 to A23, A26): 104 + 29, 108 + 42.
         self.assertEqual(sum(d['scripted'] for d in self.designs), 133)

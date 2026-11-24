@@ -105,7 +105,7 @@ and `pose` are the answer key's numbers (rotation_deg, travel_mm, u_mm, v_mm, co
 types and may carry a `name`; `mate` + `suppressed` suppresses that named mate; `component` + `suppressed` / `grounded` /
 `visible` as before. `pattern` takes `dir1`/`dir2` (linear) or `circular` = `{axis, count, angle, rotate}`.
 `mirror` = `{component, name, plane: {normal, offset}, mode: instance|new_part, part}`, `make_virtual` and
-`source_edit` + `update_references` (A23), `flexible` (A24), `part_configuration` = `{recipe, name, like, height, active}` (A26)
+`source_edit` + `update_references` (A23), `flexible` (A24, set on a component; `move` = `{component: "pair2/pin", by: [x, y, z]}` drags a part of a flexible subassembly by that much, mm, in the top assembly's axes), `part_configuration` = `{recipe, name, like, height, active}` (A26)
 are specified for every program; a program that has no emitter for one marks the design `scripted: false` with `why_not`.
 The answer key (expect.json `assemblies`) is not copied into the spec: `expect` stays empty for A11 and up, and an emitter
 that checks placements reads expect.json when it generates.

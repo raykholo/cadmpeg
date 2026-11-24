@@ -39,7 +39,7 @@ class NativeRound2Tests(unittest.TestCase):
 
     def test_scripted_count_and_explicit_vba_python_gaps(self):
         designs = self.scope['DESIGNS']
-        self.assertEqual(len(designs), 150)
+        self.assertEqual(len(designs), 152)
         self.assertEqual(sum(d['scripted'] for d in designs), 133)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for index, design in enumerate(designs):
