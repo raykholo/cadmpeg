@@ -45,6 +45,24 @@ still inherits recipe base unless `base: null` is set on that variant.
 
 `sheetmetal` uses `action` and `app` (an object of feature parameters).
 `assembly` uses `action` and typed insert/constraint/pattern/state parameters.
+
+Assembly recipes A11 and up (placements with turns, nested subassemblies, motions, mirror, circular pattern, flexible,
+linked, iPart) use these further `assembly` keys; every position is world mm in the top assembly, every angle degrees:
+- `place`: `{part|sub|ipart, name, at:[x,y,z], turn:[[axis,deg],...], grounded, linked?, copy_as?, member?}`. A turn is
+  counter-clockwise about a world axis through the part's own origin, applied in order; `at` is where the origin ends up
+  (the same part or sub placed twice is two instances of one component/file).
+- `subassembly`: `{name, ops:[...]}`, a subassembly saved as its own file `<name>` (Inventor) or a component (Fusion),
+  built from `place`/`constraint` ops in its own frame; a later `place` with `sub:<name>` puts an instance of it.
+- `motion`: `{kind: rigid|revolute|slider|cylindrical|planar|ball, moving, fixed, at:[x,y,z], axis, limits, pose, offset?}`.
+  `at` is the joint point at the home pose, `axis` the world axis of the turn/slide/plane normal. `limits` use the
+  expect keys (`rotation_deg`, `travel_mm`, `u_mm`, `v_mm`, `cone_half_angle_deg`); `pose` is `angle_deg`, `travel_mm`,
+  `u_mm`/`v_mm`/`angle_deg` or `tilt_deg`+`tilt_axis`. A builder reads every value back and fails if it did not hold.
+- `mirror`: `{component, name, plane:{base,offset}, at, part_name}` (the mirror instance sits at `at`).
+- `pattern.circular`: `{axis, count, total_deg, orient}` instead of `dir1`/`dir2`.
+- `suppress_constraint`: the `name` of an earlier `constraint`; `flexible`: `{component, on}`;
+  `move_child`: `{component, child, by:[dx,dy,dz]}` (moves a part of a flexible subassembly);
+  `edit_source`: `{component, height}`; `ipart`: `{name, from, parameter, members:[{name,value}]}`.
+Their expected placements are in `expect.json` under `assemblies`.
 `app_specific` requires `app` (app name), `op` (feature action), and structured
 `params`. It is for app-specific feature/history semantics, never an opaque
 instruction string. Default-valued settings are represented by `"default"`;

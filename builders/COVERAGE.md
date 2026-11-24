@@ -6,9 +6,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Inventor | 167 | 158 | 9 |
+| Inventor | 211 | 158 | 53 |
 | SolidWorks | 108 | 97 | 11 |
-| Fusion | 347 | 282 | 65 |
+| Fusion | 391 | 282 | 109 |
 | Solid Edge | 198 | 190 | 8 |
 | Onshape | 161 | 111 | 50 |
 | Alibre Design | 97 | 46 | 51 |
@@ -178,6 +178,50 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A11a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A11b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A11c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A12a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A12b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A12c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A13a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A13b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A14a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A14b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A14c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A15a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A15b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A15c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A16a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A16b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A16c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A17a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A17b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A18a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A18b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A18c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A19a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A19b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A19c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A20a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A20b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A20c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A21a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A21b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A21c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A22a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A22b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A23a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A23c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A24a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A24b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A25a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A25b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A25c | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A25d | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A26a | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
+| A26b | not yet: assembly action: native adapter not implemented | — | not yet: Not yet assessed for Fusion | — | — | — |
 | D04a | scripted | scripted | scripted | scripted | — | — |
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
