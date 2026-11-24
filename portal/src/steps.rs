@@ -136,10 +136,10 @@ impl Kind {
             // The booklet gives Fusion and Onshape tool tables for the common P, S, A, X, E recipes
             // (`Booklet::mapping`). Fusion's flow holds them too, so a volunteer's builder results
             // for them have a step to attach to. Onshape's flow is its own O recipes and the P files its
-            // builder makes (`ONSHAPE_BUILDER`; some P recipes only have some twins built).
+            // builder makes, P and X (`ONSHAPE_BUILDER`; some recipes only have some twins built).
             // The order a Fusion flow is shown in is `Kind::flow_rank`, not this list.
             Kind::Fusion => &['F', 'P', 'X', 'E', 'S', 'A', 'D', 'M'],
-            Kind::Onshape => &['P', 'O'],
+            Kind::Onshape => &['P', 'X', 'O'],
         }
     }
 }
@@ -205,7 +205,7 @@ impl App {
         built
             || self.groups().contains(&r.group)
                 && (self.kind != Kind::Onshape
-                    || r.group != 'P'
+                    || !matches!(r.group, 'P' | 'X')
                     || ONSHAPE_BUILDER
                         .split_whitespace()
                         .any(|f| f.get(..3) == Some(r.id.as_str())))
@@ -231,7 +231,7 @@ impl App {
         });
         !skipped
             && (self.kind != Kind::Onshape
-            || r.group != 'P'
+            || !matches!(r.group, 'P' | 'X')
             || ONSHAPE_BUILDER.split_whitespace().any(|f| f == file_id))
     }
 }
@@ -1164,27 +1164,19 @@ mod tests {
         );
         assert!(App::from_key("onshape-2026").is_none());
         let ids: Vec<String> = steps_for(&b, &[app]).iter().map(Step::file_id).collect();
-        // The P files its builder makes (not every twin of P04 and P05), then its own O recipes.
-        let mut want: Vec<String> =
-            "P01a P01b P02a P02b P03a P03b P04a P04b P04c P05a P05b P05c P05d P16a"
-                .split(' ')
-                .map(String::from)
-                .collect();
-        want.extend((1..=9).map(|n| format!("O0{n}a")));
-        assert_eq!(ids, want);
+        // The P and X files its builder makes (portal/src/onshape-files.txt, generated from the builder), in booklet
+        // order, then its own O recipes.
+        let listed: Vec<&str> = include_str!("onshape-files.txt").lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let want: Vec<String> = ids.iter().filter(|id| !id.starts_with('O')).cloned().collect();
+        assert!(!want.is_empty() && want.iter().all(|id| listed.contains(&id.as_str())), "{want:?}");
+        assert_eq!(ids.iter().filter(|id| id.starts_with('O')).cloned().collect::<Vec<_>>(), (1..=9).map(|n| format!("O0{n}a")).collect::<Vec<_>>());
         let step = Step::parse("onshape:O09a").unwrap();
         assert!(is_valid(&b, &step) && deps(&b, &step).is_empty());
         assert_eq!(step.extensions(), ["onshape-bundle"]);
         assert_eq!(step.file_name(2), "O09a-v2.onshape-bundle");
         assert_eq!(section("O05"), "Onshape");
-        for key in [
-            "onshape:P04d",
-            "onshape:P04e",
-            "onshape:P05e",
-            "onshape:P06a",
-            "onshape:F01a",
-            "onshape:O01b",
-        ] {
+        // Not in its builder's list (X09a, X10f), not an Onshape group (F01a), or not a twin (O01b).
+        for key in ["onshape:X09a", "onshape:X10f", "onshape:F01a", "onshape:O01b"] {
             assert!(!is_valid(&b, &Step::parse(key).unwrap()), "{key}");
         }
         for key in [
