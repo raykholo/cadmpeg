@@ -975,16 +975,19 @@ class FeatureCollection:
             else:
                 axes = [(inp.args[1], int(inp.args[2]), number(inp.args[3]))]
                 if getattr(inp, 'quantityTwo', None) is not None:
-                    axes.append((inp.directionTwoEntity, int(inp.quantityTwo), number(inp.distanceTwo)))
+                    axes.append((getattr(inp, 'directionTwoEntity', None), int(float(str(inp.quantityTwo))), number(getattr(inp, 'distanceTwo', 0.0))))
+                else:
+                    # Real Fusion (2706.1.17, mini 512, 2026-11-24): a pattern of occurrences whose second direction is left
+                    # unset gets a second direction of 3 at distance 0, so every copy is made three times over.
+                    axes.append((None, 3, 0.0))
                 grid = [[0.0, 0.0, 0.0]]
                 for axis, count, spacing in axes:
-                    unit = {'X': 0, 'Y': 1, 'Z': 2}[axis]
+                    unit = {'X': 0, 'Y': 1, 'Z': 2}.get(axis, 1)
                     grid = [[v+(n*spacing if i == unit else 0) for i, v in enumerate(point)] for point in grid for n in range(count)]
-                for offset in grid:
-                    if any(offset):
-                        make_occurrence(self.root, self.log, source.component,
-                                        matrix_from(rotation, [shift[i]+offset[i] for i in range(3)]), True
-                                        ).isGroundToParent = source.isGroundToParent
+                for offset in grid[1:]:   # grid[0] is the source itself; every other place is a copy, even at distance 0
+                    make_occurrence(self.root, self.log, source.component,
+                                    matrix_from(rotation, [shift[i]+offset[i] for i in range(3)]), True
+                                    ).isGroundToParent = source.isGroundToParent
 
     @staticmethod
     def revolved_body(inp):
