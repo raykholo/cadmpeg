@@ -2428,7 +2428,7 @@
     }
    },
    "id": "S02",
-   "rev": 6,
+   "rev": 7,
    "app": "alibre",
    "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
    "source_text": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4 Reference drawing (PNG)How: Flange command, Edge select mode, pick the one edge. Distance 20 and angle 90; height datum and bend position left at defaults for a.",

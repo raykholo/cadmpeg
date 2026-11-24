@@ -295,6 +295,10 @@
   "scripted": false,
   "why_not": "skipped in SolidWorks, no file needed (its Edge Flange has no Bend Transition; Tangent To Bend is a flange position, S02e): sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 members in sldworks 25.5.0 / SolidWorks 2017, 30 in 32.1.0 / 2024; the four added in 2024 are AngleReference, LockAngle, PerpendicularToFace and NormalToFlangePlane, and none is a bend transition; the others cover relief type, ratio, width and depth only); not mapped"
  },
+ "S02j": {
+  "scripted": true,
+  "why_not": ""
+ },
  "S03a": {
   "min_version": 2022,
   "scripted": false,

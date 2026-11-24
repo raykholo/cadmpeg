@@ -2613,6 +2613,24 @@
    ],
    "manual": "The relief depth doesn't change this part's shape, so we check the setting in the file by hand."
   },
+  "S02j": {
+   "solidworks_sheet": {"thickness": 2, "bend_radius": 2, "k_factor": 0.3},
+   "volume": 15342.48,
+   "bbox": [
+    [
+     0,
+     0,
+     0
+    ],
+    [
+     100,
+     null,
+     20
+    ]
+   ],
+   "differs_from": "a",
+   "manual": "SolidWorks only. The flange has its own bend radius 2 and K-factor 0.3 (the Sheet-Metal feature keeps 1 and 0.44); the portal reads them from the flange, and we check by hand that Use default radius is off and the bend allowance is a custom K-factor."
+  },
   "S04c": {
    "solidworks_sheet": {"thickness": 2, "bend_radius": 1, "k_factor": 0.44},
    "manual": "A double hem has values the recipe leaves as they come; we check it by hand.",
@@ -5718,6 +5736,12 @@
     "booklet": "1.54",
     "kind": "wording",
     "what": "SolidWorks: the bend-position map, and S02i is skipped."
+   },
+   {
+    "rev": 7,
+    "booklet": "1.79",
+    "kind": "added",
+    "what": "j: SolidWorks only. The Edge Flange with its own bend radius 2 and K-factor 0.3, instead of the Sheet-Metal defaults (radius 1, K 0.44)."
    }
   ],
   "S03": [

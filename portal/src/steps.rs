@@ -884,6 +884,8 @@ mod tests {
         let se = App::from_key("solidedge-2026").expect("app");
         let file = |app: App, id: &str| steps_for(&b, &[app]).iter().any(|s| s.file_id() == id);
         assert!(!file(sw, "S02i") && !file(se, "S02i"));
+        // S02j (the flange's own bend radius and K-factor) is SolidWorks only.
+        assert!(file(sw, "S02j") && !file(se, "S02j") && !file(inv, "S02j"));
         assert!(!file(sw, "S04c") && file(se, "S04c") && !file(se, "S03f"));
         assert!(file(sw, "S03f") && file(sw, "S02h") && file(se, "S02h"));
         assert!(file(inv, "S02i") && file(inv, "S04c") && file(inv, "S03f"));

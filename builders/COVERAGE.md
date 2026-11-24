@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 167 | 158 | 9 |
-| SolidWorks | 107 | 96 | 11 |
+| SolidWorks | 108 | 97 | 11 |
 | Fusion | 347 | 282 | 65 |
 | Solid Edge | 198 | 190 | 8 |
 | Onshape | 161 | 111 | 50 |
@@ -182,6 +182,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
 | D07a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — | — |
+| S02j | — | scripted | — | — | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
 | W01c | — | scripted | — | — | — | — |

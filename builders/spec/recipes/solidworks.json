@@ -2313,10 +2313,43 @@
           ],
           "source_text": "change only the bend transition (Bend tab, Bend Transition) to Arc, bend relief left as it comes. If it already shows Arc, choose Straight Line instead and note which. The folded part may look the same as a: that's fine",
           "capability_note": "SolidWorks Edge Flange has no Bend Transition; booklet explicitly requests skipping S02i."
+        },
+        "j": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "app": {
+                  "edges": [
+                    {
+                      "edge": {
+                        "through": [
+                          50,
+                          60,
+                          2
+                        ],
+                        "dir": "X"
+                      }
+                    }
+                  ],
+                  "height": 20,
+                  "angle": 90,
+                  "direction": "+Z",
+                  "height_datum": "default",
+                  "bend_position": "default",
+                  "bend_radius": 2,
+                  "k_factor": 0.3
+                }
+              }
+            }
+          ],
+          "source_text": "change only the flange's own bend values: in the Edge Flange PropertyManager untick Use default radius and set the bend radius to 2; tick Custom Bend Allowance, type K Factor, 0.3. The Sheet-Metal feature keeps its defaults (radius 1, K 0.44)",
+          "capability_note": "SolidWorks only: the booklet gives j to SolidWorks alone (cadmpeg needs a flange that carries its own radius and K-factor)."
         }
       },
       "id": "S02",
-      "rev": 6,
+      "rev": 7,
       "app": "solidworks",
       "title": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4",
       "source_text": "S01a + Flange on the top edge along X at y = 60, height 20, angle 90°, flange going up. Fig. 3, 4 Reference drawing (PNG)How: Flange command, Edge select mode, pick the one edge. Distance 20 and angle 90; height datum and bend position left at defaults for a.",
@@ -2453,6 +2486,28 @@
             "k_factor": 0.44
           },
           "manual": "We check the bend transition by hand."
+        },
+        "j": {
+          "solidworks_sheet": {
+            "thickness": 2,
+            "bend_radius": 2,
+            "k_factor": 0.3
+          },
+          "volume": 15342.48,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              100,
+              null,
+              20
+            ]
+          ],
+          "differs_from": "a",
+          "manual": "SolidWorks only. The flange has its own bend radius 2 and K-factor 0.3 (the Sheet-Metal feature keeps 1 and 0.44); the portal reads them from the flange, and we check by hand that Use default radius is off and the bend allowance is a custom K-factor."
         }
       },
       "scripted": true,

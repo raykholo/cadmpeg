@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.79 — 2026-11-23
+- New SolidWorks-only twin S02j (S02 is r7): the Edge Flange keeps its own bend radius 2 and K-factor 0.3 (untick Use default radius; Custom Bend Allowance, type K Factor) while the Sheet-Metal feature keeps radius 1 and K 0.44. Every other program skips it (`skip` marks). It is for cadmpeg, which needs one SolidWorks part whose edge flange carries its own radius and K-factor (DI-93).
+- The SolidWorks tool table gets a row for it. Answer key: volume 15342.48 (the folded shape of S02a with the 2 mm inside radius), bbox as S02a; the sheet check reads the flange's values (thickness 2, bend radius 2, K 0.3).
+
 ## v1.78 — 2026-11-23
 - The booklet's per-program "skip it" lines are now machine-readable: each is wrapped in `<span class="skip" data-app="solidworks" data-ids="S02i">…</span>` (the visible text is unchanged; `data-app` is the portal's app key, `data-ids` the twin ids, comma separated). The portal and the scoreboard grid read them, so a twin a program cannot make is no longer asked for or counted as a missing file. Marked: SolidWorks S02i and S04c.
 - Two new Solid Edge skips: S02i (Solid Edge's flange has no bend-transition choice) and S03f (its default bend relief is already round at full width, so it would equal S03a).
