@@ -345,7 +345,7 @@ class InventorSilentRunTests(unittest.TestCase):
         original = app.add_document
         def without_lod(*args):
             doc = original(*args)
-            del doc.ComponentDefinition.RepresentationsManager.LevelOfDetailRepresentations
+            del doc._inner.ComponentDefinition.RepresentationsManager.LevelOfDetailRepresentations
             return doc
         app.Documents.Add = without_lod
         with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
