@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.4'
+BUILDER_VERSION = '2026.11.24.1'
 LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -164,6 +164,93 @@ def coil_check(p):
 def items(collection):
     return (collection.Item(i) for i in range(1, collection.Count + 1))
 
+ASM_KEYS = ("insert", "constraint", "pattern", "component", "place", "subassembly", "motion", "mirror",
+            "suppress_constraint", "flexible", "move_child", "edit_source", "ipart")
+MOTION_KINDS = ("rigid", "revolute", "slider", "cylindrical", "planar", "ball")
+MOTION_LIMITS = {"rigid": set(), "revolute": {"rotation_deg"}, "slider": {"travel_mm"}, "cylindrical": {"travel_mm", "rotation_deg"},
+                 "planar": {"u_mm", "v_mm", "rotation_deg"}, "ball": {"cone_half_angle_deg"}}
+MOTION_POSE = {"rigid": set(), "revolute": {"angle_deg"}, "slider": {"travel_mm"}, "cylindrical": {"travel_mm", "angle_deg"},
+               "planar": {"u_mm", "v_mm", "angle_deg"}, "ball": {"tilt_deg", "tilt_axis"}}
+
+
+def asm_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def asm_vec(value):
+    return isinstance(value, list) and len(value) == 3 and all(asm_number(v) for v in value)
+
+
+def asm_check(op):
+    """Refuse a malformed assembly op (A11 and up keys included) before anything is built."""
+    import re
+    if not any(key in op for key in ASM_KEYS):
+        raise NotScripted("assembly action: native adapter not implemented")
+    ident = lambda text: isinstance(text, str) and re.fullmatch(r"[A-Za-z0-9_-]+", text) is not None
+    if "place" in op:
+        p = op["place"]
+        kinds = [k for k in ("part", "sub", "ipart") if k in p]
+        if len(kinds) != 1 or not ident(p[kinds[0]]) or not ident(p.get("name")) or not asm_vec(p.get("at")):
+            raise NotScripted("assembly place needs one of part/sub/ipart, a name and an at point")
+        turn = p.get("turn", [])
+        if not isinstance(turn, list) or len(turn) > 1 or any(not (isinstance(t, list) and len(t) == 2 and t[0] in ("X", "Y", "Z") and asm_number(t[1])) for t in turn):
+            raise NotScripted("assembly place turn: one [axis, degrees] turn is scripted")
+        if "ipart" in p and not ident(p.get("member")):
+            raise NotScripted("assembly place of an iPart needs a member name")
+        if "copy_as" in p and (not ident(p["copy_as"]) or "part" not in p):
+            raise NotScripted("assembly place copy_as needs a part and a plain file name")
+    if "subassembly" in op:
+        s = op["subassembly"]
+        if not ident(s.get("name")) or not isinstance(s.get("ops"), list) or not s["ops"]:
+            raise NotScripted("assembly subassembly needs a file name and ops")
+        for inner in s["ops"]:
+            if inner.get("type") != "assembly" or not any(k in inner for k in ("place", "constraint", "subassembly", "component")):
+                raise NotScripted("a subassembly holds place, constraint, component and subassembly ops only")
+            asm_check(inner)
+    if "motion" in op:
+        m = op["motion"]
+        kind = m.get("kind")
+        if kind not in MOTION_KINDS or not ident(m.get("moving")) or not ident(m.get("fixed")) or not asm_vec(m.get("at")) or m.get("axis") not in ("X", "Y", "Z"):
+            raise NotScripted("assembly motion needs a kind, moving, fixed, at and axis")
+        if set(m.get("limits", {})) - MOTION_LIMITS[kind] or set(m.get("pose", {})) - MOTION_POSE[kind]:
+            raise NotScripted("assembly motion " + str(kind) + ": limit or pose key it does not have")
+        for key, value in m.get("limits", {}).items():
+            if key != "cone_half_angle_deg" and not (isinstance(value, list) and len(value) == 2 and all(asm_number(v) for v in value)):
+                raise NotScripted("assembly motion limit " + key + " needs [min, max]")
+        if kind == "planar" and m["axis"] != "Z":
+            raise NotScripted("assembly motion planar: only a Z normal is scripted")
+        if m.get("pose", {}).get("tilt_axis", "X") not in ("X", "Y", "Z"):
+            raise NotScripted("assembly motion ball tilt_axis must be X, Y or Z")
+        if "offset" in m and not asm_vec(m["offset"]):
+            raise NotScripted("assembly motion offset must be a point")
+    if "mirror" in op:
+        m = op["mirror"]
+        plane = m.get("plane", {})
+        if not ident(m.get("component")) or not ident(m.get("name")) or not ident(m.get("part_name")) or plane.get("base") not in ("YZ", "XZ", "XY") or not asm_number(plane.get("offset")) or not asm_vec(m.get("at")):
+            raise NotScripted("assembly mirror needs component, name, part_name, plane and at")
+    if "suppress_constraint" in op and not ident(op["suppress_constraint"]):
+        raise NotScripted("assembly suppress_constraint names an earlier constraint")
+    if "flexible" in op and not (ident(op["flexible"].get("component")) and isinstance(op["flexible"].get("on"), bool)):
+        raise NotScripted("assembly flexible needs a component and on")
+    if "move_child" in op:
+        m = op["move_child"]
+        if not ident(m.get("component")) or not ident(m.get("child")) or not asm_vec(m.get("by")):
+            raise NotScripted("assembly move_child needs component, child and by")
+    if "edit_source" in op:
+        e = op["edit_source"]
+        if not ident(e.get("component")) or not asm_number(e.get("height")) or e["height"] <= 0:
+            raise NotScripted("assembly edit_source needs a component and a height")
+    if "ipart" in op:
+        i = op["ipart"]
+        members = i.get("members")
+        if not ident(i.get("name")) or not ident(i.get("from")) or not ident(i.get("parameter")) or not isinstance(members, list) or len(members) < 2 or any(not (ident(x.get("name")) and asm_number(x.get("value"))) for x in members):
+            raise NotScripted("assembly ipart needs a name, a source part, a parameter and two or more members")
+    if "pattern" in op and "circular" in op["pattern"]:
+        c = op["pattern"]["circular"]
+        if op["pattern"].get("component") is None or not isinstance(c.get("count"), int) or c["count"] < 2 or c.get("total_deg") != 360 or c.get("orient", "rotate") != "rotate" or c.get("axis") not in ("X", "Y", "Z"):
+            raise NotScripted("assembly circular pattern: only a whole turn with rotating copies is scripted")
+
+
 
 def check(design):
     if not design.get("scripted", True):
@@ -239,8 +326,8 @@ def check(design):
                     raise NotScripted("sheetmetal flange width_type " + str(kind_of_width) + ": " + SHEET_GAPS["flange_override"])
             if params.get("save_state", "folded") != "folded":
                 raise NotScripted("sheetmetal flat pattern saved state: native adapter not implemented")
-        if kind == "assembly" and not any(key in op for key in ("insert", "constraint", "pattern", "component")):
-            raise NotScripted("assembly action: native adapter not implemented")
+        if kind == "assembly":
+            asm_check(op)
         if kind == "sketch":
             for entity in op.get("entities", []):
                 ek = entity.get("type", entity.get("kind"))
@@ -278,11 +365,13 @@ def check(design):
 
 _PY = r'''# Generated by builders/gen/emit_inventor.py. Original code; Inventor 2016+.
 """Run with Python 3 and pywin32 on Windows: python build_inventor.py [output-dir]."""
+import copy
 import json
 import math
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import time
 import datetime
@@ -313,6 +402,86 @@ class NotScripted(Exception):
 
 __PREFLIGHT__
 
+# --- Assembly recipes A11 and up: placements, subassemblies, joints, mirror, flexible, iPart ---
+# Measured on Inventor 2016 (assembly-v2/feasibility/INVENTOR-PROBES.md); lengths in the API are cm, angles rad.
+JOINT_TYPES = {"rigid": 102401, "revolute": 102402, "slider": 102403, "cylindrical": 102404, "planar": 102405, "ball": 102406}
+AXES = {"X": (1, 0, 0), "Y": (0, 1, 0), "Z": (0, 0, 1)}
+IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+POINT_KEYS = {"c", "p", "p1", "p2", "a", "b", "through", "contains", "at", "pick", "tangent", "ends"}
+LIMIT_NOTE = {
+    "planar": "limits not stored: Inventor's planar joint refuses every limit and position property (E_FAIL, measured on 2016)",
+    "ball": "limits not stored: Inventor's ball joint refuses every limit and position property (E_FAIL, measured on 2016)",
+}
+
+
+def rot3(axis, degrees):
+    c, s = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return {"X": [[1, 0, 0], [0, c, -s], [0, s, c]], "Y": [[c, 0, s], [0, 1, 0], [-s, 0, c]], "Z": [[c, -s, 0], [s, c, 0], [0, 0, 1]]}[axis]
+
+
+def mul3(a, b):
+    return [[sum(a[i][k]*b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def app3(a, v):
+    return [sum(a[i][k]*v[k] for k in range(3)) for i in range(3)]
+
+
+def add3(a, b, sign=1):
+    return [x + sign*y for x, y in zip(a, b)]
+
+
+def read_pose(matrix):
+    """(rotation, translation in mm) of an Inventor Matrix (1-based Cell(row, column); column 4 is the translation in cm)."""
+    return ([[float(matrix.Cell(i+1, j+1)) for j in range(3)] for i in range(3)], [float(matrix.Cell(i+1, 4))*10 for i in range(3)])
+
+
+def pose_text(pose):
+    return "t=(%s) R=%s" % (", ".join("%.4f" % v for v in pose[1]), [[round(v, 6) for v in row] for row in pose[0]])
+
+
+def same_pose(a, b, tolerance=0.005):
+    return all(abs(x - y) <= tolerance for x, y in zip(a[1], b[1])) and all(abs(x - y) <= 1e-5 for ra, rb in zip(a[0], b[0]) for x, y in zip(ra, rb))
+
+
+def pv(value):
+    """A joint property comes back as a Parameter (Value in cm / rad) or as a plain number."""
+    return float(getattr(value, "Value", value))
+
+
+def mirror_ops(value, axis_index, key=None):
+    """The ops of a part with one coordinate negated: the part's mirror image across its own origin plane."""
+    if isinstance(value, dict):
+        return {k: mirror_ops(v, axis_index, k) for k, v in value.items()}
+    if isinstance(value, list):
+        if key in POINT_KEYS and len(value) == 3 and all(isinstance(x, (int, float)) and not isinstance(x, bool) for x in value):
+            out = list(value)
+            out[axis_index] = -out[axis_index]
+            return out
+        return [mirror_ops(v, axis_index, key) for v in value]
+    if isinstance(value, str) and key == "normal" and value[:1] in "+-" and value[-1:] == "XYZ"[axis_index]:
+        return ("-" if value[0] == "+" else "+") + value[1:]
+    return value
+
+
+WRITTEN_THIS_RUN = set()   # the helper files (subassemblies, iParts, mirrored parts, private copies) this run has written
+
+
+def reusable(target):
+    """True when an earlier twin of THIS run wrote the file (twins share a sub file). A file from before the run may come from an
+    older builder version, so it is deleted here and the caller writes it again; it is never linked."""
+    target = Path(target)
+    if str(target.resolve()) in WRITTEN_THIS_RUN and target.is_file():
+        return True
+    if target.exists():
+        target.unlink()
+    return False
+
+
+def written(target):
+    WRITTEN_THIS_RUN.add(str(Path(target).resolve()))
+
+
 class Builder:
     def __init__(self, app, doc, root=None):
         self.app, self.doc = app, doc
@@ -330,6 +499,9 @@ class Builder:
         self.joints = []
         self.projected = []
         self.started = time.monotonic()
+        self.parts, self.poses, self.sub_of = {}, {}, {}   # placed name -> part/sub file, expected (R, t mm), the sub's name
+        self.sub_defs, self.ipart_rows = {}, {}
+        self.files, self.notes = [], []   # extra files this recipe ships (relative names), notes for the results row
 
     def legacy(self):
         return int(self.app.SoftwareVersion.Major) < 22
@@ -843,6 +1015,9 @@ class Builder:
         return self.cd.FlatPattern
 
     def assembly(self, op):
+        for key in ("place", "subassembly", "motion", "mirror", "suppress_constraint", "flexible", "move_child", "edit_source", "ipart"):
+            if key in op:
+                return getattr(self, "asm_" + key)(op)
         if "insert" in op:
             insert = op["insert"]
             name = insert.get("name", insert.get("recipe", "component"))
@@ -882,11 +1057,25 @@ class Builder:
             raise NotScripted("assembly constraint " + kind)
         if "pattern" in op:
             pattern = op["pattern"]
+            if "circular" in pattern:
+                return self.circular_pattern(pattern)
             d1, d2 = pattern["dir1"], pattern.get("dir2")
             args = [self.objects([self.ref(pattern["component"])]), self.axis(d1["axis"]), not d1.get("flip",False), d1["spacing"]/10, d1["count"]]
             if d2:
                 args += [self.axis(d2["axis"]), not d2.get("flip",False), d2["spacing"]/10, d2["count"]]
-            return self.cd.OccurrencePatterns.AddRectangularPattern(*args)
+            made = self.cd.OccurrencePatterns.AddRectangularPattern(*args)
+            if pattern["component"] in self.poses:
+                R0, t0 = self.poses[pattern["component"]]
+                want = []
+                for i in range(d1["count"]):
+                    for j in range(d2["count"] if d2 else 1):
+                        shift = [0.0, 0.0, 0.0]
+                        shift["XYZ".index(d1["axis"])] += i*d1["spacing"]*(-1 if d1.get("flip") else 1)
+                        if d2:
+                            shift["XYZ".index(d2["axis"])] += j*d2["spacing"]*(-1 if d2.get("flip") else 1)
+                        want.append((R0, add3(t0, shift)))
+                self.check_pattern(made, self.ref(pattern["component"]), want)
+            return made
         if "component" in op:
             occurrence = self.ref(op["component"])
             if "grounded" in op:
@@ -900,6 +1089,452 @@ class Builder:
                     occurrence.Unsuppress()
             return occurrence
         raise NotScripted("assembly action: native adapter not implemented")
+
+    # ---- assembly recipes A11 and up ----
+    def expect_pose(self, name, occurrence, want, what):
+        got = read_pose(occurrence.Transformation)
+        if not same_pose(got, want):
+            raise RuntimeError("%s of %s read back %s, wanted %s" % (what, name, pose_text(got), pose_text(want)))
+
+    def matrix_for(self, pose):
+        """A Matrix holding (R, t mm): the columns of R are the images of the part's X, Y and Z axes."""
+        matrix = self.tg.CreateMatrix()
+        R = pose[0]
+        matrix.SetCoordinateSystem(self.tg.CreatePoint(*(v/10 for v in pose[1])),
+                                   *(self.tg.CreateVector(R[0][j], R[1][j], R[2][j]) for j in range(3)))
+        return matrix
+
+    def asm_place(self, op):
+        p = op["place"]
+        name = p["name"]
+        turn = p.get("turn") or []
+        R = rot3(turn[0][0], turn[0][1]) if turn else [row[:] for row in IDENTITY]
+        t = [float(v) for v in p["at"]]
+        matrix = self.tg.CreateMatrix()
+        if turn:
+            matrix.SetToRotation(math.radians(turn[0][1]), self.tg.CreateVector(*AXES[turn[0][0]]), self.tg.CreatePoint(0, 0, 0))
+        matrix.SetTranslation(self.tg.CreateVector(*(v/10 for v in t)), False)
+        if "ipart" in p:
+            factory = self.root / (p["ipart"] + ".ipt")
+            row = self.ipart_rows.get(p["ipart"], {}).get(p["member"])
+            if row is None:
+                raise NotScripted("assembly place: iPart " + p["ipart"] + " has no member " + p["member"])
+            occurrence = self.cd.Occurrences.AddiPartMember(str(factory), matrix, row)
+            folder = self.root / p["ipart"]
+            made = sorted(folder.glob("*.ipt")) if folder.is_dir() else []
+            if not made:
+                raise RuntimeError("AddiPartMember wrote no member file under " + p["ipart"])
+            self.files += [p["ipart"] + "/" + f.name for f in made]
+            part = p["ipart"] + "/" + p["member"]
+        else:
+            if "sub" in p:
+                part, target = p["sub"], self.root / (p["sub"] + ".iam")
+            else:
+                part = p["part"]
+                target = self.root / (part + ".ipt")
+                if "copy_as" in p:
+                    private = self.root / (p["copy_as"] + ".ipt")
+                    if not reusable(private):  # a copy made by an earlier twin of this run is the same file; an older one is replaced
+                        if not target.is_file():
+                            raise NotScripted("assembly dependency unavailable: " + part)
+                        shutil.copyfile(str(target), str(private))
+                        written(private)
+                    self.files.append(p["copy_as"] + ".ipt")
+                    target = private
+            if not target.is_file():
+                raise NotScripted("assembly dependency unavailable: " + part)
+            occurrence = self.cd.Occurrences.Add(str(target), matrix)
+        occurrence.Grounded = bool(p.get("grounded", False))
+        try:
+            occurrence.Name = name  # the recipe's own name, so the file shows block2 and sub/pin
+        except Exception:
+            self.notes.append("occurrence " + name + " keeps Inventor's own name")
+        self.refs[name] = occurrence
+        self.parts[name] = part
+        self.poses[name] = (R, t)
+        if "sub" in p:
+            self.sub_of[name] = p["sub"]
+        self.expect_pose(name, occurrence, (R, t), "placement")
+        return occurrence
+
+    @staticmethod
+    def layout(ops):
+        """{child name: (R, t mm)} of the parts a subassembly's own ops place (no COM)."""
+        found = {}
+        for inner in ops:
+            p = inner.get("place")
+            if p:
+                turn = p.get("turn") or []
+                found[p["name"]] = (rot3(turn[0][0], turn[0][1]) if turn else [row[:] for row in IDENTITY], [float(v) for v in p["at"]])
+        return found
+
+    def new_document(self, kind):
+        return self.app.Documents.Add(kind, metric_template(self.app, kind), True)
+
+    def save_new(self, doc, target, assembly=False):
+        """Update, blank the personal properties, save as target and close without a save prompt."""
+        try:
+            if not doc.Update2(False):
+                raise RuntimeError("Inventor document update failed")
+            blank_properties(doc)
+            if assembly:
+                activate_master_lod(doc, int(self.app.SoftwareVersion.Major))
+            doc.SaveAs(str(target), False)
+        finally:
+            try:
+                doc.Close(True)
+            except Exception:
+                pass
+
+    def asm_subassembly(self, op):
+        s = op["subassembly"]
+        name = s["name"]
+        self.sub_defs[name] = self.layout(s["ops"])
+        target = self.root / (name + ".iam")
+        self.files.append(name + ".iam")
+        if reusable(target):
+            return target  # an earlier twin of this run made this very file
+        doc = self.new_document(12291)
+        child = Builder(self.app, doc, self.root)
+        child.sub_defs, child.ipart_rows = self.sub_defs, self.ipart_rows
+        activate_master_lod(doc, int(self.app.SoftwareVersion.Major))
+        try:
+            for inner in s["ops"]:
+                child.run(inner)
+        except Exception:
+            doc.Close(True)
+            raise
+        self.files += child.files
+        self.notes += child.notes
+        self.save_new(doc, target, True)
+        written(target)
+        return target
+
+    def joint_face(self, occurrence, axis, at, extreme=None):
+        """A planar face of the occurrence whose normal is parallel to the axis and whose plane holds the point `at` (mm)."""
+        want, point = AXES[axis], [v/10 for v in at]
+        found = []
+        for body in items(occurrence.SurfaceBodies):
+            for face in items(body.Faces):
+                try:
+                    plane = face.Geometry
+                    n, r = plane.Normal, plane.RootPoint
+                    normal, root = [n.X, n.Y, n.Z], [r.X, r.Y, r.Z]
+                except Exception:
+                    continue  # not a plane
+                if abs(abs(sum(a*b for a, b in zip(normal, want))) - 1) > 1e-6:
+                    continue
+                if extreme is None and abs(sum((p - q)*c for p, q, c in zip(point, root, normal))) > 1e-4:
+                    continue
+                found.append((sum(a*b for a, b in zip(root, want)), face))
+        if not found:
+            raise RuntimeError("no planar face normal to %s through (%s) on %s" % (axis, ", ".join("%g" % v for v in at), getattr(occurrence, "Name", "?")))
+        if extreme is not None:
+            found.sort(key=lambda item: abs(item[0]*10 - extreme))
+        return found[0][1]
+
+    def motion_pose(self, kind, home, m):
+        """The expected (R, t mm) of the moving part after the joint is at its pose."""
+        R0, t0 = home
+        pose, at, axis = m["pose"], m["at"], m["axis"]
+        unit = AXES[axis]
+        if kind == "revolute" or kind == "cylindrical":
+            R = mul3(rot3(axis, pose.get("angle_deg", 0)), R0)
+            t = add3(app3(rot3(axis, pose.get("angle_deg", 0)), add3(t0, at, -1)), at)
+            return R, add3(t, [u*pose.get("travel_mm", 0) for u in unit]) if kind == "cylindrical" else t
+        if kind == "slider":
+            return R0, add3(t0, [u*pose.get("travel_mm", 0) for u in unit])
+        if kind == "planar":
+            return mul3(rot3("Z", pose.get("angle_deg", 0)), R0), add3(t0, [pose.get("u_mm", 0), pose.get("v_mm", 0), 0])
+        if kind == "ball" and pose:
+            turn = rot3(pose["tilt_axis"], pose["tilt_deg"])
+            return mul3(turn, R0), add3(app3(turn, add3(t0, at, -1)), at)
+        return R0, t0
+
+    def asm_motion(self, op):
+        m = op["motion"]
+        kind, axis = m["kind"], m["axis"]
+        name_moving, name_fixed = m["moving"], m["fixed"]
+        moving, fixed = self.ref(name_moving), self.ref(name_fixed)
+        home = self.poses[name_moving]
+        want = self.motion_pose(kind, home, m)
+        point = self.tg.CreatePoint(*(v/10 for v in m["at"]))
+        # The solver moves the FIRST origin's occurrence: the moving part first, the grounded one second.
+        first = self.cd.CreateGeometryIntent(self.joint_face(moving, axis, m["at"]), point)
+        second = self.cd.CreateGeometryIntent(self.joint_face(fixed, axis, m["at"]), point)
+        definition = self.cd.Joints.CreateAssemblyJointDefinition(JOINT_TYPES[kind], first, second)
+        limits, pose = m.get("limits", {}), m.get("pose", {})
+        checks = []   # (label, read back, wanted)
+        if kind in ("revolute", "cylindrical"):
+            if limits.get("rotation_deg"):
+                lo, hi = limits["rotation_deg"]
+                definition.HasAngularPositionLimits = True
+                definition.AngularPositionStartLimit = "%g deg" % lo
+                definition.AngularPositionEndLimit = "%g deg" % hi
+                checks += [("angular start limit", "AngularPositionStartLimit", math.radians(lo)), ("angular end limit", "AngularPositionEndLimit", math.radians(hi))]
+            definition.AngularPosition = "%g deg" % pose.get("angle_deg", 0)
+            checks.append(("angular position", "AngularPosition", math.radians(pose.get("angle_deg", 0))))
+        if kind in ("slider", "cylindrical"):
+            if limits.get("travel_mm"):
+                lo, hi = limits["travel_mm"]
+                definition.HasLinearPositionStartLimit = True
+                definition.HasLinearPositionEndLimit = True
+                definition.LinearPositionStartLimit = "%g mm" % lo
+                definition.LinearPositionEndLimit = "%g mm" % hi
+                checks += [("linear start limit", "LinearPositionStartLimit", lo/10), ("linear end limit", "LinearPositionEndLimit", hi/10)]
+            definition.LinearPosition = "%g mm" % pose.get("travel_mm", 0)
+            checks.append(("linear position", "LinearPosition", pose.get("travel_mm", 0)/10))
+        if kind in LIMIT_NOTE and limits:
+            self.notes.append(name_moving + " " + LIMIT_NOTE[kind])
+        joint = self.cd.Joints.Add(definition)
+        for label, member, wanted in checks:
+            got = pv(getattr(joint.Definition, member))
+            if abs(got - wanted) > 1e-6:
+                raise RuntimeError("joint %s read back %.9g, wanted %.9g (Inventor refuses an out-of-range value silently)" % (label, got, wanted))
+        self.solve()
+        got = read_pose(moving.Transformation)
+        if not same_pose(got, want):
+            if kind in ("planar", "ball"):
+                # These joints have no position property: put the part at the pose without constraints and read it back.
+                moving.SetTransformWithoutConstraints(self.matrix_for(want))
+                updated = self.doc.Update2(False)
+                problems = self.joint_problems(joint, updated)
+                if problems:
+                    raise RuntimeError("%s: after the pose was set the %s joint is not sound: %s" % (name_moving, kind, "; ".join(problems)))
+                self.notes.append("%s: the %s joint has no position property, so the pose is set with SetTransformWithoutConstraints. Proven: the part reads back at the pose, "
+                                  "the joint still exists, is not suppressed and is up to date, and the assembly update reported no conflict. NOT proven: that the joint's "
+                                  "own solver would reach this pose (Inventor stores none for a %s joint)" % (name_moving, kind, kind))
+            elif kind == "rigid" and home[0] != IDENTITY:
+                self.rigid_by_constraints(joint, moving, fixed, m, want)
+            else:
+                raise RuntimeError("the %s joint solved %s to %s, wanted %s" % (kind, name_moving, pose_text(got), pose_text(want)))
+            if not same_pose(read_pose(moving.Transformation), want):
+                raise RuntimeError("%s did not hold its %s pose: read back %s, wanted %s" % (name_moving, kind, pose_text(read_pose(moving.Transformation)), pose_text(want)))
+        self.poses[name_moving] = want
+        return joint
+
+    HEALTH_UP_TO_DATE = None   # HealthStatusEnum.kUpToDateHealth, read from Inventor's type library at run time; the mock tests set it
+
+    def up_to_date_health(self):
+        """kUpToDateHealth from the type library EnsureDispatch generated, so no enum value is hard-coded; None when it can't be read."""
+        if self.HEALTH_UP_TO_DATE is not None:
+            return self.HEALTH_UP_TO_DATE
+        try:
+            import win32com.client
+            return int(win32com.client.constants.kUpToDateHealth)
+        except Exception:
+            return None
+
+    def joint_problems(self, joint, updated):
+        """What is wrong with the assembly after a pose was set without constraints: the joint gone, suppressed or not up to
+        date, another joint or a constraint sick, or an update that reported a conflict. Empty when all is sound."""
+        problems = []
+        if not updated:
+            problems.append("the assembly update reported a conflict")
+        name = str(joint.Name)
+        if not any(str(other.Name) == name for other in items(self.cd.Joints)):
+            problems.append("the joint %s is gone" % name)
+        if bool(joint.Suppressed):
+            problems.append("the joint %s is suppressed" % name)
+        owners = [("joint", other) for other in items(self.cd.Joints)]
+        try:
+            owners += [("constraint", other) for other in items(self.cd.Constraints)]
+        except Exception:
+            self.notes.append("the assembly's constraints could not be listed to check their health")
+        up_to_date = self.up_to_date_health()
+        if up_to_date is None:
+            self.notes.append("joint and constraint health NOT checked: kUpToDateHealth could not be read from Inventor's type library")
+            owners = []
+        for label, other in owners:
+            try:
+                health = int(other.Health)
+            except Exception:
+                self.notes.append("the health of a %s could not be read" % label)
+                continue
+            if health != up_to_date and not (label == "constraint" and bool(getattr(other, "Suppressed", False))):
+                problems.append("%s %s has health %d (not up to date)" % (label, getattr(other, "Name", "?"), health))
+        return problems
+
+    def solve(self):
+        try:
+            self.doc.Update()
+        except Exception:
+            pass
+        self.doc.Update2(False)
+
+    def rigid_by_constraints(self, joint, moving, fixed, m, want):
+        """The rigid joint solved a turned part to another turn: delete it and use Mate + two Flush constraints instead."""
+        self.notes.append(m["moving"] + ": the rigid joint un-turned the part, so it is held by one Mate and two Flush constraints")
+        joint.Delete()
+        moving.SetTransformWithoutConstraints(self.matrix_for(want))
+        self.solve()
+        axis, at = m["axis"], m["at"]
+        constraints = self.cd.Constraints
+        constraints.AddMateConstraint(self.joint_face(moving, axis, at), self.joint_face(fixed, axis, at), 0.0)
+        for side in "XY":
+            top = max(sum(v*c for v, c in zip(self.face_root(face), AXES[side])) for body in items(fixed.SurfaceBodies) for face in items(body.Faces) if self.face_normal_along(face, side))
+            keep_fixed = self.joint_face(fixed, side, m["at"], extreme=top*10)
+            keep_moving = self.joint_face(moving, side, m["at"], extreme=top*10)
+            constraints.AddFlushConstraint(keep_moving, keep_fixed, 0.0)
+        self.solve()
+
+    @staticmethod
+    def face_root(face):
+        r = face.Geometry.RootPoint
+        return [r.X, r.Y, r.Z]
+
+    @staticmethod
+    def face_normal_along(face, axis):
+        try:
+            n = face.Geometry.Normal
+        except Exception:
+            return False
+        return abs(abs(sum(a*b for a, b in zip([n.X, n.Y, n.Z], AXES[axis]))) - 1) < 1e-6
+
+    def asm_mirror(self, op):
+        m = op["mirror"]
+        source = self.parts[m["component"]]
+        design = next((d for d in DESIGNS if d["id"] == source), None)
+        if design is None:
+            raise NotScripted("assembly mirror: no recipe " + source + " to mirror")
+        index = {"YZ": 0, "XZ": 1, "XY": 2}[m["plane"]["base"]]
+        target = self.root / (m["part_name"] + ".ipt")
+        self.files.append(m["part_name"] + ".ipt")
+        if not reusable(target):
+            # Inventor's assembly has no mirror call: the mirror image is a new part file, the same ops with one coordinate negated.
+            doc = self.new_document(12290)
+            made = Builder(self.app, doc, self.root)
+            try:
+                for inner in mirror_ops(copy.deepcopy(design["ops"]), index):
+                    made.run(inner)
+            except Exception:
+                doc.Close(True)
+                raise
+            self.save_new(doc, target)
+            written(target)
+        return self.asm_place({"type": "assembly", "place": {"part": m["part_name"], "name": m["name"], "at": m["at"], "grounded": False}})
+
+    def asm_suppress_constraint(self, op):
+        constraint = self.ref(op["suppress_constraint"])
+        constraint.Suppressed = True
+        if not constraint.Suppressed:
+            raise RuntimeError("the constraint did not take the suppressed state")
+        return constraint
+
+    def asm_flexible(self, op):
+        f = op["flexible"]
+        occurrence = self.ref(f["component"])
+        occurrence.Flexible = f["on"]
+        if bool(occurrence.Flexible) != f["on"]:
+            raise RuntimeError("the subassembly did not take Flexible = " + str(f["on"]))
+        return occurrence
+
+    def asm_move_child(self, op):
+        m = op["move_child"]
+        name, child = m["component"], m["child"]
+        occurrence = self.ref(name)
+        if not bool(occurrence.Flexible):
+            raise RuntimeError(name + " must be flexible before a part inside it is moved")
+        local = self.sub_defs[self.sub_of[name]][child]
+        new = (local[0], add3(local[1], m["by"]))
+        proxy = next((sub for sub in items(occurrence.SubOccurrences) if str(sub.Name).split(":")[0] == child), None)
+        if proxy is None:
+            raise RuntimeError("no part " + child + " inside " + name)
+        proxy.SetTransformWithoutConstraints(self.matrix_for(new))
+        self.solve()
+        got = read_pose(proxy.Transformation)
+        Rs, ts = self.poses[name]
+        top = (mul3(Rs, new[0]), add3(app3(Rs, new[1]), ts))
+        # The probe read the sub's own frame back; accept the top frame too, fail on anything else.
+        if not (same_pose(got, new) or same_pose(got, top)):
+            raise RuntimeError("%s/%s read back %s, wanted %s" % (name, child, pose_text(got), pose_text(new)))
+        return proxy
+
+    def asm_edit_source(self, op):
+        e = op["edit_source"]
+        occurrence = self.ref(e["component"])
+        source = occurrence.Definition.Document
+        extrude = source.ComponentDefinition.Features.ExtrudeFeatures.Item(1)
+        extrude.Definition.Extent.Distance.Expression = "%g mm" % e["height"]
+        source.Update()
+        blank_properties(source)
+        source.Save()
+        self.doc.Update2(False)
+        top = float(occurrence.RangeBox.MaxPoint.Z)*10
+        wanted = self.poses[e["component"]][1][2] + e["height"]
+        if abs(top - wanted) > 0.01:
+            raise RuntimeError("%s is %.4f high after the source edit, wanted %.4f" % (e["component"], top, wanted))
+        return source
+
+    def asm_ipart(self, op):
+        i = op["ipart"]
+        name, members = i["name"], i["members"]
+        design = next((d for d in DESIGNS if d["id"] == i["from"]), None)
+        if design is None:
+            raise NotScripted("assembly ipart: no recipe " + i["from"])
+        target = self.root / (name + ".ipt")
+        self.files.append(name + ".ipt")
+        self.ipart_rows[name] = {member["name"]: position for position, member in enumerate(members, 1)}
+        if reusable(target):
+            return target
+        stale = self.root / name     # member files an older builder version wrote for this iPart
+        if stale.is_dir():
+            shutil.rmtree(str(stale))
+        doc = self.new_document(12290)
+        made = Builder(self.app, doc, self.root)
+        try:
+            for inner in design["ops"]:
+                made.run(inner)
+            # The extrusion's distance becomes the table's parameter column.
+            doc.ComponentDefinition.Features.ExtrudeFeatures.Item(1).Definition.Extent.Distance.Name = i["parameter"]
+            factory = doc.ComponentDefinition.CreateFactory()
+            sheet = factory.ExcelWorkSheet
+            workbook = sheet.Parent
+            try:
+                sheet.Cells(1, 1).Value = "Member<defaultRow>1</defaultRow><filename></filename>"
+                sheet.Cells(1, 2).Value = "Part Number [Project]"
+                sheet.Cells(1, 3).Value = i["parameter"]
+                for position, member in enumerate(members, 1):
+                    sheet.Cells(position + 1, 1).Value = "%s-%02d" % (name, position)
+                    sheet.Cells(position + 1, 2).Value = "%s-%02d" % (name, position)
+                    sheet.Cells(position + 1, 3).Value = "%g mm" % member["value"]
+                workbook.Save()
+                workbook.Close(True)  # without this Inventor hangs at quit (the hidden Excel stays alive)
+            except Exception:
+                try:
+                    workbook.Close(False)
+                except Exception:
+                    pass
+                raise
+            if int(factory.TableRows.Count) != len(members) or int(factory.TableColumns.Count) != 3:
+                raise RuntimeError("the iPart table has %s rows and %s columns, wanted %d and 3" % (factory.TableRows.Count, factory.TableColumns.Count, len(members)))
+        except Exception:
+            doc.Close(True)
+            raise
+        self.save_new(doc, target)
+        written(target)
+        return target
+
+    def circular_pattern(self, pattern):
+        c = pattern["circular"]
+        step = c["total_deg"]/c["count"]  # Inventor's angle is the SPACING between copies, not the whole turn
+        parent = self.ref(pattern["component"])
+        made = self.cd.OccurrencePatterns.AddCircularPattern(self.objects([parent]), self.axis(c["axis"]), True, "%g deg" % step, str(c["count"]))
+        if pattern["component"] in self.poses:
+            R0, t0 = self.poses[pattern["component"]]
+            want = [(mul3(rot3(c["axis"], step*k), R0), app3(rot3(c["axis"], step*k), t0)) for k in range(c["count"])]
+            self.check_pattern(made, parent, want)
+        return made
+
+    def check_pattern(self, made, parent, want):
+        found = [read_pose(parent.Transformation)]
+        for element in items(made.OccurrencePatternElements):
+            for occurrence in items(element.Occurrences):
+                pose = read_pose(occurrence.Transformation)
+                if not any(same_pose(pose, other, 1e-4) for other in found):
+                    found.append(pose)
+        if len(found) != len(want) or not all(any(same_pose(w, f) for f in found) for w in want):
+            raise RuntimeError("the pattern placed %d copies at %s, wanted %s" % (len(found), [tuple(round(v, 3) for v in f[1]) for f in found], [tuple(round(v, 3) for v in w[1]) for w in want]))
 
     def run(self, op):
         self.check_clock()
@@ -1414,6 +2049,7 @@ def reveal_file(path):
 
 
 def run_recipes(app, output, designs=None, only=None, shared=None):
+    WRITTEN_THIS_RUN.clear()
     only = recipe_filter_from_env() if only is None else only
     shared = shared_folder_from_env() if shared is None else shared
     selected = select_designs(DESIGNS if designs is None else designs, only)
@@ -1484,7 +2120,10 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             native, step = design["id"] + (".iam" if is_assembly else ".ipt"), design["id"] + ".step"
             doc.SaveAs(str(root / native), False)
             export_step(app, doc, root / step)
-            row.update(status="ok", files=[native, step])
+            extra = [name for position, name in enumerate(builder.files) if name not in builder.files[:position]]
+            row.update(status="ok", files=[native, step] + extra)
+            if builder.notes:
+                row["notes"] = list(dict.fromkeys(builder.notes))
         except NotScripted as exc:
             row.update(status="not_scripted", error=error_text(exc, root))
         except Exception as exc:
@@ -1506,9 +2145,12 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
     zip_path = root / (folder_name + ".zip")
     with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(root.iterdir()):
-            if path.is_file() and (path.name == "results.json" or any(path.name in row["files"] for row in final)):
-                archive.write(path, folder_name + "/" + path.name)
+        # Files named by the rows, in their sub folders too (an iPart's member files live under its factory's name).
+        names = {"results.json"} | {name for row in final for name in row["files"]}
+        for name in sorted(names):
+            path = root / name
+            if path.is_file() and path != zip_path:
+                archive.write(path, folder_name + "/" + name)
     with log_path.open("a", encoding="utf-8") as log:
         log.write("Fixture Builder output folder: " + str(root) + "\n")
     print(finish_message(final, zip_path))
@@ -2060,6 +2702,16 @@ Sub Preflight(o As Object)
         End If
         If CStr(G(parameters, "save_state", "folded")) <> "folded" Then
             Throw New NotSupportedException("sheetmetal flat pattern saved state: native adapter not implemented")
+        End If
+    End If
+    If CStr(o("type")) = "assembly" Then
+        For Each pythonOnly As String In New String() {"place", "subassembly", "motion", "mirror", "suppress_constraint", "flexible", "move_child", "edit_source", "ipart"}
+            If o.ContainsKey(pythonOnly) Then
+                Throw New NotSupportedException("assembly " & pythonOnly & ": run from the Python builder (build_inventor.py)")
+            End If
+        Next
+        If o.ContainsKey("pattern") AndAlso o("pattern").ContainsKey("circular") Then
+            Throw New NotSupportedException("assembly circular pattern: run from the Python builder (build_inventor.py)")
         End If
     End If
     If CStr(o("type")) = "assembly" AndAlso Not (o.ContainsKey("insert") OrElse o.ContainsKey("constraint") OrElse o.ContainsKey("pattern") OrElse o.ContainsKey("component")) Then

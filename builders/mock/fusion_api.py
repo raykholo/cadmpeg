@@ -371,7 +371,10 @@ class Sketch:
         def point_add(p):
             log.append(('point', p.x, p.y, p.z))
             point = SketchPoint(p, sketch=self)
-            point.createForAssemblyContext = lambda occurrence: point
+            def in_context(occurrence):
+                point.occurrence = occurrence
+                return point
+            point.createForAssemblyContext = in_context
             self.sketchPoints.append(point)
             return point
         self.sketchPoints.add = point_add
@@ -611,22 +614,26 @@ class Input:
 
     def setAsRigidJointMotion(self):
         self.log.append(('joint_rigid',))
+        self.motion_kind, self.motion_dirs = 'rigid', ()
         return True
 
     def setAsRevoluteJointMotion(self, direction):
         validate_enum('JointDirections', direction)
         self.log.append(('joint_revolute',direction))
+        self.motion_kind, self.motion_dirs = 'revolute', (direction,)
         self.motion_type = 1
         return True
 
     def setAsSliderJointMotion(self, direction):
         validate_enum('JointDirections', direction)
         self.log.append(('joint_slider',direction))
+        self.motion_kind, self.motion_dirs = 'slider', (direction,)
         return True
 
     def setAsCylindricalJointMotion(self, direction):
         validate_enum('JointDirections', direction)
         self.log.append(('joint_cylindrical',direction))
+        self.motion_kind, self.motion_dirs = 'cylindrical', (direction,)
         return True
 
     def setAsPinSlotJointMotion(self, rotation, slide):
@@ -638,13 +645,18 @@ class Input:
     def setAsPlanarJointMotion(self, normal):
         validate_enum('JointDirections', normal)
         self.log.append(('joint_planar',normal))
+        self.motion_kind, self.motion_dirs = 'planar', (normal,)
         self.motion_type = 5
         return True
 
     def setAsBallJointMotion(self, pitch, yaw):
         validate_enum('JointDirections', pitch)
         validate_enum('JointDirections', yaw)
+        # Measured on Fusion 2706.1.17: only (pitch Z, yaw X) from a point anchor; every other pairing is refused.
+        if (pitch, yaw) != (ENUMS['JointDirections']['ZAxisJointDirection'], ENUMS['JointDirections']['XAxisJointDirection']):
+            raise RuntimeError('3 : Invalid parameter pitchDirection/yawDirection')
         self.log.append(('joint_ball',pitch,yaw))
+        self.motion_kind, self.motion_dirs = 'ball', (pitch, yaw)
         return True
 
     def setOneSideExtent(self, extent, direction, taper='0 deg'):
@@ -710,6 +722,71 @@ class Input:
         self.log.append(('angle_chamfer', len(edges), d1, angle, flip, tangent))
         self.chamfer = (edges, number(d1), math.radians(number(angle)*10), flip)
         return True
+
+
+VALUE_LIMITS = {'rotationValue': 'rotationLimits', 'slideValue': 'slideLimits', 'primarySlideValue': 'primarySlideLimits',
+                'secondarySlideValue': 'secondarySlideLimits', 'pitchValue': 'pitchLimits', 'yawValue': 'yawLimits',
+                'rollValue': 'rollLimits'}
+
+
+def joint_limits(log, label):
+    return Recorded(log, label, isMinimumValueEnabled=False, isMaximumValueEnabled=False, isRestValueEnabled=False,
+                    minimumValue=0.0, maximumValue=0.0, restValue=0.0)
+
+
+class JointMotion(Recorded):
+    """A joint motion that, like the real API, keeps its old value without an error when the new one is outside an
+    enabled limit, and that moves the first joint geometry's occurrence when it has point anchors."""
+    def __setattr__(self, name, value):
+        if name in VALUE_LIMITS:
+            limits = getattr(self, VALUE_LIMITS[name])
+            if ((limits.isMinimumValueEnabled and value < limits.minimumValue-1e-9)
+                    or (limits.isMaximumValueEnabled and value > limits.maximumValue+1e-9)):
+                self._log.append((self._label, name, value))
+                return
+        super().__setattr__(name, value)
+        if name in VALUE_LIMITS and getattr(self, '_solve', None):
+            self._solve()
+
+
+def make_joint_motion(log, inp):
+    motion = JointMotion(log, 'motion', rotationValue=0.0, slideValue=0.0, primarySlideValue=0.0, secondarySlideValue=0.0,
+                         pitchValue=0.0, yawValue=0.0, rollValue=0.0,
+                         rotationLimits=joint_limits(log, 'rotation_limit'), slideLimits=joint_limits(log, 'slide_limit'),
+                         primarySlideLimits=joint_limits(log, 'primary_limit'),
+                         secondarySlideLimits=joint_limits(log, 'secondary_limit'),
+                         pitchLimits=joint_limits(log, 'pitch_limit'), yawLimits=joint_limits(log, 'yaw_limit'),
+                         rollLimits=joint_limits(log, 'roll_limit'))
+    one, two = (inp.args[0], inp.args[1]) if len(inp.args) > 1 else (None, None)
+    if not (getattr(one, 'occurrence', None) is not None and getattr(two, 'occurrence', None) is not None):
+        return motion
+    moving, fixed = one.occurrence, two.occurrence
+    local_one = one.sketch.sketchToModelSpace(one.geometry)
+    local_two = two.sketch.sketchToModelSpace(two.geometry)
+    frame = rotation_of(fixed.transform2)
+    anchor = apply(frame, [local_two.x, local_two.y, local_two.z])
+    anchor = [anchor[i]+fixed.transform2.cells[i][3] for i in range(3)]
+    angle = getattr(inp, 'angle', '0 deg')
+    base = mul(frame, turn_about('Z', float(str(angle).split()[0])))
+    kind = getattr(inp, 'motion_kind', 'rigid')
+    axes = [[frame[i][j] for i in range(3)] for j in range(3)]   # the joint frame's X, Y, Z
+    direction = lambda d: axes[d] if d in (0, 1, 2) else axes[2]
+    def solve():
+        rotation, centre = base, list(anchor)
+        if kind in ('revolute', 'cylindrical'):
+            rotation = mul(turn_about(direction(inp.motion_dirs[0]), math.degrees(motion.rotationValue)), base)
+        if kind in ('slider', 'cylindrical'):
+            centre = [centre[i]+direction(inp.motion_dirs[0])[i]*motion.slideValue for i in range(3)]
+        if kind == 'planar':
+            rotation = mul(turn_about(direction(inp.motion_dirs[0]), math.degrees(motion.rotationValue)), base)
+            centre = [centre[i]+axes[0][i]*motion.primarySlideValue+axes[1][i]*motion.secondarySlideValue for i in range(3)]
+        if kind == 'ball':
+            rotation = mul(mul(turn_about(axes[0], math.degrees(motion.yawValue)), turn_about(axes[2], math.degrees(motion.pitchValue))), base)
+        carried = apply(rotation, [local_one.x, local_one.y, local_one.z])
+        object.__setattr__(moving, 'transform2', matrix_from(rotation, [centre[i]-carried[i] for i in range(3)]))
+    object.__setattr__(motion, '_solve', solve)
+    solve()
+    return motion
 
 
 class FeatureCollection:
@@ -836,6 +913,7 @@ class FeatureCollection:
                     self.root.bRepBodies.append(Body((at, low.y, low.z), (high.x, high.y, high.z)))
         if self.kind == 'mirror':
             self.log.append(('mirror', len(inp.args[0])))
+            self.mirror_occurrences(inp)
         if self.kind == 'hole' and self.root.bRepBodies:
             for point in inp.points:
                 c = point.sketch.sketchToModelSpace(point.geometry)
@@ -847,12 +925,15 @@ class FeatureCollection:
         if self.kind in ('rectangularPattern','circularPattern','shell'):
             fields = ('directionTwoEntity','quantityTwo','distanceTwo','quantity','totalAngle','isSymmetric','insideThickness')
             self.log.append((self.kind+'_options',)+tuple((f,getattr(inp,f)) for f in fields if hasattr(inp,f)))
+            self.pattern_occurrences(inp)
         if self.kind == 'remove':
             self.log.append(('remove_body',))
             self.root.bRepBodies.remove(inp)
         undo = self.chamfer_effect(inp) if self.kind == 'chamfer' else (lambda: None)
-        obj = NS(name=self.kind,deleteMe=lambda: self.log.append(('delete', self.kind)) or undo() or True,jointMotion=Recorded(self.log,'motion',
-                 rotationLimits=Recorded(self.log,'rotation_limit'),slideLimits=Recorded(self.log,'slide_limit')))
+        obj = NS(name=self.kind,deleteMe=lambda: self.log.append(('delete', self.kind)) or undo() or True,
+                 jointMotion=make_joint_motion(self.log, inp) if self.kind == 'joint' else Recorded(self.log,'motion',
+                 rotationLimits=Recorded(self.log,'rotation_limit'),slideLimits=Recorded(self.log,'slide_limit')),
+                 isSuppressed=False)
         if self.kind != 'jointOrigin':
             obj.healthState = ENUMS['FeatureHealthStates']['HealthyFeatureHealthState']
         if self.kind in ('extrude', 'sweep') and self.root.bRepBodies:
@@ -860,6 +941,50 @@ class FeatureCollection:
         if self.kind == 'joint':
             obj.jointMotion.jointType = getattr(inp, 'motion_type', 0)
         return obj
+
+    def mirror_occurrences(self, inp):
+        """Mirror of an occurrence makes a NEW component 'X(Mirror)' with the mirrored geometry baked in (measured on
+        Fusion 2706.1.17); the plane is an offset construction plane whose `pos` is its world position (cm)."""
+        plane = inp.args[1]
+        axis = {'YZ': 0, 'XZ': 1, 'XY': 2}[getattr(plane, 'base', None) or str(plane)]
+        pos = getattr(plane, 'pos', 0)
+        for source in inp.args[0]:
+            if not hasattr(source, 'component'):
+                continue
+            component = make_root(self.log)
+            component.name = source.component.name+'(Mirror)'
+            for body in source.bRepBodies:
+                low, high = [list((b.minPoint.x, b.minPoint.y, b.minPoint.z)) for b in (body.preciseBoundingBox,)][0], \
+                    list((body.preciseBoundingBox.maxPoint.x, body.preciseBoundingBox.maxPoint.y, body.preciseBoundingBox.maxPoint.z))
+                low[axis], high[axis] = 2*pos-high[axis], 2*pos-low[axis]
+                component.bRepBodies.append(Body(tuple(low), tuple(high)))
+            make_occurrence(self.root, self.log, component, Matrix(), False)
+
+    def pattern_occurrences(self, inp):
+        """A pattern of occurrences makes more instances of the SAME component (measured on Fusion 2706.1.17)."""
+        sources = [e for e in inp.args[0] if hasattr(e, 'component')]
+        for source in sources:
+            rotation, shift = rotation_of(source.transform2), [source.transform2.cells[i][3] for i in range(3)]
+            if self.kind == 'circularPattern':
+                count = int(float(str(inp.quantity)))
+                step = float(str(inp.totalAngle).split()[0])/count
+                for k in range(1, count):
+                    turn = turn_about(inp.args[1], step*k)
+                    make_occurrence(self.root, self.log, source.component,
+                                    matrix_from(mul(turn, rotation), apply(turn, shift)), True).isGroundToParent = source.isGroundToParent
+            else:
+                axes = [(inp.args[1], int(inp.args[2]), number(inp.args[3]))]
+                if getattr(inp, 'quantityTwo', None) is not None:
+                    axes.append((inp.directionTwoEntity, int(inp.quantityTwo), number(inp.distanceTwo)))
+                grid = [[0.0, 0.0, 0.0]]
+                for axis, count, spacing in axes:
+                    unit = {'X': 0, 'Y': 1, 'Z': 2}[axis]
+                    grid = [[v+(n*spacing if i == unit else 0) for i, v in enumerate(point)] for point in grid for n in range(count)]
+                for offset in grid:
+                    if any(offset):
+                        make_occurrence(self.root, self.log, source.component,
+                                        matrix_from(rotation, [shift[i]+offset[i] for i in range(3)]), True
+                                        ).isGroundToParent = source.isGroundToParent
 
     @staticmethod
     def revolved_body(inp):
@@ -1392,12 +1517,12 @@ def make_root(log):
     root.occurrences = Items()
     def occurrence_add(matrix):
         log.append(('component',))
-        component = make_root(log)
-        occurrence = Recorded(log,'occurrence_property',name='Occurrence',component=component,
-                              bRepBodies=component.bRepBodies,timelineObject=NS(isSuppressed=False))
-        root.occurrences.append(occurrence)
-        return occurrence
+        return make_occurrence(root, log, make_root(log), matrix, False)
+    def occurrence_existing(component, matrix):
+        log.append(('component_instance',))
+        return make_occurrence(root, log, component, matrix, True)
     root.occurrences.addNewComponent = occurrence_add
+    root.occurrences.addExistingComponent = occurrence_existing
     return root
 
 
@@ -1409,10 +1534,111 @@ class Matrix:
         self.cells[row][column] = value
         return True
 
+    def getCell(self, row, column):
+        return self.cells[row][column]
+
+    @property
+    def translation(self):
+        return Point(*[self.cells[i][3] for i in range(3)])
+
+    @translation.setter
+    def translation(self, vector):
+        for i, value in enumerate((vector.x, vector.y, vector.z)):
+            self.cells[i][3] = value
+
+    def setToRotation(self, angle, axis, origin):
+        """Rodrigues rotation about `axis` through `origin`; the origin is baked into the translation, as in Fusion."""
+        length = math.hypot(axis.x, axis.y, axis.z)
+        x, y, z = axis.x/length, axis.y/length, axis.z/length
+        c, s_ = math.cos(angle), math.sin(angle)
+        rotation = [[c+x*x*(1-c), x*y*(1-c)-z*s_, x*z*(1-c)+y*s_],
+                    [y*x*(1-c)+z*s_, c+y*y*(1-c), y*z*(1-c)-x*s_],
+                    [z*x*(1-c)-y*s_, z*y*(1-c)+x*s_, c+z*z*(1-c)]]
+        point = (origin.x, origin.y, origin.z)
+        for i in range(3):
+            for j in range(3):
+                self.cells[i][j] = rotation[i][j]
+            self.cells[i][3] = point[i]-sum(rotation[i][k]*point[k] for k in range(3))
+        return True
+
+    def copy(self):
+        other = Matrix()
+        other.cells = [list(row) for row in self.cells]
+        return other
+
     def determinant3(self):
         m = self.cells
         return (m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1]) - m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])
                 + m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]))
+
+
+def matrix_from(rotation, translation):
+    m = Matrix()
+    for i in range(3):
+        for j in range(3):
+            m.cells[i][j] = rotation[i][j]
+        m.cells[i][3] = translation[i]
+    return m
+
+
+def rotation_of(m):
+    return [[m.cells[i][j] for j in range(3)] for i in range(3)]
+
+
+def turn_about(axis, degrees):
+    a = math.radians(degrees)
+    c, s_ = math.cos(a), math.sin(a)
+    if isinstance(axis, str):
+        axis = {'X': (1, 0, 0), 'Y': (0, 1, 0), 'Z': (0, 0, 1)}[axis]
+    x, y, z = axis
+    return [[c+x*x*(1-c), x*y*(1-c)-z*s_, x*z*(1-c)+y*s_],
+            [y*x*(1-c)+z*s_, c+y*y*(1-c), y*z*(1-c)-x*s_],
+            [z*x*(1-c)-y*s_, z*y*(1-c)+x*s_, c+z*z*(1-c)]]
+
+
+def mul(a, b):
+    return [[sum(a[i][k]*b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def apply(r, v):
+    return [sum(r[i][k]*v[k] for k in range(3)) for i in range(3)]
+
+
+def world_body(body, matrix):
+    """The body's bounding box carried through a transform (the mock keeps boxes, not shapes)."""
+    low, high = body.preciseBoundingBox.minPoint, body.preciseBoundingBox.maxPoint
+    rotation = rotation_of(matrix)
+    corners = [apply(rotation, [x, y, z]) for x in (low.x, high.x) for y in (low.y, high.y) for z in (low.z, high.z)]
+    shift = [matrix.cells[i][3] for i in range(3)]
+    new = Body(tuple(min(c[i] for c in corners)+shift[i] for i in range(3)),
+               tuple(max(c[i] for c in corners)+shift[i] for i in range(3)))
+    new.isSolid = body.isSolid
+    return new
+
+
+class Occurrence(Recorded):
+    """A placed component. Its bodies are read in the placing frame (one level: a nested occurrence reports its own
+    placement inside its parent, which is what the builder reads back)."""
+    @property
+    def bRepBodies(self):
+        return BodyItemsView([world_body(b, self.transform2) for b in self.component.bRepBodies])
+
+
+class BodyItemsView(Items):
+    pass
+
+
+def make_occurrence(root, log, component, matrix, existing):
+    root.occurrences.counter = getattr(root.occurrences, 'counter', 0)+1
+    index = sum(1 for o in root.occurrences if o.component is component)+1
+    occurrence = Occurrence(log, 'occurrence_property', name='%s:%d' % (getattr(component, 'name', 'Occurrence'), index) if existing else 'Occurrence',
+                            component=component, timelineObject=NS(isSuppressed=False), transform2=matrix.copy(),
+                            isGroundToParent=bool(existing), entityToken='occ%d' % next(ENTITY_TOKENS))
+    root.occurrences.append(occurrence)
+    return occurrence
+
+
+ENTITY_TOKENS = iter(range(1, 10**9))
 
 
 class HelixWire:

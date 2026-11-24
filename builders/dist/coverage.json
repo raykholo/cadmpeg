@@ -1,8 +1,8 @@
 {
   "inventor": {
-    "designs": 167,
-    "scripted": 158,
-    "not_yet": 9
+    "designs": 211,
+    "scripted": 201,
+    "not_yet": 10
   },
   "solidworks": {
     "designs": 108,
@@ -10,9 +10,9 @@
     "not_yet": 11
   },
   "fusion": {
-    "designs": 347,
-    "scripted": 282,
-    "not_yet": 65
+    "designs": 391,
+    "scripted": 318,
+    "not_yet": 73
   },
   "solidedge": {
     "designs": 198,
