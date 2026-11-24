@@ -6,9 +6,9 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Inventor | 167 | 158 | 9 |
+| Inventor | 211 | 201 | 10 |
 | SolidWorks | 108 | 97 | 11 |
-| Fusion | 347 | 282 | 65 |
+| Fusion | 391 | 318 | 73 |
 | Solid Edge | 242 | 233 | 9 |
 | Onshape | 161 | 111 | 50 |
 | Alibre Design | 97 | 46 | 51 |
@@ -178,6 +178,50 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A11a | scripted | — | scripted | scripted | — | — |
+| A11b | scripted | — | scripted | scripted | — | — |
+| A11c | scripted | — | scripted | scripted | — | — |
+| A12a | scripted | — | scripted | scripted | — | — |
+| A12b | scripted | — | scripted | scripted | — | — |
+| A12c | scripted | — | scripted | scripted | — | — |
+| A13a | scripted | — | scripted | scripted | — | — |
+| A13b | scripted | — | scripted | scripted | — | — |
+| A14a | scripted | — | scripted | scripted | — | — |
+| A14b | scripted | — | scripted | scripted | — | — |
+| A14c | scripted | — | scripted | scripted | — | — |
+| A15a | scripted | — | scripted | scripted | — | — |
+| A15b | scripted | — | scripted | scripted | — | — |
+| A15c | scripted | — | scripted | scripted | — | — |
+| A16a | scripted | — | scripted | scripted | — | — |
+| A16b | scripted | — | scripted | scripted | — | — |
+| A16c | scripted | — | scripted | scripted | — | — |
+| A17a | scripted | — | scripted | scripted | — | — |
+| A17b | scripted | — | scripted | scripted | — | — |
+| A18a | scripted | — | scripted | scripted | — | — |
+| A18b | scripted | — | scripted | scripted | — | — |
+| A18c | scripted | — | scripted | scripted | — | — |
+| A19a | scripted | — | scripted | scripted | — | — |
+| A19b | scripted | — | scripted | scripted | — | — |
+| A19c | scripted | — | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | — | — |
+| A20a | scripted | — | scripted | scripted | — | — |
+| A20b | scripted | — | scripted | scripted | — | — |
+| A20c | scripted | — | scripted | scripted | — | — |
+| A21a | scripted | — | scripted | scripted | — | — |
+| A21b | scripted | — | scripted | scripted | — | — |
+| A21c | scripted | — | scripted | scripted | — | — |
+| A22a | scripted | — | scripted | scripted | — | — |
+| A22b | scripted | — | scripted | scripted | — | — |
+| A23a | scripted | — | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | — |
+| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | — | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | — |
+| A23c | scripted | — | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | — |
+| A24a | scripted | — | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | — |
+| A24b | scripted | — | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | — |
+| A25a | scripted | — | scripted | scripted | — | — |
+| A25b | scripted | — | scripted | scripted | — | — |
+| A25c | scripted | — | scripted | scripted | — | — |
+| A25d | scripted | — | scripted | scripted | — | — |
+| A26a | scripted | — | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | — |
+| A26b | scripted | — | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | — |
 | D04a | scripted | scripted | scripted | scripted | — | — |
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
@@ -371,50 +415,6 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | M10a | — | — | scripted | — | — | — |
 | M11a | — | — | scripted | — | — | — |
 | M11b | — | — | scripted | — | — | — |
-| A11a | — | — | — | scripted | — | — |
-| A11b | — | — | — | scripted | — | — |
-| A11c | — | — | — | scripted | — | — |
-| A12a | — | — | — | scripted | — | — |
-| A12b | — | — | — | scripted | — | — |
-| A12c | — | — | — | scripted | — | — |
-| A13a | — | — | — | scripted | — | — |
-| A13b | — | — | — | scripted | — | — |
-| A14a | — | — | — | scripted | — | — |
-| A14b | — | — | — | scripted | — | — |
-| A14c | — | — | — | scripted | — | — |
-| A15a | — | — | — | scripted | — | — |
-| A15b | — | — | — | scripted | — | — |
-| A15c | — | — | — | scripted | — | — |
-| A16a | — | — | — | scripted | — | — |
-| A16b | — | — | — | scripted | — | — |
-| A16c | — | — | — | scripted | — | — |
-| A17a | — | — | — | scripted | — | — |
-| A17b | — | — | — | scripted | — | — |
-| A18a | — | — | — | scripted | — | — |
-| A18b | — | — | — | scripted | — | — |
-| A18c | — | — | — | scripted | — | — |
-| A19a | — | — | — | scripted | — | — |
-| A19b | — | — | — | scripted | — | — |
-| A19c | — | — | — | scripted | — | — |
-| A20a | — | — | — | scripted | — | — |
-| A20b | — | — | — | scripted | — | — |
-| A20c | — | — | — | scripted | — | — |
-| A21a | — | — | — | scripted | — | — |
-| A21b | — | — | — | scripted | — | — |
-| A21c | — | — | — | scripted | — | — |
-| A22a | — | — | — | scripted | — | — |
-| A22b | — | — | — | scripted | — | — |
-| A23a | — | — | — | scripted | — | — |
-| A23b | — | — | — | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | — |
-| A23c | — | — | — | scripted | — | — |
-| A24a | — | — | — | scripted | — | — |
-| A24b | — | — | — | scripted | — | — |
-| A25a | — | — | — | scripted | — | — |
-| A25b | — | — | — | scripted | — | — |
-| A25c | — | — | — | scripted | — | — |
-| A25d | — | — | — | scripted | — | — |
-| A26a | — | — | — | scripted | — | — |
-| A26b | — | — | — | scripted | — | — |
 | O01a | — | — | — | — | not yet: The spline through four points has no sketch entity in the recipe vocabulary. | — |
 | O02a | — | — | — | — | scripted | — |
 | O03a | — | — | — | — | not yet: The final Up to next cut has no extent in the recipe vocabulary. | — |
