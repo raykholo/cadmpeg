@@ -22706,7 +22706,8 @@ esac
                 && window.contains("builds only with the window visible")
         );
         assert!(row("P04d", "Inventor").contains("Needs Inventor 2022 or newer."));
-        assert!(row("P04d", "Onshape").contains("not in this program"));
+        // main now lists P04d among the Onshape builder's files (portal/src/onshape-files.txt)
+        assert!(!row("P04d", "Onshape").contains("not in this program"));
         assert!(row("P04a", "Creo").contains("There is no Fixture Builder for Creo yet"));
         assert!(row("P04a", "Inventor").contains("full"));
         // CC0 downloads are the public URLs of the listed files, with their program and size.
