@@ -56,9 +56,9 @@ class AssemblyPlanTests(unittest.TestCase):
 
     def test_parts_inside_flexible_and_rigid_subassemblies_are_checked(self):
         a24a = [c[3][1:] for c in calls(self.plan('A24a'), 'CheckFreeInSub')]
-        self.assertEqual(a24a, [[2, 'pair1/pin', '', ''], [2, 'pair2/pin', 'Z', 'XY']])
+        self.assertEqual(a24a, [[2, 'pair1/pin', '', '', False], [2, 'pair2/pin', 'Z', 'XY', True]])
         a24b = [c[3][1:] for c in calls(self.plan('A24b'), 'CheckFreeInSub')]
-        self.assertEqual(a24b, [[2, 'pair1/pin', 'Z', 'XY'], [2, 'pair2/pin', 'Z', 'XY']])
+        self.assertEqual(a24b, [[2, 'pair1/pin', 'Z', 'XY', True], [2, 'pair2/pin', 'Z', 'XY', True]])
         self.assertEqual(calls(self.plan('A12a'), 'CheckFreeInSub'), [])
 
     def test_travel_range_is_negated_and_read_back_after_the_poses(self):

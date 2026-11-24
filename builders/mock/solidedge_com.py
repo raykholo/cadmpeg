@@ -82,7 +82,7 @@ SIGNATURES['helpers'].update({'SubAssemblyFile':(3,'String',()),'FamilyPartFile'
     'CopyPartFile':(2,'String',()),'EditPartHeight':(3,None,()),'MirroredPartFile':(4,'String',()),'MirrorOccurrence':(4,'Occurrence',()),
     'PatternOccurrence':(6,None,()),'SetFlexible':(2,None,()),'MoveSubOccurrence':(5,None,()),'SuppressRelation':(1,None,()),
     'AxialZ':(4,'AxialRelation',()),'PlaneAlign':(10,'PlanarRelation',()),'BallJoint':(9,None,()),'CheckFree':(4,None,()),
-    'CheckPlacements':(2,None,(1,)),'CardNote':(1,None,()),'CheckFreeInSub':(5,None,()),'CheckProbes':(2,None,(1,)),'CheckDistinctOccurrences':(2,None,())})
+    'CheckPlacements':(2,None,(1,)),'CardNote':(1,None,()),'CheckFreeInSub':(6,None,()),'CheckProbes':(2,None,(1,)),'CheckDistinctOccurrences':(2,None,())})
 CHILDREN['Document'].update({'Occurrences':'Occurrences','Relations3d':'Relations3d'})
 CHILDREN['Occurrence']={'OccurrenceDocument':'Document'}
 SETTERS.update({'Occurrence':{'Visible'},'PlanarRelation':{'FixedOffset','Offset','NormalsAligned'},'AxialRelation':{'NormalsAligned'}})

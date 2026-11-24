@@ -72,6 +72,8 @@ _R_JOINT_ANGLE = ('A rigid joint turned by an angle about Z cannot be a locked S
 _R_BREAK_LINK = 'Solid Edge keeps every part as its own file: there is no link to break'
 # Limits Solid Edge cannot store through its API (z87, 2026-11-23): an angular relation with RangedAngle never solves,
 # and there is no cone or in-plane box limit. The pose is still made, so the recipe is built with no limit stored.
+_NOTE_FLEXIBLE = ('flexible subassembly: Solid Edge does not solve its relations for a part moved through the API, so the free moves '
+                  'are checked and the locked ones are not (the rigid copy refuses every move)')
 _NOTE_NO_LIMIT = 'no limit stored: Solid Edge stores no rotation, cone or in-plane limit through its API'
 NOT_EXPRESSIBLE = {}
 for _id, _why in [('X10f', _R_SPIRAL), ('S10a', _R_BEND2FACES)]:
@@ -513,14 +515,15 @@ def assembly_plan(design):
             # Parts inside the subassemblies of a design with a flexible one (A24): each part that is not grounded in its
             # sub, free as the key says (pair2/pin) or locked when its sub is rigid.
             if any('flexible' in o for o in design['ops']):
-                subs=subassemblies(design)
+                subs=subassemblies(design);flexible={o['flexible']['component'] for o in design['ops'] if 'flexible' in o}
+                call('','helpers','CardNote',_NOTE_FLEXIBLE)
                 for o in design['ops']:
                     i=o.get('insert')
                     if not i or i.get('kind')!='sub':continue
                     for index,child in enumerate([c for c in subs[i['recipe']] if 'insert' in c],1):
                         if child['insert'].get('grounded'):continue
                         path=i['name']+'/'+child['insert']['name'];free=key['free'].get(path,{'rot':[],'trans':[]})
-                        call('','helpers','CheckFreeInSub',occurrences[i['name']],index,path,''.join(free['rot']),''.join(free['trans']))
+                        call('','helpers','CheckFreeInSub',occurrences[i['name']],index,path,''.join(free['rot']),''.join(free['trans']),i['name'] in flexible)
         # Every leaf part's placement in the top assembly (t in mm, R row-major), with the key's scoring flags.
         flat=[]
         for leaf in key['instances']:
@@ -2897,7 +2900,10 @@ Public Module SolidEdgeFixtureBuilder
     ' Free motion of a part inside a flexible (or rigid) subassembly occurrence: SubOccurrence.PutMatrix moved along
     ' each world axis and turned about each world axis through the part's origin; a free coordinate keeps the new
     ' matrix, a locked one does not (a rigid subassembly refuses every move).
-    Private Sub CheckFreeInSub(ByVal occurrence As Object, ByVal index As Integer, ByVal name As String, ByVal rot As String, ByVal trans As String)
+    ' In a flexible occurrence Solid Edge does not solve the subassembly's relations for a part moved through the API
+    ' (measured on z87, seb-b5: a 3 mm lift off its mate stays after UpdateAll and after save and reopen), so there only
+    ' the free moves are proved (they must be kept); a rigid occurrence must refuse every move.
+    Private Sub CheckFreeInSub(ByVal occurrence As Object, ByVal index As Integer, ByVal name As String, ByVal rot As String, ByVal trans As String, ByVal flexible As Boolean)
         stepName = "free motion " & name
         Dim child As Object = occurrence.SubOccurrences.Item(index)
         Dim original(15) As Double
@@ -2933,7 +2939,7 @@ Public Module SolidEdgeFixtureBuilder
                 occurrence.SubOccurrences.Item(index).PutMatrix(original, True)
             Next
             found.Add(If(k < 3, "move ", "turn ") & axisName & If(kept, " free", " locked"))
-            If kept <> free Then misses.Add(name & ": " & If(k < 3, "move along ", "turn about ") & axisName & " should be " & If(free, "free", "locked") & " but is " & If(kept, "free", "locked"))
+            If kept <> free AndAlso (free OrElse Not flexible) Then misses.Add(name & ": " & If(k < 3, "move along ", "turn about ") & axisName & " should be " & If(free, "free", "locked") & " but is " & If(kept, "free", "locked"))
         Next
         Dim back(15) As Double
         occurrence.SubOccurrences.Item(index).GetMatrix(back)
