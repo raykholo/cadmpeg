@@ -1,4 +1,5 @@
 import json
+import math
 import re
 import sys
 import unittest
@@ -18,7 +19,106 @@ DESIGNS = {d['id']: d for d in emit_alibre.designs(SPEC)}
 SCRIPTED = [i for i, d in DESIGNS.items() if 'not_scripted' not in d]
 PARTS = ['P01a', 'P01b', 'P02a', 'P02b', 'P03a', 'P03b', 'P04a', 'P04b', 'P04c', 'P04d', 'P04e', 'P05a', 'P05b', 'P05c', 'P05d', 'P05e', 'P05f',
          'P10a', 'P10b', 'P11a', 'P11b', 'P12a', 'P12b', 'P13a', 'P13b', 'P14a', 'P14b', 'P15a', 'P16a']
-ASSEMBLIES = ['A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A04a', 'A04b', 'A05a', 'A05b', 'A06a', 'A06b', 'A10a', 'A10b']
+ASSEMBLIES = ['A01a', 'A01b', 'A01c', 'A01d', 'A01e', 'A02a', 'A02b', 'A03a', 'A03b', 'A04a', 'A04b', 'A05a', 'A05b', 'A06a', 'A06b', 'A10a', 'A10b',
+              'A11a', 'A11b', 'A11c', 'A12a', 'A12b', 'A12c', 'A13a', 'A13b', 'A14a', 'A14b', 'A14c', 'A15a', 'A15b', 'A15c', 'A16a', 'A16b', 'A16c',
+              'A17a', 'A17b', 'A18a', 'A18b', 'A18c', 'A19a', 'A19b', 'A19c', 'A20a', 'A20b', 'A20c', 'A23a', 'A23c', 'A25a', 'A25b', 'A25c', 'A25d', 'A26a', 'A26b']
+# What the Alibre API cannot make of A11 to A26, and which twins that is (reasons: emit_alibre.R_ASM_*)
+ASSEMBLIES_V2_SKIPPED = ['A21a', 'A21b', 'A21c', 'A22a', 'A22b', 'A23b', 'A24a', 'A24b']
+KEY = json.loads((ROOT.parent / 'expect.json').read_text(encoding='utf-8'))['assemblies']
+
+
+def rot(axis, deg):
+    """3x3 row-major, counter-clockwise about the axis seen from its positive end (Rodrigues)."""
+    n = math.sqrt(sum(a * a for a in axis))
+    x, y, z = (a / n for a in axis)
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    u = 1 - c
+    return [[u*x*x + c, u*x*y - s*z, u*x*z + s*y], [u*x*y + s*z, u*y*y + c, u*y*z - s*x], [u*x*z - s*y, u*y*z + s*x, u*z*z + c]]
+
+
+def mul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def flatten(design):
+    """Leaf placements a scripted assembly design asks for, from its spec ops alone: path -> dict(part, t, R, grounded, config, suppressed, R_scored)."""
+    subs = {}
+    leaves = {}
+
+    def local(i):
+        r = rot(i['rotate']['axis'], i['rotate']['deg']) if 'rotate' in i else [[1, 0, 0], [0, 1, 0], [0, 0, 1]]
+        return r, ([60, 0, 0] if isinstance(i['at'], str) else list(i['at']))
+
+    def place(i, prefix, pr, pt, pg):
+        r0, t0 = local(i)
+        r = mul(pr, r0)
+        t = [sum(pr[a][k] * t0[k] for k in range(3)) + pt[a] for a in range(3)]
+        g = pg and bool(i.get('grounded'))
+        path = prefix + i.get('name', i['recipe'])
+        if i['recipe'] in subs:
+            for child in subs[i['recipe']]:
+                place(child, path + '/', r, t, g)
+        else:
+            leaves[path] = dict(part=i['recipe'], t=t, R=r, grounded=g, config=i.get('config'), R_scored=i.get('R_scored', True))
+
+    top = []
+    for op in design['ops']:
+        if 'subassembly' in op:
+            subs[op['subassembly']['file']] = [q['insert'] for q in op['subassembly']['ops'] if 'insert' in q]
+        elif 'insert' in op:
+            top.append(op['insert'])
+    regrounded = {op['component']: op['grounded'] for op in design['ops'] if 'component' in op and 'grounded' in op}
+    for i in top:
+        place(dict(i, grounded=regrounded.get(i.get('name', i['recipe']), i.get('grounded'))), '', [[1, 0, 0], [0, 1, 0], [0, 0, 1]], [0, 0, 0], True)
+    for op in design['ops']:
+        if 'drag' in op:
+            g = op['drag']
+            for k in range(3):
+                leaves[g['component'] + '/' + g['child']]['t'][k] += g['by'][k]
+        if 'component' in op and 'suppressed' in op:
+            for path, leaf in leaves.items():
+                if path.split('/')[0] == op['component']:
+                    leaf['suppressed'] = op['suppressed']
+    return leaves
+
+
+def code_only(src):
+    """The script with its strings, here-strings and comments blanked out, line breaks kept."""
+    out, i, n = [], 0, len(src)
+    blank = lambda s: re.sub(r'[^\n]', ' ', s)
+    while i < n:
+        c = src[i]
+        if src.startswith("@'", i) or src.startswith('@"', i):
+            j = src.index(src[i + 1] + '@', i + 2) + 2
+            out.append(blank(src[i:j]))
+            i = j
+        elif c == '#':
+            j = src.find('\n', i)
+            j = n if j < 0 else j
+            out.append(blank(src[i:j]))
+            i = j
+        elif c in '\'"':
+            j = i + 1
+            while j < n:
+                if c == '"' and src[j] == '`':
+                    j += 2
+                    continue
+                if src[j] == c:
+                    if c == "'" and src[j + 1:j + 2] == "'":
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append(blank(src[i:j + 1]))
+            i = j + 1
+        else:
+            out.append(c)
+            i += 1
+    return ''.join(out)
+
+
+def limits_of(design):
+    return sorted((c['limit']['min'], c['limit']['max']) for c in (op.get('constraint', {}) for op in design['ops']) if 'limit' in c)
 
 
 class AlibreBuilderTest(unittest.TestCase):
@@ -26,11 +126,13 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertEqual(SCRIPT, emit_alibre.emit(SPEC)['builders/dist/alibre/build_alibre.ps1'])
 
     def test_every_design_is_scripted_or_has_a_reason(self):
-        self.assertEqual(len(DESIGNS), 97)
+        self.assertEqual(len(DESIGNS), 141)
         for i, d in DESIGNS.items():
             if 'not_scripted' in d:
                 self.assertGreater(len(d['not_scripted']), 40, i)
         self.assertEqual(SCRIPTED, PARTS + ASSEMBLIES)
+        self.assertEqual([i for i in DESIGNS if i[0] == 'A' and int(i[1:3]) >= 11 and 'not_scripted' in DESIGNS[i]], ASSEMBLIES_V2_SKIPPED)
+        self.assertEqual(len([i for i in DESIGNS if i[0] == 'A' and int(i[1:3]) >= 11]), 44)
 
     def test_a09_is_left_out_with_the_booklets_reason_and_no_inventor_only_recipes(self):
         self.assertIn('no plain equivalent to a named view representation', DESIGNS['A09a']['not_scripted'])
@@ -78,7 +180,10 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertIn('not touched', SCRIPT)
 
     def test_only_documents_it_made_are_closed(self):
-        self.assertEqual(SCRIPT.count('.Close($false)'), 1)
+        # one Close in the per-design finally, one in CloseDoc, which only subassembly, part-file, reopen and source-edit sessions go through
+        self.assertEqual(SCRIPT.count('.Close($false)'), 2)
+        self.assertEqual(SCRIPT.count('.Close('), 2)
+        self.assertEqual(len(re.findall(r'^function CloseDoc\(\$s\) \{ \[void\]\$s\.Close\(\$false\) \}$', SCRIPT, re.M)), 1)
         self.assertIn('$Root.CreateEmptyAssembly', SCRIPT)
         self.assertIn('$ses = $Root.CreateEmptyPart', SCRIPT)
 
@@ -95,6 +200,257 @@ class AlibreBuilderTest(unittest.TestCase):
         # Windows PowerShell 5.1 writes a BOM with -Encoding UTF8 and the portal's JSON reader refuses it
         self.assertNotIn('-Encoding UTF8', SCRIPT)
         self.assertIn("[IO.File]::WriteAllText((Join-Path $OutputFolder 'results.json')", SCRIPT)
+
+    def test_skipped_twins_of_a11_to_a26_name_the_api_fact(self):
+        for i in ('A21a', 'A21b', 'A21c', 'A22a', 'A22b'):
+            self.assertIn('no component-pattern call', DESIGNS[i]['not_scripted'], i)
+        self.assertIn('no embedded copy to break the link to', DESIGNS['A23b']['not_scripted'])
+        self.assertIn('AddEmptyPart', DESIGNS['A23b']['not_scripted'])
+        self.assertNotIn('R_ASM_CONE', SCRIPT)
+
+    def test_a11_to_a26_follow_the_answer_key(self):
+        # every placement, grounding, flexible/suppressed flag and limit the spec asks for is the one in expect.json 'assemblies'
+        checked = 0
+        for i in ASSEMBLIES[ASSEMBLIES.index('A11a'):]:
+            key = KEY[i]
+            got = flatten(DESIGNS[i])
+            self.assertEqual(sorted(got), sorted(k['path'] for k in key['instances']), i)
+            for inst in key['instances']:
+                leaf = got[inst['path']]
+                where = i + ' ' + inst['path']
+                if key.get('score_t', True):
+                    for k in range(3):
+                        self.assertAlmostEqual(leaf['t'][k], inst['t'][k], 4, where)
+                if inst.get('R_scored', True) and key.get('score_R', True):
+                    for r in range(3):
+                        for c in range(3):
+                            self.assertAlmostEqual(leaf['R'][r][c], inst['R'][r][c], 5, where)
+                elif key.get('score_R', True):
+                    # a revolved part's own turn is invisible, but where its Z axis points is checked (the runtime does too)
+                    for r in range(3):
+                        self.assertAlmostEqual(leaf['R'][r][2], inst['R'][r][2], 5, where)
+                self.assertEqual(leaf['R_scored'], inst.get('R_scored', True), where)
+                self.assertEqual(leaf['grounded'], inst['grounded'], where)
+                if i[:3] != 'A26' and leaf['part'] != 'A23c-block':
+                    self.assertEqual(leaf['part'] if leaf['part'] != 'A26-block' else None, inst['part'], where)
+                if 'config' in inst:
+                    self.assertEqual(leaf['config'], inst['config'], where)
+                self.assertEqual(bool(leaf.get('suppressed')), bool(inst.get('suppressed')), where)
+                checked += 1
+            flex = sorted(q['insert']['name'] for q in DESIGNS[i]['ops'] if 'insert' in q and q['insert'].get('flexible'))
+            self.assertEqual(flex, sorted(key.get('flexible_instances', [])), i)
+            self.assertEqual(any('suppress_constraint' in q for q in DESIGNS[i]['ops']), bool(key.get('mate_suppressed')), i)
+            want = []
+            for name, vals in (key.get('limits') or {}).items():
+                if isinstance(vals, list):
+                    want.append(tuple(vals))
+            self.assertEqual(limits_of(DESIGNS[i]), sorted(want), i)
+        self.assertGreater(checked, 70)
+
+    def test_a11_to_a26_runtime_reads_every_placement_back(self):
+        # rotated inserts: the 16-double CreateTransform layout, read back in full (3x3 and translation) at 1e-6 against the spec
+        for part in ('function RotMat', 'function InsertM', 'function CheckPose', '$gf.CreateTransform([ref]$arr)', 'WorldTransform.Array()', 'function MatMul4'):
+            self.assertIn(part, SCRIPT)
+        self.assertIn("CheckPose $o $want $true 1e-6 1e-6 ('component ' + $name)", SCRIPT)
+        self.assertIn('CheckPose $t.occ $t.want $t.r 1e-5 1e-6', SCRIPT)
+        self.assertIn('(MM $at[0]), (MM $at[1]), (MM $at[2])', SCRIPT)
+        # the rotation helper is the right-hand rule: the same numbers the answer key has
+        self.assertEqual([[round(v, 6) for v in row] for row in rot([0, 0, 1], 90)], [[0, -1, 0], [1, 0, 0], [0, 0, 1]])
+        self.assertEqual([[round(v, 6) for v in row] for row in rot([0, 1, 0], 90)], [[0, 0, 1], [0, 1, 0], [-1, 0, 0]])
+        self.assertEqual([[round(v, 6) for v in row] for row in rot([1, 0, 0], 180)], [[1, 0, 0], [0, -1, 0], [0, 0, -1]])
+
+    def test_every_constraint_is_checked_for_a_solver_error_and_limits_are_read_back(self):
+        self.assertEqual(SCRIPT.count('.AddConstraint('), 1)
+        self.assertEqual(SCRIPT.count('.AddConstraintEx('), 1)
+        self.assertEqual(SCRIPT.count('if ($c.HasError)'), 2)
+        for part in ('MinimumOffset.Value', 'MaximumOffset.Value', 'combined limits', 'IsSuppressed -eq $true', 'SuppressConstraints', 'IsFlexible',
+                     'AddConfiguration', 'CheckStepContent', '.Delete()'):
+            self.assertIn(part, SCRIPT)
+        # no raw constraint call is left outside the two helpers
+        self.assertIsNone(re.search(r'\$ac\.AddConstraint', SCRIPT))
+
+    def test_a26_and_a23c_are_checked_on_the_exported_step(self):
+        for i, z, no in (('A26a', 12, 10), ('A26b', 10, 12)):
+            sc = [op['step_check'] for op in DESIGNS[i]['ops'] if 'step_check' in op][0]
+            self.assertEqual((sc['has_z'], sc['no_z']), ([z], [no]))
+            self.assertNotIn('box_max', sc)  # an assembly STEP's vertices are in part frames
+        sc = [op['step_check'] for op in DESIGNS['A23c']['ops'] if 'step_check' in op][0]
+        self.assertEqual((sc['has_z'], sc['no_z']), ([12], [10]))
+        self.assertIn("if ($isAsm -and $state.step_check) { CheckStepContent", SCRIPT)
+        # A23c edits a part of its own (a file copy would share P01a's document id), never the P01a the other recipes link
+        self.assertEqual(DESIGNS['A23c']['ops'][0]['part_file']['file'], 'A23c-block')
+        self.assertNotIn('private_copy', SCRIPT)
+
+    def test_a18_limits_do_not_pair_a_face_align_with_a_turn(self):
+        # an Align of two faces keeps them parallel, so it cannot sit next to a turn limit: the X and Y limits hold the block's Z axis against design planes
+        kinds = [op['constraint']['type'] for op in DESIGNS['A18a']['ops'] if 'constraint' in op]
+        self.assertEqual(kinds, ['mate', 'axis_offset', 'axis_offset', 'angle_limit'])
+
+    def test_first_real_run_fixes(self):
+        # constraints of A01 to A10 legitimately move parts: only A11 and up are re-checked against their insert pose
+        self.assertIn("$state.final = ($d.id -match '^A(1[1-9]|2[0-6])[a-z]$')", SCRIPT)
+        self.assertIn('if ($state.final) { AsmFinal $state }', SCRIPT)
+        # an Angle's bounds read back empty: only offsets are read, and a slide keeps the flag unset so the bounds read back as given
+        self.assertIn("$false 'TurnLimit' $false)", SCRIPT)
+        self.assertIn("$false 'Slide' $true)", SCRIPT)
+        self.assertIn('if ($readBack) {', SCRIPT)
+        # a failure names its innermost message, HRESULT, script line and line text, and the last stage
+        for part in ("'{0:X8}' -f [int]$e.HResult", 'ScriptLineNumber', 'InvocationInfo.Line', 'last stage: ', 'function Stage('):
+            self.assertIn(part, SCRIPT)
+        # -Only limits the run to named recipes plus the designs they place
+        self.assertIn("param([string]$OutputFolder = '', [string]$Only = '')", SCRIPT)
+        self.assertIn('if ($wanted -and -not $wanted.ContainsKey($d.id.ToLower())) { continue }', SCRIPT)
+        self.assertIn('-Only', (ROOT / 'docs' / 'alibre.md').read_text(encoding='utf-8'))
+
+    def test_second_real_run_fixes(self):
+        self.assertNotIn('AddLimitVariants', SCRIPT)
+        self.assertNotIn('RestorePose', SCRIPT)
+        # a mated child of a flexible instance cannot be moved by any call: A24 is not scripted, and no drag code is left
+        self.assertNotIn('ApplyConstrainedTransformations', emit_alibre.RUNTIME.read_text(encoding='utf-8'))
+        self.assertNotIn("Has $op 'drag'", SCRIPT)
+        for i in ('A24a', 'A24b'):
+            self.assertIn('ApplyTransformations(..., false) throws', DESIGNS[i]['not_scripted'])
+        # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
+        self.assertIn('vertex heights: ', SCRIPT)
+        self.assertNotIn("after the update, not", SCRIPT)
+        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.24.1', '2026.11.23.6'))
+
+    def test_third_real_run_fixes(self):
+        # a bounded Angle between (fixed ZX, moving YZ) planes gives the turn 90 - phi: [lo, hi] is stored as [90 - hi, 90 - lo]; a wider range is not stored
+        self.assertIn('(90.0 - $hi) * [math]::PI / 180.0', SCRIPT)
+        self.assertIn('no rotation limit stored: an Alibre angle limit bounds at most a 180 degree span', SCRIPT)
+        self.assertIn("plane = 'XZ'", SCRIPT)
+        # a file edited on disk is opened fresh only with no session open; configurations are found by enumeration
+        self.assertEqual(SCRIPT.count('NoOpenSessions \''), 3)
+        self.assertIn('$Root.Sessions.Count', SCRIPT)
+        self.assertIn('function FindConfig', SCRIPT)
+        self.assertNotIn('Configurations.Item([string]', SCRIPT)
+
+    def test_fourth_real_run_fixes(self):
+        # every session is closed before a reopen
+        for part in ('function CloseAllSessions', 'CloseAllSessions\n            NoOpenSessions'):
+            self.assertIn(part, SCRIPT)
+        self.assertEqual(SCRIPT.count('NoOpenSessions \''), 3)
+        self.assertEqual(SCRIPT.count('CloseAllSessions\n'), 3)
+
+    def test_a26_part_files_are_saved_with_the_twins_configuration_active(self):
+        files = {}
+        for i, active in (('A26a', 'Tall'), ('A26b', 'Default')):
+            pf = DESIGNS[i]['ops'][0]['part_file']
+            self.assertEqual(pf['active'], active)
+            files[i] = pf['file']
+            self.assertEqual([q['insert']['recipe'] for q in DESIGNS[i]['ops'] if 'insert' in q][0], pf['file'])
+        self.assertEqual(len(set(files.values())), 2)
+        # faces are selected by height again, the post-reopen check uses the name Alibre gave ('Config<1>' for Default)
+        self.assertNotIn('PlaneFaceByRank', SCRIPT)
+        self.assertIn('$cfgName = [string]$cf.Name', SCRIPT)
+        self.assertIn("if ((Has $pf 'active') -and", SCRIPT)
+
+    def test_fifth_review_fixes(self):
+        # slide: faces facing the travel direction, reversed = false, bounds = travel (+ the constant between the faces), no variants
+        self.assertIn("$false 'Slide' $true)", SCRIPT)
+        self.assertIn('the slide faces do not face the travel direction', SCRIPT)
+        c = [op['constraint'] for op in DESIGNS['A17a']['ops'] if 'constraint' in op and 'limit' in op['constraint']][0]
+        self.assertEqual((c['a']['face']['normal'], c['b']['face']['normal']), ('+Z', '+Z'))
+        self.assertNotIn('face_offset', c['limit'])
+        # a cone limit is logged, not a skip; a part whose own turn is invisible is still checked for its Z axis
+        self.assertIn('no cone limit stored', SCRIPT)
+        self.assertIn('if (-not $rScored -and $k -lt 8) { continue }', SCRIPT)
+        # a row lists the subassembly and part files it places; a failed design removes only what it created
+        for part in ('$script:FileDeps', 'function AddExtra', 'foreach ($cn in @($state.created))'):
+            self.assertIn(part, SCRIPT)
+        self.assertEqual(DESIGNS['A19c']['ops'][2]['constraint']['cone_limit'], 45)
+
+    def test_slide_bounds_follow_the_align_offset_convention(self):
+        # stored offset = second proxy's face - first proxy's face along the common normal; bounds = offset0 + s * (limit - travel at the pose),
+        # s = +1 when the moving part is the second proxy, -1 when it is the first (mirrors the PowerShell, which the assertions below pin)
+        def bounds(offset0, lo, hi, t_key, moving_is_second):
+            s = 1 if moving_is_second else -1
+            b = (offset0 + s * (lo - t_key), offset0 + s * (hi - t_key))
+            return (min(b), max(b))
+        # A16c: moving block2 first; its +X face at 50, the fixed block's at 10, so offset0 = -40 at travel 40
+        self.assertEqual(bounds(-40, 0, 40, 40, False), (-40, 0))
+        # A17: moving block first (top at z + 10), ring top at 40: offset0 = 30 - z, z in 0..40 gives -10..30 (not -30..10)
+        self.assertEqual(bounds(30, 0, 40, 0, False), (-10, 30))
+        self.assertEqual(bounds(30 - 35, 0, 40, 35, False), (-10, 30))
+        # the other ordering (fixed part first, moving second): offset = + the moving position
+        self.assertEqual(bounds(40, 0, 40, 40, True), (0, 40))
+        self.assertEqual(bounds(0, -20, 20, 0, True), (-20, 20))
+        for part in ('$sgn * ((MM $c.limit.min) - (MM $tk))', '$off0 = Dot3 (Sub3 $pb[0] $pa[0]) $pa[1]', "[string]$c.limit.moving -eq 'b'", "$false 'Slide' $true)"):
+            self.assertIn(part, SCRIPT)
+        self.assertNotIn('face_offset', emit_alibre.RUNTIME.read_text(encoding='utf-8'))
+
+    def test_a20_rotated_copies_and_the_mirrored_part_match_the_key_geometry(self):
+        # P04a: a 20 x 30 x 10 block with its x = +10, y = +15 edge rounded R2; the part P04a-mirrored has that edge at x = -10
+        def inside(point, inst, corner):
+            r, tt = inst['R'], inst['t']
+            d = [point[k] - tt[k] for k in range(3)]
+            x, y, z = (sum(r[row][col] * d[row] for row in range(3)) for col in range(3))   # R transposed: world -> local
+            if abs(x) > 10 or abs(y) > 15 or not 0 <= z <= 10:
+                return False
+            sx, sy = corner
+            if x * sx > 8 and y * sy > 13:
+                return math.hypot(x * sx - 8, y * sy - 13) <= 2
+            return True
+        for i in ('A20a', 'A20b', 'A20c'):
+            leaves = flatten(DESIGNS[i])
+            m = leaves['fillet_m']
+            corner = (-1, 1) if m['part'] == 'P04a-mirrored' else (1, 1)
+            for x, y, z, want in KEY[i]['probes']:
+                got = inside([x, y, z], leaves['fillet'], (1, 1)) or inside([x, y, z], m, corner)
+                self.assertEqual(got, want == 'in', (i, x, y, z))
+            lo = [min(m['t'][k] + sum(m['R'][k][c] * s[c] for c in range(3)) for s in ((a, b, cz) for a in (-10, 10) for b in (-15, 15) for cz in (0, 10))) for k in range(3)]
+            hi = [max(m['t'][k] + sum(m['R'][k][c] * s[c] for c in range(3)) for s in ((a, b, cz) for a in (-10, 10) for b in (-15, 15) for cz in (0, 10))) for k in range(3)]
+            self.assertAlmostEqual(lo[2], 0, 6)
+            self.assertAlmostEqual(hi[2], 10, 6)
+            key_box = KEY[i]['bbox']
+            self.assertAlmostEqual(max(hi[0], 10), key_box[1][0], 6)
+            self.assertAlmostEqual(max(hi[1], 15), key_box[1][1], 6)
+        mirrored = [op['part_file'] for op in DESIGNS['A20c']['ops'] if 'part_file' in op][0]
+        self.assertEqual((mirrored['file'], mirrored['base'], mirrored['mirror']), ('P04a-mirrored', 'P04a', 'X'))
+
+    def test_no_bare_identifier_is_used_as_an_index(self):
+        # PowerShell would read $r[j] as a type-less command, not the variable: every index is a number, a $variable or an expression
+        code = code_only(SCRIPT)
+        self.assertEqual(re.findall(r'\$\w+\[[A-Za-z_]\w*\]', code), [])
+        self.assertEqual(re.findall(r'\[[A-Za-z_]\w*\+', code.replace('[ref]', '').replace('[void]', '')), [])
+
+    def test_script_is_balanced(self):
+        # no PowerShell here: at least every bracket opens and closes outside strings and comments
+        src, stack, i, n = SCRIPT, [], 0, len(SCRIPT)
+        pairs = {')': '(', ']': '[', '}': '{'}
+        while i < n:
+            c = src[i]
+            if src.startswith("@'", i) or src.startswith('@"', i):
+                i = src.index(src[i + 1] + '@', i + 2) + 2
+                continue
+            if c == '#':
+                i = src.find('\n', i) if src.find('\n', i) >= 0 else n
+                continue
+            if c == "'":
+                i += 1
+                while i < n:
+                    if src[i] == "'":
+                        if src[i + 1:i + 2] == "'":
+                            i += 2
+                            continue
+                        break
+                    i += 1
+                i += 1
+                continue
+            if c == '"':
+                i += 1
+                while i < n and src[i] != '"':
+                    i += 2 if src[i] == '`' else 1
+                i += 1
+                continue
+            if c in '([{':
+                stack.append(c)
+            elif c in ')]}':
+                self.assertTrue(stack and stack[-1] == pairs[c], 'unbalanced ' + c + ' near character %d' % i)
+                stack.pop()
+            i += 1
+        self.assertEqual(stack, [])
 
     def test_version_rules(self):
         emit_alibre.check_version_date()

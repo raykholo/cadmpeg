@@ -2,7 +2,8 @@
 # (AlibreX.AutomationHook), so it never attaches to, or disturbs, an Alibre window you have open.
 # Everything below the DESIGNS line is fixed code; the designs are data.
 # -OutputFolder: where the files go (must not exist or be empty). Without it, a new run folder under Documents\FixtureBuilder.
-param([string]$OutputFolder = '')
+# -Only: comma-separated recipe ids (A12a,A15b); only those are built, plus the designs they place. Without it, every design.
+param([string]$OutputFolder = '', [string]$Only = '')
 $ErrorActionPreference = 'Stop'
 $Program = $null
 foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
@@ -66,7 +67,7 @@ function NewCollector($items) {
     return $oc
 }
 function Near($a, $b) { [math]::Abs($a - $b) -lt 1e-4 }
-function FaceBySelector($body, $sel) {
+function FaceHits($body, $sel) {   # the planar faces with the selector's outward normal and plane position, in the part's own frame
     $p = $sel.face.contains; $n = $sel.face.normal
     $axis = @{ '+X' = @(1,0,0); '-X' = @(-1,0,0); '+Y' = @(0,1,0); '-Y' = @(0,-1,0); '+Z' = @(0,0,1); '-Z' = @(0,0,-1) }[$n]
     $hits = @()
@@ -81,6 +82,10 @@ function FaceBySelector($body, $sel) {
         $off = ($p[0]/ $MMPerUnit - $r.X)*$axis[0] + ($p[1]/ $MMPerUnit - $r.Y)*$axis[1] + ($p[2]/ $MMPerUnit - $r.Z)*$axis[2]
         if ([math]::Abs($off) -lt 1e-6) { $hits += $f }
     }
+    return $hits
+}
+function FaceBySelector($body, $sel) {
+    $hits = @(FaceHits $body $sel)
     if ($hits.Count -ne 1) { throw ('face selector matched ' + $hits.Count + ' faces') }
     return $hits[0]
 }
@@ -328,11 +333,14 @@ function CylinderFaceOf($body) {
     if ($hits.Count -ne 1) { throw ('the part has ' + $hits.Count + ' cylindrical faces, not one') }
     return $hits[0]
 }
-function SelFace($occ, $sel) {   # the planar face a recipe selector names, in the component's part
+function SelFace($occ, $sel) {   # the planar face (or the part's one cylinder) a recipe selector names, in the component's part
     $body = $occ.DesignSession.Bodies.Item(0)
     $nm = @{ '+X' = @(1,0,0); '-X' = @(-1,0,0); '+Y' = @(0,1,0); '-Y' = @(0,-1,0); '+Z' = @(0,0,1); '-Z' = @(0,0,-1) }[$sel.face.normal]
     $c = $sel.face.contains
     if ($nm[2] -ne 0) { return PlaneFaceAt $body $nm[2] ($c[2] / $MMPerUnit) }
+    $hits = @(FaceHits $body $sel)
+    if ($hits.Count -eq 1) { return $hits[0] }
+    if ($hits.Count -gt 1) { throw ('face selector matched ' + $hits.Count + ' faces') }
     return CylinderFaceOf $body
 }
 function WorldM($occ) { return @($occ.WorldTransform.Array() | ForEach-Object { [double]$_ }) }
@@ -352,58 +360,389 @@ function WorldAxis($occ, $face) {    # @(point on the axis, unit direction, radi
 function Proxy($asm, $occ, $face) { return $asm.NewTargetProxy($occ, $face) }
 function Sub3($a, $b) { return @(($a[0]-$b[0]), ($a[1]-$b[1]), ($a[2]-$b[2])) }
 function Expect($ok, $what) { if (-not $ok) { throw ('placement check failed: ' + $what) } }
+# ---- placements, nesting and the constraint helpers of assembly recipes A11 and up ----------------------------------------------------
+# A placement is kept as 16 doubles in API units (cm), row-major, the first three rows the images of the part's own X, Y and Z axes and the
+# translation in the last row: the layout CreateTransform takes and Occurrence.WorldTransform.Array() returns (probed on 28.1.1).
+function RotMat($axis, $deg) {   # 3x3 row-major, R * v turns v counter-clockwise about the axis seen from its positive end
+    $n = [math]::Sqrt([double]$axis[0]*$axis[0] + [double]$axis[1]*$axis[1] + [double]$axis[2]*$axis[2])
+    $x = $axis[0] / $n; $y = $axis[1] / $n; $z = $axis[2] / $n
+    $a = [double]$deg * [math]::PI / 180.0; $c = [math]::Cos($a); $s = [math]::Sin($a); $t = 1.0 - $c
+    $r = @(($t*$x*$x + $c), ($t*$x*$y - $s*$z), ($t*$x*$z + $s*$y), ($t*$x*$y + $s*$z), ($t*$y*$y + $c), ($t*$y*$z - $s*$x), ($t*$x*$z - $s*$y), ($t*$y*$z + $s*$x), ($t*$z*$z + $c))
+    return @($r | ForEach-Object { [math]::Round($_, 12) })
+}
+function InsertM($i) {   # the placement an insert asks for: its turn, then its translation (mm in the recipe, cm here)
+    $at = if ($i.at -is [string]) { @(60.0, 0.0, 0.0) } else { @([double]$i.at[0], [double]$i.at[1], [double]$i.at[2]) }   # "off to the side": 60 mm along +X
+    $r = @(1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0)
+    if (Has $i 'rotate') { $r = RotMat $i.rotate.axis $i.rotate.deg }
+    return @($r[0], $r[3], $r[6], 0.0, $r[1], $r[4], $r[7], 0.0, $r[2], $r[5], $r[8], 0.0, (MM $at[0]), (MM $at[1]), (MM $at[2]), 1.0)
+}
+function MatMul4($a, $b) {   # row-vector convention: a point goes through $a first, then $b
+    $r = New-Object 'double[]' 16
+    for ($i = 0; $i -lt 4; $i++) { for ($j = 0; $j -lt 4; $j++) {
+        $s = 0.0
+        for ($k = 0; $k -lt 4; $k++) { $s += [double]$a[4*$i + $k] * [double]$b[4*$k + $j] }
+        $r[4*$i + $j] = $s
+    } }
+    return $r
+}
+function InsName($i) { if (Has $i 'name') { return [string]$i.name } else { return [string]$i.recipe } }
+function CheckPose($o, $want, $rScored, $tolMM, $tolR, $what) {   # the world transform the API reports against the one the recipe asks for
+    $got = WorldM $o
+    $gt = (@(0, 1, 2) | ForEach-Object { [math]::Round($got[12 + $_] * $MMPerUnit, 4) }) -join ','
+    $wt = (@(0, 1, 2) | ForEach-Object { [math]::Round($want[12 + $_] * $MMPerUnit, 4) }) -join ','
+    for ($k = 0; $k -lt 3; $k++) { Expect ([math]::Abs($got[12 + $k] - $want[12 + $k]) * $MMPerUnit -lt $tolMM) ($what + ' is at ' + $gt + ' mm, not ' + $wt) }
+    # a part whose turn about its own axis cannot be seen (revolved) is still checked for where its own Z axis points
+    for ($k = 0; $k -lt 11; $k++) {
+        if ($k % 4 -eq 3) { continue }
+        if (-not $rScored -and $k -lt 8) { continue }
+        Expect ([math]::Abs($got[$k] - $want[$k]) -lt $tolR) ($what + ' is turned differently from the recipe (matrix entry ' + $k + ' reads ' + [math]::Round($got[$k], 6) + ', not ' + [math]::Round($want[$k], 6) + ')')
+    }
+}
+# Every leaf part occurrence the recipe places, with the world transform it must have at the end: a subassembly's children are the
+# subassembly's own placements carried by the placement of the subassembly (child transform times parent transform).
+function AddTree($state, $o, $file, $want, $path, $rScored, $top) {
+    if (-not $state.subdefs.ContainsKey($file)) {
+        [void]$state.tree.Add(@{ occ = $o; path = $path; want = $want; r = $rScored; top = $top })
+        return
+    }
+    $defs = $state.subdefs[$file]
+    Expect ($o.Occurrences.Count -eq $defs.Count) ($path + ' holds ' + $o.Occurrences.Count + ' components, not ' + $defs.Count)
+    for ($k = 0; $k -lt $defs.Count; $k++) {
+        $ci = $defs[$k]; $child = $o.Occurrences.Item($k)
+        if (Has $ci 'grounded') { Expect ($child.IsAnchored -eq [bool]$ci.grounded) ($path + '/' + (InsName $ci) + ' lost its grounding inside the subassembly') }
+        $rs = $true; if (Has $ci 'R_scored') { $rs = [bool]$ci.R_scored }
+        AddTree $state $child $ci.recipe (MatMul4 (InsertM $ci) $want) ($path + '/' + (InsName $ci)) $rs $top
+    }
+}
+$script:FileDeps = @{}   # a built subassembly or part file -> every file of this run a row that places it should list
+function AddExtra($state, $f) { if (-not $state.extra.Contains($f)) { [void]$state.extra.Add($f) } }
+$script:Stage = ''
+function Stage($m) { $script:Stage = $m; Say ('  stage: ' + $m) }   # the last stage logged is where a bare COMException came from
+function NoOpenSessions($what) {   # a document edited on disk is opened fresh only when no session of this process still holds a file
+    if ($Root.Sessions.Count -ne 0) { throw ($what + ': ' + $Root.Sessions.Count + ' session(s) are still open') }
+}
+function CloseAllSessions() {   # every session in this hidden engine belongs to the run: close what is still open before a file is opened fresh
+    $guard = 0
+    while ($Root.Sessions.Count -gt 0 -and $guard -lt 50) {
+        $s = $Root.Sessions.Item(0)
+        try { CloseDoc $s } catch { Say ('  a session did not close: ' + $_.Exception.Message) }
+        $guard++
+    }
+}
+function FindConfig($o, $name) {   # a part configuration of the occurrence's part by name, else a clear list of the names there are
+    $cf = $o.DesignSession.Configurations; $names = @()
+    for ($k = 0; $k -lt $cf.Count; $k++) {
+        $q = $cf.Item($k); $names += [string]$q.Name
+        if ([string]$q.Name -eq $name) { return $q }
+    }
+    if ($name -eq 'Default' -and $cf.Count -gt 0) { Say '  no configuration is named Default: the first one is used'; return $cf.Item(0) }
+    throw ('the part has no configuration ' + $name + ' (it has: ' + ($names -join ', ') + ')')
+}
+function CloseDoc($s) { [void]$s.Close($false) }
+function SaveDoc($s, $name, $step) {   # blank the personal properties, save as <name> in the output folder and, when asked, write <name>.step
+    Stage ('save ' + $name)
+    $s.DesignProperties.Number = ''; $s.DesignProperties.Description = ''
+    $dest = [string]$OutputFolder
+    [void]$s.SaveAs([ref]$dest, [string]$name)
+    if ($step) {
+        # the STEP of a subassembly is a convenience for whoever converts it: a failure here is logged, not fatal
+        Stage ('export STEP of ' + $name)
+        try {
+            [void]$s.ExportAP214((Join-Path $OutputFolder $name))   # Alibre appends .stp
+            $stp = Join-Path $OutputFolder ($name + '.stp')
+            if (Test-Path $stp) { Move-Item $stp (Join-Path $OutputFolder ($name + '.step')) } else { Say ('  no STEP written for ' + $name) }
+        } catch { Say ('  STEP export of ' + $name + ' failed: ' + $_.Exception.Message) }
+    }
+}
+$script:MadeC = $null
+function AddC($asm, $pa, $pb, $type, $off, $rev, $name) {
+    $c = $asm.AssemblyConstraints.AddConstraint($pa, $pb, $type, $off, $rev, $name, $name)
+    if ($c.HasError) { throw ('the solver rejected the ' + $name + ' constraint (HasError is set)') }
+    if ($null -ne $script:MadeC) { [void]$script:MadeC.Add($c) }
+    return $c
+}
+function AddCEx($asm, $pa, $pb, $type, $bound, $v1, $v2, $rev, $name, $readBack) {   # bound 5 = AD_BOUNDED_TYPE (v1 = minimum, v2 = maximum)
+    $c = $asm.AssemblyConstraints.AddConstraintEx($pa, $pb, $type, $bound, $v1, $v2, $rev, $name, $name)
+    if ($c.HasError) { [void]$c.Delete(); throw ('the solver rejected the combined limits of the ' + $name + ' constraint (HasError is set)') }
+    if ($null -ne $script:MadeC) { [void]$script:MadeC.Add($c) }
+    # an offset's bounds read back exactly as given (reversed = false); an Angle's bounds read back empty (probed on 28.1.1), so they are not read
+    if ($readBack) {
+        Expect ([math]::Abs($c.MinimumOffset.Value - $v1) -lt 1e-6) ($name + ' minimum reads ' + $c.MinimumOffset.Value + ', not ' + $v1)
+        Expect ([math]::Abs($c.MaximumOffset.Value - $v2) -lt 1e-6) ($name + ' maximum reads ' + $c.MaximumOffset.Value + ', not ' + $v2)
+    }
+    return $c
+}
+function OriginPoint($s) {   # the design point at the origin of a part or assembly session
+    $pts = $s.DesignPoints
+    for ($k = 0; $k -lt $pts.Count; $k++) {
+        $p = $pts.Item($k)
+        if ((Near $p.Point.X 0) -and (Near $p.Point.Y 0) -and (Near $p.Point.Z 0)) { return $p }
+    }
+    throw 'the design has no design point at its origin to hold a point constraint'
+}
+function Tgt($asm, $o, $sel) {   # a constraint target: a design plane, a design axis or the origin point of the component's part, else one of its faces
+    $s = $o.DesignSession
+    if (Has $sel 'plane') { return $asm.NewTargetProxy($o, $s.DesignPlanes.Item($PlaneName[[string]$sel.plane])) }
+    if (Has $sel 'axis') { return $asm.NewTargetProxy($o, $s.DesignAxes.Item(([string]$sel.axis) + '-Axis')) }
+    if (Has $sel 'point') { return $asm.NewTargetProxy($o, (OriginPoint $s)) }
+    return $asm.NewTargetProxy($o, (SelFace $o $sel))
+}
+function StepVerticesMM($path) {   # every vertex of an exported STEP, in mm, read from the file itself
+    $t = [IO.File]::ReadAllText($path)
+    $m = [regex]::Match($t, 'SI_UNIT\(\s*(\$|\.(\w+)\.)\s*,\s*\.METRE\.\s*\)')
+    if (-not $m.Success) { throw 'the exported STEP declares no metre-based length unit' }
+    $pre = if ($m.Groups[2].Success) { $m.Groups[2].Value } else { '$' }
+    if (-not $StepPrefixMM.ContainsKey($pre)) { throw ('the exported STEP length unit prefix ' + $pre + ' is not known') }
+    $f = $StepPrefixMM[$pre]
+    $pts = @{}
+    foreach ($c in [regex]::Matches($t, '#(\d+)\s*=\s*CARTESIAN_POINT\(\s*''[^'']*''\s*,\s*\(([^)]*)\)\s*\)')) { $pts[$c.Groups[1].Value] = $c.Groups[2].Value }
+    $list = New-Object System.Collections.ArrayList
+    foreach ($v in [regex]::Matches($t, 'VERTEX_POINT\(\s*''[^'']*''\s*,\s*#(\d+)\s*\)')) {
+        $xyz = @($pts[$v.Groups[1].Value] -split ',' | ForEach-Object { [double]::Parse($_.Trim(), [Globalization.CultureInfo]::InvariantCulture) * $f })
+        [void]$list.Add($xyz)
+    }
+    if ($list.Count -eq 0) { throw 'the exported STEP has no vertices' }
+    return ,$list
+}
+# What the exported STEP itself must show for a recipe whose geometry the API session may not have refreshed (a part configuration, an edited
+# source part): levels in z where a vertex must be, and levels where none may be. The vertices of an assembly STEP are in each part's own
+# frame (the placement is a separate transform), so only a part's own heights are checked here; placements are checked on the session.
+function ZLevels($v) { $z = @{}; foreach ($q in $v) { $z[[string][math]::Round($q[2], 3)] = $true }; return (($z.Keys | Sort-Object { [double]$_ }) -join ', ') }
+function CheckStepContent($path, $sc) {
+    $v = StepVerticesMM $path
+    if (Has $sc 'has_z') {
+        foreach ($z in $sc.has_z) {
+            $hit = 0; foreach ($q in $v) { if ([math]::Abs($q[2] - [double]$z) -lt 0.01) { $hit++ } }
+            if ($hit -eq 0) { throw ('the exported STEP has no vertex at z = ' + $z + ' mm: the part change did not reach the exported geometry (vertex heights: ' + (ZLevels $v) + ')') }
+        }
+    }
+    if (Has $sc 'no_z') {
+        foreach ($z in $sc.no_z) {
+            $hit = 0; foreach ($q in $v) { if ([math]::Abs($q[2] - [double]$z) -lt 0.01) { $hit++ } }
+            if ($hit -ne 0) { throw ('the exported STEP still has a vertex at z = ' + $z + ' mm: the old part geometry is still there') }
+        }
+    }
+}
+function NewState($built, $subdefs, $extra, $created, $id) {
+    return @{ built = $built; subdefs = $subdefs; extra = $extra; created = $created; id = $id; exact_box = $false; color = $null; placements = $null
+              tree = (New-Object System.Collections.ArrayList); cons = @{}; step_check = $null; asm = $null; reopened = $false; final = $true }
+}
 
-function BuildAssembly($d, $asm, $state) {
-    $gf = $asm.GeometryFactory; $occ = @{}; $sessionOf = @{}
-    $checks = @()
-    foreach ($op in $d.ops) {
-        if (Has $op 'insert') {
+# A part file made inside an assembly recipe: the part of another design id, with named configurations that change its extrude depth.
+function MirroredDesign($base) {   # the design with every x negated (a mirror across the YZ plane): its sketch entities and its fillet edges
+    $copy = ConvertFrom-Json (ConvertTo-Json -InputObject $base -Depth 30 -Compress)
+    foreach ($op in $copy.ops) {
+        if ($op.type -eq 'sketch') {
+            foreach ($e in $op.entities) {
+                if ($e.type -eq 'rect_center' -or $e.type -eq 'circle') { $e.c[0] = - $e.c[0] }
+                elseif ($e.type -eq 'rect_2pt') { $e.p1[0] = - $e.p1[0]; $e.p2[0] = - $e.p2[0] }
+                else { throw ('a ' + $e.type + ' cannot be mirrored by the script') }
+            }
+        } elseif ($op.type -eq 'fillet') {
+            foreach ($ed in $op.edges) { $ed.edge.through[0] = - $ed.edge.through[0] }
+        } elseif ($op.type -ne 'extrude') { throw ('a ' + $op.type + ' cannot be mirrored by the script') }
+    }
+    return $copy
+}
+function BuildPartFile($pf, $state) {
+    $base = $null
+    foreach ($x in $DESIGNS) { if ($x.id -eq $pf.base) { $base = $x } }
+    if (-not $base) { throw ('the base design ' + $pf.base + ' is not in this script') }
+    if (Has $pf 'mirror') { $base = MirroredDesign $base }   # same volume and box as the base, mirrored across the YZ plane
+    Stage ('build part file ' + $pf.file)
+    $ps = $Root.CreateEmptyPart($pf.file, $false)
+    try {
+        BuildDesign $base $ps (NewState $state.built $state.subdefs $state.extra $state.created $pf.file)
+        $def = $ps.ActiveConfiguration; $cfgs = @{}
+        if ((Has $base 'expect') -and $base.expect -and $base.expect.volume -ne $null) {
+            $pq = $ps.PhysicalProperties(2); [void]$pq.calculate()
+            Expect (Within ($pq.Volume * [math]::Pow($MMPerUnit, 3)) $base.expect.volume 1e-4) ('the volume of ' + $pf.file + ' is not the base design''s ' + $base.expect.volume + ' mm3')
+        }
+        $pp = $ps.PhysicalProperties(2); [void]$pp.calculate(); $v0 = $pp.Volume
+        foreach ($cf in $pf.configurations) {
+            $cfg = $ps.Configurations.AddConfiguration($cf.name, $true)
+            $cfgs[[string]$cf.name] = $cfg
+            $ps.ActiveConfiguration = $cfg
+            Expect ($ps.ActiveConfiguration.Name -eq $cf.name) ('configuration ' + $cf.name + ' did not become active')
+            $xf = $null
+            for ($k = 0; $k -lt $ps.Features.Count; $k++) { $f = $ps.Features.Item($k); if ($f.Name -like 'Extrude*') { $xf = $f } }
+            if (-not $xf) { throw 'the part has no extrude to give a configuration its own depth' }
+            $ps.Parameters.OpenParameterTransaction(); $xf.DepthParameter.Value = (MM $cf.extrude_depth); $ps.Parameters.CloseParameterTransaction()
+            [void]$ps.RegenerateDesign($true)
+            $pp = $ps.PhysicalProperties(2); [void]$pp.calculate()
+            $depth0 = $null; foreach ($o0 in $base.ops) { if ($o0.type -eq 'extrude') { $depth0 = [double]$o0.distance } }
+            Expect ([math]::Abs($pp.Volume / $v0 - [double]$cf.extrude_depth / $depth0) -lt 1e-6) ('configuration ' + $cf.name + ' has volume ratio ' + [math]::Round($pp.Volume / $v0, 6) + ', not ' + [math]::Round([double]$cf.extrude_depth / $depth0, 6))
+            $ps.ActiveConfiguration = $def
+            [void]$ps.RegenerateDesign($true)
+            $pp = $ps.PhysicalProperties(2); [void]$pp.calculate()
+            Expect ([math]::Abs($pp.Volume - $v0) -lt 1e-9) 'the default configuration changed when another one was made'
+        }
+        # the part is saved with the configuration the assembly uses ACTIVE, so the part session's geometry is the occurrence's
+        if ((Has $pf 'active') -and $cfgs.ContainsKey([string]$pf.active)) {
+            $ps.ActiveConfiguration = $cfgs[[string]$pf.active]
+            [void]$ps.RegenerateDesign($true)
+            Expect ($ps.ActiveConfiguration.Name -eq [string]$cfgs[[string]$pf.active].Name) ('configuration ' + $pf.active + ' is not the active one')
+        }
+        SaveDoc $ps $pf.file $false
+    } finally { CloseDoc $ps }
+    $path = Join-Path $OutputFolder ($pf.file + '.AD_PRT')
+    if (-not (Test-Path $path)) { throw ('the part file ' + $pf.file + ' was not saved') }
+    $state.built[$pf.file] = $path
+    [void]$state.created.Add($pf.file)
+    $script:FileDeps[$pf.file] = @($pf.file + '.AD_PRT')
+    AddExtra $state ($pf.file + '.AD_PRT')
+}
+function BuildSubassembly($sd, $state) {
+    Stage ('build subassembly ' + $sd.file)
+    $sub = $Root.CreateEmptyAssembly($sd.file)
+    try {
+        $st = NewState $state.built $state.subdefs $state.extra $state.created $sd.file
+        AsmOps $sd.ops $sub $st
+        if ($st.asm) { $sub = $st.asm }
+        AsmFinal $st
+        SaveDoc $sub $sd.file $true
+    } finally { CloseDoc $sub }
+    $path = Join-Path $OutputFolder ($sd.file + '.AD_ASM')
+    if (-not (Test-Path $path)) { throw ('the subassembly ' + $sd.file + ' was not saved') }
+    $state.built[$sd.file] = $path
+    [void]$state.created.Add($sd.file)
+    $deps = @($sd.file + '.AD_ASM')
+    if (Test-Path (Join-Path $OutputFolder ($sd.file + '.step'))) { $deps += ($sd.file + '.step') }
+    foreach ($q in $sd.ops) { if ((Has $q 'insert') -and $script:FileDeps.ContainsKey([string]$q.insert.recipe)) { $deps += @($script:FileDeps[[string]$q.insert.recipe]) } }
+    $script:FileDeps[$sd.file] = @($deps | Select-Object -Unique)
+    foreach ($f in $script:FileDeps[$sd.file]) { AddExtra $state $f }
+}
+function AsmFinal($state) {   # after every constraint: each placed part is where the recipe says (translation to 1e-5 mm, matrix to 1e-6)
+    foreach ($t in $state.tree) {
+        if ($t.top.IsSuppressed) { continue }
+        CheckPose $t.occ $t.want $t.r 1e-5 1e-6 ('component ' + $t.path)
+    }
+}
+
+function AsmOps($ops, $asm, $state) {
+    $gf = $asm.GeometryFactory; $occ = @{}; $subOf = @{}; $top = @(); $cons = $state.cons
+    foreach ($op in $ops) {
+        if (Has $op 'subassembly') {
+            $sd = $op.subassembly
+            $defs = @(); foreach ($q in $sd.ops) { if (Has $q 'insert') { $defs += $q.insert } }
+            $state.subdefs[$sd.file] = $defs
+            if (-not $state.built.ContainsKey($sd.file)) { BuildSubassembly $sd $state }
+        } elseif (Has $op 'part_file') {
+            if (-not $state.built.ContainsKey($op.part_file.file)) { BuildPartFile $op.part_file $state }
+        } elseif (Has $op 'insert') {
             $i = $op.insert
             $path = $state.built[$i.recipe]
+            if ($script:FileDeps.ContainsKey([string]$i.recipe)) { foreach ($f in $script:FileDeps[[string]$i.recipe]) { AddExtra $state $f } }
             if (-not $path) { throw ('component ' + $i.recipe + ' was not built in this run') }
-            $at = $i.at
-            if ($at -is [string]) { $t = $gf.CreateTranslationTransformByXYZ((MM 60), 0.0, 0.0) }   # "off to the side": 60 mm along +X
-            else { $t = $gf.CreateTranslationTransformByXYZ((MM $at[0]), (MM $at[1]), (MM $at[2])) }
-            $p = $path
+            $want = InsertM $i
+            if (Has $i 'rotate') {
+                [double[]]$tm = $want; $arr = [Array]$tm
+                $t = $gf.CreateTransform([ref]$arr)
+            } else {
+                $t = $gf.CreateTranslationTransformByXYZ($want[12], $want[13], $want[14])
+            }
+            $p = [string]$path
+            Stage ('insert ' + $i.recipe + ' from ' + $p)
             $o = $asm.RootOccurrence.Occurrences.Add([ref]$p, $t)
-            # read the placement back in mm: the translation the component got must be the one asked for
-            $want = if ($at -is [string]) { @(60.0, 0.0, 0.0) } else { @([double]$at[0], [double]$at[1], [double]$at[2]) }
-            $wm = WorldM $o
-            for ($k = 0; $k -lt 3; $k++) { Expect ([math]::Abs($wm[12 + $k] * $MMPerUnit - $want[$k]) -lt 1e-6) ('component placed at ' + (($wm[12..14] | ForEach-Object { [math]::Round($_ * $MMPerUnit, 3) }) -join ',') + ' mm, not ' + ($want -join ',')) }
-            $name = if (Has $i 'name') { $i.name } else { $i.recipe }
-            $occ[$name] = $o
-            if (Has $i 'grounded') { $o.IsAnchored = [bool]$i.grounded }
+            $name = InsName $i
+            # read the placement back: the full 3x3 and the translation the component got must be the ones asked for
+            CheckPose $o $want $true 1e-6 1e-6 ('component ' + $name)
+            $occ[$name] = $o; $subOf[$name] = [string]$i.recipe
+            if (Has $i 'grounded') { $o.IsAnchored = [bool]$i.grounded; Expect ($o.IsAnchored -eq [bool]$i.grounded) 'grounded' }
+            if (Has $i 'flexible') { $o.IsFlexible = [bool]$i.flexible; Expect ($o.IsFlexible -eq [bool]$i.flexible) 'flexible' }
+            if (Has $i 'config') {
+                $cf = FindConfig $o ([string]$i.config)
+                $cfgName = [string]$cf.Name   # the name Alibre gives it (the first configuration is 'Config<1>', not 'Default')
+                $o.Configuration = $cf
+                [void]$asm.RegenerateDesign($true)
+                # the name may read back stale in this session: the saved assembly is checked after it is opened again (reopen)
+                if ($o.Configuration.Name -ne $cfgName) { Say ('  occurrence configuration reads ' + $o.Configuration.Name + ', asked ' + $cfgName + ' (checked again after the reopen)') }
+            }
+            $rs = $true; if (Has $i 'R_scored') { $rs = [bool]$i.R_scored }
+            $top += , @{ name = $name; file = [string]$i.recipe; want = $want; occ = $o; rs = $rs; config = $(if (Has $i 'config') { $cfgName } else { '' }) }
+            AddTree $state $o ([string]$i.recipe) $want $name $rs $o
         } elseif (Has $op 'component') {
             $o = $occ[$op.component]
             if (Has $op 'grounded') { $o.IsAnchored = [bool]$op.grounded; Expect ($o.IsAnchored -eq [bool]$op.grounded) 'grounded' }
             if (Has $op 'visible') { $o.IsHidden = -not [bool]$op.visible; Expect ($o.IsHidden -eq (-not [bool]$op.visible)) 'visible' }
             if (Has $op 'suppressed') { $o.IsSuppressed = [bool]$op.suppressed; Expect ($o.IsSuppressed -eq [bool]$op.suppressed) 'suppressed' }
         } elseif (Has $op 'constraint') {
-            $c = $op.constraint; $oa = $occ[$c.a.component]; $ob = $occ[$c.b.component]
+            $c = $op.constraint
+            $oa = $null; if (Has $c.a 'component') { $oa = $occ[[string]$c.a.component] }
+            $ob = $null; if (Has $c.b 'component') { $ob = $occ[[string]$c.b.component] }   # the assembly origin of a ball has no component
             $off = if (Has $c 'offset') { (MM $c.offset) } else { 0.0 }
-            $ac = $asm.AssemblyConstraints
+            $script:MadeC = New-Object System.Collections.ArrayList
             switch ($c.type) {
                 'mate' {
                     $fa = SelFace $oa $c.a; $fb = SelFace $ob $c.b
-                    [void]$ac.AddConstraint((Proxy $asm $oa $fa), (Proxy $asm $ob $fb), 1, $off, $false, 'Mate', 'Mate')
+                    [void](AddC $asm (Proxy $asm $oa $fa) (Proxy $asm $ob $fb) 1 $off $false 'Mate')
                     $pa = WorldPlane $oa $fa; $pb = WorldPlane $ob $fb
                     Expect ([math]::Abs((Dot3 $pa[1] $pb[1]) + 1) -lt 1e-6) 'mated faces are not opposed'
                     Expect ([math]::Abs((Dot3 (Sub3 $pa[0] $pb[0]) $pb[1]) - $off) -lt 1e-5) ('mate gap is not ' + $c.offset + ' mm')
                 }
                 'flush' {
-                    # Align with the offset flag set puts a positive offset along the faces' common outward normal
                     $fa = SelFace $oa $c.a; $fb = SelFace $ob $c.b
-                    [void]$ac.AddConstraint((Proxy $asm $oa $fa), (Proxy $asm $ob $fb), 2, $off, ($off -ne 0), 'Flush', 'Flush')
-                    $pa = WorldPlane $oa $fa; $pb = WorldPlane $ob $fb
-                    Expect ([math]::Abs((Dot3 $pa[1] $pb[1]) - 1) -lt 1e-6) 'flush faces do not face the same way'
-                    Expect ([math]::Abs((Dot3 (Sub3 $pa[0] $pb[0]) $pa[1]) - $off) -lt 1e-5) ('flush offset is not ' + $c.offset + ' mm')
+                    if (Has $c 'limit') {
+                        # a slide: Align of two faces whose normal is the travel direction, reversed = false. The stored offset is the SECOND proxy's face
+                        # minus the FIRST proxy's face along that normal (probed on 28.1.1). At the recipe's pose the offset is measured, the travel at that
+                        # pose is the moving part's own placement along the axis, and the stored bounds are offset0 + s * (limit - travel at the pose),
+                        # s = +1 when the moving part is the second proxy and -1 when it is the first.
+                        $pa = WorldPlane $oa $fa; $pb = WorldPlane $ob $fb
+                        $ax = @{ X = @(1,0,0); Y = @(0,1,0); Z = @(0,0,1) }[[string]$c.limit.axis]
+                        $axi = @{ X = 0; Y = 1; Z = 2 }[[string]$c.limit.axis]
+                        Expect ([math]::Abs((Dot3 $ax $pa[1]) - 1) -lt 1e-6 -and [math]::Abs((Dot3 $pa[1] $pb[1]) - 1) -lt 1e-6) 'the slide faces do not face the travel direction'
+                        $movName = if ((Has $c.limit 'moving') -and [string]$c.limit.moving -eq 'b') { [string]$c.b.component } else { [string]$c.a.component }
+                        $sgn = if ($movName -eq [string]$c.b.component) { 1.0 } else { -1.0 }
+                        $tk = $null; foreach ($tp in $top) { if ($tp.name -eq $movName) { $tk = $tp.want[12 + $axi] * $MMPerUnit } }
+                        if ($tk -eq $null) { throw 'the moving component of a slide is not placed' }
+                        $off0 = Dot3 (Sub3 $pb[0] $pa[0]) $pa[1]
+                        $b1 = $off0 + $sgn * ((MM $c.limit.min) - (MM $tk)); $b2 = $off0 + $sgn * ((MM $c.limit.max) - (MM $tk))
+                        $lo = [math]::Min($b1, $b2); $hi = [math]::Max($b1, $b2)
+                        Expect ($off0 -ge $lo - 1e-6 -and $off0 -le $hi + 1e-6) ('the pose is outside the slide limits (offset ' + [math]::Round($off0 * $MMPerUnit, 4) + ' mm, stored ' + [math]::Round($lo * $MMPerUnit, 4) + ' to ' + [math]::Round($hi * $MMPerUnit, 4) + ')')
+                        Say ('  slide limit stored as ' + [math]::Round($lo * $MMPerUnit, 4) + ' to ' + [math]::Round($hi * $MMPerUnit, 4) + ' mm (offset at the pose ' + [math]::Round($off0 * $MMPerUnit, 4) + ')')
+                        [void](AddCEx $asm (Proxy $asm $oa $fa) (Proxy $asm $ob $fb) 2 5 $lo $hi $false 'Slide' $true)
+                    } else {
+                        # Align with the offset flag set puts a positive offset along the faces' common outward normal
+                        [void](AddC $asm (Proxy $asm $oa $fa) (Proxy $asm $ob $fb) 2 $off ($off -ne 0) 'Flush')
+                        $pa = WorldPlane $oa $fa; $pb = WorldPlane $ob $fb
+                        Expect ([math]::Abs((Dot3 $pa[1] $pb[1]) - 1) -lt 1e-6) 'flush faces do not face the same way'
+                        Expect ([math]::Abs((Dot3 (Sub3 $pa[0] $pb[0]) $pa[1]) - $off) -lt 1e-5) ('flush offset is not ' + $c.offset + ' mm')
+                    }
                 }
                 'angle' {
                     $fa = SelFace $oa $c.a; $fb = SelFace $ob $c.b
-                    [void]$ac.AddConstraint((Proxy $asm $oa $fa), (Proxy $asm $ob $fb), 4, ([double]$c.angle * [math]::PI / 180.0), $false, 'Angle', 'Angle')
+                    [void](AddC $asm (Proxy $asm $oa $fa) (Proxy $asm $ob $fb) 4 ([double]$c.angle * [math]::PI / 180.0) $false 'Angle')
                     $pa = WorldPlane $oa $fa; $pb = WorldPlane $ob $fb
                     $ang = [math]::Acos([math]::Max(-1.0, [math]::Min(1.0, (Dot3 $pa[1] $pb[1])))) * 180.0 / [math]::PI
                     Expect ([math]::Abs($ang - [double]$c.angle) -lt 0.01) ('angle is ' + [math]::Round($ang, 3) + ' degrees')
+                }
+                'angle_limit' {
+                    # An Angle between two design planes (revolute about Z: mate + Z axes aligned), value phi, proven on 28.1.1: the pair (fixed ZX plane,
+                    # moving YZ plane) gives a turn theta = 90 - phi, whatever the start pose. A signed range [lo, hi] inside -90..90 is therefore the
+                    # bounds [90 - hi, 90 - lo] (inside 0..180). A bounded Angle bounds at most a 180 degree span, so a wider range (0..180 of A15c) is
+                    # not stored: the part is built at its pose without the limit. Angle bounds cannot be read back; the final pose is checked.
+                    $lo = [double]$c.limit.min; $hi = [double]$c.limit.max
+                    if ($lo -ge -90 -and $hi -le 90 -and [string]$c.a.plane -eq 'YZ') {
+                        $selB = [pscustomobject]@{ component = $c.b.component; plane = 'XZ' }
+                        Say ('  angle limit: moving YZ plane against the fixed ZX plane, bounds ' + (90 - $hi) + ' to ' + (90 - $lo) + ' degrees for the turn ' + $lo + ' to ' + $hi)
+                        [void](AddCEx $asm (Tgt $asm $oa $c.a) (Tgt $asm $ob $selB) 4 5 ((90.0 - $hi) * [math]::PI / 180.0) ((90.0 - $lo) * [math]::PI / 180.0) $false 'TurnLimit' $false)
+                    } else {
+                        Say ('  no rotation limit stored: an Alibre angle limit bounds at most a 180 degree span centred on a plane pair, and ' + $lo + ' to ' + $hi + ' is not one')
+                    }
+                }
+                'axis_align' {
+                    [void](AddC $asm (Tgt $asm $oa $c.a) (Tgt $asm $ob $c.b) 2 0.0 $false 'AxisAlign')
+                }
+                'axis_offset' {
+                    # a design axis held at a distance from a design plane, bounded: the travel of a point of the component, whatever its turn
+                    [void](AddCEx $asm (Tgt $asm $oa $c.a) (Tgt $asm $ob $c.b) 1 5 (MM $c.limit.min) (MM $c.limit.max) $false 'AxisLimit' $true)
+                }
+                'point_mate' {
+                    # a ball: the component's origin point held on the assembly's origin point; every turn about it stays free
+                    $pa = Tgt $asm $oa $c.a
+                    $pb = $asm.NewTargetProxy($asm.RootOccurrence, (OriginPoint $asm))
+                    [void](AddC $asm $pa $pb 1 0.0 $false 'BallMate')
+                    if (Has $c 'cone_limit') { Say ('  no cone limit stored: Alibre has no cone limit (the recipe asks for ' + $c.cone_limit + ' degrees); the pose is made') }
                 }
                 'insert' {
                     # Alibre mates faces, not edges (an edge target is refused). The end face of the pin mates to the hole's face, then the two
@@ -414,8 +753,8 @@ function BuildAssembly($d, $asm, $state) {
                     $nb = if ([math]::Abs($zb - $eb[2]) -lt 1e-6) { -1 } elseif ([math]::Abs($zb - $eb[5]) -lt 1e-6) { 1 } else { throw 'the insert edge is not on an end face' }
                     $fa = PlaneFaceAt $oa.DesignSession.Bodies.Item(0) $na $za; $fb = PlaneFaceAt $ob.DesignSession.Bodies.Item(0) $nb $zb
                     $ca = CylinderFaceOf $oa.DesignSession.Bodies.Item(0); $cb = CylinderFaceOf $ob.DesignSession.Bodies.Item(0)
-                    [void]$ac.AddConstraint((Proxy $asm $oa $fa), (Proxy $asm $ob $fb), 1, $off, $false, 'InsertMate', 'InsertMate')
-                    [void]$ac.AddConstraint((Proxy $asm $oa $ca), (Proxy $asm $ob $cb), 2, 0.0, $false, 'InsertAxis', 'InsertAxis')
+                    [void](AddC $asm (Proxy $asm $oa $fa) (Proxy $asm $ob $fb) 1 $off $false 'InsertMate')
+                    [void](AddC $asm (Proxy $asm $oa $ca) (Proxy $asm $ob $cb) 2 0.0 $false 'InsertAxis')
                     $pa = WorldPlane $oa $fa; $pb = WorldPlane $ob $fb
                     Expect ([math]::Abs((Dot3 (Sub3 $pa[0] $pb[0]) $pb[1]) - $off) -lt 1e-5) ('insert end gap is not ' + $c.offset + ' mm')
                     $xa = WorldAxis $oa $ca; $xb = WorldAxis $ob $cb
@@ -426,15 +765,72 @@ function BuildAssembly($d, $asm, $state) {
                 'tangent' {
                     $ca = CylinderFaceOf $oa.DesignSession.Bodies.Item(0); $fb = SelFace $ob $c.b
                     $type = if ($c.solution -eq 'outside') { 6 } else { 5 }
-                    [void]$ac.AddConstraint((Proxy $asm $oa $ca), (Proxy $asm $ob $fb), $type, 0.0, $false, 'Tangent', 'Tangent')
+                    [void](AddC $asm (Proxy $asm $oa $ca) (Proxy $asm $ob $fb) $type 0.0 $false 'Tangent')
                     $xa = WorldAxis $oa $ca; $pb = WorldPlane $ob $fb
-                    $sd = Dot3 (Sub3 $xa[0] $pb[0]) $pb[1]
-                    $want = if ($c.solution -eq 'outside') { $xa[2] } else { -$xa[2] }
+                    $sd2 = Dot3 (Sub3 $xa[0] $pb[0]) $pb[1]
+                    $want2 = if ($c.solution -eq 'outside') { $xa[2] } else { -$xa[2] }
                     Expect ([math]::Abs((Dot3 $xa[1] $pb[1])) -lt 1e-6) 'the pin axis is not parallel to the face'
-                    Expect ([math]::Abs($sd - $want) -lt 1e-5) ('the pin axis is ' + [math]::Round($sd * $MMPerUnit, 3) + ' mm from the face, not ' + [math]::Round($want * $MMPerUnit, 3))
+                    Expect ([math]::Abs($sd2 - $want2) -lt 1e-5) ('the pin axis is ' + [math]::Round($sd2 * $MMPerUnit, 3) + ' mm from the face, not ' + [math]::Round($want2 * $MMPerUnit, 3))
                 }
                 default { throw ('constraint ' + $c.type + ' is not scripted') }
             }
+            if (Has $c 'name') { $cons[[string]$c.name] = @($script:MadeC) }
+        } elseif (Has $op 'suppress_constraint') {
+            $list = $cons[[string]$op.suppress_constraint]
+            if (-not $list) { throw ('there is no constraint named ' + $op.suppress_constraint + ' to suppress') }
+            [void]$asm.SuppressConstraints((NewCollector $list))
+            foreach ($x in $list) { Expect ($x.IsSuppressed -eq $true) ('constraint ' + $op.suppress_constraint + ' is not suppressed') }
+        } elseif (Has $op 'reopen') {
+            # save, close and open the assembly again: a part configuration or an edited source part reaches the geometry on the open
+            SaveDoc $asm $state.id $false
+            CloseDoc $asm
+            Stage ('reopen ' + $state.id)
+            CloseAllSessions
+            NoOpenSessions 'the assembly cannot be opened again'
+            $asm = $Root.OpenFile([string](Join-Path $OutputFolder ($state.id + '.AD_ASM')))
+            $gf = $asm.GeometryFactory
+            $state.asm = $asm; $state.reopened = $true
+            $occ = @{}; $state.tree.Clear(); $cons = @{}
+            for ($k = 0; $k -lt $top.Count; $k++) {
+                $tp = $top[$k]
+                $tp.occ = $asm.RootOccurrence.Occurrences.Item($k); $occ[$tp.name] = $tp.occ
+                if ($tp.config) { Expect ($tp.occ.Configuration.Name -eq $tp.config) ('part configuration ' + $tp.config + ' did not survive the save') }
+                AddTree $state $tp.occ $tp.file $tp.want $tp.name $tp.rs $tp.occ
+            }
+        } elseif (Has $op 'source_edit') {
+            # the source part (a part of its own, made in this run: a copy of the file would carry P01a's document id and Alibre would load P01a
+            # instead) is edited, saved and closed, every session closed, and the assembly opened again: the component follows the file
+            $se = $op.source_edit; $copy = $state.built[[string]$subOf[[string]$se.component]]
+            if (-not $copy) { throw 'source_edit names a component whose part was not built in this run' }
+            SaveDoc $asm $state.id $false
+            CloseDoc $asm
+            CloseAllSessions
+            NoOpenSessions 'the source part cannot be edited'
+            Stage ('open the source part ' + $copy)
+            $ps = $Root.OpenFile([string]$copy)
+            try {
+                $xf = $null
+                for ($k = 0; $k -lt $ps.Features.Count; $k++) { $f = $ps.Features.Item($k); if ($f.Name -like 'Extrude*') { $xf = $f } }
+                if (-not $xf) { throw 'the source part has no extrude to edit' }
+                $ps.Parameters.OpenParameterTransaction(); $xf.DepthParameter.Value = (MM $se.extrude_depth); $ps.Parameters.CloseParameterTransaction()
+                [void]$ps.RegenerateDesign($true)
+                [void]$ps.Save()
+            } finally { CloseDoc $ps }
+            CloseAllSessions
+            NoOpenSessions 'the assembly cannot be opened after the source edit'
+            Stage ('reopen ' + $state.id + ' after the source edit')
+            $asm = $Root.OpenFile([string](Join-Path $OutputFolder ($state.id + '.AD_ASM')))
+            $gf = $asm.GeometryFactory
+            $state.asm = $asm; $state.reopened = $true
+            $occ = @{}; $state.tree.Clear(); $cons = @{}
+            for ($k = 0; $k -lt $top.Count; $k++) { $tp = $top[$k]; $tp.occ = $asm.RootOccurrence.Occurrences.Item($k); $occ[$tp.name] = $tp.occ }
+            # the edited component is now taller: its own extents show it (the exported STEP is checked as well); the others are where they were
+            $lo = $null; $hi = $null; $occ[[string]$se.component].GetExtents([ref]$lo, [ref]$hi)
+            # the occurrence extents may not follow the edited file in the open session: log them, and let the exported STEP decide (step_check)
+            Say ('  edited component extents read ' + [math]::Round($hi.Z * $MMPerUnit, 4) + ' mm high; recipe ' + $se.extrude_depth)
+            foreach ($tp in $top) { AddTree $state $tp.occ $tp.file $tp.want $tp.name $tp.rs $tp.occ }
+        } elseif (Has $op 'step_check') {
+            $state.step_check = $op.step_check
         } elseif ($op.type -eq 'app_specific' -and $op.op -eq 'appearance') {
             $rgb = $Rgb[[string]$op.params.color]
             $o = $occ[$op.params.target.component]
@@ -443,34 +839,32 @@ function BuildAssembly($d, $asm, $state) {
             $state.color = $rgb
         } else { throw 'this assembly step is not scripted' }
     }
+    $state.occ = $occ
+    $state.asm = if ($state.reopened) { $asm } else { $null }
+}
+
+function BuildAssembly($d, $asm, $state) {
+    AsmOps $d.ops $asm $state
+    if ($state.final) { AsmFinal $state }   # A11 and up only: their insert placement is the pose the answer key states; a constraint of A01 to A10 legitimately moves a part
     # a final solved-state record: every component's bounding box
     $boxes = @()
-    foreach ($k in ($occ.Keys | Sort-Object)) {
-        $lo = $null; $hi = $null; $occ[$k].GetExtents([ref]$lo, [ref]$hi)
+    foreach ($k in ($state.occ.Keys | Sort-Object)) {
+        $lo = $null; $hi = $null; $state.occ[$k].GetExtents([ref]$lo, [ref]$hi)
         $boxes += ($k + '=' + (@(($lo.X* $MMPerUnit), ($lo.Y* $MMPerUnit), ($lo.Z* $MMPerUnit), ($hi.X* $MMPerUnit), ($hi.Y* $MMPerUnit), ($hi.Z* $MMPerUnit)) | ForEach-Object { [math]::Round($_, 3) }) -join ',')
     }
     $state.placements = $boxes
 }
 
+
 # Independent size check on the exported STEP: its declared length unit and the box of its vertices, in mm, read from the file
 # itself, so a unit error in this script cannot cancel out the way it would between the API's own volume and extents.
 $StepPrefixMM = @{ '$' = 1000.0; 'DECI' = 100.0; 'CENTI' = 10.0; 'MILLI' = 1.0; 'MICRO' = 0.001 }
 function StepVertexBoxMM($path) {
-    $t = [IO.File]::ReadAllText($path)
-    $m = [regex]::Match($t, 'SI_UNIT\(\s*(\$|\.(\w+)\.)\s*,\s*\.METRE\.\s*\)')
-    if (-not $m.Success) { throw 'the exported STEP declares no metre-based length unit' }
-    $pre = if ($m.Groups[2].Success) { $m.Groups[2].Value } else { '$' }
-    if (-not $StepPrefixMM.ContainsKey($pre)) { throw ('the exported STEP length unit prefix ' + $pre + ' is not known') }
-    $f = $StepPrefixMM[$pre]
-    $pts = @{}
-    foreach ($c in [regex]::Matches($t, '#(\d+)\s*=\s*CARTESIAN_POINT\(\s*''[^'']*''\s*,\s*\(([^)]*)\)\s*\)')) { $pts[$c.Groups[1].Value] = $c.Groups[2].Value }
-    $mn = @(1e300, 1e300, 1e300); $mx = @(-1e300, -1e300, -1e300); $n = 0
-    foreach ($v in [regex]::Matches($t, 'VERTEX_POINT\(\s*''[^'']*''\s*,\s*#(\d+)\s*\)')) {
-        $xyz = @($pts[$v.Groups[1].Value] -split ',' | ForEach-Object { [double]::Parse($_.Trim(), [Globalization.CultureInfo]::InvariantCulture) * $f })
+    $v = StepVerticesMM $path
+    $mn = @(1e300, 1e300, 1e300); $mx = @(-1e300, -1e300, -1e300)
+    foreach ($xyz in $v) {
         for ($k = 0; $k -lt 3; $k++) { if ($xyz[$k] -lt $mn[$k]) { $mn[$k] = $xyz[$k] }; if ($xyz[$k] -gt $mx[$k]) { $mx[$k] = $xyz[$k] } }
-        $n++
     }
-    if ($n -eq 0) { throw 'the exported STEP has no vertices' }
     return @($mn[0], $mn[1], $mn[2], $mx[0], $mx[1], $mx[2])
 }
 # Every vertex of the STEP must lie in the measured box, and the widest vertex span must reach a fifth of the box's widest side
@@ -490,19 +884,41 @@ function Within($got, $want, $rel) { [math]::Abs($got - $want) -le [math]::Max($
 $results = @()
 $built = @{}
 $sw = [Diagnostics.Stopwatch]::StartNew()
+# -Only: the named designs and, recursively, every design they place (found by name among their ops)
+$wanted = $null
+if ($Only.Trim()) {
+    $byId = @{}; foreach ($x in $DESIGNS) { $byId[$x.id.ToLower()] = $x }
+    $wanted = @{}; $queue = New-Object System.Collections.Queue
+    foreach ($n in ($Only -split '[,; ]+' | Where-Object { $_ })) {
+        if (-not $byId.ContainsKey($n.ToLower())) { throw ('-Only names ' + $n + ', which is not a recipe id of this script') }
+        $queue.Enqueue($n.ToLower())
+    }
+    while ($queue.Count) {
+        $n = $queue.Dequeue()
+        if ($wanted.ContainsKey($n)) { continue }
+        $wanted[$n] = $true
+        foreach ($m in [regex]::Matches((ConvertTo-Json -InputObject $byId[$n].ops -Depth 30 -Compress), '"(?:recipe|base)":"([A-Za-z0-9]+)"')) {
+            if ($byId.ContainsKey($m.Groups[1].Value.ToLower())) { $queue.Enqueue($m.Groups[1].Value.ToLower()) }
+        }
+    }
+    Say ('-Only: building ' + (($wanted.Keys | Sort-Object) -join ', '))
+}
 foreach ($d in $DESIGNS) {
+    if ($wanted -and -not $wanted.ContainsKey($d.id.ToLower())) { continue }
     $row = [ordered]@{ id = $d.id; status = 'ok'; error = ''; files = @(); app = 'Alibre Design'; version = $ver; builder = $BUILDER_VERSION; seconds = 0 }
     if ($d.PSObject.Properties.Name -contains 'not_scripted') {
         $row.status = 'not_scripted'; $row.error = $d.not_scripted; $results += [pscustomobject]$row; Say ('recipe=' + $d.id + ' not_scripted'); continue
     }
     $t0 = $sw.Elapsed.TotalSeconds
     $ses = $null
-    $state = @{ built = $built; exact_box = $false; color = $null; placements = $null }
+    $state = NewState $built @{} (New-Object System.Collections.ArrayList) (New-Object System.Collections.ArrayList) $d.id
+    $state.final = ($d.id -match '^A(1[1-9]|2[0-6])[a-z]$')
     try {
+        $script:Stage = ''
         Say ('recipe=' + $d.id + ' step=build')
         $isAsm = ($d.ops[0].type -eq 'assembly')
         if ($isAsm) { $ses = $Root.CreateEmptyAssembly($d.id) } else { $ses = $Root.CreateEmptyPart($d.id, $false) }
-        if ($isAsm) { BuildAssembly $d $ses $state } else { BuildDesign $d $ses $state }
+        if ($isAsm) { BuildAssembly $d $ses $state; if ($state.asm) { $ses = $state.asm } } else { BuildDesign $d $ses $state }
         if (-not $isAsm) {
             $pp = $ses.PhysicalProperties(2); [void]$pp.calculate()
             $vol = $pp.Volume * [math]::Pow($MMPerUnit, 3)
@@ -529,21 +945,31 @@ foreach ($d in $DESIGNS) {
         } else { $row.placements = $state.placements }
         $ses.DesignProperties.Number = ''; $ses.DesignProperties.Description = ''
         $dest = $OutputFolder
-        $ses.SaveAs([ref]$dest, $d.id)
+        if ($state.reopened) { [void]$ses.Save() } else { $ses.SaveAs([ref]$dest, $d.id) }
         $stp = Join-Path $OutputFolder ($d.id + '.stp')
         $ses.ExportAP214((Join-Path $OutputFolder $d.id))   # Alibre appends .stp
         if (-not (Test-Path $stp)) { throw 'STEP export wrote no file' }
         Move-Item $stp (Join-Path $OutputFolder ($d.id + '.step'))
         if (-not $isAsm) { $row.step_bbox_mm = @(CheckStepSize (Join-Path $OutputFolder ($d.id + '.step')) $box | ForEach-Object { [math]::Round($_, 4) }) }
+        if ($isAsm -and $state.step_check) { CheckStepContent (Join-Path $OutputFolder ($d.id + '.step')) $state.step_check }
         $row.files = @(Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id -or $_.Name -like ($d.id + '.*') } | ForEach-Object { $_.Name })
+        $row.files += @($state.extra | Where-Object { $_ -notin $row.files })
         $saved = @(Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id -and $_.Extension -like '.AD_*' })
         if ($saved.Count -eq 1) { $built[$d.id] = $saved[0].FullName }
     } catch {
         $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
-        $row.status = 'failed'; $row.error = $e.Message
+        $line = ''; $lno = 0
+        try { $lno = $_.InvocationInfo.ScriptLineNumber; $line = ([string]$_.InvocationInfo.Line).Trim() } catch { }
+        $row.status = 'failed'
+        $row.error = ($e.Message + ' [HRESULT 0x' + ('{0:X8}' -f [int]$e.HResult) + ', script line ' + $lno + ': ' + $line + ', last stage: ' + $script:Stage + ']')
         # a design that fails a check after saving leaves nothing behind (only the files this run wrote for this id)
         Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id } | Remove-Item -ErrorAction SilentlyContinue
         $built.Remove($d.id)
+        # and the subassembly / part files this design built itself (never the ones an earlier design built)
+        foreach ($cn in @($state.created)) {
+            Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $cn } | Remove-Item -ErrorAction SilentlyContinue
+            $built.Remove($cn); $script:FileDeps.Remove($cn)
+        }
     } finally {
         if ($ses) { try { $ses.Close($false) } catch { } }
     }

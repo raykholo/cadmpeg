@@ -12,8 +12,8 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.6'
-LAST_PUBLISHED = '2026.11.23.5'
+BUILDER_VERSION = '2026.11.24.1'
+LAST_PUBLISHED = '2026.11.23.6'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.ps1')
 MARKER = "\n$DESIGNS = '__DESIGNS__' | ConvertFrom-Json\n"
@@ -39,14 +39,34 @@ R_FACE_COLOR = ('IADFace.Color is read-only in the AlibreX API: only the whole p
 R_SM = ('Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, '
         'edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal '
         'part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal.' + R_PUBLIC_ONLY)
-R_ASM_PATTERN = ('IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular component pattern cannot be created; AlibreScript 6.1\'s Assembly class has no pattern call either')
+R_ASM_PATTERN = ('IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call, so a rectangular or circular component pattern cannot be created; AlibreScript 6.1\'s Assembly class has no pattern call either')
+R_ASM_NO_EMBED = ('Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Add takes a file path) and a part made inside an assembly '
+                  '(IADOccurrences.AddEmptyPart) is written as its own part file beside the assembly when it is saved (its DesignSession.FilePath becomes that file), so no component is ever local to the assembly')
+R_ASM_FLEX = ('Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child inside it: probed on Alibre Design 28.1.1, '
+              'in a flexible instance whose child is Mated inside the subassembly, IADOccurrence.ApplyTransform, IADAssemblySession.ApplyConstrainedTransformations and '
+              'ApplyTransformations(..., true) leave the child where it is, ApplyTransformations(..., false) throws "Not applicable for assembly with constrained or fixed occurrences", '
+              'and a temporary constraint on the child in the top assembly is rejected by the solver (HasError), so the pin cannot be moved 6 mm in one instance only')
+
 R_ASM_STATE = ('Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored per configuration: probed on Alibre Design 28.1.1, '
                'IADOccurrence.IsSuppressed set in a second configuration still reads true after the first configuration is active again, with every IADConfiguration.Locks value (all 12 ADConfigurationLockType values, AD_SUPPRESS_NEW_COMPONENTS and AD_LOCK_COMPONENT_CONFIG among them) set on the second configuration or on both, so a model state with a component suppressed cannot be made')
 R_SHELL = ('Probed on Alibre Design 28.1.1: IADPartFeatures.AddShellFeature makes an outward shell (outward flag set, the removed face in the first collector, another face with the same thickness in the multi-thickness collector: 2728.5 mm3, exactly an outward 1.5 mm shell open at the top), but every inward form fails in the engine: VALUE_NEGATIVE for a positive thickness, LOP_OFF_BAD_OFFSET for a negative one, and an empty multi-thickness list is refused (Array sizes not matching), so the inward shell of the recipe cannot be built')
 
 SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'fillet_variable', 'chamfer', 'sweep', 'loft'))
 SKETCH_ENTITIES = frozenset(('rect_center', 'rect_2pt', 'circle', 'line', 'arc'))
-ASM_CONSTRAINTS = frozenset(('mate', 'flush', 'angle', 'insert', 'tangent'))
+ASM_CONSTRAINTS = frozenset(('mate', 'flush', 'angle', 'insert', 'tangent', 'angle_limit', 'axis_align', 'axis_offset', 'point_mate'))
+# Keys of an assembly step the runtime knows (builders/gen/alibre_runtime.ps1, AsmOps).
+ASM_STEPS = frozenset(('insert', 'constraint', 'component', 'subassembly', 'part_file', 'suppress_constraint', 'drag', 'reopen', 'source_edit', 'step_check',
+                       'pattern', 'break_link'))
+
+
+def asm_ops(ops):
+    """Every assembly step of an op list, the steps inside a subassembly definition included."""
+    for op in ops:
+        if op.get('type') != 'assembly':
+            continue
+        yield op
+        if isinstance(op.get('subassembly'), dict):
+            yield from asm_ops(op['subassembly'].get('ops', []))
 COLORS = frozenset(('red', 'green', 'blue'))
 
 
@@ -58,6 +78,13 @@ def reason(design):
             return R_MIRROR
         if op['type'] in ('pattern_rect', 'pattern_circ'):
             return R_PATTERN
+    for op in asm_ops(design['ops']):
+        if 'pattern' in op:
+            return R_ASM_PATTERN
+        if 'break_link' in op:
+            return R_ASM_NO_EMBED
+        if 'drag' in op:
+            return R_ASM_FLEX
     for op in design['ops']:
         t = op['type']
         if t == 'pattern_rect' or t == 'pattern_circ':
@@ -90,10 +117,11 @@ def reason(design):
         if t == 'sheetmetal':
             return R_SM
         if t == 'assembly':
-            if 'pattern' in op:
-                return R_ASM_PATTERN
-            if 'constraint' in op and op['constraint']['type'] not in ASM_CONSTRAINTS:
-                return 'assembly constraint %s is not scripted for Alibre Design' % op['constraint']['type']
+            for sub in asm_ops([op]):
+                if not (set(sub) & ASM_STEPS):
+                    return 'the assembly step %s is not scripted for Alibre Design' % json.dumps(sorted(set(sub) - {'type'}))
+                if 'constraint' in sub and sub['constraint']['type'] not in ASM_CONSTRAINTS:
+                    return 'assembly constraint %s is not scripted for Alibre Design' % sub['constraint']['type']
             continue
         if t == 'shell':
             return R_SHELL

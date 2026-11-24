@@ -38,6 +38,14 @@ SIGNATURES = {
     'Occurrences.Add': 2,
     'NewTargetProxy': 2,
     'AddConstraint': 7,
+    'AddConstraintEx': 9,
+    'CreateTransform': 1,
+    'SuppressConstraints': 1,
+    'AddConfiguration': 2,
+    'OpenFile': 1,
+    'RegenerateDesign': 1,
+    'Save': 0,
+    'Delete': 0,
     'NewParameter': 2,
     'PlaceLinearDimension': 2,
 }
@@ -48,19 +56,42 @@ _OPS = {
 }
 
 
+def _assembly_calls(ops):
+    """AlibreX members the assembly steps of an op list call, in order (a subassembly or part file is its own document)."""
+    calls = []
+    for op in ops:
+        if 'subassembly' in op:
+            calls += ['CreateEmptyAssembly'] + _assembly_calls(op['subassembly']['ops']) + ['SaveAs', 'ExportAP214', 'Close']
+        elif 'part_file' in op:
+            calls += ['CreateEmptyPart', 'PhysicalProperties']
+            for _ in op['part_file']['configurations']:
+                calls += ['AddConfiguration', 'RegenerateDesign', 'PhysicalProperties', 'RegenerateDesign', 'PhysicalProperties']
+            calls += ['SaveAs', 'Close']
+        elif 'insert' in op:
+            calls += ['CreateTransform' if 'rotate' in op['insert'] else 'CreateTranslationTransformByXYZ', 'Occurrences.Add']
+        elif 'constraint' in op:
+            c = op['constraint']
+            two = ['NewTargetProxy', 'NewTargetProxy']
+            if c['type'] == 'insert':
+                calls += two + ['AddConstraint'] + two + ['AddConstraint']
+            elif c['type'] in ('angle_limit', 'axis_offset') or (c['type'] == 'flush' and 'limit' in c):
+                calls += two + ['AddConstraintEx']
+            else:
+                calls += two + ['AddConstraint']
+        elif 'suppress_constraint' in op:
+            calls.append('SuppressConstraints')
+        elif 'reopen' in op:
+            calls += ['SaveAs', 'Close', 'OpenFile']
+        elif 'source_edit' in op:
+            calls += ['SaveAs', 'Close', 'OpenFile', 'RegenerateDesign', 'Save', 'Close', 'OpenFile', 'GetExtents']
+    return calls
+
+
 def plan(design):
     """Ordered AlibreX members one scripted design calls (names only)."""
     ops = design['ops']
     if ops and ops[0]['type'] == 'assembly':
-        calls = ['CreateEmptyAssembly']
-        for op in ops:
-            if 'insert' in op:
-                calls += ['CreateTranslationTransformByXYZ', 'Occurrences.Add']
-            elif 'constraint' in op:
-                calls += ['NewTargetProxy', 'NewTargetProxy', 'AddConstraint']
-                if op['constraint']['type'] == 'insert':
-                    calls += ['NewTargetProxy', 'NewTargetProxy', 'AddConstraint']
-        return calls + ['SaveAs', 'ExportAP214', 'Close']
+        return ['CreateEmptyAssembly'] + _assembly_calls(ops) + ['SaveAs', 'ExportAP214', 'Close']
     calls = ['CreateEmptyPart']
     for op in ops:
         t = op['type']
