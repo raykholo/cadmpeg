@@ -830,6 +830,7 @@ class InventorAssemblyV2Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.module = generated(json.loads(REAL.read_text()))
         cls.designs = {d['id']: d for d in cls.module.DESIGNS}
+        cls.module.Builder.HEALTH_UP_TO_DATE = mock.UP_TO_DATE_HEALTH
 
     def run_design(self, did, major=22, configure=None, design=None):
         design = design or self.designs[did]
@@ -989,7 +990,7 @@ class InventorAssemblyV2Tests(unittest.TestCase):
             note = next(n for n in row['notes'] if 'SetTransformWithoutConstraints' in n)
             self.assertIn('NOT proven', note)
             self.assertIn('still exists, is not suppressed and is up to date', note)
-        for knob, value, text in (('joint_suppressed', True, 'is suppressed'), ('joint_health', 51970, 'not up to date'), ('joint_missing', True, 'is gone')):
+        for knob, value, text in (('joint_suppressed', True, 'is suppressed'), ('joint_health', mock.UP_TO_DATE_HEALTH + 1, 'not up to date'), ('joint_missing', True, 'is gone')):
             app, row, _ = self.run_design('A18b', configure=lambda a, k=knob, v=value: setattr(a, k, v))
             self.assertEqual(row['status'], 'failed', knob)
             self.assertIn('joint is not sound', row['error'])

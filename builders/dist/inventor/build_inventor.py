@@ -1172,7 +1172,17 @@ class Builder:
         self.poses[name_moving] = want
         return joint
 
-    HEALTH_UP_TO_DATE = 51969   # HealthStatusEnum.kUpToDateHealth (taken from the Inventor API reference, not yet confirmed by a probe)
+    HEALTH_UP_TO_DATE = None   # HealthStatusEnum.kUpToDateHealth, read from Inventor's type library at run time; the mock tests set it
+
+    def up_to_date_health(self):
+        """kUpToDateHealth from the type library EnsureDispatch generated, so no enum value is hard-coded; None when it can't be read."""
+        if self.HEALTH_UP_TO_DATE is not None:
+            return self.HEALTH_UP_TO_DATE
+        try:
+            import win32com.client
+            return int(win32com.client.constants.kUpToDateHealth)
+        except Exception:
+            return None
 
     def joint_problems(self, joint, updated):
         """What is wrong with the assembly after a pose was set without constraints: the joint gone, suppressed or not up to
@@ -1190,13 +1200,17 @@ class Builder:
             owners += [("constraint", other) for other in items(self.cd.Constraints)]
         except Exception:
             self.notes.append("the assembly's constraints could not be listed to check their health")
+        up_to_date = self.up_to_date_health()
+        if up_to_date is None:
+            self.notes.append("joint and constraint health NOT checked: kUpToDateHealth could not be read from Inventor's type library")
+            owners = []
         for label, other in owners:
             try:
                 health = int(other.Health)
             except Exception:
                 self.notes.append("the health of a %s could not be read" % label)
                 continue
-            if health != self.HEALTH_UP_TO_DATE and not (label == "constraint" and bool(getattr(other, "Suppressed", False))):
+            if health != up_to_date and not (label == "constraint" and bool(getattr(other, "Suppressed", False))):
                 problems.append("%s %s has health %d (not up to date)" % (label, getattr(other, "Name", "?"), health))
         return problems
 

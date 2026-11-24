@@ -12,6 +12,8 @@ import os
 import weakref
 import shutil
 
+UP_TO_DATE_HEALTH = 51969   # the mock's stand-in for HealthStatusEnum.kUpToDateHealth; the builder reads the real one from the type library
+
 # Independent public Inventor API values; see
 # https://help.autodesk.com/cloudhelp/2026/ENU/Inventor-API/files/<enum>.htm
 ENUMS = {
@@ -964,7 +966,7 @@ class AsmJoint:
     def __init__(self, app, definition):
         self.app, self.Definition, self.deleted = app, definition, False
         self.Suppressed = bool(getattr(app, "joint_suppressed", False))
-        self.Health = int(getattr(app, "joint_health", 51969))     # kUpToDateHealth
+        self.Health = int(getattr(app, "joint_health", UP_TO_DATE_HEALTH))
         self.occurrence = definition.first.face.occurrence
         self.home = self.occurrence._pose
     def Delete(self):
