@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.2'
+BUILDER_VERSION = '2026.11.24.3'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -358,6 +358,26 @@ def asm_matrix(core, r, t):
 def asm_read(occurrence):
     m = occurrence.transform2
     return [[m.getCell(i, j) for j in range(3)] for i in range(3)], [m.getCell(i, 3)*10 for i in range(3)]
+
+
+def asm_ungroup_copies(copies, observations):
+    """Pattern copies come back grounded to their parent (inherited from the source), but a pattern copy is a free
+    instance. Ungrounding the copy occurrence ungrounds every leaf in it. If Fusion refuses, say so instead of failing."""
+    kept = 0
+    observations['pattern_copies_grounded'] = []
+    for copy in copies:
+        try:
+            copy.isGroundToParent = False
+            still = bool(copy.isGroundToParent)
+        except Exception:
+            still = True
+        observations['pattern_copies_grounded'].append(still)
+        if still:
+            kept += 1
+    if kept:
+        observations['pattern_grounded_note'] = ('Fusion keeps pattern copies grounded to their parent (%d of %d stayed '
+                                                 'grounded), so the grounded flags of the copies differ from the booklet' % (kept, len(copies)))
+    return kept
 
 
 def asm_same(r1, t1, r2, t2):
@@ -971,6 +991,7 @@ def build(design, recipe, adsk, component=None):
                     raise RuntimeError('No pattern instance at %s; the instances are %s'
                                        % (asm_text(want_r, want_t), [asm_text(*pair) for pair in left]))
                 del left[match]
+            asm_ungroup_copies(made, observations)
             observations['pattern'] = dict(count=settings['count'], step_deg=step)
         elif kind == 'Coil':
             # CoilFeatures has no create call, so the coil is the circle swept along a helix wire.
@@ -1330,6 +1351,8 @@ def build(design, recipe, adsk, component=None):
                 # top of each other at every place: seen on Fusion 2706.1.17); one in direction two is what the recipe means.
                 inp.quantityTwo = core.ValueInput.createByReal(1)
             obj = features.add(inp)
+            copies = [o for o in root.occurrences if o.entityToken not in known]
+            asm_ungroup_copies(copies, observations)
             if pattern['component'] in sub_names:
                 # A pattern of a subassembly: every instance is read back where the pattern should have put it.
                 r0, t0 = asm_read(occurrences[pattern['component']])

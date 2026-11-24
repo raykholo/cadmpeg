@@ -608,6 +608,43 @@ class CommonTests(unittest.TestCase):
         row, design, log = self.run_asm('A25b')
         self.assertIn(('suppress', 1, True), log)
 
+    def test_asm_v2_pattern_copies_are_not_grounded(self):
+        # expect.json: the source pair's leaves are grounded, every pattern copy's are not (A21a-c, A22a-b).
+        for did in ('A21a', 'A21b', 'A21c', 'A22a', 'A22b'):
+            row, design, _ = self.run_asm(did)
+            self.assertEqual(row['status'], 'ok', row['error'])
+            occurrences = list(design.rootComponent.occurrences)
+            source = [o for o in occurrences if o.name.endswith(':1')]
+            copies = [o for o in occurrences if o.name.endswith(':2') or o.name.endswith(':3')]
+            self.assertTrue(copies, did)
+            self.assertTrue(all(o.isGroundToParent for o in source), did)
+            self.assertFalse(any(o.isGroundToParent for o in copies), did)
+            seen = [v for ob in row['observations'] for v in ob.get('pattern_copies_grounded', [])]
+            self.assertEqual(seen, [False]*len(copies), did)
+
+    def test_asm_v2_pattern_copies_that_stay_grounded_leave_a_note_not_a_failure(self):
+        original = mock.Occurrence.__dict__.get('isGroundToParent')
+
+        class Stuck:
+            # Fusion keeps the copies grounded: setting False on a pattern copy (:2, :3) is refused or ignored.
+            def __get__(self, obj, owner=None): return obj.__dict__.get('_grounded', True)
+            def __set__(self, obj, value):
+                if not value and obj.name.endswith((':2', ':3')):
+                    raise RuntimeError('refused')
+                obj.__dict__['_grounded'] = value
+        mock.Occurrence.isGroundToParent = Stuck()
+        try:
+            row, _, _ = self.run_asm('A21a')
+        finally:
+            if original is None:
+                del mock.Occurrence.isGroundToParent
+            else:
+                mock.Occurrence.isGroundToParent = original
+        self.assertEqual(row['status'], 'ok', row['error'])
+        notes = [ob['pattern_grounded_note'] for ob in row['observations'] if 'pattern_grounded_note' in ob]
+        self.assertEqual(len(notes), 1)
+        self.assertIn('keeps pattern copies grounded', notes[0])
+
     def test_asm_v2_mirror_ops_reflect_the_fillet_edge(self):
         rows = {r['id']: r for r in emitter._rows(SPEC)}
         op = next(o for o in rows['A20c']['ops'] if 'mirror' in o)
