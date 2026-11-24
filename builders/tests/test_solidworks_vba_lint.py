@@ -63,6 +63,45 @@ def bare_references(text):
     return problems
 
 
+def undeclared(src):
+    """(procedure, name) for every assignment to a name declared nowhere: Option Explicit makes that
+    "Compile error: Variable not defined" (2026.11.24.4: zipMade in main)."""
+    lines = src.replace(' _\n', ' ').splitlines()
+    mod = set(); procs = []; cur = None
+    proc_re = re.compile(r'^\s*(?:Public |Private |Friend )?(?:Static )?(Sub|Function|Property (?:Get|Let|Set))\s+(\w+)\s*\((.*)\)', re.I)
+    end_re = re.compile(r'^\s*End (Sub|Function|Property)\b', re.I)
+    decl_re = re.compile(r'^\s*(?:Dim|Static|Private|Public|Global|Const|Private Const|Public Const)\s+(.*)$', re.I)
+    for ln in lines:
+        s = re.sub(r'^\d+\s+', '', re.sub(r"'.*$", '', re.sub(r'"[^"]*"', '""', ln)))
+        m = proc_re.match(s)
+        if m:
+            mod.add(m.group(2).lower())
+            params = set(re.findall(r'(?:ByVal |ByRef |Optional |ParamArray )*(\w+)(?:\(\))?\s*(?:As\s+\w+)?(?:\s*=\s*[^,]+)?(?:,|$)', m.group(3)))
+            cur = {'name': m.group(2), 'decl': {p.lower() for p in params} | {m.group(2).lower()}, 'body': []}
+            procs.append(cur); continue
+        if cur is not None and end_re.match(s):
+            cur = None; continue
+        d = decl_re.match(s)
+        if d and not re.match(r'^\s*(Private|Public)\s+(Sub|Function|Property|Enum|Type|Declare)\b', s, re.I):
+            names = {n.lower() for n in re.findall(r'(?:^|,)\s*(?:WithEvents\s+)?(\w+)', d.group(1))}
+            (cur['decl'] if cur else mod).update(names)
+            continue
+        e = re.match(r'^\s*(?:Private |Public )?Enum\s+\w+', s, re.I)
+        if cur is None:
+            em = re.match(r'^\s*(\w+)\s*(=|$)', s)
+            if em: mod.add(em.group(1).lower())
+            continue
+        cur['body'].append(s)
+    bad = []
+    for p in procs:
+        for s in p['body']:
+            for stmt in s.split(':'):
+                m = re.match(r'^\s*(?:Set\s+)?(\w+)\s*=', stmt, re.I)
+                if m and m.group(1).lower() not in p['decl'] | mod and not re.match(r'^\s*(If|ElseIf|Do|Loop|While|Case|For|Select)\b', stmt, re.I):
+                    bad.append((p['name'], m.group(1)))
+    return sorted(set(bad))
+
+
 class VbaLintTests(unittest.TestCase):
     def test_a_function_only_assigns_its_own_return_value(self):
         text = MACRO.read_text(encoding='utf-8')
@@ -99,6 +138,15 @@ class VbaLintTests(unittest.TestCase):
         for line in allowed:
             with self.subTest(line=line):
                 self.assertEqual(bare_references(template % line), [], line)
+
+    def test_every_assigned_variable_is_declared(self):
+        self.assertEqual(undeclared(MACRO.read_text(encoding='utf-8')), [])
+
+    def test_the_declaration_lint_catches_the_2026_11_24_4_defect(self):
+        bad = ('Option Explicit\nPrivate shared As Long\nPublic Sub main()\n    Dim finishText As String\n'
+               '299     zipMade = MakeZip("x")\n    shared = 1: finishText = "a"\nEnd Sub\n'
+               'Private Function MakeZip(ByVal folder As String) As Boolean\n    MakeZip = True\n    folder = ""\nEnd Function\n')
+        self.assertEqual(undeclared(bad), [('main', 'zipMade')])
 
 
 if __name__ == '__main__':

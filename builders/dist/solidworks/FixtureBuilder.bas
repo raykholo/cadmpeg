@@ -1,8 +1,8 @@
 Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.24.4 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.11.24.4"
+' Fixture Builder version 2026.11.24.5 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.11.24.5"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -197,7 +197,7 @@ Public Sub main()
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
     Dim fatalNumber As Long, fatalLine As Long
-    Dim finishText As String, launched As Boolean
+    Dim finishText As String, launched As Boolean, zipMade As Boolean
 201     On Error GoTo Fatal
 202     currentIdentity = "setup"
     stepLabel = currentIdentity & ": SldWorks"
