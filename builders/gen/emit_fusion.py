@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.1'
+BUILDER_VERSION = '2026.11.24.2'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -1325,6 +1325,10 @@ def build(design, recipe, adsk, component=None):
                 inp.directionTwoEntity = axis_at(d2['axis'])
                 inp.quantityTwo = core.ValueInput.createByReal(d2['count'])
                 inp.distanceTwo = spacing(d2)
+            else:
+                # Left unset, Fusion gives an occurrence pattern a second direction of 3 at distance 0 (three copies on
+                # top of each other at every place: seen on Fusion 2706.1.17); one in direction two is what the recipe means.
+                inp.quantityTwo = core.ValueInput.createByReal(1)
             obj = features.add(inp)
             if pattern['component'] in sub_names:
                 # A pattern of a subassembly: every instance is read back where the pattern should have put it.
