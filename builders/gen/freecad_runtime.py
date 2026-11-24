@@ -263,6 +263,12 @@ def asm2_problems(expect, found):
             continue
         if bool(got.get('suppressed')) != bool(inst.get('suppressed')):
             problems.append('instance %s suppressed=%s, expected %s' % (inst['path'], bool(got.get('suppressed')), bool(inst.get('suppressed'))))
+        if 'part' in inst and got.get('part') != inst['part']:
+            problems.append('instance %s is part %s, expected %s' % (inst['path'], got.get('part'), inst['part']))
+        if 'grounded' in inst and bool(got.get('grounded')) != bool(inst['grounded']):
+            problems.append('instance %s grounded=%s, expected %s' % (inst['path'], bool(got.get('grounded')), bool(inst['grounded'])))
+        if 'external' in inst and bool(got.get('external')) != bool(inst['external']):
+            problems.append('instance %s %s, expected %s' % (inst['path'], 'links a file' if got.get('external') else 'is local', 'a file link' if inst['external'] else 'a local part'))
         if score_t and any(abs(got['t'][k] - inst['t'][k]) > ASM2_TOL_T for k in range(3)):
             problems.append('instance %s at %s, expected %s' % (inst['path'], [round(v, 4) for v in got['t']], inst['t']))
         if score_r and inst.get('R_scored', True):
@@ -287,6 +293,14 @@ def asm2_problems(expect, found):
         for path in found.get('free', {}):
             if path not in expect['free'] and (found['free'][path]['rot'] or found['free'][path]['trans']):
                 problems.append('%s is free (%s) but the recipe fixes it' % (path, found['free'][path]))
+    if 'external_refs' in expect and sorted(found.get('external_refs', [])) != sorted(expect['external_refs']):
+        problems.append('file links to %s, expected %s' % (sorted(found.get('external_refs', [])), sorted(expect['external_refs'])))
+    if 'levels' in expect and found.get('levels') != expect['levels']:
+        problems.append('%s assembly levels, expected %s' % (found.get('levels'), expect['levels']))
+    if 'pattern' in expect:
+        problems += asm2_pattern_problems(expect['pattern'], found.get('pattern'))
+    if 'mirror_plane' in expect:
+        problems += asm2_mirror_problems(expect['mirror_plane'], found.get('leaf_bbox', {}), expect.get('bbox_tol', ASM2_TOL_BBOX))
     kind = expect.get('joint')
     if kind:
         want_type = ASM2_JOINT[kind]
@@ -307,25 +321,120 @@ def asm2_problems(expect, found):
                         problems.append('%s limit %s stored, expected none' % (key, got))
                 elif got is None or any(abs(a - b) > ASM2_TOL_LIMIT for a, b in zip(got, want)):
                     problems.append('%s limit %s, expected %s' % (key, got, want))
-    if expect.get('mate_suppressed'):
-        if not any(j.get('suppressed') for j in found.get('joints', [])):
+    if 'mate_suppressed' in expect:
+        any_suppressed = any(j.get('suppressed') for j in found.get('joints', []))
+        if expect['mate_suppressed'] and not any_suppressed:
             problems.append('the mate is not suppressed')
+        elif not expect['mate_suppressed'] and any_suppressed:
+            problems.append('a mate is suppressed, the recipe suppresses none')
     return problems, skipped
 
 
-def asm2_leaves(container, prefix, parent_pl, out):
+def asm2_pattern(members, axis):
+    """What a pattern of placed copies is, from the placements read back from the file. members: [{t, R}] source first, then
+    the copies in order (R a row-major 3x3). Returns kind ('linear', 'circular' or 'irregular'), count, spacing_mm, direction,
+    step_deg and axis (a letter); a copy that does not sit where the first step puts it makes the kind 'irregular'."""
+    n = len(members)
+    out = dict(kind='irregular', count=n, spacing_mm=None, direction=None, step_deg=None, axis=axis)
+    if n < 2:
+        return out
+    r0, t0 = members[0]['R'], members[0]['t']
+    r1, t1 = members[1]['R'], members[1]['t']
+    same_r = all(abs(members[k]['R'][i][j] - r0[i][j]) < 1e-6 for k in range(n) for i in range(3) for j in range(3))
+    if same_r:
+        d = [t1[i] - t0[i] for i in range(3)]
+        length = math.sqrt(sum(c * c for c in d))
+        out.update(spacing_mm=length, direction=[c / length for c in d] if length > 1e-9 else None)
+        even = all(abs(members[k]['t'][i] - (t0[i] + k * d[i])) < 1e-6 for k in range(n) for i in range(3))
+        if even and length > 1e-9:
+            out['kind'] = 'linear'
+        return out
+    a = 'XYZ'.index(axis)
+    i, j = (a + 1) % 3, (a + 2) % 3
+    rel = [[sum(r1[r][m] * r0[c][m] for m in range(3)) for c in range(3)] for r in range(3)]       # R1 * R0^T
+    step = math.degrees(math.atan2(rel[j][i], rel[i][i]))
+    if step < -179.999:
+        step = 180.0
+    out['step_deg'] = step
+    if abs(rel[a][a] - 1.0) > 1e-6:
+        return out
+    ok = True
+    for k in range(n):
+        ang = math.radians(k * step)
+        c, s_ = math.cos(ang), math.sin(ang)
+        turned = [0.0, 0.0, 0.0]
+        turned[a] = t0[a]
+        turned[i] = c * t0[i] - s_ * t0[j]
+        turned[j] = s_ * t0[i] + c * t0[j]
+        if any(abs(members[k]['t'][m] - turned[m]) > 1e-4 for m in range(3)):
+            ok = False
+    out['kind'] = 'circular' if ok else 'irregular'
+    return out
+
+
+def asm2_pattern_problems(want, got):
+    if got is None:
+        return ['no pattern copies in the file, expected a %s pattern' % want['kind']]
+    problems = []
+    if got['kind'] != want['kind']:
+        problems.append('pattern is %s, expected %s' % (got['kind'], want['kind']))
+    if got['count'] != want['count']:
+        problems.append('pattern has %d instances, expected %d' % (got['count'], want['count']))
+    if want['kind'] == 'linear' and got['kind'] == 'linear':
+        if abs(got['spacing_mm'] - want['spacing_mm']) > ASM2_TOL_T:
+            problems.append('pattern spacing %.4f mm, expected %g' % (got['spacing_mm'], want['spacing_mm']))
+        if any(abs(a - b) > 1e-4 for a, b in zip(got['direction'], want['direction'])):
+            problems.append('pattern direction %s, expected %s' % ([round(v, 4) for v in got['direction']], want['direction']))
+    if want['kind'] == 'circular' and got['kind'] == 'circular':
+        if abs((got['step_deg'] - want['step_deg'] + 180.0) % 360.0 - 180.0) > 1e-3:
+            problems.append('pattern step %.4f degrees, expected %g' % (got['step_deg'], want['step_deg']))
+        if got['axis'] != want['axis'][0].upper():
+            problems.append('pattern about %s, expected %s' % (got['axis'], want['axis']))
+    return problems
+
+
+def asm2_mirror_problems(plane, boxes, tol):
+    """The two instances of a mirror twin must be reflections of one another across the plane ('x = 20'): the box of one,
+    reflected, is the box of the other. boxes: {path: [[lo], [hi]]} of every live instance."""
+    m = re.match(r'^\s*([xyz])\s*=\s*(-?[0-9.]+)\s*$', plane)
+    if not m:
+        return ['mirror plane %r is not understood' % plane]
+    a, c = 'xyz'.index(m.group(1)), float(m.group(2))
+    if len(boxes) != 2:
+        return ['a mirror twin has %d instances, expected 2' % len(boxes)]
+    (_, one), (_, two) = sorted(boxes.items())
+    lo, hi = list(one[0]), list(one[1])
+    lo[a], hi[a] = 2 * c - one[1][a], 2 * c - one[0][a]
+    if any(abs(lo[k] - two[0][k]) > tol or abs(hi[k] - two[1][k]) > tol for k in range(3)):
+        return ['the two instances are not mirror images across %s' % plane]
+    return []
+
+
+def asm2_part_id(obj):
+    """The part id the builder stamped on a body or mirror feature (Label2 'part:P01a'); None if it carries none."""
+    label = getattr(obj, 'Label2', '') or ''
+    return label[5:] if label.startswith('part:') else None
+
+
+def asm2_leaves(container, prefix, parent_pl, out, via_link=False, depth=1, ancestors=()):
     """Every part occurrence under an Assembly object: path (names joined with /), the linked body and its placement in the
-    top frame. A link to a subassembly (a pattern copy, a second instance) is walked with the link's own placement."""
+    top frame, its part id (the stamp on the body), whether the body lives in another file, whether the link is one of
+    the assembly's own (not reached through a link to a subassembly: a copy of a subassembly is never grounded in the top)
+    and how many Assembly objects deep it sits, the top one counted, and the Assembly objects above it (grounded in the top
+    needs the leaf and every one of them grounded). A link to a subassembly (a pattern copy, a second
+    instance) is walked with the link's own placement."""
     for child in container.Group:
         if child.TypeId == 'App::Link':
             target = child.LinkedObject
             pl = parent_pl.multiply(child.Placement)
             if target is not None and target.TypeId == 'Assembly::AssemblyObject':
-                asm2_leaves(target, prefix + child.Label + '/', pl, out)
+                asm2_leaves(target, prefix + child.Label + '/', pl, out, True, depth + 1, ancestors + (child,))
             else:
-                out.append(dict(path=prefix + child.Label, body=target, pl=pl, suppressed=bool(getattr(child, 'Suppressed', False))))
+                external = target is not None and target.Document.Name != child.Document.Name
+                out.append(dict(path=prefix + child.Label, body=target, pl=pl, suppressed=bool(getattr(child, 'Suppressed', False)),
+                                link=child, via_link=via_link, depth=depth, part=asm2_part_id(target), external=external, ancestors=ancestors))
         elif child.TypeId == 'Assembly::AssemblyObject':
-            asm2_leaves(child, prefix + child.Label + '/', parent_pl.multiply(child.Placement), out)
+            asm2_leaves(child, prefix + child.Label + '/', parent_pl.multiply(child.Placement), out, via_link, depth + 1, ancestors + (child,))
 
 
 CURRENT_OUT = None     # the output folder of the design being built: file links point to .FCStd files next to the assembly
@@ -1727,32 +1836,46 @@ class Build:
     def write_source_part(self, rid, path, ins):
         """A part as its own .FCStd (the file a link points to), built from the part's recipe."""
         src = self.App.newDocument(Path(path).stem)
-        set_neutral_properties(src)
-        sub = Build(src, rid, self.App, self.Part, self.Sketcher)
-        sub.run(BY_ID[rid]['ops'])
-        body = sub.final_objects()[0]
-        if ins.get('mirror_part'):
-            mir = src.addObject('Part::Mirroring', 'Mirrored')
-            mir.Source = body
-            mir.Base = self.V(0, 0, 0)
-            mir.Normal = self.V(*AXIS[ins['mirror_part']])
-            body.Visibility = False
+        try:
+            set_neutral_properties(src)
+            sub = Build(src, rid, self.App, self.Part, self.Sketcher)
+            sub.run(BY_ID[rid]['ops'])
+            body = sub.final_objects()[0]
+            body.Label2 = 'part:' + rid
+            if ins.get('mirror_part'):
+                mir = src.addObject('Part::Mirroring', 'Mirrored')
+                mir.Source = body
+                mir.Base = self.V(0, 0, 0)
+                mir.Normal = self.V(*AXIS[ins['mirror_part']])
+                mir.Label2 = 'part:%s-mirrored' % rid
+                body.Visibility = False
+                src.recompute()
+                if mir.Shape.isNull() or not mir.Shape.isValid():
+                    raise RuntimeError('the mirrored part has no valid solid')
             src.recompute()
-            if mir.Shape.isNull() or not mir.Shape.isValid():
-                raise RuntimeError('the mirrored part has no valid solid')
-        src.recompute()
-        set_neutral_properties(src)
-        src.saveAs(str(path))
+            set_neutral_properties(src)
+            src.saveAs(str(path))
+        except BaseException:
+            try:
+                self.App.closeDocument(src.Name)
+            except Exception:
+                pass
+            raise
         self.written.append(path)
         return src
 
     def external_body(self, ins):
+        """The linked source part. Always written fresh by this run: a file left in the folder by an older builder is never
+        linked, and a document some other code holds open on that path is never reused or closed (it is an error)."""
         path = CURRENT_OUT / ins['external']
-        if not path.exists() or ins.get('mirror_part'):
-            self.extra_docs.append(self.write_source_part(ins['recipe'], path, ins))
-        known = [d for d in self.App.listDocuments().values() if d.FileName and Path(d.FileName).resolve() == path.resolve()]
-        doc = known[0] if known else self.App.openDocument(str(path))
-        if doc not in self.extra_docs:
+        same = lambda d: d.FileName and Path(d.FileName).resolve() == path.resolve()
+        doc = next((d for d in self.extra_docs if same(d)), None)       # written earlier by this very design
+        if doc is None:
+            if any(same(d) for d in self.App.listDocuments().values()):
+                raise RuntimeError('%s is already open in this FreeCAD session and was not opened by this builder: close it and run again' % ins['external'])
+            if path.exists():
+                path.unlink()
+            doc = self.write_source_part(ins['recipe'], path, ins)
             self.extra_docs.append(doc)
         wanted = 'Part::Mirroring' if ins.get('mirror_part') else 'PartDesign::Body'
         found = [o for o in doc.Objects if o.TypeId == wanted]
@@ -1774,6 +1897,7 @@ class Build:
         if ins.get('config'):
             self.apply_config(sub, ins['config'])
         objs[0].Visibility = False
+        objs[0].Label2 = 'part:' + ins.get('part_id', rid)
         self.notes.extend(sub.notes)
         if ins.get('instance'):
             self.part_cache[rid] = (objs[0], sub)
@@ -1842,6 +1966,7 @@ class Build:
         if mir.Shape.isNull() or not mir.Shape.isValid():
             raise RuntimeError('the mirror made no valid solid')
         mir.Visibility = False
+        mir.Label2 = 'part:' + str(src['recipe'])
         link = self.asm.newObject('App::Link', m['name'])
         link.LinkedObject = mir
         link.Label = m['name']
@@ -1861,6 +1986,7 @@ class Build:
         if len(bodies) != 1:
             raise RuntimeError('breaking the link copied %d bodies' % len(bodies))
         bodies[0].Visibility = False
+        bodies[0].Label2 = entry['body'].Label2
         entry['link'].LinkedObject = bodies[0]
         entry['body'] = bodies[0]
         self.doc.recompute()
@@ -1951,13 +2077,17 @@ class Build:
             shape = x['body'].Shape.copy()
             shape.transformShape(x['pl'].toMatrix())
             shapes.append(shape)
-        found = dict(solids=len(shapes), instances={}, probes=[], free={}, joints=[])
+        found = dict(solids=len(shapes), instances={}, probes=[], free={}, joints=[], leaf_bbox={})
         _, found['bbox'] = measure_shapes(shapes)
+        grounded = self.grounded_objects(asm2)
         for x in leaves:
-            rot = x['pl'].Rotation
-            cols = [rot.multVec(self.V(*AXIS[a])) for a in 'XYZ']
-            found['instances'][x['path']] = dict(t=[x['pl'].Base.x, x['pl'].Base.y, x['pl'].Base.z], suppressed=x['suppressed'],
-                                                 R=[[cols[c][r] for c in range(3)] for r in range(3)])
+            found['instances'][x['path']] = dict(t=self.base_of(x['pl']), suppressed=x['suppressed'], R=self.matrix_of(x['pl']), part=x['part'],
+                                                 grounded=(not x['via_link']) and x['link'].Name in grounded and all(a.Name in grounded for a in x['ancestors']), external=x['external'])
+        for x, shape in zip(live, shapes):
+            found['leaf_bbox'][x['path']] = measure_shapes([shape])[1]
+        found['external_refs'] = sorted({x['part'] for x in leaves if x['external']})
+        found['levels'] = max([x['depth'] for x in leaves] or [0])
+        found['pattern'] = self.read_pattern(asm2, expect)
         for px, py, pz, _ in expect.get('probes', []):
             pt = self.V(px, py, pz)
             found['probes'].append(any(s.isInside(pt, 1e-6, True) for s in shapes))
@@ -1967,6 +2097,25 @@ class Build:
         found['free'] = self.measure_free(asm2)
         found['leaf_shapes'] = shapes
         return found
+
+    def base_of(self, pl):
+        return [pl.Base.x, pl.Base.y, pl.Base.z]
+
+    def matrix_of(self, pl):
+        cols = [pl.Rotation.multVec(self.V(*AXIS[a])) for a in 'XYZ']
+        return [[cols[c][r] for c in range(3)] for r in range(3)]
+
+    def read_pattern(self, asm2, expect):
+        """The pattern copies of the saved file (links labelled 'pattern copy' to the source subassembly), read as the source
+        placement followed by the copies in label order; None when the file has no copy."""
+        copies = [o for o in asm2.Group if o.TypeId == 'App::Link' and o.Label2 == 'pattern copy']
+        if not copies:
+            return None
+        src = copies[0].LinkedObject
+        order = sorted(copies, key=lambda o: int(o.Label.rsplit('#', 1)[1]))
+        members = [asm2.Placement.multiply(src.Placement)] + [asm2.Placement.multiply(o.Placement) for o in order]
+        axis = (expect.get('pattern') or {}).get('axis', 'Z')[0].upper()
+        return asm2_pattern([dict(t=self.base_of(pl), R=self.matrix_of(pl)) for pl in members], axis)
 
     def read_joint(self, o, expect):
         row = dict(type=o.JointType, suppressed=bool(getattr(o, 'Suppressed', False)), a=o.Reference1[0].Label, b=o.Reference2[0].Label, limits={})
@@ -3254,8 +3403,12 @@ class NBuild(Build):
 
 
 
+def make_builder(doc, recipe, fc, part, sketcher):
+    return {'S': SheetMetalBuild, 'N': NBuild}.get(recipe['id'][0], Build)(doc, recipe['id'], fc, part, sketcher)
+
+
 def build_recipe(doc, recipe, fc, part, sketcher):
-    b = {'S': SheetMetalBuild, 'N': NBuild}.get(recipe['id'][0], Build)(doc, recipe['id'], fc, part, sketcher)
+    b = make_builder(doc, recipe, fc, part, sketcher)
     b.run(recipe['ops'])
     return b
 
@@ -4621,32 +4774,38 @@ def apply_source_edit(app, out, edit):
         app.closeDocument(doc.Name)
 
 
+BACKUP_PREF = 'User parameter:BaseApp/Preferences/Document'
+
+
 def build_asm2_design(app, recipe, out, fc, part, sketcher, importer):
     """An assembly of A11 and up: build, save, close the linked sources, apply the recipe's source edit, reopen the saved
-    file and check it against the shared expectation, write the STEP from the reopened placements."""
+    file and check it against the shared expectation, write the STEP from the reopened placements. A failed build leaves
+    no half-built file of its own behind, and every document this run opened is closed on every path."""
     global CURRENT_OUT
     CURRENT_OUT = out
+    params, old_backup = None, None
     try:
-        app.ParamGet('User parameter:BaseApp/Preferences/Document').SetBool('CreateBackupFiles', False)   # the second save would leave a .FCBak
+        params = app.ParamGet(BACKUP_PREF)
+        old_backup = params.GetBool('CreateBackupFiles', True)
+        params.SetBool('CreateBackupFiles', False)   # the second save would leave a .FCBak
     except Exception:
-        pass
+        params = None
+    backups_before = {p.name for p in out.glob('*.FCBak')}
+    native, step = recipe['id'] + '.FCStd', recipe['id'] + '.step'
     doc = app.newDocument(recipe['id'])
     b = None
+    done = False
     try:
         set_neutral_properties(doc)
-        native, step = recipe['id'] + '.FCStd', recipe['id'] + '.step'
         doc.saveAs(str(out / native))        # a link to another file needs its owner document saved first
-        b = build_recipe(doc, recipe, fc, part, sketcher)
+        b = make_builder(doc, recipe, fc, part, sketcher)
+        b.run(recipe['ops'])
         doc.recompute()
         set_neutral_properties(doc)
         doc.saveAs(str(out / native))
         app.closeDocument(doc.Name)
         doc = None
-        for extra in b.extra_docs:
-            try:
-                app.closeDocument(extra.Name)
-            except Exception:
-                pass
+        close_extra_docs(app, b)
         for edit in b.pending_edits:
             apply_source_edit(app, out, edit)
         report = b.verify_asm2(app, out / native, recipe['asm_expect'])
@@ -4660,16 +4819,41 @@ def build_asm2_design(app, recipe, out, fc, part, sketcher, importer):
         ASM_REPORTS[recipe['id']] = dict(joints=b.joint_log, assembly_check=report)
         notes = list(b.notes)
         notes += ['not stored by FreeCAD: ' + x for x in report['skipped']]
+        done = True
         return native, step, notes
     finally:
         CURRENT_OUT = None
-        for backup in out.glob('*.FCBak'):
-            backup.unlink()
         if doc is not None:
             try:
                 app.closeDocument(doc.Name)
             except Exception:
                 pass
+        if b is not None:
+            close_extra_docs(app, b)
+        for backup in out.glob('*.FCBak'):       # only the backups this run made
+            if backup.name not in backups_before:
+                backup.unlink()
+        if params is not None:
+            try:
+                params.SetBool('CreateBackupFiles', old_backup)
+            except Exception:
+                pass
+        if not done:       # never leave a half-built assembly that looks like a result (the shared source files stay: other twins link them)
+            for leftover in (out / native, out / step):
+                try:
+                    leftover.unlink()
+                except OSError:
+                    pass
+
+
+def close_extra_docs(app, b):
+    """Close the source part documents this builder opened (only those: b.extra_docs holds nothing else)."""
+    for extra in b.extra_docs:
+        try:
+            app.closeDocument(extra.Name)
+        except Exception:
+            pass
+    b.extra_docs = []
 
 
 def build_design(app, recipe, out, fc, part, sketcher, importer):

@@ -1,6 +1,7 @@
 """Recipe spec of the assembly recipes A11 to A26 for FreeCAD, written to builders/spec/recipes/freecad-asm.json.
 
-These recipes exist only in the booklet draft (recipes-A11plus), so they have no Inventor or Fusion twin to borrow.
+The recipes are the booklet's A11 to A26 (recipes.html); the Inventor and Fusion builders have their own twins of them,
+built from the same expect.json, so nothing is borrowed from those here: FreeCAD gets its own operations.
 This file turns each recipe's text into the assembly operations the FreeCAD runtime builds (placements with a turn,
 nested subassemblies grounded per level, joints with limits, patterns, a mirror, a file link, a suppressed joint,
 a spreadsheet configuration). The expected result of every twin (solids, bounding box, instance placements, free
@@ -175,8 +176,10 @@ def build():
     add('A25d', 'The pin\'s mate suppressed', base25 + [{'type': 'assembly', 'joint_suppressed': {'a': 'pin', 'b': 'block'}}])
     # A26: a part configuration switched in the assembly (a spreadsheet drives the pad height)
     for v, active, h in (('a', 'Tall', 12), ('b', 'Default', 10)):
+        # the answer key names the 12 high block P01b (P01a edited to 12): the part id stamped on the body says so
+        extra = {'part_id': 'P01b'} if active == 'Tall' else {}
         add('A26' + v, 'Part with Default (10) and Tall (12) configurations, %s active' % active,
-            [ins('block', 'P01a', (0, 0, 0), grounded=True, config={'active': active, 'table': {'Default': 10, 'Tall': 12}}),
+            [ins('block', 'P01a', (0, 0, 0), grounded=True, config={'active': active, 'table': {'Default': 10, 'Tall': 12}}, **extra),
              ins('pin', 'P16a', (0, 0, 0)), mate(face(BOT_Z, '-Z', 'pin'), face([0, 0, h], '+Z', 'block'))])
     ids = [r['id'] for r in rows]
     if len(ids) != 44 or len(set(ids)) != 44 or set(ids) != set(expect):

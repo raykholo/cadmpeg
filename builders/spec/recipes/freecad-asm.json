@@ -7498,6 +7498,7 @@
       "grounded": true,
       "instance": true,
       "name": "block",
+      "part_id": "P01b",
       "recipe": "P01a"
      },
      "type": "assembly"
