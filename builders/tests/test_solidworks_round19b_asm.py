@@ -233,11 +233,14 @@ class FlexibleSubassembly(Round19bBase):
         puts = [c[1:] for c in self.calls(app, 'SolvingPut')]
         self.assertEqual(puts, [('A24-pair', 1), ('A24-pair', 1), ('A24-pair', 1)])      # a: pair2; b: pair2, pair1; swComponentFlexibleSolving = 1
         moves = [(c[1], round(c[2][9], 6), round(c[2][11], 6)) for c in self.calls(app, 'SetTransformAndSolve2')]
-        # The pin's transform in its subassembly moves 6 mm along X (a: pair2; b: pair2, then pair1 by -6), 10 high.
-        self.assertEqual(moves, [('P16a', .006, .01)] * 2 + [('P16a', -.006, .01)])
+        # Round 20: SetTransformAndSolve2 takes the pin's WORLD transform: pair2 is at x = 50, so +6 mm is x = 56 (0.056 m); pair1 is at x = 0, so -6 mm
+        # is x = -6 (-0.006 m); 10 high. (a: pair2; b: pair2, then pair1.)
+        self.assertEqual(moves, [('P16a', .056, .01)] * 2 + [('P16a', -.006, .01)])
         self.assertEqual(self.calls(app, 'CompConfigProperties5'), [])
-        self.assertEqual(rows['A24a']['mitigations'], {})
-        self.assertTrue(any('move pair2/pin by [6, 0, 0] mm: SetTransformAndSolve2 returned True, now at (56,0,10)' in t for t in self.options(entries, 'A24a')))
+        # Transform2 is the local 6 mm, GetTotalTransform 50 + 6, the box centre X 56 (the pin's own box is 5 mm across, its centre on the axis).
+        self.assertTrue(any('move pair2/pin by [6, 0, 0] mm, SetTransformAndSolve2 with the world transform returned True: Transform2 (6,0,10), '
+                            'GetTotalTransform (56,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved' in t for t in self.options(entries, 'A24a')), self.options(entries, 'A24a'))
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-world-transform': {'count': 1}})
 
     def test_a_pin_that_does_not_move_is_put_on_transform2_and_counted(self):
         rows, app, entries = self.build_asm(('A24a', 'A24b'), set_transform_ignored=True)
@@ -253,7 +256,7 @@ class FlexibleSubassembly(Round19bBase):
         with patch.object(sw.Component, 'Transform2', property(lambda self: self.transform, lambda self, value: None)):
             rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
         self.assertEqual(rows['A24a']['status'], 'failed')
-        self.assertIn('did not move by [6, 0, 0] mm: SetTransformAndSolve2 returned True, it stayed at (0,0,10) and after Transform2 it is at (0,0,10), wanted (6,0,10)', rows['A24a']['error'])
+        self.assertIn('did not move by [6, 0, 0] mm: SetTransformAndSolve2 returned True with the world transform and True with the local transform, it stayed at (0,0,10) and after Transform2 it is at (0,0,10), wanted (6,0,10)', rows['A24a']['error'])
         self.assertIn('is its subassembly flexible?', rows['A24a']['error'])
 
     def test_a_solving_option_that_does_not_stick_is_asked_of_the_selected_component(self):
@@ -552,7 +555,9 @@ class GeneratedMacro(Round19bBase):
         self.assertEqual(again.count('SetSolving feature, True'), 2)
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn('component.Solving = wanted', macro)
-        self.assertIn('solved = component.SetTransformAndSolve2(transform)', macro)
+        self.assertIn('solvedWorld = component.SetTransformAndSolve2(worldTransform)', macro)
+        self.assertIn('solvedLocal = component.SetTransformAndSolve2(localTransform)', macro)
+        self.assertIn('RecordMitigation "flexible-move-world-transform"', macro)
         self.assertIn('AssemblyDocument(doc).CompConfigProperties5 swComponentFullyResolved, wanted, swComponentVisible, False, "", False, False', macro)
         self.assertIn('RecordMitigation "flexible-move-transform2", True, True', macro)
         self.assertIn('CheckState "pair2/pin", Empty, Empty, True, Empty', self.macro_checks('A24a'))

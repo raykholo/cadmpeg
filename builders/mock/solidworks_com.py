@@ -894,6 +894,13 @@ def compose_transforms(child, parent):
     return tuple(rotation + translation + [child[12] * parent[12], 0.0, 0.0, 0.0])
 
 
+def invert_transform(values):
+    """The inverse of a rigid transform of the ArrayData layout (rotation rows, translation, scale)."""
+    rotation = [values[3 * j + i] for i in range(3) for j in range(3)]          # the transpose
+    translation = [-sum(values[9 + k] * values[3 * j + k] for k in range(3)) for j in range(3)]
+    return tuple(rotation + translation + [1.0 / values[12], 0.0, 0.0, 0.0])
+
+
 def transform_point(values, point):
     return tuple(sum(point[k] * values[3*k + j] for k in range(3)) + values[9 + j] for j in range(3))
 
@@ -2020,6 +2027,13 @@ class Component:
         self.alive()
         self.app.record('GetBox', self.name, include_planes, include_sketches)
         kind = part_kind(self.name)
+        if kind is None and 'P16a' in str(self.name) and self.box == self.DEFAULT_BOX:
+            # Round 20: the pin (a cylinder about its axis, 5 mm across, 20 mm long) has its box where the component really is: the local box
+            # carried by the total transform (top assembly), not padded. This is the box the A24 drag is judged by.
+            total = self.total()
+            low, high = self.DEFAULT_BOX[:3], self.DEFAULT_BOX[3:]
+            corners = [transform_point(total, (x, y, z)) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
+            return tuple([min(c[i] for c in corners) for i in range(3)] + [max(c[i] for c in corners) for i in range(3)])
         if kind is None or self.box != self.DEFAULT_BOX:
             return self.box
         # A box part or P04a: its local box (the depth of the configuration it references), moved by the total transform, padded.
@@ -2088,7 +2102,13 @@ class Component:
         if self.parent is None or self.parent._solving != 1:
             return False        # a part of a rigid subassembly is not moved
         if not self.app.set_transform_ignored:
-            self.transform = transform
+            # Round 20 (field 2026.11.24.3, A24): the transform of a child of a flexible instance is a WORLD (top assembly) transform: the old
+            # model took it as the child's own local one (app.flexible_child_takes_local), which put the pin at the local value in the world.
+            if self.app.flexible_child_takes_local:
+                self.transform = transform
+            else:
+                self.transform = MathTransform(self.app, compose_transforms(tuple(transform.ArrayData), invert_transform(self.parent.total())))
+            self._moved_by_solve = True
         return True
 
     def IsSuppressed(self):
@@ -2143,6 +2163,8 @@ class Component:
     def GetTotalTransform(self, include_presentation):
         self.alive()
         self.app.record('GetTotalTransform', self.name, include_presentation)
+        if self.app.flexible_total_misreads and getattr(self, '_moved_by_solve', False):
+            return MathTransform(self.app, tuple(self.transform.ArrayData))        # the field: the child's LOCAL transform after a drag
         return MathTransform(self.app, self.total())
 
     def GetChildren(self):
@@ -3309,6 +3331,9 @@ class Application:
         self.corner_relief_needs_body_scope = self.corner_relief_scope_ignored = self.hem_outside_defect = False
         self.mate_variation_absolute = self.negative_limit_distance_ok = False
         self.mirror_only_form, self.mirror_forms_seen = None, []
+        # Round 20: A24: a child of a flexible instance takes its SetTransformAndSolve2 transform as a local one (the earlier model); a dragged
+        # child's GetTotalTransform reads its local transform (the field's misreport; the box is right).
+        self.flexible_child_takes_local = self.flexible_total_misreads = False
         self.distance_mate_limits_error = self.show_configuration_false_when_active = False
         self.fillet_access_selections_disconnects = False
         # Round 11 failure injection (P04d/e): every variable-radius fillet call returns no feature; only the ones without the

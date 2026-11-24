@@ -368,5 +368,112 @@ class MirrorLadder(Round19bBase):
             self.assertRegex(MACRO, r'Private Function %s\(.*?\n    Dim values\(0\) As %s\n' % (function, kind))
 
 
+class FlexibleDragField(Round19bBase):
+    """Field A24 a, b: pair2 at (50,0,10)... SetTransformAndSolve2 with the pin's LOCAL transform (+6 mm) returned True, GetTotalTransform read
+    (0,0,10) (the unmoved local position), after Transform2 and a rebuild also (0,0,10); wanted (56,0,10), before (50,0,10)."""
+
+    def moves(self, entries, recipe='A24a'):
+        return [t for t in self.options(entries, recipe) if t.startswith('move ')]
+
+    def test_the_mock_takes_the_transform_of_a_child_of_a_flexible_instance_as_a_world_transform(self):
+        rows, app, entries = self.build_asm(('A24a',))
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        calls = self.calls(app, 'SetTransformAndSolve2')
+        self.assertEqual([(round(c[2][9], 6), round(c[2][11], 6)) for c in calls], [(.056, .01)])       # 50 + 6 mm, 10 high: the world transform
+        # The primary route moved it: no fallback, one count of the world-transform rung.
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-world-transform': {'count': 1}})
+        self.assertEqual(len(self.moves(entries)), 1)
+
+    def test_the_local_transform_of_the_earlier_builder_leaves_the_pin_at_the_wrong_place_in_this_mock(self):
+        # What the field showed: the local transform (6,0,10) given to SetTransformAndSolve2 puts the pin at world x = 6, not 56.
+        rows, app, entries = self.build_asm(('A24a',))
+        flexible = next(c for c in self.calls(app, 'SetTransformAndSolve2'))
+        local = list(flexible[2])
+        local[9] = .006
+        recorded = []
+        class Spy:
+            pass
+        scope_app = sw.Application('26.5.0')
+        pin = sw.Component.__new__(sw.Component)
+        # The mock's rule, stated directly: the transform becomes the child's local one composed with the inverse of its parent's total.
+        parent_total = (1, 0, 0, 0, 1, 0, 0, 0, 1, .05, 0, 0, 1.0, 0, 0, 0)
+        self.assertEqual(tuple(round(v, 9) for v in sw.invert_transform(parent_total)[9:12]), (-.05, 0.0, 0.0))
+        child_local = sw.compose_transforms(tuple(local), sw.invert_transform(parent_total))
+        self.assertAlmostEqual(child_local[9], .006 - .05)             # the world 6 mm is 44 mm left of the subassembly: not the 6 mm asked for
+
+    def test_when_the_world_transform_does_not_move_the_pin_the_local_transform_is_tried_and_counted(self):
+        rows, app, entries = self.build_asm(('A24a', 'A24b'), flexible_child_takes_local=True)
+        for design_id in ('A24a', 'A24b'):
+            with self.subTest(design=design_id):
+                self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
+        # A24a: pair2 is at 50, the world transform read as local puts the pin at 106; the box says not moved; the local transform lands it.
+        self.assertEqual(self.counts(rows, 'A24a', 'flexible-move-transform2'), (1, 1, 1))
+        self.assertEqual(rows['A24a']['mitigations']['flexible-move-world-transform'], {'count': 1})
+        texts = self.moves(entries)
+        self.assertEqual(len(texts), 2, texts)
+        self.assertTrue(texts[0].endswith('the box says not moved, GetTotalTransform disagrees') or 'the box says not moved' in texts[0], texts[0])
+        self.assertIn('with the local transform returned True', texts[1])
+        self.assertTrue(texts[1].endswith('the box says moved'), texts[1])
+
+    def test_transform2_and_a_rebuild_is_the_third_rung(self):
+        rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        self.assertEqual(self.counts(rows, 'A24a', 'flexible-move-transform2'), (1, 1, 1))
+        texts = self.moves(entries)
+        self.assertEqual([re.search(r' mm, (.*?): Transform2', t).group(1) for t in texts],
+                         ['SetTransformAndSolve2 with the world transform returned True', 'SetTransformAndSolve2 with the local transform returned True',
+                          'Transform2 put and the assembly rebuilt'])
+        self.assertEqual(len([c for c in self.calls(app, 'EditRebuild3')]) >= 1, True)
+
+    def test_every_try_logs_transform2_gettotaltransform_and_the_box_centre(self):
+        rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
+        for text in self.moves(entries):
+            self.assertRegex(text, r'Transform2 \([^)]*\), GetTotalTransform \([^)]*\), box centre \([^)]*\), wanted \(56,0,10\); ')
+
+    def test_the_box_is_the_arbiter_when_gettotaltransform_misreports_after_the_drag(self):
+        rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
+        # The move is judged by the box (one rung, no fallback); the placement self-check still reads GetTotalTransform, so it reports what
+        # SolidWorks says: the row fails there, not in the move.
+        self.assertTrue(rows['A24a']['error'].startswith('placement check: fail (1 of 4): pair2/pin: t = (6,0,10) mm'), rows['A24a'])
+        text = self.moves(entries)[0]
+        # The field: the transform read (6,0,10), the unmoved local position, the box says the pin is at X 56.
+        self.assertIn('GetTotalTransform (6,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved, GetTotalTransform disagrees', text)
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-world-transform': {'count': 1}})
+
+    def test_a_box_that_cannot_be_read_falls_back_to_the_transform(self):
+        def unreadable(component, *args):
+            raise RuntimeError('no box')
+        with patch.object(sw.Component, 'GetBox', unreadable):
+            rows, app, entries = self.build_asm(('A24a',))
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        self.assertIn('box centre (unreadable), wanted (56,0,10); the box is unreadable', self.moves(entries)[0])
+
+    def test_a_pin_nothing_can_move_names_every_try(self):
+        with patch.object(sw.Component, 'Transform2', property(lambda self: self.transform, lambda self, value: None)):
+            rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
+        self.assertEqual(rows['A24a']['status'], 'failed')
+        self.assertIn('SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
+        self.assertEqual(len(self.moves(entries)), 3)
+
+    def test_the_placement_check_logs_the_box_centre_beside_the_transform_of_a_child_of_a_flexible_instance(self):
+        rows, app, entries = self.build_asm(('A24a',))
+        texts = [t for t in self.options(entries, 'A24a') if t.startswith('placement ')]
+        self.assertIn('placement pair2/pin (child of a flexible instance): GetTotalTransform (56,0,10) mm, box centre (56,0,20) mm', texts)
+        self.assertIn('placement pair2/block (child of a flexible instance): GetTotalTransform (50,0,0) mm, box centre (50,0,5) mm', texts)
+
+    def test_the_macro_has_the_same_ladder_and_the_box_read(self):
+        move = re.search(r'Private Sub MoveComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        self.assertLess(move.index('SetTransformAndSolve2(worldTransform)'), move.index('SetTransformAndSolve2(localTransform)'))
+        self.assertLess(move.index('SetTransformAndSolve2(localTransform)'), move.index('Set component.Transform2 = localTransform'))
+        self.assertIn('MovedTransform(component.GetTotalTransform(True).ArrayData', move)
+        self.assertIn('MovedTransform(component.Transform2.ArrayData', move)
+        read = re.search(r'Private Function MoveRead\(.*?\nEnd Function', MACRO, re.S).group(0)
+        self.assertIn('Set fresh = LocateComponent(path)', read)
+        self.assertIn('BoxCentre(fresh)', read)
+        self.assertIn('MoveRead = IIf(haveBox, byBox, byTotal)', read)
+        self.assertIn('component.GetBox(False, False)', re.search(r'Private Function BoxCentre\(.*?\nEnd Function', MACRO, re.S).group(0))
+        self.assertIn('NoteFlexibleChild path, component, values', MACRO)
+
+
 if __name__ == '__main__':
     unittest.main()

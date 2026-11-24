@@ -4363,6 +4363,20 @@ class Builder:
             component, file = matches[0], child_file
         return component
 
+    def note_flexible_child(self, path, total):
+        """A child of a flexible instance: the box centre is logged beside GetTotalTransform (the field run: the two disagreed after a drag)."""
+        top = self.components.get(path.split('/')[0].split('#')[0])
+        if '/' not in path or top is None:
+            return
+        try:
+            if int(top.Solving) != swComponentFlexibleSolving:
+                return
+            centre = self.box_centre(self.locate(path))
+        except Exception:
+            return
+        if centre is not None:
+            self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
+
     def state_problems(self, item):
         """What expect.json says of the instance beyond its pose: config (the configuration the component references), external (a file link
         or a virtual copy), flexible (the solving option of the subassembly instance it is in) and mirrored_part (it is the new part file)."""
@@ -4423,6 +4437,7 @@ class Builder:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
                 continue
             checked += 1
+            self.note_flexible_child(item['path'], t)
             if expected.get('score_t', True) and max(abs(a - b) for a, b in zip(t, item['t'])) > 0.01:
                 problems.append('%s: t = (%s) mm, expected (%s)' % (item['path'], mm_list(t), mm_list(item['t'])))
             if expected.get('score_R', True) and item.get('R_scored', True):
@@ -4488,35 +4503,66 @@ class Builder:
         check(self.doc.EditRebuild3(), 'rebuild after changing the solving option failed')
         self.note_option('component %s solves as %s (Solving = %d)' % (component.Name2, 'flexible' if flexible else 'rigid', got))
 
+    @staticmethod
+    def box_centre(component):
+        """The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres) in mm, or None where it cannot be read. A pin
+        modelled as a cylinder about its axis has its axis at the centre X and Y; the box is padded the same on every side."""
+        try:
+            box = [float(v) for v in component.GetBox(False, False)]
+            return [(box[i] + box[i + 3]) / 2.0 * 1000.0 for i in range(3)]
+        except Exception:
+            return None
+
     def move_component(self, p):
-        """Drag a part of a flexible subassembly in the top assembly: IComponent2.SetTransformAndSolve2 with the child's transform
-        moved by `by` (mm); if the child did not move by that much, the same transform is put on Transform2 (flexible-move-transform2).
-        The new world position is read back (GetTotalTransform); the move is by `by` in the top assembly's axes, which is the parent's
-        axes where the subassembly instance is not turned (A24: it is not)."""
-        child = self.locate(p['component'])
+        """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
+        field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
+        the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
+        flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by `by`), 3 Transform2 put and
+        the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
+        and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
+        path, by = p['component'], p['by']
+        child = self.locate(path)
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        values = [float(v) for v in child.Transform2.ArrayData]
-        for i in range(3):
-            values[9 + i] += p['by'][i] * MM
-        transform = check(self.app.GetMathUtility().CreateTransform(double_array(values)), 'component transform creation failed')
-        wanted = [b + v for b, v in zip(before, p['by'])]
-        def moved():
-            now = pose_of(self.locate(p['component']).GetTotalTransform(True).ArrayData)[0]
-            return now, max(abs(a - b) for a, b in zip(now, wanted)) <= 0.01
-        solved = child.SetTransformAndSolve2(transform)
-        now, ok = moved()
-        self.note_option('move %s by %s mm: SetTransformAndSolve2 returned %s, now at (%s), wanted (%s)' % (p['component'], p['by'], solved, mm_list(now), mm_list(wanted)))
+        box_before = self.box_centre(child)
+        wanted = [b + v for b, v in zip(before, by)]
+        def moved_by(values):
+            transform = [float(v) for v in values]
+            for i in range(3):
+                transform[9 + i] += by[i] * MM
+            return check(self.app.GetMathUtility().CreateTransform(double_array(transform)), 'component transform creation failed')
+        world = moved_by(child.GetTotalTransform(True).ArrayData)
+        local = moved_by(child.Transform2.ArrayData)
+        def read(label):
+            fresh = self.locate(path)
+            total = pose_of(fresh.GetTotalTransform(True).ArrayData)[0]
+            box = self.box_centre(fresh)
+            by_total = max(abs(a - b) for a, b in zip(total, wanted)) <= 0.01
+            by_box = None if box is None or box_before is None else max(abs(c - b0 - v) for c, b0, v in zip(box, box_before, by)) <= 0.01
+            verdict = 'the box is unreadable' if by_box is None else ('the box says moved' if by_box else 'the box says not moved')
+            if by_box is not None and by_box != by_total:
+                verdict += ', GetTotalTransform disagrees'
+            self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (
+                path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total),
+                mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
+            return total, (by_total if by_box is None else by_box)
+        record_mitigation('flexible-move-world-transform')
+        solved_world = child.SetTransformAndSolve2(world)
+        now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
+        if ok:
+            return self.locate(path)
+        record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
+        solved_local = self.locate(path).SetTransformAndSolve2(local)
+        now, ok = read('SetTransformAndSolve2 with the local transform returned %s' % solved_local)
         if not ok:
-            record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
-            self.locate(p['component']).Transform2 = transform
+            self.locate(path).Transform2 = local
             check(self.doc.EditRebuild3(), 'rebuild after moving the component failed')
-            now, ok = moved()
-            self.note_option('move %s: Transform2 put, now at (%s)' % (p['component'], mm_list(now)))
+            now, ok = read('Transform2 put and the assembly rebuilt')
             if not ok:
-                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s, it stayed at (%s) and after Transform2 it is at (%s), '
-                                   'wanted (%s); is its subassembly flexible?' % (p['component'], p['by'], solved, mm_list(before), mm_list(now), mm_list(wanted)))
-            mitigations['flexible-move-transform2']['fallback_ok'] += 1
-        return child
+                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, '
+                                   'it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (
+                                       path, by, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
+        mitigations['flexible-move-transform2']['fallback_ok'] += 1
+        return self.locate(path)
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
@@ -7202,36 +7248,87 @@ Private Function SamePoint(ByVal a As Variant, ByVal b As Variant, ByVal toleran
     Next i
 End Function
 
-Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double)
-    ' Drag a part of a flexible subassembly in the top assembly: IComponent2.SetTransformAndSolve2 with the child's transform moved by the
-    ' shift (mm); if the child did not move by that much, the same transform is put on Transform2 (flexible-move-transform2).
-    Dim component As Object, before As Variant, current As Variant, wanted As Variant, original As Variant, values(15) As Double, i As Long
-    Dim transform As Object, solved As Boolean
-    Set component = LocateComponent(path)
-    before = WorldPosition(path)
-    original = component.Transform2.ArrayData
+Private Function BoxCentre(ByVal component As Object) As Variant
+    ' The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres), mm; Empty where it cannot be read.
+    Dim box As Variant
+    BoxCentre = Empty
+    On Error Resume Next
+    box = component.GetBox(False, False)
+    If Err.Number = 0 Then
+        If IsArray(box) Then BoxCentre = Array((CDbl(box(0)) + CDbl(box(3))) / 2# * 1000#, (CDbl(box(1)) + CDbl(box(4))) / 2# * 1000#, (CDbl(box(2)) + CDbl(box(5))) / 2# * 1000#)
+    End If
+    If Err.Number <> 0 Then BoxCentre = Empty
+    Err.Clear
+End Function
+
+Private Function MovedTransform(ByVal original As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double) As Object
+    ' A transform of the 16 numbers of `original` with its translation moved by the shift (mm).
+    Dim values(15) As Double, i As Long, made As Object
     For i = 0 To 15
         values(i) = CDbl(original(i))
     Next i
     values(9) = values(9) + shiftX * 0.001
     values(10) = values(10) + shiftY * 0.001
     values(11) = values(11) + shiftZ * 0.001
-    wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
-    Set transform = app.GetMathUtility().CreateTransform(values)
-    Require transform, "Component transform creation failed"
-    solved = component.SetTransformAndSolve2(transform)
-    current = WorldPosition(path)
-    NoteOption "move " & path & ": SetTransformAndSolve2 returned " & CStr(solved) & ", now at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & ")"
-    If Not SamePoint(current, wanted, 0.01) Then
-        RecordMitigation "flexible-move-transform2", True, True
-        Set component = LocateComponent(path)
-        Set component.Transform2 = transform
-        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
-        current = WorldPosition(path)
-        NoteOption "move " & path & ": Transform2 put, now at (" & NoteList(current) & ")"
-        If Not SamePoint(current, wanted, 0.01) Then Err.Raise 5, , "The part " & path & " did not move: SetTransformAndSolve2 returned " & CStr(solved) & ", it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
-        fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
+    Set made = app.GetMathUtility().CreateTransform(values)
+    Require made, "Component transform creation failed"
+    Set MovedTransform = made
+End Function
+
+Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByRef total As Variant) As Boolean
+    ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box centre are logged; the box is the
+    ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
+    Dim fresh As Object, local As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
+    Set fresh = LocateComponent(path)
+    local = fresh.Transform2.ArrayData
+    total = WorldPosition(path)
+    byTotal = SamePoint(total, wanted, 0.01)
+    centre = BoxCentre(fresh)
+    boxText = "unreadable"
+    If IsArray(centre) And IsArray(boxBefore) Then
+        haveBox = True
+        byBox = SamePoint(Array(CDbl(centre(0)) - CDbl(boxBefore(0)), CDbl(centre(1)) - CDbl(boxBefore(1)), CDbl(centre(2)) - CDbl(boxBefore(2))), Array(shiftX, shiftY, shiftZ), 0.01)
+        boxText = NoteList(centre)
     End If
+    If haveBox Then
+        text = IIf(byBox, "the box says moved", "the box says not moved")
+        If byBox <> byTotal Then text = text & ", GetTotalTransform disagrees"
+    Else
+        text = "the box is unreadable"
+    End If
+    NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(local(9)) * 1000#, CDbl(local(10)) * 1000#, CDbl(local(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box centre (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
+    MoveRead = IIf(haveBox, byBox, byTotal)
+End Function
+
+Private Sub MoveComponent(ByVal path As String, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double)
+    ' Drag a part of a flexible subassembly in the top assembly (A24). Where it ends up is read from IComponent2.GetBox, the truth when GetTotalTransform
+    ' disagrees (field 2026.11.24.3). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by the shift,
+    ' flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by the shift), 3 Transform2 put and the
+    ' assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read.
+    Dim component As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
+    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String
+    Set component = LocateComponent(path)
+    before = WorldPosition(path)
+    boxBefore = BoxCentre(component)
+    wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
+    shiftText = "[" & NoteNumber(shiftX) & ", " & NoteNumber(shiftY) & ", " & NoteNumber(shiftZ) & "]"
+    Set worldTransform = MovedTransform(component.GetTotalTransform(True).ArrayData, shiftX, shiftY, shiftZ)
+    Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
+    RecordMitigation "flexible-move-world-transform"
+    solvedWorld = component.SetTransformAndSolve2(worldTransform)
+    If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then Exit Sub
+    RecordMitigation "flexible-move-transform2", True, True
+    Set component = LocateComponent(path)
+    solvedLocal = component.SetTransformAndSolve2(localTransform)
+    If Not MoveRead(path, "SetTransformAndSolve2 with the local transform returned " & CStr(solvedLocal), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then
+        Set component = LocateComponent(path)
+        Set component.Transform2 = localTransform
+        If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
+        If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, current) Then
+            Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
+        End If
+    End If
+    fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
 End Sub
 
 Private Function VirtualComponent() As Object
@@ -8331,6 +8428,21 @@ Private Function LocateComponent(ByVal path As String) As Object
     Set LocateComponent = component
 End Function
 
+Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, ByVal values As Variant)
+    ' A child of a flexible instance: the box centre is logged beside GetTotalTransform (the field run: the two disagreed after a drag).
+    Dim topLabel As String, centre As Variant
+    If InStr(path, "/") = 0 Then Exit Sub
+    topLabel = Left$(path, InStr(path, "/") - 1)
+    If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
+    If Not components.Exists(topLabel) Then Exit Sub
+    On Error Resume Next
+    If CLng(components(topLabel).Solving) <> swComponentFlexibleSolving Then Exit Sub
+    If Err.Number <> 0 Then Exit Sub
+    centre = BoxCentre(component)
+    If IsArray(centre) Then NoteOption "placement " & path & " (child of a flexible instance): GetTotalTransform (" & NoteList(Array(CDbl(values(9)) * 1000#, CDbl(values(10)) * 1000#, CDbl(values(11)) * 1000#)) & ") mm, box centre (" & NoteList(centre) & ") mm"
+    Err.Clear
+End Sub
+
 Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotation As Variant, ByVal scoreT As Boolean, ByVal scoreR As Boolean)
     ' Round 19: the world transform of one leaf instance against expect.json (t 0.01 mm, R 1e-4). ArrayData is row-vector: array row i is
     ' the world image of local axis i, so R(i, j) = values(3 * j + i). A mismatch is a problem for the report, never an error.
@@ -8345,6 +8457,7 @@ Private Sub CheckPlacement(ByVal path As String, ByVal t As Variant, ByVal rotat
         Exit Sub
     End If
     placementChecked = placementChecked + 1
+    NoteFlexibleChild path, component, values
     If scoreT Then
         For i = 0 To 2
             If Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i))) > worst Then worst = Abs(CDbl(values(9 + i)) * 1000# - CDbl(t(i)))

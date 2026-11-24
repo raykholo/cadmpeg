@@ -4089,6 +4089,21 @@ class Builder:
             component, file = (matches[0], child_file)
         return component
 
+    def note_flexible_child(self, path, total):
+        """A child of a flexible instance: the box centre is logged beside GetTotalTransform (the field run: the two disagreed after a drag)."""
+        top = self.components.get(path.split('/')[0].split('#')[0])
+        if '/' not in path or top is None:
+            return
+        try:
+            set_step('Solving')
+            if int(top.Solving) != swComponentFlexibleSolving:
+                return
+            centre = self.box_centre(self.locate(path))
+        except Exception:
+            return
+        if centre is not None:
+            self.note_option('placement %s (child of a flexible instance): GetTotalTransform (%s) mm, box centre (%s) mm' % (path, mm_list(total), mm_list(centre)))
+
     def state_problems(self, item):
         """What expect.json says of the instance beyond its pose: config (the configuration the component references), external (a file link
         or a virtual copy), flexible (the solving option of the subassembly instance it is in) and mirrored_part (it is the new part file)."""
@@ -4161,6 +4176,7 @@ class Builder:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
                 continue
             checked += 1
+            self.note_flexible_child(item['path'], t)
             if expected.get('score_t', True) and max((abs(a - b) for a, b in zip(t, item['t']))) > 0.01:
                 problems.append('%s: t = (%s) mm, expected (%s)' % (item['path'], mm_list(t), mm_list(item['t'])))
             if expected.get('score_R', True) and item.get('R_scored', True):
@@ -4231,42 +4247,75 @@ class Builder:
         set_step('Name2')
         self.note_option('component %s solves as %s (Solving = %d)' % (component.Name2, 'flexible' if flexible else 'rigid', got))
 
+    @staticmethod
+    def box_centre(component):
+        """The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres) in mm, or None where it cannot be read. A pin
+        modelled as a cylinder about its axis has its axis at the centre X and Y; the box is padded the same on every side."""
+        try:
+            set_step('GetBox')
+            box = [float(v) for v in component.GetBox(False, False)]
+            return [(box[i] + box[i + 3]) / 2.0 * 1000.0 for i in range(3)]
+        except Exception:
+            return None
+
     def move_component(self, p):
-        """Drag a part of a flexible subassembly in the top assembly: IComponent2.SetTransformAndSolve2 with the child's transform
-        moved by `by` (mm); if the child did not move by that much, the same transform is put on Transform2 (flexible-move-transform2).
-        The new world position is read back (GetTotalTransform); the move is by `by` in the top assembly's axes, which is the parent's
-        axes where the subassembly instance is not turned (A24: it is not)."""
-        child = self.locate(p['component'])
+        """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
+        field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
+        the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
+        flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by `by`), 3 Transform2 put and
+        the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
+        and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
+        path, by = (p['component'], p['by'])
+        child = self.locate(path)
         set_step('ArrayData')
         before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        set_step('ArrayData')
-        values = [float(v) for v in child.Transform2.ArrayData]
-        for i in range(3):
-            values[9 + i] += p['by'][i] * MM
-        set_step('CreateTransform')
-        transform = check(self.app.GetMathUtility().CreateTransform(double_array(values)), 'component transform creation failed')
-        wanted = [b + v for b, v in zip(before, p['by'])]
+        box_before = self.box_centre(child)
+        wanted = [b + v for b, v in zip(before, by)]
 
-        def moved():
+        def moved_by(values):
+            transform = [float(v) for v in values]
+            for i in range(3):
+                transform[9 + i] += by[i] * MM
+            set_step('CreateTransform')
+            return check(self.app.GetMathUtility().CreateTransform(double_array(transform)), 'component transform creation failed')
+        set_step('ArrayData')
+        world = moved_by(child.GetTotalTransform(True).ArrayData)
+        set_step('ArrayData')
+        local = moved_by(child.Transform2.ArrayData)
+
+        def read(label):
+            fresh = self.locate(path)
             set_step('ArrayData')
-            now = pose_of(self.locate(p['component']).GetTotalTransform(True).ArrayData)[0]
-            return (now, max((abs(a - b) for a, b in zip(now, wanted))) <= 0.01)
+            total = pose_of(fresh.GetTotalTransform(True).ArrayData)[0]
+            box = self.box_centre(fresh)
+            by_total = max((abs(a - b) for a, b in zip(total, wanted))) <= 0.01
+            by_box = None if box is None or box_before is None else max((abs(c - b0 - v) for c, b0, v in zip(box, box_before, by))) <= 0.01
+            verdict = 'the box is unreadable' if by_box is None else 'the box says moved' if by_box else 'the box says not moved'
+            if by_box is not None and by_box != by_total:
+                verdict += ', GetTotalTransform disagrees'
+            set_step('ArrayData')
+            self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total), mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
+            return (total, by_total if by_box is None else by_box)
+        record_mitigation('flexible-move-world-transform')
         set_step('SetTransformAndSolve2')
-        solved = child.SetTransformAndSolve2(transform)
-        now, ok = moved()
-        self.note_option('move %s by %s mm: SetTransformAndSolve2 returned %s, now at (%s), wanted (%s)' % (p['component'], p['by'], solved, mm_list(now), mm_list(wanted)))
+        solved_world = child.SetTransformAndSolve2(world)
+        now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
+        if ok:
+            return self.locate(path)
+        record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
+        set_step('SetTransformAndSolve2')
+        solved_local = self.locate(path).SetTransformAndSolve2(local)
+        now, ok = read('SetTransformAndSolve2 with the local transform returned %s' % solved_local)
         if not ok:
-            record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
             set_step('Transform2')
-            self.locate(p['component']).Transform2 = transform
+            self.locate(path).Transform2 = local
             set_step('EditRebuild3')
             check(self.doc.EditRebuild3(), 'rebuild after moving the component failed')
-            now, ok = moved()
-            self.note_option('move %s: Transform2 put, now at (%s)' % (p['component'], mm_list(now)))
+            now, ok = read('Transform2 put and the assembly rebuilt')
             if not ok:
-                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s, it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (p['component'], p['by'], solved, mm_list(before), mm_list(now), mm_list(wanted)))
-            mitigations['flexible-move-transform2']['fallback_ok'] += 1
-        return child
+                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (path, by, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
+        mitigations['flexible-move-transform2']['fallback_ok'] += 1
+        return self.locate(path)
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
