@@ -113,7 +113,11 @@ class PortalFileListTest(unittest.TestCase):
         done = subprocess.run([sys.executable, str(script), '--check'], capture_output=True, text=True)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         listed = (ROOT.parent / 'portal' / 'src' / 'onshape-files.txt').read_text().split()
-        self.assertEqual(listed, 'P01a P01b P02a P02b P03a P03b P04a P04b P04c P05a P05b P05c P05d P16a'.split())
+        capability = json.loads((ROOT / 'dist' / 'onshape' / 'capability.json').read_text())
+        scripted = sorted(k for k, v in capability.items() if v.get('scripted') and k[0] in 'PX')
+        self.assertEqual(listed, scripted)
+        self.assertIn('P13a', listed)
+        self.assertIn('X01a', listed)
 
 
 class PartOpsTest(unittest.TestCase):

@@ -1,4 +1,4 @@
-"""The common-recipe files the Onshape builder makes (P recipes, one per file), written to
+"""The recipe files the Onshape builder makes (P and X recipes, one per file), written to
 portal/src/onshape-files.txt so the portal's Onshape step list follows the builder instead of a copy.
 
   python3 builders/gen/onshape_recipes.py           # rewrite the file
@@ -16,7 +16,7 @@ TARGET = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'p
 
 def text():
     ids = [d['id'] for d in emit_onshape.designs(core.load_spec('onshape'))
-           if d['id'].startswith('P') and 'not_scripted' not in d]
+           if d['id'][0] in 'PX' and 'not_scripted' not in d]
     return '\n'.join(ids) + '\n'
 
 
