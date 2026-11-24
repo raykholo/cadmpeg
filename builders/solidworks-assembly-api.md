@@ -1,0 +1,515 @@
+# SolidWorks assembly API routes for recipes A11+ (prep, no builder code changed)
+
+Scope: the VBA macro (late binding) and the Python twin that `builders/gen/emit_solidworks.py` emits, SolidWorks
+2018 floor, 2021 to 2026 targets (field build 34.4.0 = 2026). Companion to `builders/solidworks-api-audit.md`.
+
+## 0. How this was checked, and what "verified" means here
+
+* **Verified** = the member or enum value was read from the interop assemblies with
+  `Dump.dll` (reflection dump) on both `SolidWorks.Interop.sldworks` / `swconst` **25.5.0 (SolidWorks 2017)** and
+  **32.1.0 (2024)**. Names, parameter order, parameter types, return types and enum values below are verified unless
+  marked otherwise. "2017+" means present in both interops (so the 2018 floor holds). "2024 only" means absent from
+  the 2017 interop; the real first release is somewhere between 2018 and 2024 and cannot be pinned down without a
+  2018 to 2023 interop (only these two are on disk).
+* **Behaviour** (what a call does, which selection marks it wants, what a limit argument means) is NOT in the
+  interop. Those statements come from the builder's own field runs (cited) or from the API Help as remembered, and
+  carry a confidence word. Nothing was run against a real SolidWorks. Anything marked "probe" needs a field run.
+* The interop has **no** `IFeatureManager.CreateMate`, `InsertMirrorComponents*`, `InsertLinearComponentPattern`,
+  `ISliderMateFeatureData`, `ICylindricalMateFeatureData`, `IPlanarMateFeatureData`, `IBallMateFeatureData`,
+  `IPathMateFeatureData` or `SetSolving`. The brief guessed some of these; the real routes are in sections 2 to 8.
+  Mate-feature-data routes live on **`IAssemblyDoc.CreateMateData` / `CreateMate`**, flexible solving is the
+  **`IComponent2.Solving` property**.
+* Signature letters for `builders/mock/solidworks_signatures.py`: B bool, I long, D double, S string, O object,
+  A double array, L ByRef long. Python-twin helpers already in the generator: `api_interface(doc, 'AssemblyDoc')`,
+  `VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)` for ByRef long, `double_array`, `select(doc, entity, append, mark)`.
+
+## 1. What the builder already does (reuse, do not reinvent)
+
+| Need | Generator code | Notes learned in the field |
+|---|---|---|
+| Insert a part | `assembly()` (Python, ~line 3566) / `InsertComponent` (VBA, ~line 5486): `OpenDoc6(path, 1, 1, ...)` then `ActivateDoc3(assembly, False, swRebuildActiveDoc)` then `IAssemblyDoc.AddComponent5(path, 0, "", False, "", 0, 0, 0)` then `component.Transform2 = CreateTransform(placement)` | The part must be open silently first. Placement is set by a Transform2 put (16 doubles: 9 rotation, 3 translation in metres, scale, 3 pad), `placement()` ~line 1490. |
+| Fix / float | `component_state` -> `Select4(False, None, False)` + `FixComponent` / `UnfixComponent` | `Ground` helper in VBA. |
+| Mates | `add_mate` (~3496) / `CreateMate` (VBA ~5580) around `AddMate5`; `mate_arguments()` (~1499) | Success is `swAddMateError_NoError = 1`, not 0 (round 3: A02 to A05 "failed" on a successful call). Selections use mark 1 (`select(doc, entity, append, 1)`), entities are mapped with `IComponent2.GetCorrespondingEntity` from the component's own model (`component_entity`, `component_face`). Face points are in the component's frame. |
+| Insert mate | `add_mate`, two passes: concentric (`swMateCONCENTRIC`) then coincident/distance | Distance part of A05b returned `swAddMateError_ErrorUknown` (0) with Distance = Upper = Lower = 0.002. Mitigation `distance-mate-no-limits` retries once with the two limits 0; probes `edge-distance-align1/2`, `face-distance-align1/2`, `face-distance-flip` (`MATE_CANDIDATES`, ~line 313) test edge vs face selections and Align 1 vs 2. The repo does not record which candidate won. Treat limit arguments on a distance mate as unproven. |
+| Tangent | `add_tangent_mate` (~3348), `tangent_arguments`, `tangent_side` | Which of Aligned/Anti-aligned is "outside" is measured, not assumed (`GetBox` centre vs cylinder radius; retry with the other alignment after `EditUndo2(1)`). `IComponent2.GetBox` is **padded ~0.44 mm** per side in 34.4.0. |
+| Pattern | `FeatureManager.FeatureLinearPattern3(n1, sp1, n2, sp2, False, False, '', '', False, False)` after `Select4(False, data(Mark=1))` on the seed component and `axis.Select2(True, 2)` (direction 1) / `4` (direction 2) on world axes | Only linear, only a single-part seed so far; the result is the pattern feature, instances are not enumerated. |
+| Configuration + suppress | `configuration` (~3389), `suppress_in_active_configuration` (~3604): `ConfigurationManager.AddConfiguration(name, '', '', 0, '', '')`, `ShowConfiguration2` (guarded by `activate_configuration`), `GetComponentByName(Name2)` again after the switch, `SetSuppression2(0)` must return `swSuppressionChangeOk = 2`, `EditRebuild3` once if not | A component object fetched before the configuration switch is stale (round 7). `ShowConfiguration2` returns False when the configuration is already active (round 8). A save + `OpenDoc6` read-back (`check_saved_states`) uses `GetComponents(True)` keyed by `Name2` and `IsSuppressed()`. |
+| Display state | `display_state`: `IConfiguration.CreateDisplayState` / `ApplyDisplayState`, `component.Visible = 0` then `SetVisibility(0, swSpecifyDisplayState=3, [name])` fallback | `swComponentVisible = 1`, `swComponentHidden = 0`. |
+| Colour | `target.MaterialPropertyValues = double_array((r, g, b, .3, .8, .3, .3, 0, 0))` | Only red/green/blue. |
+
+Cross-cutting pitfalls to carry into every new assembly op: (a) always `ClearSelection2(True)` before a selection
+sequence; (b) read `Select4` result **and** the selection count (round 3: Select4 returns False but selects);
+(c) re-fetch component objects after any configuration switch or rebuild; (d) never test the sign of an enum
+return as boolean (`SetSuppression2` and `AddMate5` have non-zero success values); (e) `GetBox` is padded, never use it
+for an exact expected bounding box (section 11).
+
+## 2. Mates: the two routes
+
+### 2.1 `IAssemblyDoc.AddMate5` (2017+, the route in use)
+
+```
+Function AddMate5(MateTypeFromEnum As Long, AlignFromEnum As Long, Flip As Boolean,
+                  Distance As Double, DistanceAbsUpperLimit As Double, DistanceAbsLowerLimit As Double,
+                  GearRatioNumerator As Double, GearRatioDenominator As Double,
+                  Angle As Double, AngleAbsUpperLimit As Double, AngleAbsLowerLimit As Double,
+                  ForPositioningOnly As Boolean, LockRotation As Boolean, WidthMateOption As Long,
+                  ByRef ErrorStatus As Long) As Mate2
+```
+
+Verified in both interops (older siblings `AddMate`, `AddMate2`, `AddMate3`, `AddMate4` also exist; do not use them).
+Lengths in metres, angles in radians. Selections come from the current selection set (two entities, mark 1 in the
+builder's calls; field-proven for coincident, distance on faces, angle, concentric, tangent).
+
+`swMateType_e` (identical 2017 and 2024): COINCIDENT 0, CONCENTRIC 1, PERPENDICULAR 2, PARALLEL 3, TANGENT 4,
+DISTANCE 5, ANGLE 6, UNKNOWN 7, SYMMETRIC 8, CAMFOLLOWER 9, GEAR 10, WIDTH 11, LOCKTOSKETCH 12, RACKPINION 13,
+MAXMATES 14, PATH 15, LOCK 16, SCREW 17, LINEARCOUPLER 18, UNIVERSALJOINT 19, COORDINATE 20, SLOT 21, HINGE 22,
+SLIDER 23, PROFILECENTER 24, MAGNETIC 25.
+
+`swMateAlign_e`: ALIGNED 0, ANTI_ALIGNED 1, CLOSEST 2 (`swAlignNONE 0`, `swAlignSAME 1`, `swAlignAGAINST 2` are
+aliases for other APIs; do not use them here). `swMateWidthOptions_e` (the last argument before ErrorStatus):
+Centered 0, Free 1, Dimension 2, Percent 3. `swAddMateError_e`: ErrorUknown 0 (sic), NoError 1, IncorrectMateType 2,
+IncorrectAlignment 3, IncorrectSelections 4, OverDefinedAssembly 5, IncorrectGearRatios 6.
+
+Confidence: high that the call works for types 0 to 6 on faces/edges/planes (field). **Low** that `AddMate5` accepts the
+advanced types 19, 21, 22, 23 (the interop gives no behaviour text; I recall the Help steering advanced mates to
+`CreateMate`). Probe before relying on it; use 2.2 when present.
+
+### 2.2 `IAssemblyDoc.CreateMateData` / `CreateMate` (2024 only in the interops on disk; absent in 2017)
+
+```
+Function CreateMateData(Type As Long) As Object      ' Type = swMateType_e; returns the matching IxxxMateFeatureData
+Function CreateMate(MateData As Object) As Object    ' returns the new mate (a feature; read the IMate2 with GetSpecificFeature2)
+```
+
+Both are on **IAssemblyDoc**, not on IFeatureManager. The interop has no `IFeatureManager.CreateMate`. Version:
+absent in 2017; the API Help (as the brief says) puts them at 2019. Treat as "2019+, unverified for 2018": the
+generator must feature-detect (call inside `On Error Resume Next`, test `IsObject`) and fall back to `AddMate5`.
+
+Feature-data interfaces (all 2024 only, all verified; every one has `EntitiesToMate As Object` (array of
+entities mapped as for AddMate5), `MateAlignment As Long` where listed, `ErrorStatus`/`TypeName` from `IMateFeatureData`,
+and `AccessSelections` / `ReleaseSelectionAccess`):
+
+| swMateType_e (value) | Interface | Settable members |
+|---|---|---|
+| COINCIDENT 0 | ICoincidentMateFeatureData | EntitiesToMate, MateAlignment, PickPoints |
+| CONCENTRIC 1 | IConcentricMateFeatureData | EntitiesToMate, MateAlignment, LockRotation, PickPoints |
+| PERPENDICULAR 2 | IPerpendicularMateFeatureData | EntitiesToMate, PickPoints (no alignment) |
+| PARALLEL 3 | IParallelMateFeatureData | EntitiesToMate, MateAlignment, PickPoints |
+| TANGENT 4 | ITangentMateFeatureData | EntitiesToMate, MateAlignment, PickPoints |
+| DISTANCE 5 | IDistanceMateFeatureData | EntitiesToMate, Distance, MaximumDistance, MinimumDistance, FlipDimension, MateAlignment, IsAdvancedMate |
+| ANGLE 6 | IAngleMateFeatureData | EntitiesToMate, Angle, MaximumAngle, MinimumAngle, FlipDimension, MateAlignment, ReferenceEntity, IsAdvancedMate |
+| LOCK 16 | ILockMateFeatureData | EntitiesToMate |
+| SLOT 21 | ISlotMateFeatureData | EntitiesToMate, MateAlignment, Constraint, Distance, Percent, FlipDirection |
+| HINGE 22 | IHingeMateFeatureData | EntitiesToMate, MateAlignment, Angle, AngleSelection, MinVal, MaxVal |
+| UNIVERSALJOINT 19 | IUniversalJointMateFeatureData | EntitiesToMate, DefineJointPoint, JointPoint |
+| WIDTH 11 | IWidthMateFeatureData | (EntitiesToMate and width members, not needed here) |
+| SYMMETRIC 8 | ISymmetricMateFeatureData | |
+| GEAR 10 / RACKPINION 13 / SCREW 17 / LINEARCOUPLER 18 / PROFILECENTER 24 / CAMFOLLOWER 9 | IGearMateFeatureData, IRackPinionMateFeatureData, IScrewMateFeatureData, ILinearCouplerMateFeatureData, IProfileCenterMateFeatureData, ICamFollowerMateFeatureData | mechanical mates, out of scope |
+| (none) SLIDER 23, PATH 15, MAGNETIC 25, COORDINATE 20 | no feature-data interface in either interop | cannot be made through CreateMate by this interop; see 3.4 |
+
+`IMateControllerFeatureData` (swFmMateController 127) exists in 2024 only: mate controller, out of scope.
+New feature names in `swFeatureNameID_e` (2024 only): swFmMatePerpendicular 89, MateLock 90, MateSlot 92,
+MatePlanarAngleDim 93, MateHinge 94, MateGearDim 96, MateScrew 97, MateUniversalJoint 98, MateSymmetric 99,
+MateWidth 100, MateProfileCenter 101, MateLinearCoupler 102. Older: MateCoincident 53, Concentric 54,
+DistanceDim 55, Parallel 56, Tangent 57 (2017+).
+
+Recipe for a CreateMate call (VBA):
+
+```
+Set md = AssemblyDocument(doc).CreateMateData(22)          ' swMateHINGE
+md.EntitiesToMate = Array(cylFaceA, cylFaceB, planeA, planeB)   ' order and count per mate: probe
+md.MateAlignment = 0
+md.AngleSelection = True: md.MinVal = -0.5236: md.MaxVal = 0.5236   ' radians
+Set mate = AssemblyDocument(doc).CreateMate(md)
+If md.ErrorStatus <> 1 Then Err.Raise ...   ' IMateFeatureData.ErrorStatus is a swAddMateError_e (expected; probe)
+```
+
+Confidence: medium for the type-to-interface mapping (verified), **low** for which entities go in `EntitiesToMate`
+in which order for hinge/slot/universal (not in the interop). In Python late binding the `EntitiesToMate` array of COM
+objects needs `VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (a, b, ...))`; there is no existing helper for an
+object array (only `double_array`). Add one.
+
+Mate-data pitfalls to expect (from the AddMate5 history): ErrorStatus values, selections with the wrong mark, a mate
+solved against stale component objects. Keep the same retry/diagnostic style (`record_mitigation`).
+
+## 3. Per joint type
+
+For each: route (primary, fallback), values, read-back, expected DOF contribution, mock growth. `Pl` = planar face
+or reference plane, `Cyl` = cylindrical face or circular edge. Entities always come from
+`component_entity` (GetCorrespondingEntity).
+
+### 3.1 Coincident / mate, flush, parallel, perpendicular
+* AddMate5: coincident `(0, align, False, 0,0,0, 1,1, 0,0,0, False, False, 0)`; "mate" = ANTI_ALIGNED (face normals oppose), "flush" = ALIGNED (builder A02/A03: `align = 0 if flush else 1`). Parallel 3 and perpendicular 2 with the same shape. CreateMate: ICoincident/IParallel/IPerpendicularMateFeatureData. 2017+ (AddMate5), CreateMate 2024 only. Confidence: high (A02, A03 field-proven; parallel/perpendicular untested).
+* Read-back: `IMate2.Type` and `IMate2.Alignment` (2017+), via `IFeature.GetSpecificFeature2`.
+* Mock: nothing new for a call-recording mock; to assert placements the mock needs a tiny solver (see section 12).
+
+### 3.2 Distance and angle, with limits (min/max)
+* AddMate5 distance: `(5, align, flip, d, upper, lower, 1,1, 0,0,0, False, False, 0)`; limit mate = `upper > lower` around `d`
+  (`lower <= d <= upper`; metres). Angle: `(6, align, flip, 0,0,0, 1,1, a, aUpper, aLower, False, False, 0)` radians.
+  Align CLOSEST (2) for angle, as A04. Same arguments exist on `EditMate3` / `EditMate4` (2017+) to change a mate later.
+* CreateMate: `IDistanceMateFeatureData.Distance / MaximumDistance / MinimumDistance / FlipDimension / IsAdvancedMate`,
+  `IAngleMateFeatureData.Angle / MaximumAngle / MinimumAngle / FlipDimension / ReferenceEntity / IsAdvancedMate`.
+  `IsAdvancedMate` is, by name, "limit distance/angle" mode: probe. `ReferenceEntity` is the angle reference (axis/face);
+  without it the angle direction is SolidWorks' choice.
+* Newer helper (2024 only): `AddDistanceMate(AlignFromEnum, Flip, Distance, DistanceAbsUpperLimit, DistanceAbsLowerLimit, FirstArcCondition, SecondArcCondition, ByRef ErrorStatus) As Mate2`
+  (+ `EditDistanceMate`); the arc conditions apply to cylinder/cone/sphere selections (`IMate2.DistanceFirstArcCondition`
+  / `DistanceSecondArcCondition`, 2024 only). Use only if A05b-type edge/cylinder distances keep failing.
+* **Known risk**: the field A05b distance mate (edge to edge, in an insert pair) returned error 0 with
+  Distance = Upper = Lower. Whether `upper = lower = d` is the right "not a limit mate" encoding is unproven; the
+  existing retry passes 0/0. For a limit mate, first call it with the real `upper > lower`; on error 0 retry once
+  with 0/0 only if the recipe has no limits (a limit mate cannot be retried that way). Face-to-face distance (A-style
+  planes) is the safe path; edge distance probes are in `MATE_CANDIDATES`.
+* Read-back: `IMate2.MaximumVariation` and `IMate2.MinimumVariation` (2017+; the limit values), the driving value from
+  `IMate2.DisplayDimension2` -> `IDisplayDimension.GetDimension2(0)` -> `IDimension.SystemValue` (metres or radians,
+  confidence medium), and the placement itself from the transforms (section 10).
+* DOF: a limit mate does not remove DOF in the solver sense; it bounds the travel. `GetRemainingDOFs` will probably
+  report the same freedom as the mate without limits (probe). The recipe's expected DOF should list limit-bounded
+  freedoms separately.
+* Mock: AddMate5 already records all 14 arguments; add: accept `upper != lower`, store limits on the returned mate,
+  expose `MaximumVariation`/`MinimumVariation`.
+
+### 3.3 Concentric / insert
+* AddMate5 `(1, align(2 closest in builder), False, 0,0,0, 1,1, 0,0,0, False, LockRotation, 0)`; builder's insert = concentric
+  pass + coincident/distance pass (`add_mate`). CreateMate: IConcentricMateFeatureData (`LockRotation`).
+  2024 only helpers: `AddConcentricMateWithTolerance(AlignFromEnum, ConcentricPositionType, ConcentricToleranceCheck, ConcentricToleranceValue, ByRef ErrorStatus)`, `IMate2.SetConcentricAlignmentType` / `GetConcentricAlignmentType`,
+  `swMatesDefaultMisalignment_e` (AlignFirstConcentricMate 0, AlignSecondConcentricMate 1, Symmetric 2; 2024 only).
+* Confidence: high for AddMate5 concentric (A05a field-proven).
+* Cylindrical joint = concentric alone (translate and rotate along the axis; `LockRotation = False`).
+
+### 3.4 Hinge, slider/slot, cylindrical, planar, ball, universal
+SolidWorks has no mates named Cylindrical, Planar, Ball or Slider (the interop confirms: no interfaces, only the
+unreachable enum values SLIDER 23, PATH 15). Build them from standard mates, which is also how the other CAD systems
+in this repo model them:
+
+| Joint | Route | Remaining DOF (analytic) |
+|---|---|---|
+| Revolute / hinge | Standard: concentric (cyl, cyl) + coincident (planes), both AddMate5. Advanced: `CreateMate(swMateHINGE 22)` with `AngleSelection/MinVal/MaxVal` for limits (2024 only; low confidence on entity order). A rotational limit can also be a concentric+coincident pair plus a limit ANGLE mate between two planes (AddMate5, works on 2017+). | 1 (rotation) |
+| Slider / prismatic | Two coincident plane mates (non-parallel planes) or a coincident + parallel/lock pair; with limits: add a limit DISTANCE mate along the axis. `CreateMate(swMateSLOT 21)` is a pin in a slot (`Constraint`, `Distance`, `Percent`), not a general slider. | 1 (translation) |
+| Cylindrical | Concentric only (cylinder faces, `LockRotation=False`) | 2 |
+| Planar | Coincident plane to plane | 3 (2 translations + 1 rotation) |
+| Ball | Coincident point to point (vertices or sphere centres), or concentric between two spherical faces (SolidWorks treats sphere/sphere concentric as a point mate; probe) | 3 (rotations) |
+| Universal | `CreateMate(swMateUNIVERSALJOINT 19)` (`EntitiesToMate`, `DefineJointPoint`, `JointPoint`); no AddMate5 fallback that is equivalent. | 4 (3 translations locked; 2 rotations remain relative) -- verify with GetRemainingDOFs |
+| Rigid | Lock `CreateMate(16)`; or 3 independent coincident mates; or `FixComponent` | 0 |
+
+Confidence: standard-mate compositions high (concentric + coincident is the standard hinge, A05a-style);
+hinge/slot/universal via CreateMate low until probed; "ball by sphere concentric" low.
+* Mock: the mock must grow `CreateMateData` returning per-type feature-data objects, and an entity-count check.
+
+### 3.5 Tangent (already done)
+`add_tangent_mate`, A06a/b. Pattern for any new alignment-sensitive mate: perform, measure from transforms, undo with
+`EditUndo2(1)` and redo with the other alignment once (`record_mitigation`).
+
+## 4. Nested subassemblies (2 and 3 levels)
+
+Two routes. Prefer (A), it reuses the existing insert path and gives deterministic files.
+
+**(A) Subassembly from saved files** (2017+):
+1. `app.NewDocument(<asm template>, 0, 0, 0)` for the sub, add parts with `AddComponent5`, mate, save with
+   `SaveAs4`/`Extension.SaveAs` (2017+, `IModelDoc2.SaveAs4(Name, Version, Options, ByRef Errors, ByRef Warnings)`), keep it open.
+2. In the parent: open the `.sldasm` silently like a part, `ActivateDoc3` back, then
+   `AddComponent5(path_to_sldasm, 0, "", False, "", x, y, z)` exactly as for a part (same signature
+   `S I S B S D D D`). Repeat for a third level (the middle assembly must be saved before the top inserts it).
+3. Children appear as `Sub-1/Part-1` in `Name2`. Access: `IComponent2.GetChildren()` (array of IComponent2, 2017+),
+   `IAssemblyDoc.GetComponents(False)` (all levels; the builder uses `True` = top level only),
+   `IComponent2.GetParent()`, `IComponent2.IsRoot()`. `GetComponentByName("Sub-1/Part-1")` for a nested name is
+   **unverified**; fall back to walking `GetChildren`.
+4. Rigid vs flexible: a subassembly is rigid by default (`IComponent2.Solving = swComponentRigidSolving 0`). See section 5.
+
+**(B) In-place new subassembly**: `IAssemblyDoc.InsertNewVirtualAssembly(ByRef InsertedComponent As Component2) As Long`
+(2017+; virtual, saved inside the parent; `SaveVirtualComponent(path)` / `MakeVirtual2` / `IModelDocExtension.IsVirtualComponent3`
+are the conversions, all 2017+) and `IAssemblyDoc.InsertNewAssembly(FileName As String) As Long` (2017+, returns
+`swInsertNewAssemblyErrorCode_e`: ErrorUknown 0, NoError 1, FilePathEmpty 2, FileAlreadyExists 3, FolderDoesNotExist 4,
+ExtensionNotSldAsm 5). It makes an empty subassembly; adding parts into it needs `EditAssembly`/`EditPart2` context
+switching (`IAssemblyDoc.EditAssembly()`, `EditPart2(Silent, AllowReadOnly, ByRef Information)`, both 2017+) and the
+active-edit-target rules (`GetEditTargetComponent`). Fragile; the Python twin also needs
+`VARIANT(VT_BYREF | VT_DISPATCH, None)` for the ByRef component. Use only if a recipe is about "new subassembly in context".
+Return code semantics of `InsertNewVirtualAssembly` are not in the interop: probe.
+
+Other 2017+ helpers: `MakeAssemblyFromSelectedComponents(FileName) As Boolean` (select components, save as a new
+assembly, the components become a subassembly: a cheap way to get a subassembly from already-mated parts).
+`ReorganizeComponents(Source, Target)` moves components between levels (2017+).
+
+Read-back per instance: `Transform2` is relative to the immediate parent assembly (confidence medium),
+`GetTotalTransform(True)` is relative to the top-level assembly (2017+). See section 10.
+Mock growth: nested documents, `Name2` with a path, `GetChildren/GetParent/GetComponents(False)`, `AddComponent5` for `.sldasm`
+(currently `AddComponent5` creates one `Component` from `app.opened[name]`), a `GetTotalTransform` that multiplies parent
+transforms.
+
+## 5. Flexible subassembly
+
+* `IComponent2.Solving As Long` (property get/put, 2017+). `swComponentSolvingOption_e`: RigidSolving 0,
+  FlexibleSolving 1 (2017+). There is no `SetSolving` method. VBA: `component.Solving = 1` (Python twin:
+  `component.Solving = 1`). Field-unproven; treat as medium-high and check read-back `component.Solving = 1`.
+* Alternative: `IAssemblyDoc.CompConfigProperties5(Suppression, Solving, Visibility, UseNamedRefConfig, RefConfigName,
+  ExcludeFromBOM, IsEnvelope) As Boolean` on the **selected** components (2017+; earlier `CompConfigProperties3/4` exist
+  too). `Suppression` is `swComponentSuppressionState_e`, `Solving` the option above. `CompConfigProperties6` (2024 only)
+  adds `SaveAssemblyAsPartOption`.
+* A flexible subassembly's children can move relative to each other when mated to the parent. For a deterministic
+  expected placement, the recipe must leave the subassembly internally under-defined by exactly the freedom the outer
+  mate takes up (e.g. a sub with two parts joined only by a hinge, outer mate fixing one of them). Rebuild
+  (`EditRebuild3`) after changing `Solving`. Confidence medium; probe the solve order and the transforms.
+* Pattern / mirror interplay: `FeatureLinearPattern5(..., SyncSubAssemblies)` and `MirrorComponents3(..., SyncFlexibleSubAssemblies)`
+  (both 2017+ interop) keep patterned/mirrored flexible subassemblies in sync; `ILocalLinearPatternFeatureData.SynchronizeFlexibleComponents`
+  and `IMirrorComponentFeatureData.SyncFlexibleSubAssemblies` are the data-route equivalents (2024 only).
+* DOF note: a flexible subassembly's own internal DOF are reported by its children's `GetRemainingDOFs`, so the
+  top-level count must walk children (section 9).
+* Mock: `Solving` property on Component; a flag that the transform of children changes after a mate solve.
+
+## 6. Mirror component
+
+* `IAssemblyDoc.MirrorComponents3` (2017+; `MirrorComponents`, `MirrorComponents2` also in 2017):
+```
+Function MirrorComponents3(MirrorPlane As Object, ComponentsToInstance As Object, ComponentOrientations As Object,
+        OrientAboutCenterOfMass As Boolean, ComponentsToMirror As Object, CreateDerivedConfigurations As Boolean,
+        MirroredComponentFilenames As Object, NameModifierType As Long, NameModifier As String,
+        MirroredComponentFileLocation As String, ImportOptions As Long, BreakLinks As Boolean,
+        PreserveZAxis As Boolean, SyncFlexibleSubAssemblies As Boolean) As Object
+```
+  `MirrorPlane`: a reference plane or planar face (IFeature/IFace2 from `component_face` or a plane `Select`ed entity).
+  `ComponentsToInstance`: array of IComponent2 that are re-instanced (same file, new placement: same-hand parts).
+  `ComponentsToMirror`: array of IComponent2 that become opposite-hand copies (new files named by `MirroredComponentFilenames`,
+  string array, one per mirrored component, written to `MirroredComponentFileLocation`).
+  `ComponentOrientations`: array of orientation ints; the 2017 enum is `swMirrorComponentOrientation_e` (RotatePlaneY 0,
+  None 1, RotatePlaneXY 2, RotatePlaneX 3); `swMirrorComponentOrientation2_e` (MirroredX_MirroredY 0 ... four values) is
+  **2024 only**, so a recipe that needs the finer set cannot run on 2018. `NameModifierType` = `swMirrorComponentNameModifier_e`
+  Prefix 0, Suffix 1, Custom 2 (2017+). `ImportOptions` = bit mask of `swMirrorPartOptions_e` (ImportSolids, ImportPlanes, ImportAxes, ... ; 2017+).
+  Returns an `Object` (array of the new components; verify type and order).
+* Data route: `IFeatureManager.CreateDefinition(swFmMirrorComponent = 116)` -> `IMirrorComponentFeatureData`
+  (MirrorPlane, ComponentOrientationsAlignToComponentOrigin, ComponentsToInstanceAlignToComponentOrigin, MirrorType,
+  NameModifier, NameModifierType, MirroredComponentFilenames, OppositeHandComponents, BreakLinksToOriginalPart, PreserveZAxis,
+  SyncFlexibleSubAssemblies, MirrorTransferOptions ...) then `CreateFeature`. 2024 only (enum and interface). The interop has
+  `swMirrorComponentMirrorType_e` (CenterOfBoundingBox 0, CenterOfMass 1, ComponentOrigin 2; 2024 only). Medium-low. There is
+  **no** `IFeatureManager.InsertMirrorComponents*` (the brief's guess); `InsertMirrorFeature(2)` is the part-level mirror.
+* Read-back: `IComponent2.IsMirrored()` (2017+) says opposite-hand; `Transform2` of the instance; the mirrored file path from
+  `GetPathName()`. A same-hand instanced copy has a pure rotation (SolidWorks stores no reflection in a component
+  transform; opposite-hand uses a new file, so the expected placement of the mirrored part is the mirror of the geometry,
+  not a transform with determinant -1).
+* Pitfalls: the call writes new part files (builder run folder must allow it; list them in the run outputs); the arrays
+  are arrays of COM objects (`VT_ARRAY | VT_DISPATCH`) and a string array; returns Nothing on a bad plane.
+  Selection state does not matter (all parameters explicit).
+* Mock: `MirrorComponents3` creating N Components with `IsMirrored` and a new part doc per mirrored component;
+  signature entry `OOOBOBOISSIBB B` style (verify letters when written).
+
+## 7. Pattern of a subassembly (component pattern)
+
+* Route used today, valid for a subassembly seed: select the seed component (`Select4(False, data(Mark=1), False)`) and the
+  direction axis(es), then `IFeatureManager.FeatureLinearPattern3/5` (see section 1). `FeatureLinearPattern5` (2017+) adds
+  `HasOffset1/2, CtrlByNum1/2, FromCentroid1/2, RevOffset1/2, Offset1/2, D2PatternSeedOnly, SyncSubAssemblies`:
+```
+FeatureLinearPattern5(Num1 As Long, Spacing1 As Double, Num2 As Long, Spacing2 As Double, FlipDir1 As Boolean, FlipDir2 As Boolean,
+  DName1 As String, DName2 As String, GeometryPattern As Boolean, VaryInstance As Boolean, HasOffset1 As Boolean, HasOffset2 As Boolean,
+  CtrlByNum1 As Boolean, CtrlByNum2 As Boolean, FromCentroid1 As Boolean, FromCentroid2 As Boolean, RevOffset1 As Boolean,
+  RevOffset2 As Boolean, Offset1 As Double, Offset2 As Double, D2PatternSeedOnly As Boolean, SyncSubAssemblies As Boolean) As Feature
+```
+  Circular: `FeatureCircularPattern5(Number, Spacing, FlipDirection, DName, GeometryPattern, EqualSpacing, VaryInstance,
+  SyncSubAssemblies, BDir2, BSymmetric, Number2, Spacing2, DName2, EqualSpacing2)` (2017+); `FeatureCircularPattern4` is
+  what the part patterns use. Spacing is metres (linear) / radians (circular). Marks: components mark 1, linear direction 1 axis
+  mark 2, direction 2 mark 4 (builder, field-proven for a part seed). **Circular component pattern marks are unverified** (the
+  part-level builder puts the axis at mark 1 and the seed feature at mark 4; for components the Help I recall uses the
+  axis at mark 2 and the components at mark 1): probe.
+* A pattern of a subassembly yields new instances of the **same subassembly file** (`Sub-2`, `Sub-3`, ...), each with its
+  full child tree. No new files.
+* Data route: `IFeatureManager.CreateDefinition(swFmLocalLPattern = 108)` or `swFmLocalCirPattern = 109` (2024 only) ->
+  `ILocalLinearPatternFeatureData` (D1Axis, D1Spacing, D1TotalInstances, D2*, SeedComponentArray, SkippedItemArray,
+  SynchronizeFlexibleComponents, AlignToSeed, ...) then `CreateFeature`. Not needed: the Select + FeatureLinearPattern route
+  is available on 2017. `ILocalLinearPatternFeatureData` exists in 2017 but only with `AccessSelections`/`ReleaseSelectionAccess`;
+  its readable members are 2024 only.
+* Read-back of instances: `GetComponents(True)` (new `Name2`s), `IComponent2.IsPatternInstance()` (2017+),
+  `IAssemblyDoc.DissolveComponentPattern()` (2017+, turns instances into plain components), 2024 only
+  `ILocalLinearPatternFeatureData.GetTransform(Instance) As MathTransform` and `GetSeedComponentCount`. The feature type name
+  for a component pattern (`IFeature.GetTypeName2`) is unverified (likely `LocalLPattern`/`LocalCirPattern`).
+* Mock: `FeatureLinearPattern3` must add Component instances (copy of the seed, `Name2` `X-2`...), honouring a subassembly
+  seed (copy the child tree), `IsPatternInstance`.
+
+## 8. Part used twice with different placements, suppressed component, external/linked part
+
+**Part used twice**: `AddComponent5` the same file twice (second call yields `P-2`); builder's `assembly()` keys components
+by the recipe's `name`, the instance names `P01a-1`, `P01a-2` come from `Name2`. Placement via `Transform2` put
+(`placement()`), or `AddComponent5(..., x, y, z)`; rotation needs `IMathUtility.CreateTransformRotateAxis(Point, Vector, Angle)`
+(2017+) multiplied with the translation, or write the 16 array doubles directly. Different configurations of one part:
+`AddComponent5(path, swAddComponentConfigOptions_CurrentSelectedConfig 0, "", False, "ConfigName", x, y, z)` (options 0 = use
+`ExistingConfigName`; 1 `NewConfigWithAllReferenceModels`, 2 `NewConfigWithAsmStructure`). Confidence high (A01-style
+insertion works; the second instance of the same file is the same call).
+
+**Suppressed component**: `IComponent2.SetSuppression2(State)` returns `swSuppressionError_e` (BadComponent 0, BadState 1,
+**ChangeOk 2**, ChangeFailed 3), state `swComponentSuppressed 0`, `Lightweight 1`, `FullyResolved 2`, `Resolved 3`,
+`FullyLightweight 4` (2017+; `InternalIdMismatch 5` 2024 only). Read: `IComponent2.IsSuppressed()` (2017+),
+`GetSuppression()` (2017+), `GetSuppression2()` (2024 only). Field lessons: the return is 2 on success; re-fetch the component
+after a configuration switch; `EditRebuild3` once on failure. Per-configuration without switching:
+`IAssemblyDoc.SetComponentState(SuppressionState As Long, CompArr As Object, ConfigOption As Long, WhichConfig As String,
+SaveClosedDocs As Boolean) As Boolean` (2017+; `swInConfigurationOpts_e`: ThisConfiguration 1, AllConfiguration 2,
+SpecifyConfiguration 3 with `WhichConfig`) - an untried alternative that avoids the stale-object problem; confidence medium.
+A suppressed component has no geometry: `GetBox` returns Nothing and a Transform2 read is unreliable. For "expected
+per-instance placements with one suppressed", read the transform **before** suppressing and keep it as the recipe's
+expected value, or record only the unsuppressed instances. Suppressing a subassembly suppresses its children.
+Mock: exists (`SetSuppression2`, `IsSuppressed`, config state); add `GetBox` returning None when suppressed and a
+`SetComponentState`.
+
+**External / linked part** - three different things; pick the one the recipe means:
+1. *External file component* (the normal case): `AddComponent5` of a saved `.sldprt`. Confirm with
+   `IComponent2.GetPathName()` (2017+) and `IComponent2.IsVirtual` (property, false).
+2. *Virtual (internal) component*: `InsertNewVirtualPart(FaceOrPlaneToSelect, ByRef InsertedComponent) As Long`,
+   `InsertNewVirtualAssembly` (2017+), `IComponent2.MakeVirtual2(AlsoChildVirtual)` / `SaveVirtualComponent(path)` convert
+   either way. `IsVirtual` true. Return-code meaning unverified.
+3. *In-context / external-reference part* (geometry driven by the assembly): `IAssemblyDoc.InsertNewPart2(FilePathIn,
+   Face_or_Plane_to_select) As Long` (2017+) creates the part in context, then `EditPart2` and a sketch converting assembly
+   edges (`ISketchManager.SketchUseEdge3`). Read-back: `IComponent2.ListExternalFileReferencesCount()` and
+   `ListExternalFileReferences2(...)` (status per reference), `UpdateExternalFileReferences(ConfigOption, ConfigName,
+   UpdateStatus)`, `ReplaceReference(FileName)`; all 2017+. Fragile (dialogs, rebuild order); low confidence; probe first.
+
+## 9. Degrees of freedom
+
+There IS an API; it is geometric, not a count.
+
+* **`IComponent2.GetRemainingDOFs`** (2017+, verified identical in both interops):
+```
+Function GetRemainingDOFs(ByRef Rpoint1_status As Long, ByRef Rpoint1 As MathPoint,
+                          ByRef Rdirection1_status As Long, ByRef Rdirection1 As MathVector,
+                          ByRef Rpoint2_status As Long, ByRef Rpoint2 As MathPoint,
+                          ByRef Rdirection2_status As Long, ByRef Rdirection2 As MathVector,
+                          ByRef Tdirection1_status As Long, ByRef Tdirection1 As MathVector,
+                          ByRef Tdirection2_status As Long, ByRef Tdirection2 As MathVector) As Long
+```
+  The return is `swRemainingDofs_e`: Restricted 0, Unrestricted 1, Unavailable 2, Failed 3, RootComponent 4. Each
+  `*_status` is `swDofStatus_e`: Unused 0, Static 1, StaticNormal 2, Free 3, FreeNormal 4, Instantaneous 5, InstantaneousNormal 6.
+  It describes the freedoms as up to two rotation axes (a point + a direction each) and up to two translation
+  directions, which is how "Move with Triad" presents them. It is the nearest thing to a DOF number SolidWorks offers
+  and is what the Triad/Move Component UI uses (that is the "Move with Triad" answer: the triad shows these
+  freedoms; there is no API to drive the triad itself except `ITriadManipulator`, which is a UI manipulator).
+  **How to turn the tuple into a number is not documented.** My reading: 0 translational and 0 rotational Free = 0 DOF
+  (fully defined, return Restricted); each Tdirection with status Free = +1 translation along that direction; each Rdirection
+  with status Free = +1 rotation about that axis through Rpoint; Static / Unused = locked / not applicable; Instantaneous
+  = freedom that exists only at this configuration (e.g. a coupled motion). The return `Unrestricted` (1) with every
+  status Free is the free-body 6 DOF. Treat the decoding as **inferred**; calibrate it against analytic joints
+  with a probe recipe: one component with one mate of each type, writing the raw tuple to the run log, then freeze
+  the decoding rules in the generator from those logs.
+  Python twin: all 12 are ByRef: statuses `VARIANT(VT_BYREF | VT_I4, 0)`, points/vectors `VARIANT(VT_BYREF | VT_DISPATCH, None)`.
+  VBA: `Dim s1 As Long, p1 As Object ...`.
+* **`IComponent2.GetConstrainedStatus() As Long`** (2017+): `swConstrainedStatus_e` UnknownConstraint 1, UnderConstrained 2,
+  FullyConstrained 3, OverConstrained 4, NoSolution 5, InvalidSolution 6 (and AutosolveOff 7). A coarse yes/no: fully defined vs
+  not. Use it as the cheap assertion and `GetRemainingDOFs` for the shape.
+* **Mate-level**: `IMate2` has no status member in either interop (no `IMate2.Status`); the failure is reported at creation
+  by the `ErrorStatus` (`swAddMateError_OverDefinedAssembly` 5) or afterwards by the feature's error code
+  (`IFeature.GetErrorCode2`, `swFeatureErrorMateOverdefined`, 2017+). `IModelDoc2.GetBox`-style assembly-level DOF totals do not
+  exist.
+* **Perturbation fallback** (honest "inferred" route): `IComponent2.SetTransformAndSolve2(MathTransform) As Boolean`
+  (2017+; `SetTransformAndSolve3(Xform, ThisConfiguration)` 2024 only) asks the solver to move the component to a
+  transform and solve its mates. Try 6 unit moves (3 translations of e.g. 5 mm, 3 rotations of e.g. 5 degrees about
+  the component's origin), read `GetTotalTransform(True)` after each, undo (set the old transform back), and count the
+  independent motions that were accepted. This gives a real DOF count ignoring limits, and with limits it reports the
+  bounded freedoms as free (set a larger step to see them clipped). Slow and mutates the model; do it on a scratch copy
+  or restore, and do not do it in the saved recipe file.
+* Practical rule for the recipe's expected DOF: derive it analytically from the joint table in 3.4 (it is a property of the
+  recipe), assert `GetConstrainedStatus` (fully vs under), and report `GetRemainingDOFs` as the measured value.
+  A recipe that cannot be read back by `GetRemainingDOFs` should say "measured: not available" rather than invent a count.
+
+## 10. Reading back per-instance transforms
+
+* `IComponent2.Transform2` (property get returns `MathTransform`; put sets it) and `GetTotalTransform(IncludePresentationXform As
+  Boolean) As MathTransform` (2017+). Read `MathTransform.ArrayData` (16 doubles: [0..8] rotation 3x3, [9..11] translation in
+  metres, [12] scale; same layout the builder writes in `placement()` and documents in the audit). `GetData2(...)` gives the
+  three axes + origin + scale objects (2017+).
+  `GetSpecificTransform(IgnoreExplode)` (2017+) is the unexploded transform.
+* Rules: top-level component -> `Transform2` is the placement in the assembly. Nested child -> `Transform2` is relative to its
+  parent subassembly; use `GetTotalTransform(True)` for assembly space. A rigid subassembly's children keep their relative
+  transform; expected-value logic must compose them, not just read.
+* Presentation transform (exploded views) differs: `IncludePresentationXform = False` for the model position.
+* Compare transforms with tolerances (position 1e-6 m, rotation 1e-6); `SetTransformAndSolve` and rebuild round to ~1e-9.
+* Read after `EditRebuild3` (the transform of a solved mate is stable only after the solve), and never from a suppressed
+  component. For a configuration-specific transform, activate the configuration first and re-fetch the component.
+* Expected-number caveat: an under-defined mate result (e.g. an angle mate leaves a rotation free) has solver-dependent
+  placement: ground one component and use enough mates, or only record the constrained quantities.
+* Mock: `Transform2` get already exists via the setter store; add `GetTotalTransform` (compose with parents) and
+  `ArrayData` as a tuple of 16.
+
+## 11. Assembled bounding box
+
+* `IAssemblyDoc.GetBox(Options As Long) As Object` (2017+): array of 6 doubles `xmin, ymin, zmin, xmax, ymax, zmax` in
+  metres; `Options` is `swBoundingBoxOptions_e` bit mask (IncludeRefPlanes 1, IncludeSketches 2; 0 for none). Also
+  `IComponent2.GetBox(IncludeRefPlanes, IncludeSketches)` (2017+) which the builder already calls.
+* **Pitfall (field, 34.4.0)**: `IComponent2.GetBox` is padded by ~0.44 mm on every side; the assembly-level box is expected to
+  be padded the same way (unverified, probe once with a known cube). Do not compare it to an exact expected box with a tight
+  tolerance; either subtract the measured pad or compute the tight box.
+* Tight box (inferred, recommended for expected numbers): for each leaf component `GetBodies3`/`GetBodies2(swSolidBody 0)`
+  (2017+) returns bodies in assembly space (confidence medium), then `IBody2.GetBodyBox()` (2017+, 6 doubles, probably
+  tight) or `IBody2.GetExtremePoint(X, Y, Z, ByRef Outx, ByRef Outy, ByRef Outz)` (2017+) along the six axis directions, and
+  union the results. Alternative that avoids the assembly-space question: `IPartDoc.GetPartBox(NoConversion)` (2017+) of the
+  part plus the component's `GetTotalTransform` applied to the 8 corners (loose for rotated parts).
+* Suppressed or hidden components: `GetBox` ignores suppressed; `IAssemblyDoc.GetBox` includes hidden parts? unverified.
+  State in the recipe which one the expected box includes.
+* Mock: `IAssemblyDoc.GetBox` over the Components' boxes; today `Component.box` is a fixed pin box and `place_tangent` pads
+  by 0.44 mm, so the mock already models the pad.
+
+## 12. Version matrix (verified from the interops; behaviour not)
+
+| Member | 2017 (25.5.0) | 2024 (32.1.0) |
+|---|---|---|
+| IAssemblyDoc: AddMate5, AddComponent5, GetComponents, GetComponentByName, GetBox, InsertNewVirtualAssembly, InsertNewAssembly, MakeAssemblyFromSelectedComponents, MirrorComponents3, CompConfigProperties5, SetComponentState, DissolveComponentPattern | yes | yes |
+| IAssemblyDoc: CreateMateData, CreateMate, AddDistanceMate, AddConcentricMateWithTolerance, EditConcentricMate/EditDistanceMate, CompConfigProperties6, InsertImportedComponent, IsSupportedMatesAvailable | no | yes |
+| All `I*MateFeatureData` interfaces, IMateControllerFeatureData, IMirrorComponentFeatureData | no | yes |
+| IComponent2: Solving, Transform2, GetTotalTransform, GetBox, SetSuppression2, GetSuppression, IsSuppressed, GetConstrainedStatus, GetRemainingDOFs, SetTransformAndSolve2, GetChildren, GetParent, IsPatternInstance, IsMirrored, ListExternalFileReferences2, MakeVirtual2, SaveVirtualComponent | yes | yes |
+| IComponent2: GetSuppression2, SetTransformAndSolve3, GetType, GetConfigurationNames, Set/GetVisibilityInAsmDisplayStates | no | yes |
+| IMate2: Type, Alignment, MaximumVariation, MinimumVariation, Flipped, DisplayDimension2, GetMateEntityCount, MateEntity | yes | yes |
+| IMate2: DistanceFirst/SecondArcCondition, SetConcentricAlignmentType, ForceMisalignment, LockMagneticMate | no | yes |
+| IFeatureManager: FeatureLinearPattern3/4/5, FeatureCircularPattern3/4/5, CreateDefinition, CreateFeature | yes | yes |
+| swFeatureNameID_e values 87 and up (MateHinge 94, MateSlot 92, LocalLPattern 108, MirrorComponent 116, MateController 127 ...) | no | yes |
+| swMirrorComponentOrientation2_e, swMirrorComponentMirrorType_e, swMatesDefaultMisalignment_e, swInsertAssyOptions_e | no | yes |
+| swMateType_e / swMateAlign_e / swAddMateError_e / swConstrainedStatus_e / swRemainingDofs_e / swDofStatus_e / swComponentSolvingOption_e / swSuppressionError_e | identical | identical |
+
+Coverage of 2021 to 2026: the interop tells only 2017 and 2024. 2025 and 2026 add members, never remove them (a COM
+interface freezes), and the builder's 2026 field run (34.4.0) already uses AddMate5/AddComponent5/SetSuppression2/GetBox.
+Anything marked "2024 only" is likely available in 2021 to 2023 partially: the Help puts CreateMate in 2019; the
+specific advanced-mate interfaces appeared between 2019 and 2022 (the Help, not the interop, would say which). The generator
+must therefore **feature-detect each 2024-only route and fall back**, and the recipe must list which route ran.
+
+## 13. How the mock must grow, per item
+
+The mock (`builders/mock/solidworks_com.py`) is a call recorder plus a few behavioural stand-ins (`place_tangent`, config
+state, suppression); signatures live in `builders/mock/solidworks_signatures.py` and tests check every call against them.
+Per item, additions in the same style (each as a switchable defect flag so a test can force the failure path):
+
+| Item | Mock additions |
+|---|---|
+| Common | A tiny placement solver for plane/axis mates (coincident, distance, angle, concentric) that writes `Component.transform` so expected placements and the bbox can be asserted; `Component.transform` default identity; `ArrayData` as 16 doubles; assembly `GetBox`; `GetTotalTransform`; per-type signature rows for every new method (`CreateMateData 'I'`, `CreateMate 'O'`, `GetRemainingDOFs 'LOLOLOLOLOLO'`-style ByRef row, `Solving ('', 'I')`, etc.). |
+| Coincident/flush/parallel/perp | Alignment effect in the solver; `IMate2.Type/Alignment` readable via `GetSpecificFeature2`. |
+| Distance/angle with limits | Store upper/lower on the returned mate; `MaximumVariation/MinimumVariation`; flag `limit_mate_error` mirroring `distance_mate_limits_error` for upper != lower; `DisplayDimension2` stub. |
+| Concentric/insert | Already recorded; add `LockRotation`. |
+| Hinge/slot/universal/CreateMate | `CreateMateData(type)` returning typed feature-data stubs (per the table in 2.2) that accept the listed properties, `CreateMate(md)` returning a mate and setting `ErrorStatus`; a flag `createmate_absent` (raises AttributeError, models 2018) to exercise the AddMate5 fallback. |
+| Slider/cylindrical/planar/ball | Composition only: mock needs nothing new beyond the solver and DOF stub. |
+| Nested subassemblies | `Component` gets `children`, `parent`, `Name2` with path, `GetChildren`, `GetParent`, `IsRoot`; `AddComponent5` for `.sldasm` builds the child tree from an opened assembly doc; `GetComponents(False)` flattening; `InsertNewVirtualAssembly(ByRef)`; `GetTotalTransform` composes parents. |
+| Flexible | `Solving` property get/put; flag making children move after a mate when flexible. |
+| Mirror | `MirrorComponents3` creating instanced/mirrored `Component`s (+ `IsMirrored`) and registering new part docs (so the saved-file read-back finds them); reject a non-plane `MirrorPlane`. |
+| Pattern of a subassembly | `FeatureLinearPattern3/5` and `FeatureCircularPattern4/5` actually add instance Components (copies of the seed, subassembly children copied), `IsPatternInstance`, `DissolveComponentPattern`. Today it returns only a Feature. |
+| Part twice | `AddComponent5` instance naming `X-1`, `X-2` (mock names every instance `name-1`; fix to count). |
+| Suppressed | `GetBox` returns None if suppressed; `SetComponentState` / `GetSuppression` / `GetSuppression2`. |
+| External/linked | `IsVirtual`, `GetPathName`, `ListExternalFileReferencesCount/2`, `InsertNewPart2`, `EditPart2`, `SaveVirtualComponent`. |
+| DOF | `GetRemainingDOFs` returning a configurable 12-tuple, `GetConstrainedStatus`; `SetTransformAndSolve2` returning True/False with a flag. |
+
+## 14. Open risks (ranked)
+
+1. **Advanced-mate entity lists** (hinge, slot, universal): the order and count in `EntitiesToMate` and whether `AddMate5` can
+   make them are undocumented in the interop. Probe recipes first; keep the concentric+coincident composition as the fallback.
+2. **DOF decoding**: `GetRemainingDOFs` returns geometry, not a count. The decoding in section 9 is inferred; calibrate on
+   one probe run before any recipe publishes a DOF number. Limit mates probably do not change the reported freedoms.
+3. **Limit-mate encoding in AddMate5** (Upper/Lower for a limit vs a plain mate) is the same argument pair that failed A05b;
+   unresolved in the repo. Probe a face-to-face limit distance before an edge one.
+4. **CreateMate availability before 2024**: absent in the 2017 interop; the first release is unknown (Help: 2019). Every use needs
+   feature detection and a fallback, and the recipe must say which route ran.
+5. **Nested names**: `GetComponentByName("Sub-1/Part-1")` and `Transform2` parent-relativity are unverified; walking
+   `GetChildren` is the safe path.
+6. **Padded GetBox** for assembly boxes; use body boxes for exact expected values.
+7. **Mirror writes files and the 2017 orientation enum is smaller than 2024's**; a recipe needing the 2024 orientations cannot
+   target 2018.
+8. **Flexible solve order**: expected placements for an under-defined flexible subassembly can be solver-dependent.
+9. **Component pattern marks for circular patterns** and the pattern feature's type name are unverified.
+10. **Stale component objects** after config switch / rebuild / pattern creation: re-fetch by `Name2` (already a builder mitigation).
+
+## 15. Suggested first probe run (cheap, answers risks 1 to 5 in one field pass)
+
+One probe design that, in one SolidWorks session, logs: (a) for each of coincident, distance(limit), angle(limit), concentric,
+hinge(CreateMate and fallback), slot, universal on two blocks: the call result, `ErrorStatus`, `IMate2.Type`, `Max/MinVariation`,
+`GetConstrainedStatus` and the raw `GetRemainingDOFs` tuple; (b) a 2-level and 3-level nest from saved files with `Name2`,
+`Transform2`, `GetTotalTransform`, `GetComponentByName` of a nested name; (c) a subassembly pattern 3x1 with instance names and
+transforms; (d) `MirrorComponents3` of one instanced and one mirrored part; (e) `Solving = 1` read-back and one child move;
+(f) `IAssemblyDoc.GetBox` vs the sum of body boxes of a 10 mm cube at the origin (pad). Use the existing probe-candidate
+mechanism (`probe_candidates`, `probe_entry`) so each is a named result in `results.json`.
