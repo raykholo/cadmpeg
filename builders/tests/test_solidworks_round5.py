@@ -372,16 +372,17 @@ class SignaturesAndRegressionTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         lint_vba(macro)
         validate_vba_dispatch(macro)
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.2"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.3"', macro)
 
     def test_everything_scripted_before_round_5_still_builds(self):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')
         ok = {i for i, r in rows.items() if r['status'] == 'ok'}
-        self.assertEqual(len(ok), 104)
-        self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b'}), 93)
+        self.assertEqual(len(ok), 148)
+        self.assertEqual(len(ok - set(CORNER) - {'P05e', 'P05f', 'P12a', 'P12b'}), 137)
         self.assertFalse([r for r in rows.values() if r['status'] == 'failed'])
         still = {i for i, r in rows.items() if r['status'] == 'not_scripted'}
         # Round 9 scripted W01a to W01h (helix and spiral); four sheet-metal recipes remain.
+        # Round 19b scripted A20 to A24 and A26 (15 designs), so only the four sheet-metal recipes remain.
         self.assertEqual(still, {'S02i', 'S04c', 'S04d', 'S04e'})
 
 

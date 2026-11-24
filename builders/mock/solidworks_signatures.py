@@ -53,6 +53,8 @@ METHODS = {
         'InsertFeatureShell': 'DB', 'InsertAxis2': 'B', 'FeatureByPositionReverse': 'I',
         'EditSketch': '', 'GraphicsRedraw2': '', 'GetConfigurationNames': '',
         'GetTitle': '', 'EditRebuild3': '',
+        # Round 19c: IModelDoc2.GetSaveFlag() -> Boolean (True while the document has changes that are not saved).
+        'GetSaveFlag': '',
         # Round 13 (interop dump 32.1.0): ForceRebuild3(TopOnly) -> Boolean; the old FeatureFillet3(R1, Propagate, Ftyp, VarRadTyp, OverflowType,
         # NRadii, Radii, UseHelpPoint, UseTangentHoldLine) -> Int32.
         'ForceRebuild3': 'B', 'FeatureFillet3': 'DBIBIIOBB',
@@ -75,7 +77,13 @@ METHODS = {
     'IAssemblyDoc': {'GetComponentByName': 'S', 'AddComponent5': 'SISBSDDD', 'AddMate5': 'IIBDDDDDDDDBBIL',
                      'FixComponent': '', 'UnfixComponent': '',
                      # Round 6: IAssemblyDoc.GetComponents(TopLevelOnly) -> array of IComponent2.
-                     'GetComponents': 'B'},
+                     'GetComponents': 'B',
+                     # Round 19b (interop 25.5.0 and 32.1.0): MirrorComponents3(MirrorPlane, ComponentsToInstance, ComponentOrientations,
+                     # OrientAboutCenterOfMass, ComponentsToMirror, CreateDerivedConfigurations, MirroredComponentFilenames, NameModifierType,
+                     # NameModifier, MirroredComponentFileLocation, ImportOptions, BreakLinks, PreserveZAxis, SyncFlexibleSubAssemblies) -> Object;
+                     # CompConfigProperties5(Suppression, Solving, Visibility, UseNamedRefConfig, RefConfigName, ExcludeFromBOM, IsEnvelope) -> Boolean
+                     # works on the selected components.
+                     'MirrorComponents3': 'OOOBOBOISSIBBB', 'CompConfigProperties5': 'IIIBSBB'},
     # Round 6. IConfigurationManager.AddConfiguration(Name, Comment, AlternateName, Options,
     # ParentConfigName, Description) -> IConfiguration (Options: swConfigurationOptions2_e flags;
     # the 2018 floor has this, AddConfiguration2 (with Rebuild) is 2024 only).
@@ -115,6 +123,9 @@ METHODS = {
         'InsertFeatureChamfer': 'IIDDDDDD', 'InsertRefPlane': 'IDIDID',
         'HoleWizard5': 'IIISIDDD' + 'D'*12 + 'S' + 'B'*6,
         'FeatureLinearPattern3': 'IDIDBBSSBB', 'FeatureCircularPattern4': 'IDBSBBB',
+        # Round 19b: FeatureCircularPattern5(Number, Spacing, FlipDirection, DName, GeometryPattern, EqualSpacing, VaryInstance,
+        # SyncSubAssemblies, BDir2, BSymmetric, Number2, Spacing2, DName2, EqualSpacing2) (interop 25.5.0 and 32.1.0).
+        'FeatureCircularPattern5': 'IDBSBBBBBBIDSB',
         'InsertMirrorFeature': 'BBBB',
         'InsertProtrusionBlend2': 'BBB DIIDD BBB DDIBBBI'.replace(' ', ''),
         'InsertProtrusionSwept3': 'BBIBBIIBDDIIBBBDB',
@@ -141,7 +152,10 @@ METHODS = {
                  'GetDefinition': '', 'IsSuppressed2': 'IO',
                  # Round 5: IFeature.ModifyDefinition(Data, TopDoc, Component) -> Boolean;
                  # IFeature.GetFirstDisplayDimension -> IDisplayDimension (an extrusion's depth).
-                 'ModifyDefinition': 'OOO', 'GetFirstDisplayDimension': ''},
+                 'ModifyDefinition': 'OOO', 'GetFirstDisplayDimension': '',
+                 # Round 19: IFeature.SetSuppression2(SuppressionState, ConfigurationOption, ConfigurationNames) -> Boolean (a mate is
+                 # suppressed with swSuppressFeature = 0), and GetFirstSubFeature / GetNextSubFeature walk the MateGroup's mates.
+                 'SetSuppression2': 'IIO', 'GetFirstSubFeature': '', 'GetNextSubFeature': ''},
     'IMate2': {},  # AddMate5 returns IMate2, not IFeature.
     'ISketch': {'GetSketchSegments': ''},  # In particular, there is NO ISketch.GetFeature.
     'ISketchLine': {'GetStartPoint2': '', 'GetEndPoint2': ''},
@@ -150,12 +164,21 @@ METHODS = {
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
     'IMathPoint': {'MultiplyTransform': 'O'},
     # Round 7: IDisplayDimension.GetNext3() -> the next display dimension of the view (Nothing at the end).
-    'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': ''}, 'IDimension': {},
+    'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': ''},
+    # Round 19b: IDimension.SetSystemValue3(NewValue, WhichConfigurations, Config_names) -> Int32 (swSetValueReturnStatus_e).
+    'IDimension': {'SetSystemValue3': 'DIO'},
     'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
     # Round 6: GetBox(IncludeRefPlanes, IncludeSketches) -> double[6] (assembly coordinates, metres);
     # IsSuppressed() -> Boolean; SetVisibility(State, Config_opt, Config_names) is a Sub.
+    # Round 19 (A11 and up; interop 25.5.0 and 32.1.0): IComponent2.GetTotalTransform(IncludePresentationXform) -> IMathTransform in
+    # top assembly space; GetChildren() -> the components of a subassembly.
     'IComponent2': {'Select4': 'BOB', 'GetModelDoc2': '', 'GetCorrespondingEntity': 'O',
-                    'SetSuppression2': 'I', 'GetBox': 'BB', 'IsSuppressed': '', 'SetVisibility': 'IIO'},
+                    'SetSuppression2': 'I', 'GetBox': 'BB', 'IsSuppressed': '', 'SetVisibility': 'IIO',
+                    'GetTotalTransform': 'B', 'GetChildren': '',
+                    # Round 19b (interop 25.5.0 and 32.1.0): SetTransformAndSolve2(Transform) -> Boolean; MakeVirtual2(AlsoChildVirtual) and
+                    # MakeVirtual(); GetPathName(); IsPatternInstance() and IsMirrored() -> Boolean.
+                    'SetTransformAndSolve2': 'O', 'MakeVirtual2': 'B', 'MakeVirtual': '', 'GetPathName': '',
+                    'IsPatternInstance': '', 'IsMirrored': ''},
     'IEntity': {'Select4': 'BO'},
     'IMassProperty2': {'Recalculate': ''},  # Round 15
     'IBody2': {'GetFaces': '', 'GetEdges': '', 'GetMassProperties': 'D', 'GetExtremePoint': 'DDDRRR'},
@@ -195,6 +218,8 @@ PROPERTIES = {
         'FeatureManager': ('', None), 'Extension': ('', None), 'SelectionManager': ('', None),
         'SummaryInfo': ('I', 'IS')},
     'IPartDoc': {'MaterialPropertyValues': ('', 'A')},
+    # Round 19c (interop 25.5.0 and 32.1.0): IMate2.MaximumVariation / MinimumVariation (Double; the limits of a limit distance or angle mate).
+    'IMate2': {'Type': ('', None), 'Alignment': ('', None), 'MaximumVariation': ('', None), 'MinimumVariation': ('', None)},
     'ISketchManager': {'ActiveSketch': ('', None), 'AddToDB': ('', 'B')},
     'ISketch': {'ModelToSketchTransform': ('', None)},
     'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
@@ -205,7 +230,11 @@ PROPERTIES = {
     'IDimension': {'SystemValue': ('', 'D'), 'FullName': ('', None)},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},
     'IComponent2': {'Transform2': ('', 'O'), 'Visible': ('', 'I'), 'MaterialPropertyValues': ('', 'A'),
-                    'Name2': ('', None)},
+                    'Name2': ('', None),
+                    # Round 19b: Solving (swComponentSolvingOption_e), ReferencedConfiguration (String), IsVirtual (read only).
+                    'Solving': ('', 'I'), 'ReferencedConfiguration': ('', 'S'), 'IsVirtual': ('', None)},
+    # Round 19b: ILocalLinearPatternFeatureData (CreateDefinition(swFmLocalLPattern), the 2024 interop).
+    'ILocalLinearPatternFeatureData': {'SeedComponentArray': ('', 'O'), 'D1Axis': ('', 'O'), 'D1Spacing': ('', 'D'), 'D1TotalInstances': ('', 'I')},
     # Round 6: IConfigurationManager.ActiveConfiguration, IConfiguration.Name, ISurface.CylinderParams
     # (origin xyz, axis xyz, radius) are read-only uses.
     'IConfigurationManager': {'ActiveConfiguration': ('', None)},

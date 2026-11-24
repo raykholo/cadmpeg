@@ -127,6 +127,12 @@ class SolidWorksTests(unittest.TestCase):
                     while app.calls[cursor][0] != 'NewDocument':
                         cursor += 1
                     end = next(i for i in range(cursor, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
+                    if any(o['kind'] == 'assembly' and any(k in o for k in ('subassembly', 'copy_part', 'part_configuration')) for o in design['ops']):
+                        # Round 19: a subassembly is built and closed (its own NewDocument .. SaveAs .. CloseDoc) inside the top
+                        # recipe's window; the window ends at the first CloseDoc after the top assembly is saved. Round 19b: so is a
+                        # copy of a part (A23c, A26: OpenDoc6 .. SaveAs .. CloseDoc) made before the parts are placed.
+                        saved = next(i for i in range(cursor, len(app.calls)) if app.calls[i][:2] == ('SaveAs', design['id'] + '.sldasm'))
+                        end = next(i for i in range(saved, len(app.calls)) if app.calls[i][0] == 'CloseDoc')
                     windows.append(app.calls[cursor:end])
                     cursor = end + 1
                 calls = next((w for w in windows if any(c[0] == 'SaveAs' for c in w)), windows[0])
@@ -142,7 +148,7 @@ class SolidWorksTests(unittest.TestCase):
                     'hem':'InsertSheetMetalHem2', 'corner_round':'InsertSheetMetalBreakCorner'}
                 feature_names_set_extra = set(sheet_names.values())
                 expected = []
-                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues'} | feature_names_set_extra
+                feature_names_set = set(feature_names.values()) | {'FeatureCut4', 'AddMate5', 'MaterialPropertyValues', 'FeatureCircularPattern5'} | feature_names_set_extra
                 feature_ops = []
                 for op in design['ops']:
                     kind = op['kind']
@@ -167,7 +173,15 @@ class SolidWorksTests(unittest.TestCase):
                                 feature_ops.append(op)
                             name = 'AddMate5'
                         elif 'pattern' in op:
-                            name = 'FeatureLinearPattern3'
+                            # Round 19b: a circular component pattern is FeatureCircularPattern5 (the part pattern is FeatureCircularPattern4).
+                            name = 'FeatureCircularPattern5' if 'circular' in op['pattern'] else 'FeatureLinearPattern3'
+                        elif 'subassembly' in op:
+                            # Round 19: the subassembly's own parts go in first (one AddComponent5 per insert), then it is saved.
+                            # Round 19b: a mate inside it (A24's pin to the block) is one AddMate5 in order.
+                            sub_ops = [o for o in op['subassembly']['ops'] if 'insert' in o or 'constraint' in o]
+                            expected += ['AddComponent5' if 'insert' in o else 'AddMate5' for o in sub_ops]
+                            feature_ops += sub_ops
+                            continue
                         elif 'insert' not in op:
                             continue
                     feature_ops.append(op)
@@ -188,7 +202,14 @@ class SolidWorksTests(unittest.TestCase):
                     elif op['kind'] == 'revolve':
                         self.assertAlmostEqual(call[9],op.get('angle',360)*3.141592653589793/180)
                 saves = [i for i,c in enumerate(calls) if c[0] == 'SaveAs']
-                self.assertEqual([calls[i][1] for i in saves], [design['id']+('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt'),
+                sub_files = [o['subassembly']['file'] + '.sldasm' for o in design['ops'] if o['kind'] == 'assembly' and 'subassembly' in o]
+                # Round 19b: a copy of a part is saved once when it is made (A23c) and, with a configuration added, once more (A26); A23c saves it again after the edit.
+                part_saves = [o['copy_part']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'copy_part' in o]
+                part_saves += [o['part_configuration']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'part_configuration' in o] * 2
+                # Round 19c: the edited source part is saved by the builder after the rebuild (A23c), before the assembly is.
+                part_saves += [o['source_edit']['file'] + '.sldprt' for o in design['ops'] if o['kind'] == 'assembly' and 'source_edit' in o]
+                sub_files = part_saves + sub_files
+                self.assertEqual([calls[i][1] for i in saves], sub_files + [design['id']+('.slddrw' if is_drawing else '.sldasm' if is_assembly else '.sldprt'),
                                                                 design['id']+('.dxf' if is_drawing else '.step')])
                 start = 0
                 # A drawing is saved once with its properties blanked, then copied out as DXF.
@@ -197,6 +218,9 @@ class SolidWorksTests(unittest.TestCase):
                     self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,''),(4,''),(5,'')])
                     # Every configuration is blanked, including the second one of the round-6 configuration recipes.
                     configs = ('', 'Default') + (('second',) if any(o.get('op') == 'configuration' for o in design['ops']) else ())
+                    # Round 19b: the copy of the part has its Tall configuration from the second save on (A26).
+                    if any('part_configuration' in o for o in design['ops']) and calls[save][1].endswith('-P01a.sldprt') and start > 0:
+                        configs += (next(o['part_configuration']['name'] for o in design['ops'] if 'part_configuration' in o),)
                     self.assertEqual([(c[1],c[2],c[4]) for c in before if c[0]=='Add3'],
                         [(config,name,'') for config in configs for name in ('Author','Company','DrawnBy','CheckedBy')])
                     start = save+1
@@ -205,18 +229,19 @@ class SolidWorksTests(unittest.TestCase):
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
-        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.24.2.zip')
+        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.24.3.zip')
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
             for row in rows:
                 self.assertEqual(row['version'], '2018')
                 self.assertEqual(row['build'], '5-0')
                 for name in row['files']:
-                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.2/'+name,names)
-            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.24.2/results.json'))
+                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.3/'+name,names)
+            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.24.3/results.json'))
             self.assertEqual(stored, rows)
-            self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.2/FixtureBuilder.log', names)
-            self.assertEqual(len(names),2+sum(len(r['files']) for r in rows))
+            self.assertIn('FixtureBuilder-SolidWorks-2026.11.24.3/FixtureBuilder.log', names)
+            # A subassembly file (A12-sub.sldasm) is listed by every recipe that builds it and zipped once.
+            self.assertEqual(len(names),2+len({name for r in rows for name in r['files']}))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
 
     def test_dimension_prompt_guard_and_restore_on_recipe_error(self):

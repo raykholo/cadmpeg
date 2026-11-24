@@ -7,7 +7,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
 | Inventor | 211 | 201 | 10 |
-| SolidWorks | 108 | 97 | 11 |
+| SolidWorks | 152 | 141 | 11 |
 | Fusion | 391 | 318 | 73 |
 | Solid Edge | 242 | 233 | 9 |
 | Onshape | 161 | 111 | 50 |
@@ -178,50 +178,50 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
 | A10a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
 | A10b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A11a | scripted | — | scripted | scripted | — | scripted |
-| A11b | scripted | — | scripted | scripted | — | scripted |
-| A11c | scripted | — | scripted | scripted | — | scripted |
-| A12a | scripted | — | scripted | scripted | — | scripted |
-| A12b | scripted | — | scripted | scripted | — | scripted |
-| A12c | scripted | — | scripted | scripted | — | scripted |
-| A13a | scripted | — | scripted | scripted | — | scripted |
-| A13b | scripted | — | scripted | scripted | — | scripted |
-| A14a | scripted | — | scripted | scripted | — | scripted |
-| A14b | scripted | — | scripted | scripted | — | scripted |
-| A14c | scripted | — | scripted | scripted | — | scripted |
-| A15a | scripted | — | scripted | scripted | — | scripted |
-| A15b | scripted | — | scripted | scripted | — | scripted |
-| A15c | scripted | — | scripted | scripted | — | scripted |
-| A16a | scripted | — | scripted | scripted | — | scripted |
-| A16b | scripted | — | scripted | scripted | — | scripted |
-| A16c | scripted | — | scripted | scripted | — | scripted |
-| A17a | scripted | — | scripted | scripted | — | scripted |
-| A17b | scripted | — | scripted | scripted | — | scripted |
-| A18a | scripted | — | scripted | scripted | — | scripted |
-| A18b | scripted | — | scripted | scripted | — | scripted |
-| A18c | scripted | — | scripted | scripted | — | scripted |
-| A19a | scripted | — | scripted | scripted | — | scripted |
-| A19b | scripted | — | scripted | scripted | — | scripted |
-| A19c | scripted | — | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | — | scripted |
-| A20a | scripted | — | scripted | scripted | — | scripted |
-| A20b | scripted | — | scripted | scripted | — | scripted |
-| A20c | scripted | — | scripted | scripted | — | scripted |
-| A21a | scripted | — | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21b | scripted | — | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21c | scripted | — | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22a | scripted | — | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22b | scripted | — | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A23a | scripted | — | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
-| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | — | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
-| A23c | scripted | — | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
-| A24a | scripted | — | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A24b | scripted | — | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A25a | scripted | — | scripted | scripted | — | scripted |
-| A25b | scripted | — | scripted | scripted | — | scripted |
-| A25c | scripted | — | scripted | scripted | — | scripted |
-| A25d | scripted | — | scripted | scripted | — | scripted |
-| A26a | scripted | — | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
-| A26b | scripted | — | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
+| A11a | scripted | scripted | scripted | scripted | — | scripted |
+| A11b | scripted | scripted | scripted | scripted | — | scripted |
+| A11c | scripted | scripted | scripted | scripted | — | scripted |
+| A12a | scripted | scripted | scripted | scripted | — | scripted |
+| A12b | scripted | scripted | scripted | scripted | — | scripted |
+| A12c | scripted | scripted | scripted | scripted | — | scripted |
+| A13a | scripted | scripted | scripted | scripted | — | scripted |
+| A13b | scripted | scripted | scripted | scripted | — | scripted |
+| A14a | scripted | scripted | scripted | scripted | — | scripted |
+| A14b | scripted | scripted | scripted | scripted | — | scripted |
+| A14c | scripted | scripted | scripted | scripted | — | scripted |
+| A15a | scripted | scripted | scripted | scripted | — | scripted |
+| A15b | scripted | scripted | scripted | scripted | — | scripted |
+| A15c | scripted | scripted | scripted | scripted | — | scripted |
+| A16a | scripted | scripted | scripted | scripted | — | scripted |
+| A16b | scripted | scripted | scripted | scripted | — | scripted |
+| A16c | scripted | scripted | scripted | scripted | — | scripted |
+| A17a | scripted | scripted | scripted | scripted | — | scripted |
+| A17b | scripted | scripted | scripted | scripted | — | scripted |
+| A18a | scripted | scripted | scripted | scripted | — | scripted |
+| A18b | scripted | scripted | scripted | scripted | — | scripted |
+| A18c | scripted | scripted | scripted | scripted | — | scripted |
+| A19a | scripted | scripted | scripted | scripted | — | scripted |
+| A19b | scripted | scripted | scripted | scripted | — | scripted |
+| A19c | scripted | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | — | scripted |
+| A20a | scripted | scripted | scripted | scripted | — | scripted |
+| A20b | scripted | scripted | scripted | scripted | — | scripted |
+| A20c | scripted | scripted | scripted | scripted | — | scripted |
+| A21a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21c | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A23a | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
+| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
+| A23c | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
+| A24a | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A24b | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A25a | scripted | scripted | scripted | scripted | — | scripted |
+| A25b | scripted | scripted | scripted | scripted | — | scripted |
+| A25c | scripted | scripted | scripted | scripted | — | scripted |
+| A25d | scripted | scripted | scripted | scripted | — | scripted |
+| A26a | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
+| A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |

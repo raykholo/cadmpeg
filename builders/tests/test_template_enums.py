@@ -93,8 +93,22 @@ class TemplateTests(unittest.TestCase):
                   'swVariablePitchHelixRegionParameter_Pitch': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Pitch'),
                   'swVariablePitchHelixRegionParameter_Height': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Height'),
                   'swVariablePitchHelixRegionParameter_Diameter': ('swVariablePitchHelixRegionParameter_e', 'swVariablePitchHelixRegionParameter_Diameter'),
+                  # Round 19
+                  'swMateCOINCIDENT': ('swMateType_e', 'swMateCOINCIDENT'), 'swMateANGLE': ('swMateType_e', 'swMateANGLE'),
+                  'swMateAlignCLOSEST': ('swMateAlign_e', 'swMateAlignCLOSEST'),
+                  'swSuppressFeature': ('swFeatureSuppressionAction_e', 'swSuppressFeature'),
                   # Round 10
-                  'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve')}
+                  'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve'),
+                  # Round 19b
+                  'swComponentRigidSolving': ('swComponentSolvingOption_e', 'swComponentRigidSolving'),
+                  'swComponentFlexibleSolving': ('swComponentSolvingOption_e', 'swComponentFlexibleSolving'),
+                  'swComponentFullyResolved': ('swComponentSuppressionState_e', 'swComponentFullyResolved'),
+                  'swSetValue_InThisConfiguration': ('swSetValueInConfiguration_e', 'swSetValue_InThisConfiguration'),
+                  'swSetValue_InSpecificConfigurations': ('swSetValueInConfiguration_e', 'swSetValue_InSpecificConfigurations'),
+                  'swMirrorNameSuffix': ('swMirrorComponentNameModifier_e', 'swMirrorNameSuffix'),
+                  'swMirrorNameCustom': ('swMirrorComponentNameModifier_e', 'swMirrorNameCustom'),
+                  'swFmLocalLPattern': ('swFeatureNameID_e', 'swFmLocalLPattern'),
+                  'swFmLocalCirPattern': ('swFeatureNameID_e', 'swFmLocalCirPattern')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
@@ -169,7 +183,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.24.2' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.24.3' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 

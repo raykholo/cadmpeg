@@ -42,8 +42,9 @@ class ScopeTests(Round4Base):
         by_id = {d['id']: d for d in self.designs}
         self.assertTrue(by_id['D05a']['scripted'])
         self.scope['preflight'](by_id['D05a'])
-        self.assertEqual(sum(d['scripted'] for d in self.designs), 104)
-        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), list(STILL_NOT))
+        # Round 19: 29 assembly designs (A11 to A19, A25) are scripted (104 + 29); round 19b scripts the other 15 (A20 to A24, A26): 148.
+        self.assertEqual(sum(d['scripted'] for d in self.designs), 148)
+        self.assertEqual(sorted(d['id'] for d in self.designs if not d['scripted']), sorted(STILL_NOT))
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         for design_id in STILL_NOT:
             design = by_id[design_id]
@@ -85,12 +86,12 @@ class ScopeTests(Round4Base):
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.24.2')
+        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.24.3')
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.24.2')
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.24.3')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.2"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.24.3"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -496,7 +497,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.24.2'
+VERSION = '2026.11.24.3'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 
