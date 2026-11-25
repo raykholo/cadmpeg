@@ -361,7 +361,7 @@ class SolidWorksTests(unittest.TestCase):
         app=Application(); app.save_error=32
         _,_,app,rows=self.run_mock(spec,app)
         self.assertTrue(all(r['status']=='failed' for r in rows[:3]))
-        self.assertEqual(rows[0]['error'],'S01a: SaveAs: SolidWorks SaveAs error 32')
+        self.assertEqual(rows[0]['error'],'S01a: save SaveAs: SolidWorks SaveAs error 32')
         self.assertEqual(app.preferences[78],203)
         with zipfile.ZipFile(next(Path(self.temp.name).glob('*.zip'))) as bundle:
             self.assertEqual({Path(n).name for n in bundle.namelist()}, {'results.json', 'FixtureBuilder.log'})
@@ -373,7 +373,7 @@ class SolidWorksTests(unittest.TestCase):
         _,_,app,rows=self.run_mock(spec,app)
         self.assertFalse(any(c[0]=='SaveAs' for c in app.calls))
         self.assertTrue(all(r['status']=='failed' for r in rows[:3]))
-        self.assertEqual(rows[0]['error'],'S01a: Add3: custom property blanking failed: Author')
+        self.assertEqual(rows[0]['error'],'S01a: privacy Add3: custom property blanking failed: Author')
 
     def test_unsupported_operations_each_have_reasons(self):
         scope,_=runtime(source_spec())

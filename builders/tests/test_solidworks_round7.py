@@ -247,7 +247,7 @@ class DrawingFailureTests(Round4Base):
                 return False
             return original(extension, path, version, options, export, errors, warnings)
         with patch.object(sw.Extension, 'SaveAs', save_as):
-            row, app, entries = self.failed(r'D05a: SaveAs: SolidWorks SaveAs error 5')
+            row, app, entries = self.failed(r'D05a: save SaveAs: SolidWorks SaveAs error 5')
         self.assertEqual(app.preferences[0], 7)
         self.assertEqual([c[2] for c in app.calls if c[0] == 'SetUserPreferenceIntegerValue' and c[1] == 0], [3, 7])
 

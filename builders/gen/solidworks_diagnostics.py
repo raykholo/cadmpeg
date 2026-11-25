@@ -5,10 +5,18 @@ import re
 
 def instrument_python(source):
     tree = ast.parse(source)
+    procedures = []
 
     class Steps(ast.NodeTransformer):
         def visit(self, node):
-            node = super().visit(node)
+            named = isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            if named:
+                procedures.append(node.name)
+            try:
+                node = super().visit(node)
+            finally:
+                if named:
+                    procedures.pop()
             if not isinstance(node, ast.stmt) or isinstance(node, (ast.FunctionDef, ast.ClassDef)):
                 return node
             # Visit only this statement's expressions, not statements in its body.
@@ -32,7 +40,9 @@ def instrument_python(source):
             label = attrs[0]
             if label in ('Path', 'ZipFile', 'VARIANT'):
                 return node
-            step = ast.Expr(ast.Call(ast.Name('set_step', ast.Load()), [ast.Constant(label)], []))
+            # Round 22: the step label carries the procedure it is in, as the macro's does (the same label is set in many procedures).
+            arguments = [ast.Constant(label)] + ([ast.Constant(procedures[-1])] if procedures else [])
+            step = ast.Expr(ast.Call(ast.Name('set_step', ast.Load()), arguments, []))
             return [ast.copy_location(step, node), node]
 
     return ast.unparse(ast.fix_missing_locations(Steps().visit(tree))) + '\n'
@@ -43,10 +53,12 @@ def instrument_vba(source):
     in_procedure = False
     continuation = False
     diagnostic_helper = False
+    procedure = ''
     for raw in source.splitlines():
         line = raw.strip()
         if re.match(r'(Public|Private) (Sub|Function) ', line):
             in_procedure = True
+            procedure = re.match(r'(?:Public|Private) (?:Sub|Function) (\w+)', line)[1]
             diagnostic_helper = bool(re.match(r'(Public|Private) (Sub|Function) (AppendLog|CleanError|WriteUtf8|BeginEntity|EndEntity|RecordMitigation|MitigationText|MitigationJson|AppendCountConfirms|SelectionSummary|RecoverLocalPoint|TransformValues|NumberList)\b', line))
         # Ignore strings, comments and continuation lines when finding API statements.
         clean = re.sub(r'"(?:[^"]|"")*"', '""', line).split("'", 1)[0]
@@ -61,7 +73,8 @@ def instrument_vba(source):
                 label = attrs[-1]
                 geometric_call = label.startswith(('Create', 'Select', 'InsertSketch', 'Insert3DSketch', 'MultiSelect')) or label in ('ActiveSketch', 'MultiplyTransform')
                 details = ' & " " & apiInputs & " " & callInputs' if geometric_call else ''
-                output.append('    step = currentIdentity & ": ' + label + '"' + details)
+                # Round 22: the label carries the procedure it is in (the same label is set in many procedures).
+                output.append('    step = currentIdentity & ": ' + procedure + ' ' + label + '"' + details)
             # Snapshot the original Erl before any numbered handler statement can
             # obscure it. Diagnostic code also must not replace the failing step.
             if re.match(r'(failureLine|fatalLine|lineNumber) = Erl:', clean):

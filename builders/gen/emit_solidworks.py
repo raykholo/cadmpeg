@@ -577,9 +577,9 @@ def log_mitigations(folder):
         stream.write(json.dumps(entry) + '\n')
 
 
-def set_step(label):
+def set_step(label, procedure=''):
     global step
-    step = current_identity + ': ' + label
+    step = current_identity + ': ' + (procedure + ' ' if procedure else '') + label
     geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch', 'InsertSheetMetal', 'AddEdges', 'SketchUseEdge')) or label in ('ActiveSketch', 'MultiplyTransform')
     if api_inputs and geometric_call:
         step += ' inputs(mm)=' + api_inputs
@@ -590,13 +590,13 @@ def set_step(label):
 def create_entity(sm, method, *args):
     global call_inputs, step
     call_inputs = repr(args)
-    set_step(method)
+    set_step(method, 'create_entity')
     previous = sm.AddToDB
     try:
         sm.AddToDB = True
         record_mitigation('addtodb-always')
         call_inputs += ' AddToDB=True previous=' + str(previous)
-        set_step(method)
+        set_step(method, 'create_entity')
         return getattr(sm, method)(*args)
     finally:
         # Do not let restoration replace the failing CAD call's diagnostic.
@@ -973,7 +973,7 @@ def append_count_confirms(doc, before, after_select4=None):
     record_mitigation('multiselect2-append-count', primary_failed=True)
     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
     call_inputs += ' selected-before=%d after-select4=%s after=%d' % (before, '-' if after_select4 is None else after_select4, after)
-    set_step('MultiSelect2')
+    set_step('MultiSelect2', 'append_count_confirms')
     if after != before + 1:
         return False
     mitigations['multiselect2-append-count']['fallback_ok'] += 1
@@ -2503,7 +2503,7 @@ class Builder:
         name = '' if feature is None else feature.Name
         shown = repr(name)
         if feature is None or name == before_name or not re.search(wanted, kind, re.I):
-            set_step(api)
+            set_step(api, 'new_feature_after')
             raise RuntimeError('%s created no %s feature (the newest feature is %s %s)%s%s'
                                % (api, wanted.replace('|', ' or '), kind, shown, detail, selection_summary(self.doc)))
         return feature
@@ -12219,7 +12219,7 @@ Private Function NewFeatureAfter(ByVal beforeName As String, ByVal apiName As St
         If InStr(1, LCase$(typeName), CStr(piece), vbBinaryCompare) > 0 Then found = True
     Next piece
     If shown = beforeName Or Not found Then
-        step = currentIdentity & ": " & apiName
+        step = currentIdentity & ": NewFeatureAfter " & apiName
         Err.Raise 5, , apiName & " created no " & Replace(wanted, "|", " or ") & " feature (the newest feature is " & typeName & " '" & shown & "')" & detail & SelectionSummary()
     End If
     Set NewFeatureAfter = made

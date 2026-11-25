@@ -342,7 +342,7 @@ class ApiContractTests(unittest.TestCase):
         self.assertNotIn('swMajor < 34', macro)
         self.assertIn('doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1', macro)
         self.assertIn('builder=" & BUILDER_VERSION', macro)
-        self.assertIn('stepLabel = currentIdentity & ": ActiveSketch" & " " & apiInputs', macro)
+        self.assertRegex(macro, r'stepLabel = currentIdentity & ": \w+ ActiveSketch" & " " & apiInputs')       # round 22: the label names its procedure
         ids = {'P02a', 'P02b', 'P07a', 'P07b', 'P10a', 'P10b', 'D04a'}
         for i, design in enumerate(self.scope['DESIGNS']):
             if design['id'] not in ids:
@@ -427,7 +427,7 @@ class ApiContractTests(unittest.TestCase):
                 with patch.object(cls, method, side_effect=RuntimeError('field failure')):
                     rows = self.scope['run'](app, folder)
             self.assertEqual(rows[0]['status'], 'failed')
-            self.assertIn('P01a: ' + method, rows[0]['error'])
+            self.assertRegex(rows[0]['error'], r'P01a: \w+ ' + method)       # round 22: the label names the procedure it was set in
             self.assertIn('field failure', rows[0]['error'])
 
     def test_vba_calls_and_diagnostics_are_checked_independently(self):
@@ -440,8 +440,8 @@ class ApiContractTests(unittest.TestCase):
         self.assertNotIn('active.GetFeature', macro)
         self.assertIn('coordinates(2) As Double', macro)
         self.assertIn('CreatePoint(coordinates)', macro)
-        self.assertRegex(macro, r'stepLabel = currentIdentity & ": GetBodies2"\n\d+ +bodies = PartDocument\(doc\).GetBodies2')
-        self.assertRegex(macro, r'stepLabel = currentIdentity & ": AddComponent5"\n\d+ +Set component = AssemblyDocument\(doc\).AddComponent5')
+        self.assertRegex(macro, r'stepLabel = currentIdentity & ": \w+ GetBodies2"\n\d+ +bodies = PartDocument\(doc\).GetBodies2')
+        self.assertRegex(macro, r'stepLabel = currentIdentity & ": \w+ AddComponent5"\n\d+ +Set component = AssemblyDocument\(doc\).AddComponent5')
         for previous, line in zip(macro.splitlines(), macro.splitlines()[1:]):
             if re.search(r'\b(?:doc|app)\.\w+', line) and not line.lstrip().startswith("'"):
                 # All actual API statements are numbered; declaration/step lines aren't calls.
