@@ -1169,6 +1169,7 @@ class SketchManager:
         self.ActiveSketch = Sketch(app)
         self.AddToDB = False
         self.pending_circles = []
+        self.open_3d = False
 
     def Insert3DSketch(self, update):
         self.app.record('Insert3DSketch', update)
@@ -2000,6 +2001,8 @@ class Extension:
     def DeleteSelection2(self, options):
         self.app.record('DeleteSelection2', options)
         doc = self.app.currentdoc
+        if any(getattr(e, 'kind', None) in self.app.delete_selection_fails_kinds for e, _ in getattr(self.app, 'selections', [])):
+            return False        # Round 23: those features cannot be deleted (nothing is)
         for entity, _ in getattr(self.app, 'selections', []):
             if entity in doc.tree:
                 doc.tree.remove(entity)
@@ -3195,6 +3198,8 @@ class Document:
 
     def InsertAxis2(self, automatic):
         self.app.record('InsertAxis2', automatic)
+        if self.app.insert_axis_makes_nothing:
+            return True         # Round 23: answers True and makes no axis
         self.latest = Feature(self.app, 'RefAxis')
         line = next((e for e, _m in getattr(self.app, 'selections', []) if hasattr(e, 'line_ends_m')), None)
         if line is not None:
@@ -3873,6 +3878,9 @@ class Application:
         self.drag_operator_refuses_non_selected = self.flexible_stas2_resets_child = self.mate_delete_snaps_back = False
         # (component_select_by_path_fails: SelectByID2 of a component path selects nothing, in every form the builder tries.)
         self.component_select_by_path_fails = False
+        # Round 23: InsertAxis2 answers True and makes no axis (insert_axis_makes_nothing); DeleteSelection2 answers False and deletes nothing for a selected
+        # feature of one of these kinds (delete_selection_fails_kinds, e.g. {'MateFeature'}).
+        self.insert_axis_makes_nothing, self.delete_selection_fails_kinds = False, set()
         # (concentric_mate_moves_flexible_child: the field-expected behaviour of the temporary Concentric mate of A24 - a top-level Concentric mate between a
         # child face of a flexible instance and a top-level axis moves the child. Off by default: the earlier ladders' tests then reach the later rungs as before.)
         self.concentric_mate_moves_flexible_child = False

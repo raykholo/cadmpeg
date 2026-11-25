@@ -4894,7 +4894,7 @@ class Builder:
         DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (`start`: a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes
         into the log and the error); a failure of any call is not raised, the next rung is tried."""
         steps, began, operator = ([], False, None)
-        self.top_handle = None
+        self.top_handle, self.top_handle_tried = (None, False)
         try:
             set_step('GetDragOperator', 'drag_operator_move')
             operator = api_interface(self.doc, 'AssemblyDoc').GetDragOperator()
@@ -4903,7 +4903,7 @@ class Builder:
             selected, selection_note = self.selected_component(child)
             set_step('Name2', 'drag_operator_move')
             self.note_option('drag handle of %s: %s' % (child.Name2, selection_note))
-            self.top_handle = selected
+            self.top_handle, self.top_handle_tried = (selected, True)
             answers = []
             for label, handle in (('selected handle', selected), ('current handle', child)):
                 if handle is None:
@@ -4989,45 +4989,66 @@ class Builder:
             feature = feature.GetNextFeature()
         return names
 
-    def mate_count(self):
-        set_step('FirstFeature', 'mate_count')
+    def mate_items(self):
+        """The sub-features of the MateGroup (the assembly's mates), in order."""
+        set_step('FirstFeature', 'mate_items')
         group, feature = (None, self.doc.FirstFeature())
         while feature is not None:
-            set_step('GetTypeName2', 'mate_count')
+            set_step('GetTypeName2', 'mate_items')
             if feature.GetTypeName2() == 'MateGroup':
                 group = feature
-            set_step('GetNextFeature', 'mate_count')
+            set_step('GetNextFeature', 'mate_items')
             feature = feature.GetNextFeature()
-        set_step('GetFirstSubFeature', 'mate_count')
-        count, item = (0, group.GetFirstSubFeature() if group is not None else None)
+        set_step('GetFirstSubFeature', 'mate_items')
+        items, item = ([], group.GetFirstSubFeature() if group is not None else None)
         while item is not None:
-            count += 1
-            set_step('GetNextSubFeature', 'mate_count')
+            items.append(item)
+            set_step('GetNextSubFeature', 'mate_items')
             item = item.GetNextSubFeature()
-        return count
+        return items
+
+    def mate_count(self):
+        return len(self.mate_items())
 
     def axis_through(self, origin, direction):
         """A reference axis through the point `origin` (metres) along `direction`: a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as
-        world_axis makes the axes through the origin. Returns the axis feature."""
+        world_axis makes the axes through the origin. The axis must be NEW (a RefAxis that was not in the tree before InsertAxis2); the 3D sketch is
+        tracked in self.sketch3d_open so an error between its two Insert3DSketch calls can close it. Returns the axis feature."""
         doc = self.doc
+        axes_before = set()
+        set_step('FirstFeature', 'axis_through')
+        feature = doc.FirstFeature()
+        while feature is not None:
+            set_step('GetTypeName2', 'axis_through')
+            if feature.GetTypeName2() == 'RefAxis':
+                set_step('Name', 'axis_through')
+                axes_before.add(str(feature.Name))
+            set_step('GetNextFeature', 'axis_through')
+            feature = feature.GetNextFeature()
         set_step('ClearSelection2', 'axis_through')
         doc.ClearSelection2(True)
         set_step('SketchManager', 'axis_through')
         sm = doc.SketchManager
         set_step('Insert3DSketch', 'axis_through')
         sm.Insert3DSketch(True)
+        self.sketch3d_open = True
         set_step('CreateLine', 'axis_through')
         segment = check(sm.CreateLine(origin[0], origin[1], origin[2], *[o + v * 0.01 for o, v in zip(origin, direction)]), 'axis line failed')
         set_step('ConstructionGeometry', 'axis_through')
         segment.ConstructionGeometry = True
         set_step('Insert3DSketch', 'axis_through')
         sm.Insert3DSketch(True)
+        self.sketch3d_open = False
         set_step('ClearSelection2', 'axis_through')
         doc.ClearSelection2(True)
         select(doc, segment, topology=False)
         set_step('InsertAxis2', 'axis_through')
         check(doc.InsertAxis2(True), 'reference axis creation failed')
-        return check(newest_of_type(doc, 'RefAxis'), 'reference axis missing')
+        axis_feature = newest_of_type(doc, 'RefAxis')
+        set_step('Name', 'axis_through')
+        if axis_feature is None or str(axis_feature.Name) in axes_before:
+            raise RuntimeError('InsertAxis2 made no axis (no RefAxis feature that was not in the tree before; %d older axes)' % len(axes_before))
+        return axis_feature
 
     def delete_features(self, features):
         """Delete features one at a time (IFeature.Select2 and IModelDocExtension.DeleteSelection2), in the order given. Returns the failures."""
@@ -5049,36 +5070,82 @@ class Builder:
         self.doc.ClearSelection2(True)
         return failures
 
+    def clean_up_temporary(self, names_before, mate_names_before):
+        """Closes a 3D sketch left open, then deletes what the temporary-mate rung made: the mates that were not in the MateGroup before, the new reference
+        axes, the new sketches (every feature that was not in the tree before, except the Mates folder). Safe to call again. Returns the failures."""
+        failures = []
+        if getattr(self, 'sketch3d_open', False):
+            try:
+                set_step('Insert3DSketch', 'clean_up_temporary')
+                self.doc.SketchManager.Insert3DSketch(True)
+            except Exception as exc:
+                failures.append('closing the 3D sketch raised (%s)' % diagnostic_error(exc))
+            self.sketch3d_open = False
+        set_step('Name', 'clean_up_temporary')
+        fresh_mates = [('mate ' + str(m.Name), m) for m in self.mate_items() if str(m.Name) not in mate_names_before]
+        failures += self.delete_features(fresh_mates)
+        set_step('FirstFeature', 'clean_up_temporary')
+        fresh, feature = ([], self.doc.FirstFeature())
+        while feature is not None:
+            set_step('Name', 'clean_up_temporary')
+            if str(feature.Name) not in names_before and feature.GetTypeName2() != 'MateGroup':
+                fresh.append(feature)
+            set_step('GetNextFeature', 'clean_up_temporary')
+            feature = feature.GetNextFeature()
+        set_step('Name', 'clean_up_temporary')
+        failures += self.delete_features([('axis ' + str(f.Name), f) for f in fresh if f.GetTypeName2() == 'RefAxis'])
+        set_step('Name', 'clean_up_temporary')
+        failures += self.delete_features([('sketch ' + str(f.Name), f) for f in fresh if f.GetTypeName2() != 'RefAxis'])
+        return failures
+
+    def temporary_leftovers(self, names_before, mate_names_before):
+        """What the rung left in the assembly: the mates and top-level features that were not there before it, as text ('' for nothing)."""
+        set_step('Name', 'temporary_leftovers')
+        mates = [str(m.Name) for m in self.mate_items() if str(m.Name) not in mate_names_before]
+        set_step('Name', 'temporary_leftovers')
+        gone = sorted((n for n in mate_names_before if n not in {str(m.Name) for m in self.mate_items()}))
+        features = sorted((n for n in self.feature_names() if n not in names_before))
+        parts = []
+        if mates:
+            parts.append('mates ' + ', '.join(mates))
+        if gone:
+            parts.append('mates missing ' + ', '.join(gone))
+        if features:
+            parts.append('features ' + ', '.join(features))
+        return '; '.join(parts)
+
     def move_by_temporary_mate(self, path, start, wanted, read):
         """A24 flexible-move-temporary-mate: the part is moved by a Concentric mate (IAssemblyDoc.AddMate5, swMateCONCENTRIC) between its cylindrical face,
-        taken in the top assembly's context (the selected handle of the drag operator's rung, else `start`; IComponent2.GetCorrespondingEntity), and a
-        reference axis through the wanted place along the cylinder's axis. Read through a part found again (`read`); the mate, the axis and the 3D sketch are
-        then deleted, the assembly is rebuilt and the part must STILL be at the wanted place (it is free in X and Y; the mate count must be what it was).
-        Returns (moved, text): not moved leaves the part where it was and the next rung is tried; a part that goes back when the mate is deleted raises."""
+        taken in the top assembly's context (the selected handle of the drag operator's rung, else one selected here, else `start`;
+        IComponent2.GetCorrespondingEntity), and a reference axis through the wanted place along the cylinder's axis. Read through a part found again
+        (`read`); the mate, the axis and the 3D sketch are then deleted, the assembly is rebuilt and the part must STILL be at the wanted place (it is free
+        in X and Y). The MateGroup's mates and the tree's features are recorded before and compared after EVERY path: whatever the rung left behind stops the
+        recipe (a later rung must never run on, or the assembly be saved with, a stray mate, axis or sketch). Returns (moved, text): not moved leaves the part
+        where it was and the next rung is tried; a part that goes back when the mate is deleted raises. On 2021, 2023 and 2026 SetTransformAndSolve2 never
+        moved the pin (on 2026 it reset it to its subassembly-local pose), so this rung is before it."""
         import pythoncom
         from win32com.client import VARIANT
         record_mitigation('flexible-move-temporary-mate', primary_failed=True, always=True)
         doc, assembly = (self.doc, api_interface(self.doc, 'AssemblyDoc'))
-        names_before, mates_before, made, steps = (self.feature_names(), self.mate_count(), [], [])
-
-        def clean_up():
-            fresh = []
-            set_step('FirstFeature', 'clean_up')
-            feature = doc.FirstFeature()
-            while feature is not None:
-                set_step('Name', 'clean_up')
-                if str(feature.Name) not in names_before and feature.GetTypeName2() not in ('MateGroup',):
-                    fresh.append(feature)
-                set_step('GetNextFeature', 'clean_up')
-                feature = feature.GetNextFeature()
-            leftover = [('mate', f) for f in made if f is not None]
-            set_step('Name', 'clean_up')
-            axes = [('axis ' + str(f.Name), f) for f in fresh if f.GetTypeName2() == 'RefAxis']
-            set_step('Name', 'clean_up')
-            sketches = [('sketch ' + str(f.Name), f) for f in fresh if f.GetTypeName2() != 'RefAxis']
-            return self.delete_features(leftover + axes + sketches)
+        names_before = self.feature_names()
+        set_step('Name', 'move_by_temporary_mate')
+        mate_names_before = {str(m.Name) for m in self.mate_items()}
+        mates_before, steps, problem, moved, text = (len(mate_names_before), [], None, False, '')
+        now = now_after = None
+        ok_after = False
+        mates_during = mates_before
+        self.sketch3d_open = False
         try:
-            component = self.top_handle if getattr(self, 'top_handle', None) is not None else start
+            component, kind = (getattr(self, 'top_handle', None), 'the selected handle of the drag operator')
+            if component is None:
+                if not getattr(self, 'top_handle_tried', False):
+                    component, note = self.selected_component(start)
+                    set_step('Name2', 'move_by_temporary_mate')
+                    self.note_option('temporary mate handle of %s: %s' % (start.Name2, note))
+                    kind = 'the handle selected for the mate'
+                if component is None:
+                    component, kind = (start, 'the handle found by the route (no selected handle)')
+            self.note_option('temporary mate: the face is mapped through %s' % kind)
             set_step('GetModelDoc2', 'move_by_temporary_mate')
             model = check(component.GetModelDoc2(), 'component model is not loaded')
             face = None
@@ -5123,29 +5190,31 @@ class Builder:
                     break
             steps.append('AddMate5 Concentric: ' + ', '.join(tried))
             check(errors.value == swAddMateError_NoError and feature is not None, 'AddMate5 Concentric made no mate (%s)' % ', '.join(tried))
-            made.append(self.newest_mate())
             mates_during = self.mate_count()
             now, ok = read('temporary Concentric mate to the axis (%s; mates %d -> %d)' % ('; '.join(steps), mates_before, mates_during))
             if not ok:
-                failures = clean_up()
-                return (False, 'the temporary Concentric mate left the part at (%s)%s' % (mm_list(now), '; ' + ' | '.join(failures) if failures else ''))
-            made_now = [('mate', f) for f in made]
-            failures = self.delete_features(made_now)
-            made[:] = []
-            failures += clean_up()
-            set_step('EditRebuild3', 'move_by_temporary_mate')
-            doc.EditRebuild3()
-            now_after, ok_after = read('temporary mate, axis and 3D sketch deleted and the assembly rebuilt')
-            mates_after = self.mate_count()
+                text = 'the temporary Concentric mate left the part at (%s)' % mm_list(now)
+            else:
+                moved = True
+                problem_delete = self.clean_up_temporary(names_before, mate_names_before)
+                set_step('EditRebuild3', 'move_by_temporary_mate')
+                doc.EditRebuild3()
+                now_after, ok_after = read('temporary mate, axis and 3D sketch deleted and the assembly rebuilt')
+                if problem_delete:
+                    steps.append('deleting: ' + ' | '.join(problem_delete))
         except Exception as exc:
             problem = diagnostic_error(exc)
-            try:
-                failures = clean_up()
-            except Exception as again:
-                failures = ['clean-up raised (%s)' % diagnostic_error(again)]
-            return (False, 'temporary Concentric mate: %s%s' % (problem, '; ' + ' | '.join(failures) if failures else ''))
-        if failures or mates_after != mates_before:
-            raise RuntimeError('the part %s was moved by a temporary Concentric mate but the mate, its axis and its 3D sketch were not all deleted: %s; mates %d before, %d during, %d after' % (path, ' | '.join(failures) or 'nothing failed', mates_before, mates_during, mates_after))
+        try:
+            failures = self.clean_up_temporary(names_before, mate_names_before)
+        except Exception as exc:
+            failures = ['clean-up raised (%s)' % diagnostic_error(exc)]
+        left = self.temporary_leftovers(names_before, mate_names_before)
+        if left:
+            raise RuntimeError('the temporary Concentric mate rung for %s left %s in the assembly (%s%s); the recipe stops here, no later rung runs on it' % (path, left, 'clean-up: ' + ' | '.join(failures) if failures else 'nothing reported failing', '; the rung failed with: ' + problem if problem else ''))
+        if problem:
+            return (False, 'temporary Concentric mate: %s' % problem)
+        if not moved:
+            return (False, text)
         if not ok_after:
             raise RuntimeError('the part %s went back when the temporary Concentric mate was deleted: it read (%s) mm with the mate and (%s) mm after the mate, its axis and its 3D sketch were deleted and the assembly rebuilt, wanted (%s) mm; the mate is not kept (the mate count would differ from the answer key)' % (path, mm_list(now), mm_list(now_after), mm_list(wanted)))
         mitigations['flexible-move-temporary-mate']['fallback_ok'] += 1

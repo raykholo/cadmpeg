@@ -84,7 +84,8 @@ class FlexibleMoveTemporaryMate(Round19bBase):
             result = original(builder, path, start, wanted, read)
             pin = builder.fresh_child(path)
             seen.append(dict(path=path, result=result, before=before, after=(builder.mate_count(), sorted(builder.feature_names())),
-                             pose=[round(v * 1000, 6) for v in pin.GetTotalTransform(True).ArrayData[9:12]], mates=len(builder.doc.mates)))
+                             pose=[round(v * 1000, 6) for v in pin.GetTotalTransform(True).ArrayData[9:12]], mates=len(builder.doc.mates),
+                             sketch_open=builder.doc.SketchManager.open_3d))
             return result
         with patch.object(self.scope['Builder'], 'move_by_temporary_mate', spy):
             rows, app, entries = self.build_asm(ids, revision='26.1.0', **flags)
@@ -131,7 +132,7 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         lines = [c for c in app.calls if c[0] == 'CreateLine' and tuple(c[1:4]) != (0, 0, 0)]      # (not the axes through the origin of other recipes)
         self.assertEqual([[round(v * 1000, 6) for v in c[1:4]] for c in lines], [[56.0, 0.0, 10.0], [56.0, 0.0, 10.0], [-6.0, 0.0, 10.0]])
         self.assertEqual(len([c for c in app.calls if c[0] == 'InsertAxis2']), len([c for c in app.calls if c[0] == 'CreateLine']))
-        # per run: the mate, the axis and the mock's two sketch features (it makes one per Insert3DSketch call; SolidWorks makes one 3D sketch)
+        # per run: the mate, the axis and the mock's two sketch features (it makes one per Insert3DSketch call)
         self.assertEqual(len([c for c in app.calls if c[0] == 'DeleteSelection2']), 4 * 3)
         for owner, member, args, access in app.dispatch_calls:
             if access == 'method':
@@ -212,6 +213,75 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         self.assertIn('did not move by [6, 0, 0] mm', rows['A24a']['error'])
         self.assertEqual(rows['A24a']['mitigations']['flexible-move-temporary-mate'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
 
+    def delete_failing(self, **flags):
+        return self.run_spied(('A24a',), delete_selection_fails_kinds={'MateFeature'}, **flags)
+
+    def test_a_rung_that_cannot_clean_up_stops_the_recipe_on_every_path(self):
+        # Path 1: the mate moved the pin and cannot be deleted. Path 2: the mate did not move the pin (the mock's default) and cannot be deleted.
+        for label, flags in (('moved', FIELD), ('not moved', dict(FIELD, concentric_mate_moves_flexible_child=False))):
+            with self.subTest(path=label):
+                rows, app, entries, seen = self.delete_failing(**flags)
+                self.assertEqual(rows['A24a']['status'], 'failed', rows['A24a'])
+                self.assertIn('the temporary Concentric mate rung for pair2/pin left mates ', rows['A24a']['error'])
+                self.assertIn('no later rung runs on it', rows['A24a']['error'])
+                self.assertEqual(self.calls(app, 'SetTransformAndSolve2'), [])       # a later rung never ran on the stray mate
+
+    def test_a_failing_rung_that_cleaned_up_falls_through_and_the_assembly_has_the_mates_it_had(self):
+        rows, app, entries, seen = self.run_spied(('A24a',), **dict(FIELD, concentric_mate_moves_flexible_child=False))
+        self.assertEqual(rows['A24a']['status'], 'failed', rows['A24a'])
+        self.assertEqual(seen[0]['result'][0], False)
+        self.assertEqual((seen[0]['before'], seen[0]['mates']), (seen[0]['after'], 0))
+        self.assertGreater(len(self.calls(app, 'SetTransformAndSolve2')), 0)
+
+    def test_the_new_mate_is_found_by_comparing_the_mate_group_not_as_the_newest(self):
+        def broken(builder):
+            raise RuntimeError('newest_mate must not be needed')
+        with patch.object(self.scope['Builder'], 'newest_mate', broken):
+            rows, app, entries, seen = self.run_spied(('A24a',), **FIELD)
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        self.assertEqual((seen[0]['before'], seen[0]['mates']), (seen[0]['after'], 0))
+
+    def test_the_mate_rung_selects_its_own_handle_where_the_drag_operator_never_ran(self):
+        flags = dict(FIELD, drag_operator_available=False, component_select_by_path_fails=False)
+        rows, app, entries, seen = self.run_spied(('A24a',), **flags)
+        self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
+        texts = self.options(entries, 'A24a')
+        self.assertTrue([t for t in texts if t.startswith('temporary mate handle of ') and 'selected as' in t], texts)
+        self.assertIn('temporary mate: the face is mapped through the handle selected for the mate', texts)
+        self.assertIn('GetSelectedObjectsComponent4', [c[0] for c in app.calls])
+        # where no selection gives a component the handle of the route is used, and the log says so
+        rows, app, entries, seen = self.run_spied(('A24a',), **dict(flags, component_select_by_path_fails=True))
+        self.assertIn('temporary mate: the face is mapped through the handle found by the route (no selected handle)', self.options(entries, 'A24a'))
+
+    def test_the_mate_rung_does_not_select_again_after_the_operator_tried(self):
+        rows, app, entries, seen = self.run_spied(('A24a',), **dict(FIELD, drag_operator_available=True))
+        texts = self.options(entries, 'A24a')
+        self.assertEqual(len([t for t in texts if t.startswith('drag handle of ')]), 1)
+        self.assertEqual([t for t in texts if t.startswith('temporary mate handle of ')], [])
+        self.assertIn('temporary mate: the face is mapped through the handle found by the route (no selected handle)', texts)
+
+    def test_an_axis_that_is_not_new_is_never_mated_to(self):
+        rows, app, entries, seen = self.run_spied(('A24a',), **dict(FIELD, insert_axis_makes_nothing=True))
+        self.assertEqual(rows['A24a']['status'], 'failed', rows['A24a'])
+        self.assertEqual(seen[0]['result'][0], False)
+        self.assertIn('InsertAxis2 made no axis', seen[0]['result'][1])
+        self.assertEqual([c for c in app.calls if c[0] == 'AddMate5' and c[1] == 1], [])
+        self.assertEqual((seen[0]['before'], seen[0]['sketch_open']), (seen[0]['after'], False))
+
+    def test_a_3d_sketch_left_open_by_an_error_is_closed_and_deleted(self):
+        real = sw.SketchManager.CreateLine
+        def fails(manager, x1, y1, z1, x2, y2, z2):
+            if x1:
+                raise RuntimeError('CreateLine refused')
+            return real(manager, x1, y1, z1, x2, y2, z2)
+        with patch.object(sw.SketchManager, 'CreateLine', fails):
+            rows, app, entries, seen = self.run_spied(('A24a',), **FIELD)
+        self.assertEqual(seen[0]['result'][0], False)
+        self.assertIn('CreateLine refused', seen[0]['result'][1])
+        self.assertEqual(seen[0]['sketch_open'], False)
+        self.assertEqual(seen[0]['before'], seen[0]['after'])
+        self.assertEqual(len([c for c in app.calls if c[0] == 'Insert3DSketch']) % 2, 0)       # every open has its close
+
     def test_the_mock_moves_a_child_by_a_top_level_concentric_mate_and_keeps_it_where_the_delete_leaves_it(self):
         app = sw.Application(revision='26.1.0')
         app.concentric_mate_moves_flexible_child = True
@@ -265,13 +335,21 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         self.assertIn('doc.Extension.SelectByID2(forms(i), "COMPONENT", 0#, 0#, 0#, False, 0, Nothing, 0)', selecting)
         self.assertIn('doc.SelectionManager.GetSelectedObjectsComponent4(1, -1)', selecting)
         mate = vba_body(macro, 'Function TemporaryMateMove(')
-        order = ['RecordMitigation "flexible-move-temporary-mate", True, True', 'component.GetModelDoc2()', 'surface.IsCylinder()', 'AxisThrough(', 'component.GetCorrespondingEntity(face)',
-                 'AssemblyDocument(doc).AddMate5(swMateCONCENTRIC, alignNow,', 'NewestMate()', 'MoveRead(path, "temporary Concentric mate to the axis (',
-                 'CleanUpTemporary(namesBefore, made)', 'doc.EditRebuild3', 'MoveRead(path, "temporary mate, axis and 3D sketch deleted and the assembly rebuilt"',
-                 'went back when the temporary Concentric mate was deleted', 'fallbackSuccesses("flexible-move-temporary-mate")']
+        order = ['RecordMitigation "flexible-move-temporary-mate", True, True', 'Set mateNamesBefore = MateNames()', 'SelectedComponent(start, selectionNote)', 'component.GetModelDoc2()',
+                 'surface.IsCylinder()', 'AxisThrough(', 'component.GetCorrespondingEntity(face)',
+                 'AssemblyDocument(doc).AddMate5(swMateCONCENTRIC, alignNow,', 'MoveRead(path, "temporary Concentric mate to the axis (',
+                 'CleanUpTemporary(namesBefore, mateNamesBefore)', 'doc.EditRebuild3', 'MoveRead(path, "temporary mate, axis and 3D sketch deleted and the assembly rebuilt"',
+                 'TemporaryLeftovers(namesBefore, mateNamesBefore)', 'went back when the temporary Concentric mate was deleted', 'fallbackSuccesses("flexible-move-temporary-mate")']
         self.assertEqual([mate.index(t) for t in order], sorted(mate.index(t) for t in order))
+        self.assertNotIn('NewestMate()', mate)       # the new mate is found by comparing the MateGroup before and after, not as the newest
+        self.assertIn('(CDbl(wanted(j)) - CDbl(totalValues(9 + j)) * 1000#) * 0.001', mate)       # the axis target as the Python twin has it
+        axis = vba_body(macro, 'Function AxisThrough(')
+        self.assertIn('InsertAxis2 made no axis', axis)
+        self.assertLess(axis.index('sketch3dOpen = True'), axis.index('sketch3dOpen = False'))
+        self.assertIn('If sketch3dOpen Then', vba_body(macro, 'Function CleanUpTemporary('))
+        self.assertIn('NewestOfType("RefPlane")', vba_body(macro, 'Function ReferencePlane('))
         self.assertIn('Private Const swMateCONCENTRIC As Long = 1', macro)
-        self.assertIn('Set AxisThrough = NewestOfType("RefAxis")', vba_body(macro, 'Function AxisThrough('))
+        self.assertIn('Set made = NewestOfType("RefAxis")', vba_body(macro, 'Function AxisThrough('))
         deleting = vba_body(macro, 'Function DeleteFeatureNow(')
         self.assertIn('feature.Select2(False, 0)', deleting)
         self.assertIn('doc.Extension.DeleteSelection2(0)', deleting)
