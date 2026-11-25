@@ -1982,7 +1982,8 @@ mod pair_format_tests {
         for _ in 0..2 {
             migrate_builder_tables(&c).unwrap();
         }
-        let rows: Vec<(String, String, String, Option<i64>, Option<String>)> = c
+        type Row = (String, String, String, Option<i64>, Option<String>);
+        let rows: Vec<Row> = c
             .prepare("SELECT recipe,kind,status,upload_id,probe_kept FROM builder_results ORDER BY recipe")
             .unwrap()
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
@@ -1992,19 +1993,39 @@ mod pair_format_tests {
         assert_eq!(
             rows,
             vec![
-                ("P01a".into(), "model".into(), "ok".into(), Some(9), Some("mass".into())),
-                ("P09a".into(), "model".into(), "skipped_built".into(), None, None),
+                (
+                    "P01a".into(),
+                    "model".into(),
+                    "ok".into(),
+                    Some(9),
+                    Some("mass".into())
+                ),
+                (
+                    "P09a".into(),
+                    "model".into(),
+                    "skipped_built".into(),
+                    None,
+                    None
+                ),
             ]
         );
         let (consent, skipped): (String, i64) = c
-            .query_row("SELECT consent,skipped_built FROM builder_batches WHERE id=7", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .query_row(
+                "SELECT consent,skipped_built FROM builder_batches WHERE id=7",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
             .unwrap();
         assert_eq!((consent.as_str(), skipped), ("cc0", 2));
         // A drawing row of the same recipe sits beside the model row; a repeated (recipe, kind) does not.
         c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(7,'P01a','ok','drawing')", []).unwrap();
         assert!(c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(7,'P01a','failed','drawing')", []).is_err());
         assert!(c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(7,'P02a','ok','sketch')", []).is_err());
-        assert!(!c.prepare("PRAGMA foreign_key_check").unwrap().exists([]).unwrap());
+        assert!(!c
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
     }
 
     #[test]

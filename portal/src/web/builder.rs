@@ -638,9 +638,15 @@ pub(crate) async fn record_run(
         let mitigations = (!r.mitigations.is_null()).then(|| r.mitigations.to_string());
         let no_file = r.is_drawing() && missing_drawings.contains(&r.id);
         let (status, error) = if no_file {
-            ("failed", "marked ok, but the run has no drawing file for it".to_string())
+            (
+                "failed",
+                "marked ok, but the run has no drawing file for it".to_string(),
+            )
         } else {
-            (r.status.as_str(), r.error.chars().take(2000).collect::<String>())
+            (
+                r.status.as_str(),
+                r.error.chars().take(2000).collect::<String>(),
+            )
         };
         tx.execute(
             "INSERT INTO builder_results(batch_id,recipe,status,error,mitigations,seconds,upload_id,built_in,probes,probe_kept,kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",

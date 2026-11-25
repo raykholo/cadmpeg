@@ -17460,7 +17460,11 @@ esac
         assert_ne!(second["batch_id"], first["batch_id"]);
         assert_eq!(second["counts"]["drawings"], 1);
         assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 2);
-        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 1, "the model is not recorded twice");
+        assert_eq!(
+            count(&st, "SELECT COUNT(*) FROM uploads"),
+            1,
+            "the model is not recorded twice"
+        );
     }
 
     /// An ok drawing row with no file is stored and counted as failed; a drawing file no row lists is
@@ -17489,9 +17493,15 @@ esac
         assert_eq!(r.status(), StatusCode::CREATED);
         let j = pair_json(r).await;
         assert_eq!(j["counts"]["drawings"], 2, "P01a and D13a have their files");
-        assert_eq!(j["counts"]["drawings_failed"], 2, "P03a failed, P02a has no file");
+        assert_eq!(
+            j["counts"]["drawings_failed"], 2,
+            "P03a failed, P02a has no file"
+        );
         assert_eq!(j["counts"]["drawings_not_scripted"], 1);
-        assert_eq!(j["unlisted_drawings"], serde_json::json!(["p09a-drawing.pdf"]));
+        assert_eq!(
+            j["unlisted_drawings"],
+            serde_json::json!(["p09a-drawing.pdf"])
+        );
         let (status, error): (String, String) = st
             .conn()
             .unwrap()
@@ -17504,7 +17514,11 @@ esac
         assert_eq!(status, "failed");
         assert!(error.contains("no drawing file"), "{error}");
         // The bot route reports the same split.
-        let bot = serde_json::Value::Array(vec![drawing_row("P05a", "ok"), drawing_row("P06a", "not_scripted")]).to_string();
+        let bot = serde_json::Value::Array(vec![
+            drawing_row("P05a", "ok"),
+            drawing_row("P06a", "not_scripted"),
+        ])
+        .to_string();
         let r = builder_post(
             &st,
             Some("bot-secret"),
@@ -17515,7 +17529,11 @@ esac
         assert_eq!(r.status(), StatusCode::CREATED);
         let j = pair_json(r).await;
         assert_eq!(
-            (j["drawings"].as_u64(), j["drawings_failed"].as_u64(), j["drawings_not_scripted"].as_u64()),
+            (
+                j["drawings"].as_u64(),
+                j["drawings_failed"].as_u64(),
+                j["drawings_not_scripted"].as_u64()
+            ),
             (Some(0), Some(1), Some(1))
         );
     }
@@ -17763,7 +17781,11 @@ esac
         std::fs::write(st.data_dir.join(&dir).join("X01a.f3d"), b"fusion x01a").unwrap();
         std::fs::write(st.data_dir.join(&dir).join("X01a.step"), b"ISO-10303-21; x").unwrap();
         // A drawing companion in the folder is filtered like record_run does: never read as the part.
-        std::fs::write(st.data_dir.join(&dir).join("X01a-drawing.slddrw"), b"drawing").unwrap();
+        std::fs::write(
+            st.data_dir.join(&dir).join("X01a-drawing.slddrw"),
+            b"drawing",
+        )
+        .unwrap();
         let lines = builder::rerecord_batch(&st, batch).await.unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].starts_with("fusion:X01a: "), "{lines:?}");
