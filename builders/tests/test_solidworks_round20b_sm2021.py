@@ -24,7 +24,8 @@ class SheetMetal2021(Round4Base):
     def test_without_initialize_the_members_are_set_directly_and_the_k_factor_goes_on_the_sheet_metal_feature(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True)
         self.assertEqual(rows['S01a']['status'], 'ok', rows['S01a'])
-        self.assertEqual(len(self.calls(app, 'InsertSheetMetalBaseFlange2')), 2)  # attempts 1 and 2 only
+        # Round 23: revision 29 now tries the verified form twice (PCBA given, then Nothing) between the corrected call and the doc-example shape.
+        self.assertEqual(len(self.calls(app, 'InsertSheetMetalBaseFlange2')), 4)  # attempts 1, the two verified forms, and 2
         self.assertNotIn(('InitializeBaseFlange', False, True, 1, 0.5), app.calls)
         create = next(c for c in app.calls if c[0] == 'CreateFeature' and c[1] == 'BaseFlangeFeatureData')
         self.assertEqual(dict(create[2]), {'BendRadius': .001, 'ReverseThickness': False, 'Thickness': .002, 'UseGaugeTable': False})
@@ -39,15 +40,18 @@ class SheetMetal2021(Round4Base):
     def test_every_failed_attempt_is_logged_when_it_happens_with_its_inputs_and_what_is_selected(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True)
         lines = self.attempt_lines(entries)
-        self.assertEqual(len(lines), 3, lines)
+        # Round 23: two lines more (the verified form with and without an allowance), between the corrected call and the doc-example shape.
+        self.assertEqual(len(lines), 5, lines)
         self.assertIn('corrected call', lines[0])
         self.assertIn('DirToUse=1', lines[0])
         self.assertIn('(selected=1 mark0=1 mark1=0)', lines[0])
         self.assertIn('profile feature type=Sketch', lines[0])
-        self.assertIn('doc-example shape', lines[1])
-        self.assertIn('DirToUse=0', lines[1])
-        self.assertIn('IBaseFlangeFeatureData.Initialize raised AttributeError', lines[2])
-        self.assertIn("Object doesn't support this property or method", lines[2])
+        self.assertIn('baseflange-insert-verified-form)', lines[1])
+        self.assertIn('baseflange-insert-verified-form-no-allowance)', lines[2])
+        self.assertIn('doc-example shape', lines[3])
+        self.assertIn('DirToUse=0', lines[3])
+        self.assertIn('IBaseFlangeFeatureData.Initialize raised AttributeError', lines[4])
+        self.assertIn("Object doesn't support this property or method", lines[4])
 
     def test_select_by_id2_is_the_fourth_route(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True, basefeature_nothing=True)
@@ -57,17 +61,18 @@ class SheetMetal2021(Round4Base):
         mitigations = rows['S01a']['mitigations']
         self.assertEqual(mitigations['baseflange-selectbyid'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
         self.assertEqual(mitigations['baseflange-featuredata'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
-        self.assertEqual(len(self.calls(app, 'InsertSheetMetalBaseFlange2')), 3)
+        # Round 23: two Insert calls more (the verified form twice) and two lines more.
+        self.assertEqual(len(self.calls(app, 'InsertSheetMetalBaseFlange2')), 5)
         lines = self.attempt_lines(entries)
-        self.assertEqual(len(lines), 4, lines)
-        self.assertIn('CreateFeature(IBaseFlangeFeatureData) returned no feature', lines[3])
-        self.assertIn('feature data without Initialize', lines[3])
+        self.assertEqual(len(lines), 6, lines)
+        self.assertIn('CreateFeature(IBaseFlangeFeatureData) returned no feature', lines[5])
+        self.assertIn('feature data without Initialize', lines[5])
 
     def test_when_everything_fails_the_error_and_the_log_carry_every_reason(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True, basefeature_nothing=True, sketch_select_by_id2_fails=True)
         self.assertEqual(rows['S01a']['status'], 'failed')
         error = rows['S01a']['error']
-        wanted = ('base flange failed four ways', 'corrected call', 'doc-example shape', 'Initialize raised AttributeError',
+        wanted = ('base flange failed six ways', 'corrected call', 'doc-example shape', 'Initialize raised AttributeError',
                   "Object doesn't support this property or method", 'CreateFeature(IBaseFlangeFeatureData) returned no feature',
                   'SelectByID2 route failed', 'selection by SelectByID2 failed', 'Thickness(m)=0.002', 'KFactor=0.44',
                   'profile feature type=Sketch')
@@ -102,11 +107,11 @@ class SheetMetal2021Vba(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         return re.split(r'\bEnd (?:Function|Sub)\b', macro.split('Private ' + name, 1)[1], maxsplit=1)[0]
 
-    def test_vba_has_the_same_four_attempts_and_logs_each_failure(self):
+    def test_vba_has_the_same_attempts_and_logs_each_failure(self):
         ladder = self.body('Function BaseFlangeFeature(')
         for text in ('RecordMitigation "baseflange-doc-example", True, True', 'RecordMitigation "baseflange-featuredata", True, True',
                      'RecordMitigation "baseflange-selectbyid", True, True', 'BaseFlangeByData(', 'BaseFlangeBySelectId(',
-                     'SetSheetKFactor kFactor, "base flange built without Initialize"', 'Base flange failed four ways',
+                     'SetSheetKFactor kFactor, "base flange built without Initialize"', 'Base flange failed " & ways & " ways: "',
                      'NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)',
                      'NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (doc-example shape) returned no feature: '):
             self.assertIn(text, ladder)

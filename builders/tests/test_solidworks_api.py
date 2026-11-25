@@ -107,7 +107,8 @@ class ApiContractTests(unittest.TestCase):
 
     def test_every_documented_signature_rejects_wrong_interface_and_arity(self):
         values = dict(B=False, I=0, D=0.0, S='', O=None,
-                      A=sw.Variant(8197, (0.0,)), L=sw.Variant(16387, 0), R=sw.Variant(16389, 0.0))
+                      A=sw.Variant(8197, (0.0,)), L=sw.Variant(16387, 0), R=sw.Variant(16389, 0.0),
+                      Y=sw.Variant(16395, False), T=sw.Variant(16392, ''))
         for interface, members in METHODS.items():
             for name, signature in members.items():
                 args = tuple(values[t] for t in signature)

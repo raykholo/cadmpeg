@@ -59,7 +59,8 @@ class KFactor2021(Round4Base):
         self.assertIn('Result differs from expect.json'.lower(), rows['S01a']['error'].lower())
         self.assertIn('sheet k_factor 0.5, expected 0.44', rows['S01a']['error'])
         # and nothing logged about the Sheet-Metal feature (the field's other complaint): only the two refused calls on the base flange data
-        self.assertEqual(len(self.lines(entries, 'k-factor')), 2)
+        # Round 23: two lines more, the OverrideKFactor and KFactor members tried on the data (the patched ladder still runs KFactorOnData).
+        self.assertEqual(len(self.lines(entries, 'k-factor')), 4)
 
     def test_the_allowance_object_route_takes_it_and_every_step_is_logged_with_its_read_back(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True)
@@ -73,6 +74,9 @@ class KFactor2021(Round4Base):
         self.assertEqual(lines, [
             "IBaseFlangeFeatureData.SetCustomBendAllowance raised AttributeError: Object doesn't support this property or method: SetCustomBendAllowance",
             "IBaseFlangeFeatureData.GetCustomBendAllowance raised AttributeError: Object doesn't support this property or method: GetCustomBendAllowance",
+            # Round 23: the pre-2022 members of the base flange data are tried after the two allowance calls (both exist on the mock).
+            'IBaseFlangeFeatureData.OverrideKFactor returned None',
+            'IBaseFlangeFeatureData.KFactor returned None',
             'base flange built without Initialize: the Sheet-Metal feature reads Type=1 KFactor=0.5, wanted K-factor 0.44',
             'members of the Sheet-Metal data: AccessSelections returned True',
             'members of the Sheet-Metal data: ModifyDefinition returned True',
@@ -95,7 +99,10 @@ class KFactor2021(Round4Base):
         lines = self.lines(entries, 'k-factor')
         self.assertEqual(lines[0], 'IBaseFlangeFeatureData.SetCustomBendAllowance returned None')
         self.assertEqual(lines[1], 'IBaseFlangeFeatureData.GetCustomBendAllowance returned Type=2 KFactor=0.44')
-        self.assertEqual(lines[2], 'base flange built without Initialize: the K-factor 0.44 was taken from the allowance put on the feature data')
+        # Round 23: the pre-2022 members are tried right after the two allowance calls, so the verdict line moves from index 2 to 4.
+        self.assertEqual(lines[2], 'IBaseFlangeFeatureData.OverrideKFactor returned None')
+        self.assertEqual(lines[3], 'IBaseFlangeFeatureData.KFactor returned None')
+        self.assertEqual(lines[4], 'base flange built without Initialize: the K-factor 0.44 was taken from the allowance put on the feature data')
 
     def test_rung_c_the_base_flange_features_own_definition(self):
         rows, app, entries = self.build(('S01a',), REVISION, sw2021_sheet_metal=True, kfactor_takes='baseflange_modify')
@@ -460,8 +467,8 @@ class Vba2021(Round4Base):
             self.assertIn(text, on_data)
         by_data = vba_body(macro, 'Function BaseFlangeByData(')
         self.assertIn('RecordMitigation "baseflange-kfactor-on-data", True, True', by_data)
-        self.assertLess(by_data.index('baseData.UseGaugeTable = False'), by_data.index('onDataOk = KFactorOnData(baseData, allowance)'))
-        self.assertLess(by_data.index('onDataOk = KFactorOnData(baseData, allowance)'), by_data.index('CreateFeature(baseData)'))
+        self.assertLess(by_data.index('baseData.UseGaugeTable = False'), by_data.index('onDataOk = KFactorOnData(baseData, allowance, kFactor)'))
+        self.assertLess(by_data.index('onDataOk = KFactorOnData(baseData, allowance, kFactor)'), by_data.index('CreateFeature(baseData)'))
 
     def test_the_edge_flange_ladder_in_the_macro(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
