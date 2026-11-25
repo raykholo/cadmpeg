@@ -5,7 +5,25 @@
 # the checker reads). Otherwise the current CLI stays and the reason is in $STATE/status. The
 # previous CLI is kept beside it as solidcraft-cli.<version>. A new install leaves $STATE/recheck
 # for the unit to start fixture-check-recheck.
+#
+# `--version X.Y.Z` (or SC_TARGET_VERSION) installs exactly that release instead of the latest, in
+# either direction: the large-file worker uses it to FOLLOW the VM's version (large-follow-vm.sh)
+# and never run ahead of it. A kept solidcraft-cli.X.Y.Z copy is switched to at once; otherwise the
+# release is downloaded and checked as above. Without it nothing changes: the VM runs it bare.
 set -euo pipefail
+
+target=${SC_TARGET_VERSION:-}
+if [[ ${1:-} == --version ]]; then
+	target=${2:-}
+	[[ $# == 2 ]] || { echo 'usage: solidcraft-cli-update.sh [--version X.Y.Z]' >&2; exit 2; }
+elif [[ $# != 0 ]]; then
+	echo 'usage: solidcraft-cli-update.sh [--version X.Y.Z]' >&2
+	exit 2
+fi
+if [[ -n $target && ! $target =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+	echo "invalid --version: $target" >&2
+	exit 2
+fi
 
 BIN=${SC_BIN_DIR:-/opt/fixture-portal/bin}
 SMOKE=${SC_SMOKE_DIR:-/opt/fixture-portal/portal/deploy/cli-smoke}
@@ -18,7 +36,29 @@ say() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" >"$STATE/status"; echo "$*"; 
 work=$(mktemp -d "$STATE/work.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
-etag=$(cat "$STATE/etag" 2>/dev/null || true)
+cur=$("$BIN/solidcraft-cli" --version 2>/dev/null | awk 'NR == 1 { print $2 }') || cur=""
+if [[ -n $target ]]; then
+	API=${API%/latest}/tags/v$target
+	if [[ $cur == "$target" ]]; then
+		say "up to date: $cur (following the requested $target)"
+		exit 0
+	fi
+	# A kept copy of that exact version: switch back or forward without a download.
+	if [[ -x $BIN/solidcraft-cli.$target && $("$BIN/solidcraft-cli.$target" --version 2>/dev/null | head -1) == "solidcraft-cli $target" ]]; then
+		if [[ -n $cur && ! -e $BIN/solidcraft-cli.$cur ]]; then
+			cp -p "$BIN/solidcraft-cli" "$BIN/solidcraft-cli.$cur"
+		fi
+		install -m 755 "$BIN/solidcraft-cli.$target" "$BIN/solidcraft-cli.new"
+		mv -f "$BIN/solidcraft-cli.new" "$BIN/solidcraft-cli"
+		echo "solidcraft v$target release (switched to the kept copy by solidcraft-cli-update --version)${cur:+; previous $cur kept as solidcraft-cli.$cur}" >"$BIN/solidcraft-cli.VERSION"
+		touch "$STATE/recheck"
+		say "switched to $target (was ${cur:-none}), kept copy"
+		exit 0
+	fi
+fi
+
+etag=
+[[ -n $target ]] || etag=$(cat "$STATE/etag" 2>/dev/null || true)
 code=$(curl -sS -m 60 -o "$work/latest.json" -D "$work/headers" -w '%{http_code}' \
 	-H 'Accept: application/vnd.github+json' ${etag:+-H "If-None-Match: $etag"} "$API") || code=000
 case $code in
@@ -27,17 +67,22 @@ case $code in
 *) say "error: the releases API answered $code"; exit 1 ;;
 esac
 new_etag=$(sed -n 's/^[Ee][Tt][Aa][Gg]: *//p' "$work/headers" | tr -d '\r')
-done_with_release() { [[ -n $new_etag ]] && printf '%s\n' "$new_etag" >"$STATE/etag"; return 0; }
+done_with_release() { [[ -z $target && -n $new_etag ]] && printf '%s\n' "$new_etag" >"$STATE/etag"; return 0; }
 
 tag=$(jq -r '.tag_name // ""' "$work/latest.json")
 if [[ $(jq -r '.draft or .prerelease' "$work/latest.json") != false || ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
 	say "skipped ${tag:-a release without a tag}: not a plain release"
 	done_with_release
+	# Following the VM, a different version is still installed: fail so the unit alerts.
+	[[ -n $target ]] && { say "kept ${cur:-none}: v$target is not a plain release, cannot follow the VM"; exit 1; }
 	exit 0
 fi
 ver=${BASH_REMATCH[1]}
-cur=$("$BIN/solidcraft-cli" --version 2>/dev/null | awk 'NR == 1 { print $2 }') || cur=""
-if [[ -n $cur && $(printf '%s\n%s\n' "$cur" "$ver" | sort -V | tail -1) == "$cur" ]]; then
+if [[ -n $target && $ver != "$target" ]]; then
+	say "kept ${cur:-none}: the release for v$target is tagged $tag"
+	exit 1
+fi
+if [[ -z $target && -n $cur && $(printf '%s\n%s\n' "$cur" "$ver" | sort -V | tail -1) == "$cur" ]]; then
 	say "up to date: $cur (latest release $ver)"
 	done_with_release
 	exit 0
@@ -49,6 +94,7 @@ if [[ $(cat "$STATE/rejected" 2>/dev/null || true) == "$key" ]]; then
 	# Say the refusal again so a passing API error can't leave cli-watch without it.
 	why=$(cat "$STATE/rejected-why" 2>/dev/null || true)
 	[[ -n $why ]] && say "$why"
+	[[ -n $target ]] && { say "kept ${cur:-none}: $tag was rejected by the reference check, cannot follow the VM"; exit 1; }
 	exit 0
 fi
 
@@ -59,6 +105,7 @@ sums=$(asset SHA256SUMS.txt)
 if [[ -z $url || -z $sums ]]; then
 	say "skipped $ver: the release has no $tarball or SHA256SUMS.txt"
 	done_with_release
+	[[ -n $target ]] && { say "kept ${cur:-none}: the release for $ver has no $tarball or SHA256SUMS.txt, cannot follow the VM"; exit 1; }
 	exit 0
 fi
 curl -fsSL -m 600 -o "$work/$tarball" "$url"

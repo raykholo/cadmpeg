@@ -1,16 +1,18 @@
-# User unit on aurora: keeps the large-file worker's solidcraft-cli on SolidCraft's latest release,
-# with the same checks as the VM's solidcraft-cli-update (checksum, reference files), so the worker's
-# version keeps matching the VM checker's. See DEPLOY.md.
+# User unit on aurora: keeps the large-file worker's solidcraft-cli on the version the portal VM
+# reports (large-follow-vm.sh), never ahead of it, with the same checks as the VM's
+# solidcraft-cli-update (checksum, reference files). See DEPLOY.md.
 [Unit]
-Description=Move the large-file worker's solidcraft-cli to SolidCraft's latest release
+Description=Move the large-file worker's solidcraft-cli to the version the portal VM reports
 After=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=%h/.config/fixture-portal/large-check.env
+Environment=FIXTURE_LARGE_CHECK_TOKEN_FILE=%h/.config/fixture-portal/large-check.token
 Environment=SC_BIN_DIR=%h/.local/lib/fixtures-large
 Environment=SC_SMOKE_DIR=%h/Documents/cad-fixture-recipes-creo/portal/deploy/cli-smoke
 StateDirectory=solidcraft-cli-update-large
-ExecStart=/bin/bash %h/Documents/cad-fixture-recipes-creo/portal/deploy/solidcraft-cli-update.sh
+ExecStart=/bin/bash %h/Documents/cad-fixture-recipes-creo/portal/deploy/large-follow-vm.sh cli
 TimeoutStartSec=30min
 Nice=10
 MemoryMax=1500M
