@@ -105,7 +105,10 @@ def dimension_why(spec, model_name, bbox):
     if 'between' not in spec or model_name == 'D04a':
         return ''
     p, q = spec['between']
-    if bbox and _on_bbox_edge(p, q, bbox):
+    if not bbox:
+        return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ': no bounding box is known for an assembly, '
+                'so this builder cannot tell whether the points are an edge of it, and it picks view edges by length only')
+    if _on_bbox_edge(p, q, bbox):
         return ''
     return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ' is not an edge of the part\'s bounding box: this builder picks the '
             'view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre')

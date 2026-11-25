@@ -399,7 +399,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D10a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
-| D19a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0] is not an edge of the part's bounding box: this builder picks… | — | — |
+| D19a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0]: no bounding box is known for an assembly, so this builder ca… | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |
 | M01c | — | — | scripted | — | — | — |
