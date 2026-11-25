@@ -34,13 +34,15 @@ def fake_wheel():
         archive.writestr('pywin32_system32/pythoncom312.dll', b'com')
         archive.writestr('pywin32_system32/pywintypes312.dll', b'types')
         archive.writestr('__pycache__/x.cpython-312.pyc', b'skipped')
-        for source, _ in bundle.WHEEL_LICENCES:
-            archive.writestr(source, b'licence ' + source.encode())
+        for name in ('win32/License.txt', 'pythonwin/Scintilla/License.txt', 'adodbapi/license.txt',
+                     'com/win32comext/mapi/src/MAPIStubLibrary/LICENSE', 'pythonwin/pywin/idle/LICENSE.txt'):
+            archive.writestr('pywin32-312.dist-info/licenses/' + name, b'licence ' + name.encode())
+        archive.writestr('win32comext/mapi/NOTICE.md', b'mapi notice')
     return buffer.getvalue()
 
 
 def assembled(run_bat='@echo off\nexit /b\n'):
-    return bundle.assemble(fake_python_zip(), fake_wheel(), 'BUILDER_VERSION = "%s"\n' % VERSION, run_bat, VERSION)
+    return bundle.assemble(fake_python_zip(), fake_wheel(), b'third party licences', 'BUILDER_VERSION = "%s"\n' % VERSION, run_bat, VERSION)
 
 
 class PinTests(unittest.TestCase):
@@ -50,7 +52,7 @@ class PinTests(unittest.TestCase):
         for pin in bundle.PINS:
             self.assertRegex(pin['sha256'], r'\A[0-9a-f]{64}\Z')
             self.assertTrue(pin['url'].startswith('https://'))
-            self.assertTrue(pin['url'].endswith('/' + pin['file']))
+            self.assertIn(pin['url'].rsplit('/', 1)[1], pin['file'])
         self.assertIn('cp312-cp312-win_amd64', bundle.PYWIN32['file'])
         self.assertIn('embed-amd64', bundle.PYTHON['file'])
 
@@ -122,7 +124,9 @@ class LayoutTests(unittest.TestCase):
         self.assertNotIn('#import site', pth)
 
     def test_licences_and_notice_ship_inside(self):
-        for name in ('LICENSES/Python-LICENSE.txt', 'LICENSES/NOTICE.txt', 'LICENSES/pywin32-License.txt'):
+        for name in ('LICENSES/Python-LICENSE.txt', 'LICENSES/Python-third-party-licenses.rst', 'LICENSES/NOTICE.txt',
+                     'LICENSES/pywin32/win32/License.txt', 'LICENSES/pywin32/adodbapi/license.txt',
+                     'LICENSES/pywin32/pythonwin/Scintilla/License.txt', 'LICENSES/pywin32/win32comext/mapi/NOTICE.md'):
             self.assertIn(name, self.names)
         notice = self.archive.read('LICENSES/NOTICE.txt').decode()
         for pin in bundle.PINS:
@@ -142,6 +146,59 @@ class LayoutTests(unittest.TestCase):
         self.assertNotRegex(raw.decode(), r'(?<!\r)\n')
 
 
+class CacheTests(unittest.TestCase):
+    def test_a_failed_write_leaves_no_temporary_file(self):
+        data = b'pinned bytes'
+        pin = dict(bundle.PYTHON, sha256=hashlib.sha256(data).hexdigest())
+
+        class Response(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                return False
+
+        with tempfile.TemporaryDirectory() as cache, patch.object(bundle.urllib.request, 'urlopen', return_value=Response(data)), \
+                patch.object(bundle.os, 'replace', side_effect=OSError('disk full')):
+            with self.assertRaises(OSError):
+                bundle.fetch(pin, cache)
+            self.assertEqual(list(Path(cache).iterdir()), [])
+
+
+class RealArchiveTests(unittest.TestCase):
+    """Builds against the real cached downloads when they are there (the deploy host's cache), else skips."""
+
+    def setUp(self):
+        import os
+        cache = Path(os.environ.get('FIXTURES_BUILD_CACHE', Path.home() / '.cache/fixtures-build')) / 'inventor-bundle'
+        self.blobs = []
+        for pin in bundle.PINS:
+            found = list(cache.glob(pin['sha256'][:12] + '-' + pin['file']))
+            if not found or bundle.sha256_of(found[0].read_bytes()) != pin['sha256']:
+                self.skipTest('pinned downloads are not in ' + str(cache))
+            self.blobs.append(found[0].read_bytes())
+
+    def test_every_licence_path_the_notice_names_exists_and_every_dll_is_named(self):
+        data = bundle.assemble(*self.blobs, 'BUILDER_VERSION = "%s"\n' % VERSION, bundle.RUN_BAT.read_text(encoding='ascii'), VERSION)
+        archive = zipfile.ZipFile(io.BytesIO(data))
+        names = set(archive.namelist())
+        notice = archive.read('LICENSES/NOTICE.txt').decode()
+        paths = re.findall(r'LICENSES/[A-Za-z0-9_./-]+', ' '.join(line for line in notice.splitlines() if line.strip().startswith('texts:')))
+        self.assertTrue(paths)
+        for path in paths:
+            self.assertIn(path, names)
+        # every top-level DLL of the Python package (and pywin32's two) is covered by a named library
+        for name in sorted(names):
+            parts = name.split('/')
+            if len(parts) == 2 and parts[0] == 'python' and parts[1].endswith('.dll'):
+                stem = parts[1][:-4]
+                self.assertIn(stem, notice, name)
+        for library in ('OpenSSL', 'libffi', 'sqlite', 'SQLite', 'expat', 'zlib', 'libmpdec', 'bzip2', 'Scintilla', 'MAPI'):
+            self.assertIn(library, notice)
+        for pin in bundle.PINS:
+            self.assertIn(pin['sha256'], notice)
+
+
 class FilesInTheRepoTests(unittest.TestCase):
     def setUp(self):
         self.bat = bundle.RUN_BAT.read_text(encoding='ascii')
@@ -156,7 +213,8 @@ class FilesInTheRepoTests(unittest.TestCase):
         self.assertIn(r'set "PYEXE=%HERE%python\python.exe"', self.bat)
         self.assertIn(r'set "OUT=%HERE%results"', self.bat)
         self.assertIn('"%PYEXE%" -B -X utf8 "%SCRIPT%" "%OUT%"', self.bat)
-        self.assertRegex(self.bat, r'cd /d "%~dp0"')
+        self.assertIn('pushd "%~dp0"', self.bat)  # works on a UNC path too
+        self.assertNotIn('cd /d', self.bat)
 
     def test_run_bat_opens_explorer_on_the_zip_the_builder_reports(self):
         self.assertIn('explorer /select,"%LAST%"', self.bat)
@@ -170,6 +228,25 @@ class FilesInTheRepoTests(unittest.TestCase):
         # every file it writes is under %HERE%
         for target in re.findall(r'> "([^"]+)"|mkdir "([^"]+)"', self.bat):
             self.assertTrue(any(part.startswith(('%NOTE%', '%OUT%')) for part in target if part), target)
+
+    def test_run_bat_survives_a_folder_with_a_space_and_ampersand(self):
+        folder = 'C:\\Users\\a b & c ^ d\\'
+        variables = {'HERE': folder}
+        for line in self.bat.splitlines():
+            found = re.match(r'set "(\w+)=(.*)"$', line)
+            if found:
+                variables[found.group(1)] = re.sub(r'%(\w+)%', lambda m: variables.get(m.group(1), m.group(0)), found.group(2).replace('%~dp0', folder))
+        for line in self.bat.splitlines():
+            if line.lower().startswith(('rem ', 'set "', ':')):
+                continue
+            expanded = re.sub(r'%(\w+)%', lambda m: variables.get(m.group(1), m.group(0)), line.replace('%~dp0', folder))
+            # whatever the path put into the line must sit inside double quotes, never loose where cmd reads & or ^
+            unquoted = re.sub(r'"[^"]*"', '', expanded).replace('2>&1', '')  # 2>&1 is the redirect, not the path
+            self.assertNotIn('& c', unquoted, line)
+            self.assertNotIn('^ d', unquoted, line)
+            self.assertNotIn('a b', unquoted, line)
+        for var in ('HERE', 'NOTE', 'OUT', 'SCRIPT', 'PYEXE', 'LAST'):
+            self.assertNotRegex(self.bat, r'(?im)^\s*echo[^\n]*%' + var + '%')
 
     def test_run_bat_is_ascii_only(self):
         self.bat.encode('ascii')
@@ -198,6 +275,18 @@ class FilesInTheRepoTests(unittest.TestCase):
         self.assertIn("--exclude '/inventor/Inventor-builder-*.zip'", deploy)
         smoke = (ROOT / 'portal/deploy/smoke-public.sh').read_text()
         self.assertIn('/builders/inventor/Inventor-builder-latest.zip', smoke)
+
+    def test_deploy_copies_only_the_zips_with_explicit_modes(self):
+        deploy = (ROOT / 'portal/deploy/deploy.sh').read_text()
+        # copying the mktemp folder itself would put its 0700 on builders/inventor/ and the portal could not read the downloads
+        self.assertNotIn('rsync -a "$bundle/"', deploy)
+        self.assertNotRegex(deploy, r'rsync [^\n]*"\$bundle/?" ')
+        self.assertIn('rsync -rt --chmod=D755,F644 "$bundle"/*.zip', deploy)
+        self.assertIn('''trap "rm -rf '$bundle'" EXIT''', deploy)
+
+    def test_portal_builders_page_offers_the_zip_first(self):
+        web = (ROOT / 'portal/src/web.rs').read_text()
+        self.assertIn('&["Inventor-builder-latest.zip", "build_inventor.vb", "build_inventor.py"]', web)
 
 
 if __name__ == '__main__':

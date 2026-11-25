@@ -5,7 +5,8 @@ setlocal EnableExtensions
 title Fixture Builder for Inventor
 chcp 65001 >nul
 set "RC=0"
-cd /d "%~dp0"
+pushd "%~dp0"
+if errorlevel 1 goto :incomplete
 set "HERE=%~dp0"
 set "PYEXE=%HERE%python\python.exe"
 set "SCRIPT=%HERE%build_inventor.py"
@@ -51,8 +52,7 @@ goto :end
 :failed
 set "RC=1"
 echo   The builder did not finish cleanly. The text above says why.
-echo   It is also saved in:
-echo   %NOTE%
+echo   It is also saved as last-run.txt in the results folder next to Run.bat.
 echo   Please send that file to Dutchy in a Discord direct message.
 goto :end
 
@@ -70,4 +70,5 @@ goto :end
 :end
 echo.
 pause
+popd
 endlocal & exit /b %RC%

@@ -45,7 +45,38 @@ PYWIN32 = dict(
     sha256='b457f6d628a47e8a7346ce22acb7e1a46a4a78b52e1d17e1af56871bd19a93bc',
     licence='PSF-style (Python Software Foundation licence); Scintilla and MAPI stub library parts keep their own, shipped alongside',
 )
-PINS = (PYTHON, PYWIN32)
+# Upstream licence texts for libraries the Python package bundles whose texts are not in its own LICENSE.txt (expat, zlib,
+# libmpdec; OpenSSL 3 is Apache-2.0, whose text is in LICENSE.txt too). Pinned by sha256 like the binaries.
+CPYTHON_LICENCES = dict(
+    name='CPython third-party licence notices (Doc/license.rst)',
+    version='3.12.10',
+    file='cpython-3.12.10-Doc-license.rst',
+    url='https://raw.githubusercontent.com/python/cpython/v3.12.10/Doc/license.rst',
+    sha256='341832873fd316a37927e79385093fbbfd40a467428480835fe435a80cadf4e5',
+    licence='PSF licence; documents the licences of expat (MIT), zlib, libmpdec (BSD-2), OpenSSL (Apache-2.0), libffi (MIT)',
+)
+PINS = (PYTHON, PYWIN32, CPYTHON_LICENCES)
+PYTHON_LICENCE_PATH = 'LICENSES/Python-LICENSE.txt'
+CPYTHON_LICENCE_PATH = 'LICENSES/Python-third-party-licenses.rst'
+PYWIN32_LICENCE_DIR = 'LICENSES/pywin32/'
+# Every library found in the two archives: (name, where it is, licence, licence text inside the zip or a source for a public-domain one).
+LIBRARIES = (
+    ('CPython 3.12.10 and its standard library', 'python.exe, python312.dll, python312.zip, *.pyd', 'Python Software Foundation License', PYTHON_LICENCE_PATH),
+    ('OpenSSL 3', 'libcrypto-3.dll, libssl-3.dll (_ssl.pyd, _hashlib.pyd)', 'Apache-2.0', PYTHON_LICENCE_PATH + ' (Apache 2.0 text) and ' + CPYTHON_LICENCE_PATH),
+    ('libffi 8', 'libffi-8.dll (_ctypes.pyd)', 'MIT', PYTHON_LICENCE_PATH),
+    ('bzip2 1.0.8', '_bz2.pyd', 'bzip2 licence (BSD-style)', PYTHON_LICENCE_PATH),
+    ('expat', 'pyexpat.pyd', 'MIT', CPYTHON_LICENCE_PATH),
+    ('zlib', 'python312.dll', 'zlib licence', CPYTHON_LICENCE_PATH),
+    ('libmpdec', '_decimal.pyd', 'BSD-2-Clause', CPYTHON_LICENCE_PATH),
+    ('SQLite', 'sqlite3.dll (_sqlite3.pyd)', 'public domain, no licence text needed (https://www.sqlite.org/copyright.html)', ''),
+    ('liblzma (XZ Utils)', '_lzma.pyd', 'public domain (https://tukaani.org/xz/)', ''),
+    ('Microsoft Visual C++ runtime', 'vcruntime140.dll, vcruntime140_1.dll', 'Microsoft Distributable Code, as python.org ships it', PYTHON_LICENCE_PATH + ' ("Additional Conditions for this Windows binary build")'),
+    ('pywin32 312', 'python\\Lib\\site-packages (win32, win32com ...), python\\pythoncom312.dll, python\\pywintypes312.dll', 'PSF-style', PYWIN32_LICENCE_DIR + 'win32/License.txt'),
+    ('Scintilla', 'pythonwin\\scintilla.dll', 'Scintilla licence (HPND-style)', PYWIN32_LICENCE_DIR + 'pythonwin/Scintilla/License.txt'),
+    ('IDLE parts in Pythonwin', 'pythonwin\\pywin\\idle', 'PSF', PYWIN32_LICENCE_DIR + 'pythonwin/pywin/idle/LICENSE.txt'),
+    ('MAPI Stub Library', 'mapi.pyd, exchange.pyd', 'MIT', PYWIN32_LICENCE_DIR + 'com/win32comext/mapi/src/MAPIStubLibrary/LICENSE'),
+    ('adodbapi (pure Python source, unmodified)', 'adodbapi\\', 'LGPL-2.1: you may replace it by editing the files', PYWIN32_LICENCE_DIR + 'adodbapi/license.txt'),
+)
 
 FIXED_TIME = (1980, 1, 1, 0, 0, 0)
 LATEST = 'Inventor-builder-latest.zip'
@@ -57,13 +88,6 @@ PTH_TEXT = '\r\n'.join(['python312.zip', '.', 'Lib', r'Lib\site-packages', r'Lib
 # pywin32 finds these two DLLs next to python.exe, as on the XPS 13.
 GEN_PY = 'python/Lib/site-packages/win32com/gen_py/__init__.py'
 ROOT_DLLS = ('pythoncom312.dll', 'pywintypes312.dll')
-# Licence texts inside the wheel that go to LICENSES/ as well as staying in place.
-WHEEL_LICENCES = (
-    ('pywin32-312.dist-info/licenses/win32/License.txt', 'pywin32-License.txt'),
-    ('pywin32-312.dist-info/licenses/pythonwin/Scintilla/License.txt', 'pywin32-Scintilla-License.txt'),
-    ('pywin32-312.dist-info/licenses/pythonwin/pywin/idle/LICENSE.txt', 'pywin32-idle-LICENSE.txt'),
-    ('pywin32-312.dist-info/licenses/com/win32comext/mapi/src/MAPIStubLibrary/LICENSE', 'pywin32-MAPIStubLibrary-LICENSE.txt'),
-)
 
 
 def sha256_of(data):
@@ -94,23 +118,33 @@ def fetch(pin, cache_dir):
     got = sha256_of(data)
     if got != pin['sha256']:
         raise ValueError('%s: sha256 is %s, expected %s' % (pin['file'], got, pin['sha256']))
-    with tempfile.NamedTemporaryFile(dir=cache, delete=False) as handle:
-        handle.write(data)
-    os.replace(handle.name, target)
+    handle = tempfile.NamedTemporaryFile(dir=cache, delete=False)
+    try:
+        with handle:
+            handle.write(data)
+        os.replace(handle.name, target)
+    finally:
+        if os.path.exists(handle.name):
+            os.unlink(handle.name)  # a failed write leaves no temporary file behind
     return data
 
 
 def notice_text(version):
     lines = ['Fixture Builder for Inventor %s: third-party software in this folder' % version, '',
-             'The zip carries two unmodified downloads, checked against these sha256 values when it was built:', '']
+             'The zip carries these unmodified downloads, checked against these sha256 values when it was built:', '']
     for pin in PINS:
         lines += ['* %s %s' % (pin['name'], pin['version']), '  file:    ' + pin['file'], '  source:  ' + pin['url'],
                   '  sha256:  ' + pin['sha256'], '  licence: ' + pin['licence'], '']
+    lines += ['Libraries inside them, with their licences (texts: paths inside this zip):', '']
+    for name, where, licence, text in LIBRARIES:
+        lines += ['* %s' % name, '  files:   ' + where, '  licence: ' + licence]
+        if text:
+            lines.append('  texts:   ' + text)
+        lines.append('')
     lines += ['Python is unpacked into python\\. pywin32 is unpacked into python\\Lib\\site-packages\\ and its two DLLs are also',
-              'copied next to python.exe. The only edit is python\\python312._pth, which lists those folders.',
-              'The licence texts are in this LICENSES folder; Python\'s own is also python\\LICENSE.txt.',
-              'python\\vcruntime140.dll and vcruntime140_1.dll are the Microsoft Visual C++ runtime files that ship in the',
-              'Python embeddable package, redistributed under Python\'s licence terms for that package.',
+              'copied next to python.exe. The only edit is python\\python312._pth, which lists those folders; an empty',
+              'python\\Lib\\site-packages\\win32com\\gen_py\\__init__.py makes pywin32 keep its generated files inside this folder.',
+              'Python\'s own licence is also python\\LICENSE.txt.',
               '', 'The Fixture Builder itself (build_inventor.py, Run.bat) is original code from the cad-fixture-recipes project.', '']
     return '\r\n'.join(lines)
 
@@ -133,7 +167,7 @@ def crlf(text):
     return text.replace('\r\n', '\n').replace('\n', '\r\n')
 
 
-def assemble(python_zip, wheel, builder_text, run_bat_text, version):
+def assemble(python_zip, wheel, licence_rst, builder_text, run_bat_text, version):
     """The bundle's bytes. Files are (path, bytes); the order and the zip metadata are fixed."""
     files = {}
     with zipfile.ZipFile(io.BytesIO(python_zip)) as embedded:
@@ -152,10 +186,13 @@ def assemble(python_zip, wheel, builder_text, run_bat_text, version):
         files[GEN_PY] = b'# pywin32 writes the generated COM wrappers for Inventor into this folder.\n'
         for name in ROOT_DLLS:
             files['python/' + name] = package.read('pywin32_system32/' + name)
-        licences = {target: package.read(source) for source, target in WHEEL_LICENCES}
-    files['LICENSES/Python-LICENSE.txt'] = python_licence
-    for name, data in licences.items():
-        files['LICENSES/' + name] = data
+        prefix = 'pywin32-312.dist-info/licenses/'
+        for info in package.infolist():
+            if info.filename.startswith(prefix) and not info.is_dir():
+                files[PYWIN32_LICENCE_DIR + info.filename[len(prefix):]] = package.read(info)
+        files[PYWIN32_LICENCE_DIR + 'win32comext/mapi/NOTICE.md'] = package.read('win32comext/mapi/NOTICE.md')
+    files[PYTHON_LICENCE_PATH] = python_licence
+    files[CPYTHON_LICENCE_PATH] = licence_rst
     files['LICENSES/NOTICE.txt'] = notice_text(version).encode('utf-8')
     files['build_inventor.py'] = builder_text.encode('utf-8')
     files['Run.bat'] = crlf(run_bat_text).encode('ascii')
@@ -174,7 +211,7 @@ def assemble(python_zip, wheel, builder_text, run_bat_text, version):
 def build(out_dir, cache_dir):
     version = builder_version()
     builder_text = BUILDER.read_text(encoding='utf-8')
-    data = assemble(fetch(PYTHON, cache_dir), fetch(PYWIN32, cache_dir), builder_text, RUN_BAT.read_text(encoding='ascii'), version)
+    data = assemble(fetch(PYTHON, cache_dir), fetch(PYWIN32, cache_dir), fetch(CPYTHON_LICENCES, cache_dir), builder_text, RUN_BAT.read_text(encoding='ascii'), version)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     versioned = out / ('Inventor-builder-%s.zip' % version)

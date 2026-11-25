@@ -40,6 +40,7 @@ install_content() {
 	# from two pinned, hash-checked downloads kept in $cache/inventor-bundle (fetched once, not on every deploy). It is never
 	# stored in git. Built first, so a failed download stops the deploy before anything on the VM changes.
 	bundle=$(mktemp -d)
+	trap "rm -rf '$bundle'" EXIT   # on any exit, including a failed deploy
 	python3 "$repo/builders/package/inventor_bundle.py" --cache-dir "$cache/inventor-bundle" --out-dir "$bundle" || die "the Inventor bundle did not build"
 	ssh "$host" "rm -rf '$dst/content.new' && mkdir -p '$dst/content.new'"
 	# Reference drawings are public release assets beside the booklet. rsync
@@ -49,7 +50,9 @@ install_content() {
 	ssh "$host" "mkdir -p '$dst/builders'"
 	# (The Inventor bundle zips already on the VM are left alone by this sync, so the live link never 404s; stale ones go below.)
 	rsync -a --delete --exclude '/inventor/Inventor-builder-*.zip' "$repo/builders/dist/" "$host:$dst/builders/"
-	rsync -a "$bundle/" "$host:$dst/builders/inventor/"
+	# Only the zip files, with explicit modes: copying the folder itself would put mktemp's 0700 on builders/inventor/ and the
+	# portal (another user) could not read any Inventor download.
+	rsync -rt --chmod=D755,F644 "$bundle"/*.zip "$host:$dst/builders/inventor/"
 	# shellcheck disable=SC2046 # one zip name per word
 	ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$host" timeout 60 bash -s -- "$dst/builders/inventor" $(cd "$bundle" && ls -1 Inventor-builder-*.zip) <<'EOF2'
 set -euo pipefail
@@ -60,7 +63,6 @@ for f in Inventor-builder-*.zip; do
 	[[ $keep == 1 ]] || rm -f "$f"
 done
 EOF2
-	rm -rf "$bundle"
 	# Hand-written builder folders (the Solid Edge repro-pair generator and its README) are served beside them; the sync
 	# above deletes anything not in dist, so this one comes after it.
 	ssh "$host" "mkdir -p '$dst/builders/solidedge/repro'"

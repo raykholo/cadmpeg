@@ -760,7 +760,7 @@ fn booklet_link(st: &AppState) -> String {
 }
 
 const BUILDER_APPS: [(&str, &str, &str, &str, &[&str]); 8] = [
-    ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["build_inventor.vb", "build_inventor.py"]),
+    ("inventor", "Inventor", "Inventor 2016+", "Build native Inventor fixtures and matching STEP copies from the supported booklet recipes.", &["Inventor-builder-latest.zip", "build_inventor.vb", "build_inventor.py"]),
     ("solidworks", "SolidWorks", "SolidWorks 2024+, tested on 2026", "Build native SolidWorks fixtures and matching STEP copies from the supported booklet recipes.", &["FixtureBuilder.bas", "build_solidworks.py"]),
     ("solidedge", "Solid Edge", "Solid Edge 2026", "Build Ordered Solid Edge fixtures and matching STEP copies from the supported booklet recipes.", &["build_solidedge.ps1"]),
     ("fusion", "Fusion", "Current Fusion", "Build Fusion fixtures with features and a timeline, plus matching STEP copies.", &["FixtureBuilder.zip", "fixture_job.py"]),
@@ -859,8 +859,8 @@ fn builder_cards() -> String {
         let (needs, file, steps) = match app {
             "fusion" => ("Windows or macOS. No separate Python install.", "FixtureBuilder.zip",
                 "<li>Download and unzip. Keep the FixtureBuilder folder together. To build only some recipes, add a text file <code>recipes.txt</code> in it with their ids, such as <code>P01a M01a</code>.</li><li>In Design, open <b>Utilities → Scripts and Add-Ins</b> (or press <b>Shift+S</b>). Click <b>+</b>, choose <b>Script or add-in from device</b>, and pick the FixtureBuilder folder you unzipped (the chooser opens in Documents; look in Downloads).</li><li>Click the <b>play triangle</b> in the Run column of the FixtureBuilder row. It takes a few seconds per recipe; the full set about 10–30 minutes.</li><li>When it finishes, the zip is selected in Finder or Explorer and a box says how many recipes were built and gives the zip's path (in a new <code>FixtureBuilder-Fusion-…</code> folder inside <code>FixtureBuilder/out</code>). Click OK.</li><li>Send that zip to <b>Dutchy</b> in a Discord direct message.</li>"),
-            "inventor" => ("Windows, with metric part and assembly templates.", "build_inventor.vb",
-                "<li>Download the rule and open it in a text editor.</li><li>Open an empty metric part. Go to <b>Manage → iLogic → iLogic Browser → Rules → Add rule</b>.</li><li>Name it <b>Fixture Builder</b>, paste the rule text, then click <b>Save &amp; Run</b>. Choose a fresh output folder when prompted.</li>"),
+            "inventor" => ("Windows, with metric part and assembly templates. No Python install and no admin rights.", "Inventor-builder-latest.zip",
+                "<li>Download the zip and unzip it (right-click, <b>Extract All</b>).</li><li>Start Inventor.</li><li>Double-click <b>Run.bat</b> in the new folder. When it finishes, Explorer shows the zip to send to <b>Dutchy</b> in a Discord direct message.</li><li>Prefer to paste a rule into Inventor? The full guide also has <code>build_inventor.vb</code> (iLogic) and <code>build_inventor.py</code>.</li>"),
             "solidworks" => ("Windows, default metric templates and Windows PowerShell to pack the zip.", "FixtureBuilder.bas",
                 "<li>Download the module. In <b>Tools → Macro → New</b>, save <code>FixtureBuilder.swp</code> in a new folder.</li><li>In the Visual Basic editor, use <b>File → Import File</b> to import the downloaded module.</li><li>Click inside its <code>main</code> procedure, then <b>Run → Run Sub/UserForm</b>. Output goes to <code>Documents/FixtureBuilder</code>.</li>"),
             "onshape" => ("Python 3 and your own Onshape API keys (each build uses API calls from your yearly allowance).", "build_onshape.py",
@@ -19334,7 +19334,7 @@ esac
                 "Solid Edge 2026",
                 "Please use a licensed copy.",
                 "Download FixtureBuilder.zip",
-                "Download build_inventor.vb",
+                "Download Inventor-builder-latest.zip",
                 "Download FixtureBuilder.bas",
                 "Download build_solidedge.ps1",
             ] {
