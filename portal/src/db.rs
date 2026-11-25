@@ -93,7 +93,8 @@ fn builder_ddl(batches: &str, results: &str) -> String {
           status TEXT NOT NULL CHECK(status IN ('ok','failed','not_scripted','skipped_built')),
           error TEXT NOT NULL DEFAULT '', mitigations TEXT, seconds REAL, upload_id INTEGER,
           built_in TEXT, probes TEXT, probe_kept TEXT,
-          PRIMARY KEY(batch_id, recipe));"
+          kind TEXT NOT NULL DEFAULT 'model' CHECK(kind IN ('model','drawing')),
+          PRIMARY KEY(batch_id, recipe, kind));"
     )
 }
 
@@ -111,7 +112,8 @@ fn migrate_builder_tables(c: &Connection) -> Res<()> {
     let old = |c: &Connection| -> Res<bool> {
         Ok(!schema(c, "builder_batches")?.contains("'portal'")
             || !schema(c, "builder_results")?.contains("'skipped_built'")
-            || !schema(c, "builder_results")?.contains("probe_kept"))
+            || !schema(c, "builder_results")?.contains("probe_kept")
+            || !schema(c, "builder_results")?.contains("kind TEXT"))
     };
     if !old(c)? {
         return Ok(());
@@ -1952,6 +1954,80 @@ mod pair_format_tests {
             .unwrap());
     }
 
+    /// The schema as main has it today (portal, skipped_built, probes, probe_kept), with only `kind` missing.
+    #[test]
+    fn builder_results_gain_kind_from_the_current_main_schema() {
+        let c = Connection::open_in_memory().unwrap();
+        c.execute_batch("PRAGMA foreign_keys=ON;
+            CREATE TABLE volunteers(id INTEGER PRIMARY KEY);
+            INSERT INTO volunteers VALUES(1);
+            CREATE TABLE builder_batches(
+              id INTEGER PRIMARY KEY, volunteer_id INTEGER NOT NULL REFERENCES volunteers(id),
+              flow TEXT NOT NULL, builder TEXT NOT NULL, app_version TEXT NOT NULL,
+              consent TEXT NOT NULL CHECK(consent IN ('private','cc0')), consent_note TEXT,
+              via TEXT NOT NULL CHECK(via IN ('bot','refile','portal')), origin TEXT,
+              results_sha256 TEXT NOT NULL, dir TEXT NOT NULL,
+              built INTEGER NOT NULL, failed INTEGER NOT NULL, not_scripted INTEGER NOT NULL,
+              created INTEGER NOT NULL, skipped_built INTEGER NOT NULL DEFAULT 0);
+            CREATE TABLE builder_results(
+              batch_id INTEGER NOT NULL REFERENCES builder_batches(id), recipe TEXT NOT NULL,
+              status TEXT NOT NULL CHECK(status IN ('ok','failed','not_scripted','skipped_built')),
+              error TEXT NOT NULL DEFAULT '', mitigations TEXT, seconds REAL, upload_id INTEGER,
+              built_in TEXT, probes TEXT, probe_kept TEXT,
+              PRIMARY KEY(batch_id, recipe));
+            CREATE INDEX builder_results_upload ON builder_results(upload_id);
+            INSERT INTO builder_batches VALUES(7,1,'solidworks-2026','b','34.4','cc0','n','portal','o','sha','d',1,0,0,99,2);
+            INSERT INTO builder_results VALUES(7,'P01a','ok','',NULL,1.5,9,NULL,'[]','mass');
+            INSERT INTO builder_results VALUES(7,'P09a','skipped_built','',NULL,NULL,NULL,'folder',NULL,NULL);").unwrap();
+        for _ in 0..2 {
+            migrate_builder_tables(&c).unwrap();
+        }
+        type Row = (String, String, String, Option<i64>, Option<String>);
+        let rows: Vec<Row> = c
+            .prepare("SELECT recipe,kind,status,upload_id,probe_kept FROM builder_results ORDER BY recipe")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                (
+                    "P01a".into(),
+                    "model".into(),
+                    "ok".into(),
+                    Some(9),
+                    Some("mass".into())
+                ),
+                (
+                    "P09a".into(),
+                    "model".into(),
+                    "skipped_built".into(),
+                    None,
+                    None
+                ),
+            ]
+        );
+        let (consent, skipped): (String, i64) = c
+            .query_row(
+                "SELECT consent,skipped_built FROM builder_batches WHERE id=7",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((consent.as_str(), skipped), ("cc0", 2));
+        // A drawing row of the same recipe sits beside the model row; a repeated (recipe, kind) does not.
+        c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(7,'P01a','ok','drawing')", []).unwrap();
+        assert!(c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(7,'P01a','failed','drawing')", []).is_err());
+        assert!(c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(7,'P02a','ok','sketch')", []).is_err());
+        assert!(!c
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .exists([])
+            .unwrap());
+    }
+
     #[test]
     fn builder_tables_migrate_to_portal_and_skipped_built_keeping_rows() {
         let c = Connection::open_in_memory().unwrap();
@@ -2004,6 +2080,17 @@ mod pair_format_tests {
             .unwrap(),
             (String::new(), 1.5, 7)
         );
+        // Rows made before drawing companions are model rows; a drawing row of the same recipe can sit beside one.
+        assert_eq!(
+            c.query_row(
+                "SELECT COUNT(*) FROM builder_results WHERE kind='model'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            3
+        );
+        c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(5,'P01a','ok','drawing')", []).unwrap();
         assert!(c
             .execute("DELETE FROM builder_batches WHERE id=5", [])
             .is_err());
