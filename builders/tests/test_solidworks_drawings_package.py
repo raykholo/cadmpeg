@@ -1032,6 +1032,41 @@ class CompanionRecipeTests(PackageBase):
                     self.assertEqual(line['x'], (box[0][0] + box[1][0]) / 2)  # the shell's pocket is centred
                 self.assertTrue(box[0][0] <= line['x'] <= box[1][0])
 
+    def test_the_edge_on_pair_logs_what_solidworks_reported_so_a_first_real_run_shows_what_happened(self):
+        rows, app, out, log, cuts = self.run_one('D16a')
+        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+        line = next(l for l in log if l.startswith('edge-on circles: '))
+        # Each circle's CircleParams raw (centre, axis, radius in metres), the selection count and swDimensionType_e of the dimension made (the mock says 3).
+        self.assertRegex(line, r'^edge-on circles: circle 1 CircleParams 0, 0, 0, 0, 0, 1, 0\.03; circle 2 CircleParams 0, 0, 0\.005, 0, 0, 1, 0\.03; '
+                               r'2 edges selected; dimension type \(swDimensionType_e\) 3$')
+        self.assertEqual(len(self.calls(app, 'GetType')), 1)
+
+    def test_an_edge_on_pair_that_measures_wrong_says_so_in_those_words(self):
+        rows, app, out, log, cuts = self.run_one('D16a', circle_tangent=True)
+        self.assertRegex(rows[0]['error'], r'edge-on circles: SolidWorks measured -55\.000000 mm, not centre to centre \(5 mm\): ')
+
+    def test_rims_that_come_back_as_lines_are_dimensioned_by_the_ordinary_plan_first(self):
+        # Where the disc's rims come back as line edges (the straight projection of the circle), D05a's own plan makes both dimensions: no new form is used.
+        rows, app, out, log, cuts = self.run_one('D16a', edge_on_rims_as_lines=True)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+        made = [(m.group(1), m.group(2), m.group(3)) for m in (re.match(r'drawing dimension ([\d.]+): (\w+) view Drawing View\d+, (.*?), entity', l) for l in log) if m]
+        self.assertEqual(made, [('60', 'base', 'line'), ('5', 'base', 'line + line'), ('20', 'vertical', 'circle + circle'), ('40', 'vertical', 'circle + circle')])
+        self.assertEqual(rows[0]['mitigations'], {})
+
+    def test_a_circle_axis_that_is_unknown_never_takes_the_new_forms_and_never_costs_an_ordinary_dimension(self):
+        # The axis from ICurve.CircleParams has never been checked in the field. Zero or not a unit vector: the ordinary plan still makes every dimension it made
+        # before (D11a, D13a to D15a, D17a, D18a all pass), and D16a, which needs the new forms for 60 and 5, fails exactly there.
+        for mode in ('zero', 'scaled'):
+            for recipe in COMPANIONS:
+                with self.subTest(mode=mode, recipe=recipe):
+                    rows, app, out, log, cuts = self.run_one(recipe, circle_axis_mode=mode)
+                    if recipe == 'D16a':
+                        self.assertEqual(rows[0]['status'], 'failed')
+                        self.assertRegex(rows[0]['error'], r'no view shows the edges for the 60 dimension between \[-30\.0, 0\.0, 5\.0\] and \[30\.0, 0\.0, 5\.0\]')
+                    else:
+                        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+                        self.assertEqual(rows[0]['mitigations'], {})
+
     def test_a_disc_diameter_selected_alone_that_comes_out_as_a_radius_fails_the_read_back(self):
         rows, app, out, log, cuts = self.run_one('D16a', single_circle_radius=True)
         self.assertEqual(rows[0]['status'], 'failed')
@@ -1099,6 +1134,9 @@ class MockGeometryTests(unittest.TestCase):
                          sorted(((x * 0.001, y * 0.001) for y in (5, 15) for x in (5, 15, 25))))
         self.assertEqual(sorted(round(e.circle[6] * 1000, 6) for e in self.edges('P03b', '*Front') if e.kind_of_edge == 'circle'), [2.5, 4.5])
         self.assertEqual(sorted(round(e.circle[6] * 1000, 6) for e in self.edges('P03a', '*Front') if e.kind_of_edge == 'circle'), [2.5])
+        # From below the body hides the counterbore: its rim and its floor ring are not listed, only the hole's own circle at the bottom face.
+        self.assertEqual(sorted(round(e.circle[6] * 1000, 6) for e in self.edges('P03b', '*Back') if e.kind_of_edge == 'circle'), [2.5])      # *Back looks up from below
+        self.assertEqual(sorted(round(e.circle[6] * 1000, 6) for e in self.edges('P03a', '*Back') if e.kind_of_edge == 'circle'), [2.5])
         self.assertEqual([e for e in self.edges('P03a', '*Bottom') if e.kind_of_edge == 'circle'], [])   # edge-on and inside the material: hidden
 
     def test_a_shell_shows_its_inside_from_the_open_side_only(self):

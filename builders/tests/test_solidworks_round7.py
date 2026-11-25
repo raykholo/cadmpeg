@@ -104,6 +104,24 @@ class DrawingBuildTests(Round4Base):
         self.assertEqual(rows['D04a']['status'], 'ok', rows['D04a'])
         return rows, app, [e for e in entries if e['recipe'] == 'D05a']
 
+    # D05a's selections as the builder made them on origin/main (1c282ba, before the drawings package changed the plan code), recorded by running it:
+    # every Select4 and AddDimension2 of the drawing, in order, and the log line of each dimension (view, edge kinds, measured value).
+    D05A_SELECTIONS = [['Select4', 'Line', False, 0], ['AddDimension2', 0.04, 0.0, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.04, -0.005, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.005, -0.005, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.005, -0.03, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.0, -0.03, 0.0], ['Select4', 'Line', False, 0], ['AddDimension2', 0.0, 0.0, 0.0], ['Select4', 'Edge', False, 0], ['AddDimension2', 0.112, 0.177, 0.0], ['Select4', 'Edge', False, 0], ['AddDimension2', 0.124, 0.18899999999999997, 0.0], ['Select4', 'Edge', False, 0], ['AddDimension2', 0.136, 0.20099999999999998, 0.0], ['Select4', 'Edge', False, 0], ['Select4', 'Edge', True, 0], ['AddDimension2', 0.14800000000000002, 0.153, 0.0]]
+    D05A_DIMENSIONS = ['drawing dimension 40: base view Drawing View1, line, entity coordinates were model coordinates, measured 40.000000 mm', 'drawing dimension 30: base view Drawing View1, line, entity coordinates were model coordinates, measured 30.000000 mm', 'drawing dimension 5: base view Drawing View1, line, entity coordinates were model coordinates, measured 5.000000 mm', 'drawing dimension 25: vertical view Drawing View2, line + circle, entity coordinates were model coordinates, measured 25.000000 mm']
+
+    def test_d05a_makes_exactly_the_selections_it_made_before_and_whatever_circleparams_axis_solidworks_reports(self):
+        # CircleParams[3:6] (the circle's axis) has never been checked in the field: D05a's hole-centre dimension (25) must not depend on it. The new
+        # plan forms (a diameter, edge-on circles) run only after D05a's own plan finds nothing, and an axis that is zero or not a unit vector is unknown.
+        for flags in ({}, {'circle_axis_mode': 'zero'}, {'circle_axis_mode': 'scaled'}, {'circle_axis_mode': 'view'},
+                      {'circle_axis_mode': 'view', 'view_space_entities': True}, {'circle_axis_mode': 'zero', 'view_space_entities': True}):
+            with self.subTest(flags=flags):
+                rows, app, entries = self.drawing(**flags)
+                self.assertEqual(rows['D05a']['status'], 'ok', rows['D05a'])
+                self.assertEqual(rows['D05a']['mitigations'].keys() & {'drawing-dimension-circle-diameter', 'drawing-dimension-edge-on-circles'}, set())
+                self.assertEqual([list(c) for c in app.calls if c[0] in ('Select4', 'SelectEntity', 'AddDimension2')], self.D05A_SELECTIONS)
+                self.assertEqual([e['Err.Description'] for e in entries if 'drawing dimension' in e['Err.Description']],
+                                 [l if not flags.get('view_space_entities') else l.replace('model coordinates', 'view coordinates') for l in self.D05A_DIMENSIONS])
+
     def test_the_drawing_builds_with_the_documented_call_sequence(self):
         rows, app, entries = self.drawing()
         row = rows['D05a']
