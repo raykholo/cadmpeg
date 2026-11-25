@@ -15,6 +15,11 @@ RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
 StateDirectory=fixtures-large-check
 StateDirectoryMode=0700
+# Before every check, follow the portal VM's tool versions (the two updater units carry their own env and
+# state directories), so this worker and the VM can never disagree at check time (11-24: the VM moved to
+# SolidCraft 0.49.0 between timer runs and every large check refused). A follow failure fails the run.
+ExecStartPre=/usr/bin/systemctl --user start fixtures-large-cli-update.service
+ExecStartPre=/usr/bin/systemctl --user start fixtures-large-cadmpeg-update.service
 ExecStart=%h/.local/lib/fixtures-large/fixtures-once %t/fixtures-large-check/lock %h/Documents/cad-fixture-recipes/portal/target/release/fixture-check --large
 ExecStopPost=-/usr/bin/flock -n %t/fixtures-large-check/lock /usr/bin/find %S/fixtures-large-check -mindepth 1 -maxdepth 1 -type d -name fixture-check-* -exec /usr/bin/rm -rf -- {} +
 TimeoutStartSec=24h
