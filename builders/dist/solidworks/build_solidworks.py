@@ -54,6 +54,7 @@ swMateCOINCIDENT = 0
 swMateANGLE = 6
 swMateAlignCLOSEST = 2
 swSuppressFeature = 0
+swMateCONCENTRIC = 1
 swComponentHidden = 0
 swComponentVisible = 1
 swSpecifyDisplayState = 3
@@ -103,7 +104,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.25.1'
+BUILDER_VERSION = '2026.11.25.3'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -4855,6 +4856,10 @@ class Builder:
         now, ok = read(dragged)
         if ok:
             return self.locate(path)
+        ok, mated = self.move_by_temporary_mate(path, start, wanted, read)
+        if ok:
+            return self.locate(path)
+        dragged += '; ' + mated
         record_mitigation('flexible-move-world-transform')
         set_step('SetTransformAndSolve2', 'drag_component')
         solved_world = child.SetTransformAndSolve2(world)
@@ -4889,13 +4894,28 @@ class Builder:
         DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (`start`: a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes
         into the log and the error); a failure of any call is not raised, the next rung is tried."""
         steps, began, operator = ([], False, None)
+        self.top_handle = None
         try:
             set_step('GetDragOperator', 'drag_operator_move')
             operator = api_interface(self.doc, 'AssemblyDoc').GetDragOperator()
             if operator is None:
                 return 'GetDragOperator returned Nothing'
-            set_step('AddComponent', 'drag_operator_move')
-            steps.append('AddComponent returned %s' % operator.AddComponent(child, False))
+            selected, selection_note = self.selected_component(child)
+            set_step('Name2', 'drag_operator_move')
+            self.note_option('drag handle of %s: %s' % (child.Name2, selection_note))
+            self.top_handle = selected
+            answers = []
+            for label, handle in (('selected handle', selected), ('current handle', child)):
+                if handle is None:
+                    continue
+                set_step('AddComponent', 'drag_operator_move')
+                answers.append((label, operator.AddComponent(handle, False)))
+                if answers[-1][1]:
+                    break
+            if len(answers) == 1:
+                steps.append('AddComponent returned %s' % answers[0][1])
+            else:
+                steps.append('AddComponent returned ' + ' and '.join(('%s (%s)' % (a, l) for l, a in answers)))
             try:
                 set_step('CollisionDetectionEnabled', 'drag_operator_move')
                 operator.CollisionDetectionEnabled = False
@@ -4922,6 +4942,214 @@ class Builder:
             except Exception as exc:
                 steps.append('EndDrag raised (%s)' % diagnostic_error(exc))
         return 'IDragOperator: ' + ', '.join(steps)
+
+    def selected_component(self, component):
+        """The part as the top assembly sees it: it is selected by its full component path with IModelDocExtension.SelectByID2 (the forms
+        Name2@Title, the @ chain pin-1@pair2-1@Title and pin-1@Title/pair2-1, in turn) and ISelectionMgr.GetSelectedObjectsComponent4(1, -1) answers
+        the component. Returns (handle or None, what happened)."""
+        doc = self.doc
+        set_step('GetTitle', 'selected_component')
+        title = re.sub('\\.sldasm$', '', str(doc.GetTitle()), flags=re.I)
+        set_step('Name2', 'selected_component')
+        parts = str(component.Name2).split('/')
+        set_step('Name2', 'selected_component')
+        forms = [str(component.Name2) + '@' + title, '@'.join(reversed(parts)) + '@' + title]
+        if len(parts) > 1:
+            forms.append(parts[-1] + '@' + title + '/' + '/'.join(parts[:-1]))
+        tried = []
+        for full in forms:
+            try:
+                set_step('ClearSelection2', 'selected_component')
+                doc.ClearSelection2(True)
+                set_step('SelectByID2', 'selected_component')
+                returned = doc.Extension.SelectByID2(full, 'COMPONENT', 0.0, 0.0, 0.0, False, 0, None, 0)
+                set_step('GetSelectedObjectCount2', 'selected_component')
+                count = doc.SelectionManager.GetSelectedObjectCount2(-1)
+                set_step('GetSelectedObjectsComponent4', 'selected_component')
+                handle = doc.SelectionManager.GetSelectedObjectsComponent4(1, -1) if count else None
+            except Exception as exc:
+                tried.append('%s raised (%s)' % (full, diagnostic_error(exc)))
+                continue
+            tried.append('%s: SelectByID2 returned %s, %d selected, GetSelectedObjectsComponent4 gave %s' % (full, returned, count, 'a component' if handle is not None else 'nothing'))
+            if handle is not None:
+                set_step('ClearSelection2', 'selected_component')
+                doc.ClearSelection2(True)
+                return (handle, 'selected as ' + tried[-1])
+        set_step('ClearSelection2', 'selected_component')
+        doc.ClearSelection2(True)
+        return (None, 'no selection gave a component (' + ' | '.join(tried) + ')')
+
+    def feature_names(self):
+        set_step('FirstFeature', 'feature_names')
+        names, feature = (set(), self.doc.FirstFeature())
+        while feature is not None:
+            set_step('Name', 'feature_names')
+            names.add(str(feature.Name))
+            set_step('GetNextFeature', 'feature_names')
+            feature = feature.GetNextFeature()
+        return names
+
+    def mate_count(self):
+        set_step('FirstFeature', 'mate_count')
+        group, feature = (None, self.doc.FirstFeature())
+        while feature is not None:
+            set_step('GetTypeName2', 'mate_count')
+            if feature.GetTypeName2() == 'MateGroup':
+                group = feature
+            set_step('GetNextFeature', 'mate_count')
+            feature = feature.GetNextFeature()
+        set_step('GetFirstSubFeature', 'mate_count')
+        count, item = (0, group.GetFirstSubFeature() if group is not None else None)
+        while item is not None:
+            count += 1
+            set_step('GetNextSubFeature', 'mate_count')
+            item = item.GetNextSubFeature()
+        return count
+
+    def axis_through(self, origin, direction):
+        """A reference axis through the point `origin` (metres) along `direction`: a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as
+        world_axis makes the axes through the origin. Returns the axis feature."""
+        doc = self.doc
+        set_step('ClearSelection2', 'axis_through')
+        doc.ClearSelection2(True)
+        set_step('SketchManager', 'axis_through')
+        sm = doc.SketchManager
+        set_step('Insert3DSketch', 'axis_through')
+        sm.Insert3DSketch(True)
+        set_step('CreateLine', 'axis_through')
+        segment = check(sm.CreateLine(origin[0], origin[1], origin[2], *[o + v * 0.01 for o, v in zip(origin, direction)]), 'axis line failed')
+        set_step('ConstructionGeometry', 'axis_through')
+        segment.ConstructionGeometry = True
+        set_step('Insert3DSketch', 'axis_through')
+        sm.Insert3DSketch(True)
+        set_step('ClearSelection2', 'axis_through')
+        doc.ClearSelection2(True)
+        select(doc, segment, topology=False)
+        set_step('InsertAxis2', 'axis_through')
+        check(doc.InsertAxis2(True), 'reference axis creation failed')
+        return check(newest_of_type(doc, 'RefAxis'), 'reference axis missing')
+
+    def delete_features(self, features):
+        """Delete features one at a time (IFeature.Select2 and IModelDocExtension.DeleteSelection2), in the order given. Returns the failures."""
+        failures = []
+        for label, feature in features:
+            set_step('ClearSelection2', 'delete_features')
+            self.doc.ClearSelection2(True)
+            try:
+                set_step('Select2', 'delete_features')
+                selected = feature.Select2(False, 0)
+                set_step('DeleteSelection2', 'delete_features')
+                deleted = self.doc.Extension.DeleteSelection2(0)
+            except Exception as exc:
+                failures.append('%s: raised (%s)' % (label, diagnostic_error(exc)))
+                continue
+            if not deleted:
+                failures.append('%s: Select2 returned %s, DeleteSelection2 returned %s' % (label, selected, deleted))
+        set_step('ClearSelection2', 'delete_features')
+        self.doc.ClearSelection2(True)
+        return failures
+
+    def move_by_temporary_mate(self, path, start, wanted, read):
+        """A24 flexible-move-temporary-mate: the part is moved by a Concentric mate (IAssemblyDoc.AddMate5, swMateCONCENTRIC) between its cylindrical face,
+        taken in the top assembly's context (the selected handle of the drag operator's rung, else `start`; IComponent2.GetCorrespondingEntity), and a
+        reference axis through the wanted place along the cylinder's axis. Read through a part found again (`read`); the mate, the axis and the 3D sketch are
+        then deleted, the assembly is rebuilt and the part must STILL be at the wanted place (it is free in X and Y; the mate count must be what it was).
+        Returns (moved, text): not moved leaves the part where it was and the next rung is tried; a part that goes back when the mate is deleted raises."""
+        import pythoncom
+        from win32com.client import VARIANT
+        record_mitigation('flexible-move-temporary-mate', primary_failed=True, always=True)
+        doc, assembly = (self.doc, api_interface(self.doc, 'AssemblyDoc'))
+        names_before, mates_before, made, steps = (self.feature_names(), self.mate_count(), [], [])
+
+        def clean_up():
+            fresh = []
+            set_step('FirstFeature', 'clean_up')
+            feature = doc.FirstFeature()
+            while feature is not None:
+                set_step('Name', 'clean_up')
+                if str(feature.Name) not in names_before and feature.GetTypeName2() not in ('MateGroup',):
+                    fresh.append(feature)
+                set_step('GetNextFeature', 'clean_up')
+                feature = feature.GetNextFeature()
+            leftover = [('mate', f) for f in made if f is not None]
+            set_step('Name', 'clean_up')
+            axes = [('axis ' + str(f.Name), f) for f in fresh if f.GetTypeName2() == 'RefAxis']
+            set_step('Name', 'clean_up')
+            sketches = [('sketch ' + str(f.Name), f) for f in fresh if f.GetTypeName2() != 'RefAxis']
+            return self.delete_features(leftover + axes + sketches)
+        try:
+            component = self.top_handle if getattr(self, 'top_handle', None) is not None else start
+            set_step('GetModelDoc2', 'move_by_temporary_mate')
+            model = check(component.GetModelDoc2(), 'component model is not loaded')
+            face = None
+            set_step('GetBodies2', 'move_by_temporary_mate')
+            for body in api_interface(model, 'PartDoc').GetBodies2(0, False) or ():
+                set_step('GetFaces', 'move_by_temporary_mate')
+                for candidate in body.GetFaces() or ():
+                    set_step('GetSurface', 'move_by_temporary_mate')
+                    surface = candidate.GetSurface()
+                    set_step('IsCylinder', 'move_by_temporary_mate')
+                    if surface is not None and surface.IsCylinder():
+                        face = candidate
+                        break
+                if face is not None:
+                    break
+            check(face, 'the part has no cylindrical face')
+            set_step('CylinderParams', 'move_by_temporary_mate')
+            params = [float(v) for v in face.GetSurface().CylinderParams]
+            set_step('ArrayData', 'move_by_temporary_mate')
+            total = [float(v) for v in component.GetTotalTransform(True).ArrayData]
+            world = lambda p: [sum((p[k] * total[3 * k + j] for k in range(3))) + total[9 + j] for j in range(3)]
+            heading = [sum((params[3 + k] * total[3 * k + j] for k in range(3))) for j in range(3)]
+            size = math.sqrt(sum((v * v for v in heading)))
+            heading = [v / size for v in heading]
+            there = [a + b * MM for a, b in zip(world(params[0:3]), [w - b for w, b in zip(wanted, pose_of(total)[0])])]
+            steps.append('axis through (%s) mm along (%s)' % (mm_list([v * 1000.0 for v in there]), mm_list(heading)))
+            axis_feature = self.axis_through(there, heading)
+            set_step('GetCorrespondingEntity', 'move_by_temporary_mate')
+            entity = check(component.GetCorrespondingEntity(face), 'the cylindrical face has no counterpart in the top assembly')
+            errors, feature, tried, arguments = (None, None, [], mate_arguments({'type': 'concentric'}, True))
+            for align in (swMateAlignCLOSEST, swMateAlignALIGNED, swMateAlignANTI_ALIGNED):
+                set_step('ClearSelection2', 'move_by_temporary_mate')
+                doc.ClearSelection2(True)
+                select(doc, entity, False, 1)
+                set_step('Select2', 'move_by_temporary_mate')
+                check(axis_feature.Select2(True, 1), 'the reference axis could not be selected')
+                errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                set_step('AddMate5', 'move_by_temporary_mate')
+                feature = assembly.AddMate5(arguments[0], align, *arguments[2:], errors)
+                tried.append('Align %d answered error %s' % (align, errors.value))
+                if errors.value == swAddMateError_NoError and feature is not None:
+                    break
+            steps.append('AddMate5 Concentric: ' + ', '.join(tried))
+            check(errors.value == swAddMateError_NoError and feature is not None, 'AddMate5 Concentric made no mate (%s)' % ', '.join(tried))
+            made.append(self.newest_mate())
+            mates_during = self.mate_count()
+            now, ok = read('temporary Concentric mate to the axis (%s; mates %d -> %d)' % ('; '.join(steps), mates_before, mates_during))
+            if not ok:
+                failures = clean_up()
+                return (False, 'the temporary Concentric mate left the part at (%s)%s' % (mm_list(now), '; ' + ' | '.join(failures) if failures else ''))
+            made_now = [('mate', f) for f in made]
+            failures = self.delete_features(made_now)
+            made[:] = []
+            failures += clean_up()
+            set_step('EditRebuild3', 'move_by_temporary_mate')
+            doc.EditRebuild3()
+            now_after, ok_after = read('temporary mate, axis and 3D sketch deleted and the assembly rebuilt')
+            mates_after = self.mate_count()
+        except Exception as exc:
+            problem = diagnostic_error(exc)
+            try:
+                failures = clean_up()
+            except Exception as again:
+                failures = ['clean-up raised (%s)' % diagnostic_error(again)]
+            return (False, 'temporary Concentric mate: %s%s' % (problem, '; ' + ' | '.join(failures) if failures else ''))
+        if failures or mates_after != mates_before:
+            raise RuntimeError('the part %s was moved by a temporary Concentric mate but the mate, its axis and its 3D sketch were not all deleted: %s; mates %d before, %d during, %d after' % (path, ' | '.join(failures) or 'nothing failed', mates_before, mates_during, mates_after))
+        if not ok_after:
+            raise RuntimeError('the part %s went back when the temporary Concentric mate was deleted: it read (%s) mm with the mate and (%s) mm after the mate, its axis and its 3D sketch were deleted and the assembly rebuilt, wanted (%s) mm; the mate is not kept (the mate count would differ from the answer key)' % (path, mm_list(now), mm_list(now_after), mm_list(wanted)))
+        mitigations['flexible-move-temporary-mate']['fallback_ok'] += 1
+        return (True, 'temporary Concentric mate moved the part')
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and

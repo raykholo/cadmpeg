@@ -1095,6 +1095,17 @@ class SelectionManager:
         selections = getattr(self.app, 'selections', [])
         return selections[index - 1][1] if 1 <= index <= len(selections) else 0
 
+    def GetSelectedObjectsComponent4(self, index, mark):
+        """Round 23: ISelectionMgr.GetSelectedObjectsComponent4: the component the index-th (1-based) selected object belongs to, as the TOP assembly
+        sees it (a SelectedHandle: the one handle IDragOperator.AddComponent accepts when app.drag_operator_refuses_non_selected is set)."""
+        self.app.record('GetSelectedObjectsComponent4', index, mark)
+        selections = [s for s in getattr(self.app, 'selections', []) if mark == -1 or s[1] == mark]
+        if not 1 <= index <= len(selections):
+            return None
+        entity = selections[index - 1][0]
+        owner = entity if isinstance(entity, Component) else getattr(entity, 'owner', None)
+        return SelectedHandle.of(owner) if isinstance(owner, Component) else None
+
 
 class MathPoint:
     def __init__(self, app, coordinates):
@@ -1913,8 +1924,40 @@ class Extension:
         self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(entity, mark)]
         return True
 
+    def select_component(self, name, append, mark):
+        """Round 23: a component of the assembly (a part inside a subassembly instance too) selected by its path: Name2@Title (Name2 is
+        "pair2-1/pin-1"), the @ chain "pin-1@pair2-1@Title" or "pin-1@Title/pair2-1". The Title is the assembly's."""
+        doc = self.app.currentdoc
+        title = doc.GetTitle().lower()
+        title = title[:-7] if title.endswith('.sldasm') else title
+        parts = name.split('@')
+        if len(parts) == 2 and '/' in parts[1]:
+            head, *ancestors = parts[1].split('/')
+            path, owner = '/'.join(ancestors + [parts[0]]), head
+        elif len(parts) == 2:
+            path, owner = parts[0], parts[1]
+        elif len(parts) > 2:
+            path, owner = '/'.join(reversed(parts[:-1])), parts[-1]
+        else:
+            return False
+        if owner.lower() != title:
+            return False
+        def walk(component):
+            yield component
+            for child in component.children:
+                yield from walk(child)
+        found = next((c for top in doc.state.components for c in walk(top) if c.Name2 == path), None)
+        if found is None:
+            return False
+        self.app.selections = (getattr(self.app, 'selections', []) if append else []) + [(found, mark)]
+        return True
+
     def SelectByID2(self, name, typ, x, y, z, append, mark, callout, option):
         self.app.record('SelectByID2', name, typ, x, y, z, append, mark, option)
+        if typ == 'COMPONENT':
+            if self.app.component_select_by_path_fails:
+                return False        # no component of that path is selected (the selection manager is left empty)
+            return self.select_component(name, append, mark) and not self.app.select_by_id2_returns_false
         reference = self.select_reference(name, typ, append, mark)
         if reference is not None:
             return reference and not self.app.select_by_id2_returns_false
@@ -1962,6 +2005,8 @@ class Extension:
                 doc.tree.remove(entity)
             if entity.kind == 'Hem':
                 doc.grow = {}
+            if entity.kind == 'MateFeature':
+                doc.delete_mate(entity)
         self.app.selections = []
         return True
 
@@ -2178,6 +2223,8 @@ class DanglingComponent:
 
 
 class Component:
+    kind = 'Component'
+
     @property
     def MaterialPropertyValues(self):
         return self.material
@@ -2300,6 +2347,11 @@ class Component:
             return False        # a part of a rigid subassembly is not moved
         if self.app.flexible_solve_ignored:
             return True         # Round 22 (field 2026.11.24.6, SolidWorks 2023): answers True and moves nothing
+        if self.app.flexible_stas2_resets_child:
+            # Round 23 (field 2026.11.25.1, SolidWorks 2026, A24): answers True and the part, through EVERY handle, then reads the pose it has in its own
+            # subassembly ((0,0,10) for the pin): Transform2, GetTotalTransform and the box all agree on it, wherever the instance stands.
+            self._world_is_local = True
+            return True
         if not self.app.set_transform_ignored:
             # Round 20 (field 2026.11.24.3, A24): the transform of a child of a flexible instance is a WORLD (top assembly) transform: the old
             # model took it as the child's own local one (app.flexible_child_takes_local), which put the pin at the local value in the world.
@@ -2351,12 +2403,16 @@ class Component:
             child.local_name = node['Name2']
             object.__setattr__(child, 'Name2', self.Name2 + '/' + node['Name2'])
             child.transform, child.grounded, child.parent = MathTransform(self.app, node['transform']), node['grounded'], self
+            if str(node['name']).startswith('P16a'):
+                child.model = pin_model(self.app)
             self.children.append(child)
             child.build_children(node['children'])
 
     def total(self):
         """The component's transform in the top assembly (its own placement composed with every parent's)."""
         values = tuple(self.transform.ArrayData)
+        if getattr(self, '_world_is_local', False):
+            return values       # Round 23: reset by SetTransformAndSolve2 to the pose it has in its own subassembly
         return compose_transforms(values, self.parent.total()) if self.parent is not None else values
 
     def GetTotalTransform(self, include_presentation):
@@ -2388,6 +2444,8 @@ class Component:
             return              # a part of a rigid subassembly cannot be placed on its own
         if self.parent is not None and self.app.flexible_solve_ignored:
             return              # Round 22: the part does not follow it either (the field's Transform2 put and rebuild)
+        if getattr(self, '_world_is_local', False):
+            return              # Round 23: nor does a part that SetTransformAndSolve2 reset to its subassembly-local pose
         self.transform = value
 
     @property
@@ -2409,6 +2467,15 @@ class Component:
         if status == 2:
             self.state.suppressed[(self.state.active, self.Name2)] = state == 0
         return status
+
+
+def pin_model(app):
+    """Round 23: the pin's part document (P16a, a cylinder 5 mm across and 20 mm long about the part's Z axis from its origin): one body with the
+    cylindrical face the temporary concentric mate (A24) is made on."""
+    model = Document(app)
+    model.title = 'P16a.sldprt'
+    model.part_bodies = [Body(faces=(Face(app, (0.0025, 0.0, 0.01), (1.0, 0.0, 0.0), cylinder=((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), 0.0025)),))]
+    return model
 
 
 class OneBasedArray(tuple):
@@ -2433,6 +2500,11 @@ class DragOperator:
 
     def AddComponent(self, component, rigid):
         self.app.record('DragOperatorAddComponent', component.name, rigid)
+        # Round 23 (field 2026.11.25.1, SolidWorks 2026, A24): a handle that did not come from the selection manager (GetSelectedObjectsComponent4) is refused.
+        if self.app.drag_operator_refuses_non_selected and not isinstance(component, SelectedHandle):
+            return False
+        if isinstance(component, SelectedHandle):
+            component = component.real
         # A handle of the subassembly DOCUMENT's own tree (LocalChildHandle) is not a part of the top assembly: the operator refuses it (False) and drags nothing.
         if isinstance(component, LocalChildHandle):
             return False
@@ -2463,6 +2535,33 @@ class DragOperator:
     def EndDrag(self):
         self.app.record('DragOperatorEndDrag')
         self.dragging = False
+
+
+class SelectedHandle(Component):
+    """Round 23: the component ISelectionMgr.GetSelectedObjectsComponent4 answers: the part as the top assembly sees it. It reads and maps entities
+    as the real component does; IDragOperator.AddComponent takes the real one from it."""
+    @classmethod
+    def of(cls, real):
+        handle = copy.copy(real)
+        handle.__class__ = cls
+        handle.real = real
+        return handle
+
+    def total(self):
+        return self.real.total()
+
+    def GetCorrespondingEntity(self, entity):
+        return self.real.GetCorrespondingEntity(entity)
+
+    def GetModelDoc2(self):
+        return self.real.GetModelDoc2()
+
+    @property
+    def Transform2(self):
+        return self.real.Transform2
+
+    def GetTotalTransform(self, include_presentation):
+        return self.real.GetTotalTransform(include_presentation)
 
 
 class LocalChildHandle(Component):
@@ -2764,9 +2863,59 @@ class Document:
         moved = None
         if errors.value == 1 and typ in (0, 5, 6):
             moved = self.solve_mate(typ, align, flip, distance, angle)
+        if errors.value == 1 and typ == 1:
+            moved = self.solve_concentric_axis()
         if errors.value == 1:
             self.add_mate_feature(mate, moved)
         return mate
+
+    def solve_concentric_axis(self):
+        """Round 23 (A24): a top-level Concentric mate between the cylindrical face of a child of a FLEXIBLE instance and a top-level reference axis
+        parallel to the cylinder's axis moves the child across the axis (its own mate to the block, which holds it in Z, is kept: only the
+        movement perpendicular to the axis is made). Returns (component, previous transform) for EditUndo2 / delete_mate, or None."""
+        if not self.app.concentric_mate_moves_flexible_child:
+            return None
+        picked = [e for e, mark in getattr(self.app, 'selections', []) if mark == 1]
+        faces = [e for e in picked if isinstance(e, Face) and e.cylinder is not None and getattr(e, 'owner', None) is not None]
+        axes = [e for e in picked if getattr(e, 'kind', '') == 'RefAxis' and hasattr(e, 'axis_origin')]
+        if len(picked) != 2 or len(faces) != 1 or len(axes) != 1:
+            return None
+        owner, axis = faces[0].owner, axes[0]
+        if owner.parent is None or owner.parent._solving != 1:
+            return None
+        total = owner.total()
+        origin, direction = transform_point(total, faces[0].cylinder[0]), transform_vector(total, faces[0].cylinder[1])
+        if abs(_dot(_unit(direction), axis.direction)) < 1 - 1e-9:
+            return None
+        delta = [t - o for t, o in zip(axis.axis_origin, origin)]
+        along = _dot(delta, axis.direction)
+        delta = [d - along * a for d, a in zip(delta, axis.direction)]
+        previous = owner.transform
+        moved = list(total)
+        for k in range(3):
+            moved[9 + k] += delta[k]
+        owner._world_is_local = False
+        owner.transform = MathTransform(self.app, compose_transforms(tuple(moved), invert_transform(owner.parent.total())))
+        return owner, previous
+
+    def delete_mate(self, entry):
+        """Round 23: IModelDocExtension.DeleteSelection2 of a mate: it leaves the Mates folder; the part it moved stays where the mate solved it
+        (app.mate_delete_snaps_back puts it back where it was before the mate)."""
+        mate = entry.mate
+        group = self.mate_box['group']
+        if group is None or entry not in group.subfeatures:
+            return
+        group.subfeatures.remove(entry)
+        for index, item in enumerate(group.subfeatures):
+            item.next_sub = group.subfeatures[index + 1] if index + 1 < len(group.subfeatures) else None
+        if mate in self.mates:
+            self.mates.remove(mate)
+        for logged in [e for e in self.mate_log if e[0] is mate]:
+            self.mate_log.remove(logged)
+            if logged[1] is not None and self.app.mate_delete_snaps_back:
+                logged[1][0].transform = logged[1][1]
+        if self.mate_box['last'] is mate:
+            self.mate_box['last'] = None
 
     def add_mate_feature(self, mate, moved):
         if self.mate_box['group'] is None:
@@ -3050,6 +3199,7 @@ class Document:
         line = next((e for e, _m in getattr(self.app, 'selections', []) if hasattr(e, 'line_ends_m')), None)
         if line is not None:
             self.latest.direction = _unit(tuple(b - a for a, b in zip(*line.line_ends_m)))
+            self.latest.axis_origin = tuple(line.line_ends_m[0])
         return True
 
     def EditSketch(self):
@@ -3716,6 +3866,16 @@ class Application:
         # answer False for a collision (drag_operator_collision).
         self.flexible_solve_ignored = self.child_transform2_world = False
         self.drag_operator_available = self.drag_operator_ignored = self.drag_operator_collision = False
+        # Round 23 (field 2026.11.25.1, SolidWorks 2026, A24): IDragOperator.AddComponent answers False for a handle that did not come from the selection
+        # manager (drag_operator_refuses_non_selected); SetTransformAndSolve2 on a child of a flexible instance answers True and every handle of it then reads
+        # the pose the child has in its own subassembly (flexible_stas2_resets_child); deleting a top-level mate that moved a child puts the child back where
+        # it was before the mate (mate_delete_snaps_back; the default keeps it where the mate solved it).
+        self.drag_operator_refuses_non_selected = self.flexible_stas2_resets_child = self.mate_delete_snaps_back = False
+        # (component_select_by_path_fails: SelectByID2 of a component path selects nothing, in every form the builder tries.)
+        self.component_select_by_path_fails = False
+        # (concentric_mate_moves_flexible_child: the field-expected behaviour of the temporary Concentric mate of A24 - a top-level Concentric mate between a
+        # child face of a flexible instance and a top-level axis moves the child. Off by default: the earlier ladders' tests then reach the later rungs as before.)
+        self.concentric_mate_moves_flexible_child = False
         # Round 22 (field 2026.11.24.6, SolidWorks 2023, A20): MirrorComponents3 makes the component and answers an empty Variant array, and
         # GetComponents answers an array whose lower bound is 1 (OneBasedArray).
         self.mirror_empty_variant_one_based = False

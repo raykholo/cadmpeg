@@ -67,6 +67,8 @@ SW_CONSTANTS = {
     # Round 19 (A11 and up). swconst 25.5.0 and 32.1.0 (identical): swMateType_e Coincident 0, Angle 6; swMateAlign_e Closest 2;
     # swFeatureSuppressionAction_e SuppressFeature 0; swDocumentTypes_e Assembly 2 is swDocASSEMBLY above.
     'swMateCOINCIDENT': 0, 'swMateANGLE': 6, 'swMateAlignCLOSEST': 2, 'swSuppressFeature': 0,
+    # Round 23: swMateType_e Concentric 1 (the temporary mate of A24).
+    'swMateCONCENTRIC': 1,
     'swComponentHidden': 0, 'swComponentVisible': 1, 'swSpecifyDisplayState': 3,
     'swDocASSEMBLY': 2, 'swOpenDocOptions_Silent': 1,
     # Round 7. swconst 25.5.0 (2017) and 32.1.0 (2024), identical: swDocumentTypes_e Part 1;
@@ -376,8 +378,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.25.1'
-LAST_PUBLISHED = '2026.11.25.1'
+BUILDER_VERSION = '2026.11.25.3'
+LAST_PUBLISHED = '2026.11.25.3'
 
 
 def next_version(last_published=None, today=None):
@@ -5107,6 +5109,12 @@ class Builder:
         now, ok = read(dragged)
         if ok:
             return self.locate(path)
+        # Round 23 (field 2026.11.25.1, SolidWorks 2026): SetTransformAndSolve2 answered True and put the pin at its subassembly-local pose (0,0,10) for
+        # every handle, so before it the pin is moved by a TEMPORARY Concentric mate to a reference axis through the wanted place, deleted afterwards.
+        ok, mated = self.move_by_temporary_mate(path, start, wanted, read)
+        if ok:
+            return self.locate(path)
+        dragged += '; ' + mated
         record_mitigation('flexible-move-world-transform')
         solved_world = child.SetTransformAndSolve2(world)
         now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
@@ -5139,11 +5147,28 @@ class Builder:
         DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (`start`: a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes
         into the log and the error); a failure of any call is not raised, the next rung is tried."""
         steps, began, operator = [], False, None
+        self.top_handle = None
         try:
             operator = api_interface(self.doc, 'AssemblyDoc').GetDragOperator()
             if operator is None:
                 return 'GetDragOperator returned Nothing'
-            steps.append('AddComponent returned %s' % operator.AddComponent(child, False))
+            # Round 23 (field 2026.11.25.1, SolidWorks 2026: AddComponent answered False for the handle found through the top assembly's component tree, the
+            # operator did nothing): the part is selected by its full path and the operator is given the component ISelectionMgr.GetSelectedObjectsComponent4
+            # answers, the part as the top assembly sees it; the handle used before is the fallback when that one is refused or there is none.
+            selected, selection_note = self.selected_component(child)
+            self.note_option('drag handle of %s: %s' % (child.Name2, selection_note))
+            self.top_handle = selected
+            answers = []
+            for label, handle in (('selected handle', selected), ('current handle', child)):
+                if handle is None:
+                    continue
+                answers.append((label, operator.AddComponent(handle, False)))
+                if answers[-1][1]:
+                    break
+            if len(answers) == 1:
+                steps.append('AddComponent returned %s' % answers[0][1])
+            else:
+                steps.append('AddComponent returned ' + ' and '.join('%s (%s)' % (a, l) for l, a in answers))
             try:
                 operator.CollisionDetectionEnabled = False
                 steps.append('CollisionDetectionEnabled = False')
@@ -5164,6 +5189,169 @@ class Builder:
             except Exception as exc:
                 steps.append('EndDrag raised (%s)' % diagnostic_error(exc))
         return 'IDragOperator: ' + ', '.join(steps)
+
+    def selected_component(self, component):
+        """The part as the top assembly sees it: it is selected by its full component path with IModelDocExtension.SelectByID2 (the forms
+        Name2@Title, the @ chain pin-1@pair2-1@Title and pin-1@Title/pair2-1, in turn) and ISelectionMgr.GetSelectedObjectsComponent4(1, -1) answers
+        the component. Returns (handle or None, what happened)."""
+        doc = self.doc
+        title = re.sub(r'\.sldasm$', '', str(doc.GetTitle()), flags=re.I)
+        parts = str(component.Name2).split('/')
+        forms = [str(component.Name2) + '@' + title, '@'.join(reversed(parts)) + '@' + title]
+        if len(parts) > 1:
+            forms.append(parts[-1] + '@' + title + '/' + '/'.join(parts[:-1]))
+        tried = []
+        for full in forms:
+            try:
+                doc.ClearSelection2(True)
+                returned = doc.Extension.SelectByID2(full, 'COMPONENT', 0.0, 0.0, 0.0, False, 0, None, 0)
+                count = doc.SelectionManager.GetSelectedObjectCount2(-1)
+                handle = doc.SelectionManager.GetSelectedObjectsComponent4(1, -1) if count else None
+            except Exception as exc:
+                tried.append('%s raised (%s)' % (full, diagnostic_error(exc)))
+                continue
+            tried.append('%s: SelectByID2 returned %s, %d selected, GetSelectedObjectsComponent4 gave %s' % (full, returned, count, 'a component' if handle is not None else 'nothing'))
+            if handle is not None:
+                doc.ClearSelection2(True)
+                return handle, 'selected as ' + tried[-1]
+        doc.ClearSelection2(True)
+        return None, 'no selection gave a component (' + ' | '.join(tried) + ')'
+
+    def feature_names(self):
+        names, feature = set(), self.doc.FirstFeature()
+        while feature is not None:
+            names.add(str(feature.Name))
+            feature = feature.GetNextFeature()
+        return names
+
+    def mate_count(self):
+        group, feature = None, self.doc.FirstFeature()
+        while feature is not None:
+            if feature.GetTypeName2() == 'MateGroup':
+                group = feature
+            feature = feature.GetNextFeature()
+        count, item = 0, group.GetFirstSubFeature() if group is not None else None
+        while item is not None:
+            count += 1
+            item = item.GetNextSubFeature()
+        return count
+
+    def axis_through(self, origin, direction):
+        """A reference axis through the point `origin` (metres) along `direction`: a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as
+        world_axis makes the axes through the origin. Returns the axis feature."""
+        doc = self.doc
+        doc.ClearSelection2(True)
+        sm = doc.SketchManager
+        sm.Insert3DSketch(True)
+        segment = check(sm.CreateLine(origin[0], origin[1], origin[2], *[o + v * 0.01 for o, v in zip(origin, direction)]), 'axis line failed')
+        segment.ConstructionGeometry = True
+        sm.Insert3DSketch(True)
+        doc.ClearSelection2(True)
+        select(doc, segment, topology=False)
+        check(doc.InsertAxis2(True), 'reference axis creation failed')
+        return check(newest_of_type(doc, 'RefAxis'), 'reference axis missing')
+
+    def delete_features(self, features):
+        """Delete features one at a time (IFeature.Select2 and IModelDocExtension.DeleteSelection2), in the order given. Returns the failures."""
+        failures = []
+        for label, feature in features:
+            self.doc.ClearSelection2(True)
+            try:
+                selected = feature.Select2(False, 0)
+                deleted = self.doc.Extension.DeleteSelection2(0)
+            except Exception as exc:
+                failures.append('%s: raised (%s)' % (label, diagnostic_error(exc)))
+                continue
+            if not deleted:
+                failures.append('%s: Select2 returned %s, DeleteSelection2 returned %s' % (label, selected, deleted))
+        self.doc.ClearSelection2(True)
+        return failures
+
+    def move_by_temporary_mate(self, path, start, wanted, read):
+        """A24 flexible-move-temporary-mate: the part is moved by a Concentric mate (IAssemblyDoc.AddMate5, swMateCONCENTRIC) between its cylindrical face,
+        taken in the top assembly's context (the selected handle of the drag operator's rung, else `start`; IComponent2.GetCorrespondingEntity), and a
+        reference axis through the wanted place along the cylinder's axis. Read through a part found again (`read`); the mate, the axis and the 3D sketch are
+        then deleted, the assembly is rebuilt and the part must STILL be at the wanted place (it is free in X and Y; the mate count must be what it was).
+        Returns (moved, text): not moved leaves the part where it was and the next rung is tried; a part that goes back when the mate is deleted raises."""
+        import pythoncom
+        from win32com.client import VARIANT
+        record_mitigation('flexible-move-temporary-mate', primary_failed=True, always=True)
+        doc, assembly = self.doc, api_interface(self.doc, 'AssemblyDoc')
+        names_before, mates_before, made, steps = self.feature_names(), self.mate_count(), [], []
+        def clean_up():
+            fresh = []
+            feature = doc.FirstFeature()
+            while feature is not None:
+                if str(feature.Name) not in names_before and feature.GetTypeName2() not in ('MateGroup',):
+                    fresh.append(feature)
+                feature = feature.GetNextFeature()
+            leftover = [('mate', f) for f in made if f is not None]
+            axes = [('axis ' + str(f.Name), f) for f in fresh if f.GetTypeName2() == 'RefAxis']
+            sketches = [('sketch ' + str(f.Name), f) for f in fresh if f.GetTypeName2() != 'RefAxis']
+            return self.delete_features(leftover + axes + sketches)
+        try:
+            component = self.top_handle if getattr(self, 'top_handle', None) is not None else start
+            model = check(component.GetModelDoc2(), 'component model is not loaded')
+            face = None
+            for body in api_interface(model, 'PartDoc').GetBodies2(0, False) or ():
+                for candidate in body.GetFaces() or ():
+                    surface = candidate.GetSurface()
+                    if surface is not None and surface.IsCylinder():
+                        face = candidate
+                        break
+                if face is not None:
+                    break
+            check(face, 'the part has no cylindrical face')
+            params = [float(v) for v in face.GetSurface().CylinderParams]
+            total = [float(v) for v in component.GetTotalTransform(True).ArrayData]
+            world = lambda p: [sum(p[k] * total[3 * k + j] for k in range(3)) + total[9 + j] for j in range(3)]
+            heading = [sum(params[3 + k] * total[3 * k + j] for k in range(3)) for j in range(3)]
+            size = math.sqrt(sum(v * v for v in heading))
+            heading = [v / size for v in heading]
+            there = [a + b * MM for a, b in zip(world(params[0:3]), [w - b for w, b in zip(wanted, pose_of(total)[0])])]
+            steps.append('axis through (%s) mm along (%s)' % (mm_list([v * 1000.0 for v in there]), mm_list(heading)))
+            axis_feature = self.axis_through(there, heading)
+            entity = check(component.GetCorrespondingEntity(face), 'the cylindrical face has no counterpart in the top assembly')
+            errors, feature, tried, arguments = None, None, [], mate_arguments({'type': 'concentric'}, True)
+            for align in (swMateAlignCLOSEST, swMateAlignALIGNED, swMateAlignANTI_ALIGNED):
+                doc.ClearSelection2(True)
+                select(doc, entity, False, 1)
+                check(axis_feature.Select2(True, 1), 'the reference axis could not be selected')
+                errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                feature = assembly.AddMate5(arguments[0], align, *arguments[2:], errors)
+                tried.append('Align %d answered error %s' % (align, errors.value))
+                if errors.value == swAddMateError_NoError and feature is not None:
+                    break
+            steps.append('AddMate5 Concentric: ' + ', '.join(tried))
+            check(errors.value == swAddMateError_NoError and feature is not None, 'AddMate5 Concentric made no mate (%s)' % ', '.join(tried))
+            made.append(self.newest_mate())
+            mates_during = self.mate_count()
+            now, ok = read('temporary Concentric mate to the axis (%s; mates %d -> %d)' % ('; '.join(steps), mates_before, mates_during))
+            if not ok:
+                failures = clean_up()
+                return False, 'the temporary Concentric mate left the part at (%s)%s' % (mm_list(now), '; ' + ' | '.join(failures) if failures else '')
+            made_now = [('mate', f) for f in made]
+            failures = self.delete_features(made_now)
+            made[:] = []
+            failures += clean_up()
+            doc.EditRebuild3()
+            now_after, ok_after = read('temporary mate, axis and 3D sketch deleted and the assembly rebuilt')
+            mates_after = self.mate_count()
+        except Exception as exc:
+            problem = diagnostic_error(exc)
+            try:
+                failures = clean_up()
+            except Exception as again:
+                failures = ['clean-up raised (%s)' % diagnostic_error(again)]
+            return False, 'temporary Concentric mate: %s%s' % (problem, '; ' + ' | '.join(failures) if failures else '')
+        if failures or mates_after != mates_before:
+            raise RuntimeError('the part %s was moved by a temporary Concentric mate but the mate, its axis and its 3D sketch were not all deleted: %s; mates %d before, %d during, %d after'
+                               % (path, ' | '.join(failures) or 'nothing failed', mates_before, mates_during, mates_after))
+        if not ok_after:
+            raise RuntimeError('the part %s went back when the temporary Concentric mate was deleted: it read (%s) mm with the mate and (%s) mm after the mate, its axis and its 3D sketch were '
+                               'deleted and the assembly rebuilt, wanted (%s) mm; the mate is not kept (the mate count would differ from the answer key)' % (path, mm_list(now), mm_list(now_after), mm_list(wanted)))
+        mitigations['flexible-move-temporary-mate']['fallback_ok'] += 1
+        return True, 'temporary Concentric mate moved the part'
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
@@ -6536,6 +6724,7 @@ Private limitDegraded As Boolean
 Private mirrorFormStart As Long
 Private movedParts As Object
 Private childRoutes As Object
+Private topHandle As Object
 Private keepFiles As Boolean
 Private step As String
 Private currentIdentity As String
@@ -8310,7 +8499,7 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     ' handle and moved nothing): rung 0 is the assembly's drag operator (DragOperatorMove, flexible-move-drag-operator). After EVERY rung "moved" is judged from a
     ' part found again through the top assembly (FreshChild), never from the handle kept from before the move (it goes stale).
     Dim component As Object, kept As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
-    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String, dragText As String, start As Object, startValues As Variant
+    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String, dragText As String, start As Object, startValues As Variant, mateText As String
     Set component = LocateComponent(path)
     Set kept = component
     ' Round 22: the starting pose and box are those of the part found through the top assembly (FreshChild), not of the handle the moves are made on.
@@ -8326,6 +8515,10 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     RecordMitigation "flexible-move-drag-operator"
     dragText = DragOperatorMove(start, shiftX, shiftY, shiftZ)
     If MoveRead(path, dragText, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
+    ' Round 23 (field 2026.11.25.1, SolidWorks 2026): SetTransformAndSolve2 answered True and put the pin at its subassembly-local pose (0,0,10) for every handle,
+    ' so before it the pin is moved by a TEMPORARY Concentric mate to a reference axis through the wanted place, deleted afterwards (TemporaryMateMove).
+    If TemporaryMateMove(path, start, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, mateText) Then Exit Sub
+    dragText = dragText & "; " & mateText
     RecordMitigation "flexible-move-world-transform"
     solvedWorld = component.SetTransformAndSolve2(worldTransform)
     If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
@@ -8362,15 +8555,31 @@ Private Function DragOperatorMove(ByVal component As Object, ByVal shiftX As Dou
     ' The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off, DragMode minimum move,
     ' TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes into the log
     ' and the error); a failure of any call is not raised, the next rung is tried.
-    Dim dragOperator As Object, translation As Object, steps As String, began As Boolean, answer As Boolean
+    Dim dragOperator As Object, translation As Object, steps As String, began As Boolean, answer As Boolean, second As Boolean, selected As Object, selectionNote As String
+    Set topHandle = Nothing
     On Error GoTo Failed
     Set dragOperator = AssemblyDocument(doc).GetDragOperator()
     If dragOperator Is Nothing Then
         DragOperatorMove = "GetDragOperator returned Nothing"
         Exit Function
     End If
-    answer = dragOperator.AddComponent(component, False)
-    steps = "AddComponent returned " & CStr(answer)
+    ' Round 23 (field 2026.11.25.1, SolidWorks 2026: AddComponent answered False for the handle found through the top assembly's component tree, the operator did
+    ' nothing): the part is selected by its full path and the operator is given the component ISelectionMgr.GetSelectedObjectsComponent4 answers, the part as the
+    ' top assembly sees it; the handle used before is the fallback when that one is refused or there is none.
+    Set selected = SelectedComponent(component, selectionNote)
+    NoteOption "drag handle of " & CStr(component.Name2) & ": " & selectionNote
+    Set topHandle = selected
+    If selected Is Nothing Then
+        answer = dragOperator.AddComponent(component, False)
+        steps = "AddComponent returned " & CStr(answer)
+    Else
+        answer = dragOperator.AddComponent(selected, False)
+        steps = "AddComponent returned " & CStr(answer)
+        If Not answer Then
+            second = dragOperator.AddComponent(component, False)
+            steps = "AddComponent returned " & CStr(answer) & " (selected handle) and " & CStr(second) & " (current handle)"
+        End If
+    End If
     On Error Resume Next
     dragOperator.CollisionDetectionEnabled = False
     If Err.Number <> 0 Then
@@ -8403,6 +8612,253 @@ Failed:
         On Error GoTo 0
     End If
     DragOperatorMove = "IDragOperator: " & steps
+End Function
+
+Private Function SelectedComponent(ByVal component As Object, ByRef note As String) As Object
+    ' The part as the top assembly sees it: it is selected by its full component path with IModelDocExtension.SelectByID2 (the forms Name2@Title, the @ chain
+    ' pin-1@pair2-1@Title and pin-1@Title/pair2-1, in turn) and ISelectionMgr.GetSelectedObjectsComponent4(1, -1) answers the component.
+    Dim title As String, nameText As String, parts As Variant, forms(2) As String, reversed As String, rest As String, tried As String
+    Dim i As Long, j As Long, last As Long, selectedCount As Long, returned As Boolean, handle As Object
+    title = CStr(doc.GetTitle())
+    If LCase$(Right$(title, 7)) = ".sldasm" Then title = Left$(title, Len(title) - 7)
+    nameText = CStr(component.Name2)
+    parts = Split(nameText, "/")
+    forms(0) = nameText & "@" & title
+    For j = UBound(parts) To 0 Step -1
+        If Len(reversed) > 0 Then reversed = reversed & "@"
+        reversed = reversed & CStr(parts(j))
+    Next j
+    forms(1) = reversed & "@" & title
+    last = 1
+    If UBound(parts) > 0 Then
+        rest = CStr(parts(0))
+        For j = 1 To UBound(parts) - 1
+            rest = rest & "/" & CStr(parts(j))
+        Next j
+        forms(2) = CStr(parts(UBound(parts))) & "@" & title & "/" & rest
+        last = 2
+    End If
+    For i = 0 To last
+        Set handle = Nothing
+        selectedCount = 0
+        returned = False
+        On Error Resume Next
+        doc.ClearSelection2 True
+        returned = doc.Extension.SelectByID2(forms(i), "COMPONENT", 0#, 0#, 0#, False, 0, Nothing, 0)
+        selectedCount = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        If selectedCount > 0 Then Set handle = doc.SelectionManager.GetSelectedObjectsComponent4(1, -1)
+        If Err.Number <> 0 Then
+            If Len(tried) > 0 Then tried = tried & " | "
+            tried = tried & forms(i) & " raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+            Err.Clear
+            Set handle = Nothing
+        Else
+            If Len(tried) > 0 Then tried = tried & " | "
+            tried = tried & forms(i) & ": SelectByID2 returned " & CStr(returned) & ", " & CStr(selectedCount) & " selected, GetSelectedObjectsComponent4 gave " & IIf(handle Is Nothing, "nothing", "a component")
+        End If
+        On Error GoTo 0
+        If Not handle Is Nothing Then
+            doc.ClearSelection2 True
+            Set SelectedComponent = handle
+            note = "selected as " & forms(i) & ": SelectByID2 returned " & CStr(returned) & ", " & CStr(selectedCount) & " selected, GetSelectedObjectsComponent4 gave a component"
+            Exit Function
+        End If
+    Next i
+    doc.ClearSelection2 True
+    note = "no selection gave a component (" & tried & ")"
+End Function
+
+Private Function FeatureNames() As Object
+    Dim names As Object, feature As Object
+    Set names = CreateObject("Scripting.Dictionary")
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing
+        names(CStr(feature.Name)) = True
+        Set feature = feature.GetNextFeature()
+    Loop
+    Set FeatureNames = names
+End Function
+
+Private Function MateCount() As Long
+    Dim group As Object, feature As Object
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing
+        If feature.GetTypeName2() = "MateGroup" Then Set group = feature
+        Set feature = feature.GetNextFeature()
+    Loop
+    If group Is Nothing Then Exit Function
+    Set feature = group.GetFirstSubFeature()
+    Do While Not feature Is Nothing
+        MateCount = MateCount + 1
+        Set feature = feature.GetNextSubFeature()
+    Loop
+End Function
+
+Private Function AxisThrough(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double) As Object
+    ' A reference axis through the point (metres) along (dx, dy, dz): a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as WorldAxis makes the axes through the origin.
+    Dim segment As Object
+    doc.ClearSelection2 True
+    doc.SketchManager.Insert3DSketch True
+    Set segment = doc.SketchManager.CreateLine(x, y, z, x + dx * 0.01, y + dy * 0.01, z + dz * 0.01)
+    Require segment, "Axis line failed"
+    segment.ConstructionGeometry = True
+    doc.SketchManager.Insert3DSketch True
+    doc.ClearSelection2 True
+    Pick segment, False, 0
+    If Not doc.InsertAxis2(True) Then Err.Raise 5, , "Reference axis failed"
+    Set AxisThrough = NewestOfType("RefAxis")
+    Require AxisThrough, "Reference axis missing"
+End Function
+
+Private Function DeleteFeatureNow(ByVal feature As Object) As String
+    ' IFeature.Select2 and IModelDocExtension.DeleteSelection2 of one feature; the text of what failed, empty when it was deleted.
+    Dim selected As Boolean, deleted As Boolean
+    doc.ClearSelection2 True
+    On Error Resume Next
+    selected = feature.Select2(False, 0)
+    deleted = doc.Extension.DeleteSelection2(0)
+    If Err.Number <> 0 Then
+        DeleteFeatureNow = CStr(feature.Name) & ": raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+        Err.Clear
+    ElseIf Not deleted Then
+        DeleteFeatureNow = CStr(feature.Name) & ": Select2 returned " & CStr(selected) & ", DeleteSelection2 returned " & CStr(deleted)
+    End If
+    On Error GoTo 0
+    doc.ClearSelection2 True
+End Function
+
+Private Function CleanUpTemporary(ByVal namesBefore As Object, ByVal mate As Object) As String
+    ' Deletes the temporary mate, then the axis and the 3D sketch (every feature that was not in the tree before, except the Mates folder); the failures, "" for none.
+    Dim feature As Object, fresh As Collection, item As Variant, text As String, one As String
+    Set fresh = New Collection
+    If Not mate Is Nothing Then
+        one = DeleteFeatureNow(mate)
+        If Len(one) > 0 Then text = "mate " & one
+    End If
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing
+        If Not namesBefore.Exists(CStr(feature.Name)) And feature.GetTypeName2() <> "MateGroup" Then fresh.Add feature
+        Set feature = feature.GetNextFeature()
+    Loop
+    For Each item In fresh
+        If item.GetTypeName2() = "RefAxis" Then
+            one = DeleteFeatureNow(item)
+            If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "axis " & one
+        End If
+    Next item
+    For Each item In fresh
+        If item.GetTypeName2() <> "RefAxis" Then
+            one = DeleteFeatureNow(item)
+            If Len(one) > 0 Then text = text & IIf(Len(text) > 0, " | ", "") & "sketch " & one
+        End If
+    Next item
+    CleanUpTemporary = text
+End Function
+
+Private Function TemporaryMateMove(ByVal path As String, ByVal start As Object, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal kept As Object, ByRef text As String) As Boolean
+    ' A24 flexible-move-temporary-mate: the part is moved by a Concentric mate (IAssemblyDoc.AddMate5, swMateCONCENTRIC) between its cylindrical face, taken in the top
+    ' assembly's context (the selected handle of the drag operator's rung, else start; IComponent2.GetCorrespondingEntity), and a reference axis through the wanted place
+    ' along the cylinder's axis. Read through a part found again (MoveRead); the mate, the axis and the 3D sketch are then deleted, the assembly is rebuilt and the part must
+    ' STILL be at the wanted place (it is free in X and Y; the mate count must be what it was). True when the part moved; False leaves the part where it was and the next rung
+    ' is tried; a part that goes back when the mate is deleted raises.
+    Dim component As Object, model As Object, bodies As Variant, body As Variant, faces As Variant, candidate As Variant, face As Object, surface As Object
+    Dim params As Variant, totalValues As Variant, heading(2) As Double, there(2) As Double, size As Double, j As Long, k As Long
+    Dim axisFeature As Object, entity As Object, mate As Object, made As Object, errors As Long, tried As String, aligns As Variant, alignNow As Long
+    Dim namesBefore As Object, matesBefore As Long, matesDuring As Long, matesAfter As Long, nowValues As Variant, afterValues As Variant, failures As String, problem As String
+    Dim moved As Boolean, movedAfter As Boolean, steps As String
+    RecordMitigation "flexible-move-temporary-mate", True, True
+    Set namesBefore = FeatureNames()
+    matesBefore = MateCount()
+    On Error GoTo Failed
+    If Not topHandle Is Nothing Then
+        Set component = topHandle
+    Else
+        Set component = start
+    End If
+    Set model = component.GetModelDoc2()
+    Require model, "Component model is not loaded"
+    bodies = PartDocument(model).GetBodies2(0, False)
+    If Not IsEmpty(bodies) Then
+        For Each body In bodies
+            faces = body.GetFaces()
+            If Not IsEmpty(faces) And face Is Nothing Then
+                For Each candidate In faces
+                    If face Is Nothing Then
+                        Set surface = candidate.GetSurface()
+                        If Not surface Is Nothing Then
+                            If surface.IsCylinder() Then Set face = candidate
+                        End If
+                    End If
+                Next candidate
+            End If
+        Next body
+    End If
+    Require face, "The part has no cylindrical face"
+    params = face.GetSurface().CylinderParams
+    totalValues = component.GetTotalTransform(True).ArrayData
+    For j = 0 To 2
+        heading(j) = 0#
+        there(j) = CDbl(totalValues(9 + j))
+        For k = 0 To 2
+            heading(j) = heading(j) + CDbl(params(3 + k)) * CDbl(totalValues(3 * k + j))
+            there(j) = there(j) + CDbl(params(k)) * CDbl(totalValues(3 * k + j))
+        Next k
+    Next j
+    size = Sqr(heading(0) ^ 2 + heading(1) ^ 2 + heading(2) ^ 2)
+    For j = 0 To 2
+        heading(j) = heading(j) / size
+    Next j
+    there(0) = there(0) + shiftX * 0.001
+    there(1) = there(1) + shiftY * 0.001
+    there(2) = there(2) + shiftZ * 0.001
+    steps = "axis through (" & NoteList(Array(there(0) * 1000#, there(1) * 1000#, there(2) * 1000#)) & ") mm along (" & NoteList(Array(heading(0), heading(1), heading(2))) & ")"
+    Set axisFeature = AxisThrough(there(0), there(1), there(2), heading(0), heading(1), heading(2))
+    Set entity = component.GetCorrespondingEntity(face)
+    Require entity, "The cylindrical face has no counterpart in the top assembly"
+    aligns = Array(swMateAlignCLOSEST, swMateAlignALIGNED, swMateAlignANTI_ALIGNED)
+    For j = 0 To 2
+        alignNow = CLng(aligns(j))
+        doc.ClearSelection2 True
+        Pick entity, False, 1
+        SelectFeature axisFeature, True, 1, "Temporary axis", "AXIS"
+        errors = 0
+        Set mate = AssemblyDocument(doc).AddMate5(swMateCONCENTRIC, alignNow, False, 0#, 0#, 0#, 1#, 1#, 0#, 0#, 0#, False, False, 0, errors)
+        tried = tried & IIf(Len(tried) > 0, ", ", "") & "Align " & CStr(alignNow) & " answered error " & CStr(errors)
+        If errors = swAddMateError_NoError And Not mate Is Nothing Then Exit For
+    Next j
+    steps = steps & "; AddMate5 Concentric: " & tried
+    If errors <> swAddMateError_NoError Or mate Is Nothing Then Err.Raise 5, , "AddMate5 Concentric made no mate (" & tried & ")"
+    Set made = NewestMate()
+    matesDuring = MateCount()
+    moved = MoveRead(path, "temporary Concentric mate to the axis (" & steps & "; mates " & CStr(matesBefore) & " -> " & CStr(matesDuring) & ")", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, nowValues)
+    If Not moved Then
+        failures = CleanUpTemporary(namesBefore, made)
+        text = "the temporary Concentric mate left the part at (" & NoteList(nowValues) & ")" & IIf(Len(failures) > 0, "; " & failures, "")
+        Exit Function
+    End If
+    failures = CleanUpTemporary(namesBefore, made)
+    Set made = Nothing
+    doc.EditRebuild3
+    movedAfter = MoveRead(path, "temporary mate, axis and 3D sketch deleted and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, afterValues)
+    matesAfter = MateCount()
+    On Error GoTo 0
+    If Len(failures) > 0 Or matesAfter <> matesBefore Then
+        Err.Raise 5, , "The part " & path & " was moved by a temporary Concentric mate but the mate, its axis and its 3D sketch were not all deleted: " & IIf(Len(failures) > 0, failures, "nothing failed") & "; mates " & CStr(matesBefore) & " before, " & CStr(matesDuring) & " during, " & CStr(matesAfter) & " after"
+    End If
+    If Not movedAfter Then
+        Err.Raise 5, , "The part " & path & " went back when the temporary Concentric mate was deleted: it read (" & NoteList(nowValues) & ") mm with the mate and (" & NoteList(afterValues) & ") mm after the mate, its axis and its 3D sketch were deleted and the assembly rebuilt, wanted (" & NoteList(wanted) & ") mm; the mate is not kept (the mate count would differ from the answer key)"
+    End If
+    fallbackSuccesses("flexible-move-temporary-mate") = fallbackSuccesses("flexible-move-temporary-mate") + 1
+    text = "temporary Concentric mate moved the part"
+    TemporaryMateMove = True
+    Exit Function
+Failed:
+    problem = "(line " & CStr(Erl) & ") " & Err.Description
+    Err.Clear
+    On Error Resume Next
+    failures = CleanUpTemporary(namesBefore, made)
+    On Error GoTo 0
+    text = "temporary Concentric mate: " & problem & IIf(Len(failures) > 0, "; " & failures, "")
 End Function
 
 Private Function VirtualComponent() As Object

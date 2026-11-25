@@ -174,7 +174,10 @@ METHODS = {
     'ISketch': {'GetSketchSegments': ''},  # In particular, there is NO ISketch.GetFeature.
     'ISketchLine': {'GetStartPoint2': '', 'GetEndPoint2': ''},
     'ISketchSegment': {'Select4': 'BO'}, 'ISketchPoint': {'Select4': 'BO'},
-    'ISelectionMgr': {'CreateSelectData': '', 'GetSelectedObjectCount2': 'I', 'GetSelectedObjectType3': 'II', 'GetSelectedObjectMark': 'I'},  # Round 13
+    'ISelectionMgr': {'CreateSelectData': '', 'GetSelectedObjectCount2': 'I', 'GetSelectedObjectType3': 'II', 'GetSelectedObjectMark': 'I',  # Round 13
+                      # Round 23: ISelectionMgr.GetSelectedObjectsComponent4(AtIndex As Long, Mark As Long) -> IComponent2: the component the selected entity belongs
+                      # to, as the TOP assembly sees it (API Help, ISelectionMgr.GetSelectedObjectsComponent4).
+                      'GetSelectedObjectsComponent4': 'II'},
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
     'IMathPoint': {'MultiplyTransform': 'O'},
     # Round 7: IDisplayDimension.GetNext3() -> the next display dimension of the view (Nothing at the end).
