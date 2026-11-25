@@ -1021,9 +1021,31 @@ class SolidEdgeTests(unittest.TestCase):
         rows={r['id']:r for r in run(picked,inside,self.tmp.name)}
         self.assertEqual(rows['P02a']['status'],'ok')                    # no link, no path: kept
         self.assertEqual(rows['A01a']['status'],'failed');self.assertEqual(rows['A01a']['files'],[])
-        self.assertIn('A01a: privacy: A01a.asm holds the path of your Windows user folder (as UTF-16 text)',rows['A01a']['error'])
+        self.assertIn('A01a: privacy: A01a.asm held the path of your Windows user folder and were removed',rows['A01a']['error'])
         self.assertNotIn(self.tmp.name,rows['A01a']['error'])
         self.assertFalse(list(Path(self.tmp.name).rglob('A01a.*')))
+        # a file the recipe wrote but does not list (a subassembly, a family member) is checked and removed too
+        import builders.mock.solidedge_com as mock
+        real=mock.Node.call
+        def with_companion(node,name,*args):
+            result=real(node,name,*args)
+            if name=='SaveAs' and str(args[0]).endswith('A01a.asm'):(Path(args[0]).parent/'sub'/'A01a-sub.asm').parent.mkdir(exist_ok=True);(Path(args[0]).parent/'sub'/'A01a-sub.asm').write_text('link '+str(Path(args[0]).parent/'P02a.par'),encoding='utf-8')
+            return result
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+            companion=Application();companion.user_profile=output
+            mock.Node.call=with_companion
+            try:rows={r['id']:r for r in run(picked,companion,output)}
+            finally:mock.Node.call=real
+            self.assertEqual(rows['A01a']['status'],'failed');self.assertIn('sub\\A01a-sub.asm',rows['A01a']['error'])
+            self.assertFalse(list(Path(output).rglob('A01a*.asm')))
+        # the token forms Solid Edge and STEP use: single, doubled and forward slashes, ANSI, UTF-8 and UTF-16
+        probe=Path(self.tmp.name)/'probe.bin'
+        for text,encoding in (('C:\\Users\\jdoe\\x.par','latin-1'),('C:\\\\Users\\\\jdoe\\\\x.par','ascii'),('C:/Users/jdoe/x.par','utf-8'),('C:\\Users\\jdoe\\x.par','utf-16-le'),('C:\\Users\\José\\x.par','utf-8')):
+            probe.write_bytes(b'\x01'+text.encode(encoding))
+            user='José' if 'José' in text else 'jdoe'
+            self.assertTrue(mock.user_path_in(probe,'C:\\Users\\'+user,user),(text,encoding))
+        probe.write_bytes('C:\\Users\\jdoe2\\x.par C:\\Users\\Public\\x.par'.encode())
+        self.assertEqual(mock.user_path_in(probe,'C:\\Users\\jdoe','jdoe'),'')   # a longer name or Public is not this user
         outside=Application();outside.user_profile='C:\\Users\\jdoe';outside.user_name='jdoe'
         with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
             rows={r['id']:r for r in run(picked,outside,output)}
@@ -1031,9 +1053,11 @@ class SolidEdgeTests(unittest.TestCase):
         # the generated host: neutral default folder, the same check before the failure cleanup, text logs scrubbed before the zip
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
         self.assertIn("param([string]$OutputFolder = (Join-Path $env:PUBLIC 'FixtureOut'))",ps);self.assertNotIn('MyDocuments',ps)
-        self.assertLess(source.index('Dim leak As String = UserPathIn(Path.Combine(RunFolder, f))'),source.index("' Close first: Windows may lock a partially saved document."))
+        self.assertLess(source.index('If UserPathIn(f) <> "" Then leaks.Add(f)'),source.index("' Close first: Windows may lock a partially saved document."))
         self.assertIn('Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)',source)
         self.assertLess(ps.index("'%USERPROFILE%'"),ps.index('[IO.Compression.ZipFile]::Open('))
+        self.assertIn("System.IO.File.GetLastWriteTimeUtc(f) >= rowStart",source);self.assertIn('Encoding.UTF8.GetString(bytes)',source)
+        self.assertIn("Write-Output ('privacy: removed '",ps)
 
     def test_generated_vb_runtime_interop_and_host_contract(self):
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']

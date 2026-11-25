@@ -1284,16 +1284,42 @@ $run = [SolidEdgeFixtureBuilder]::RunFolder
 # ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
 # 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
 # one by one with forward slashes, under the run folder's name.
-# Text the builder and Solid Edge wrote (FixtureBuilder.log, results.json, Solid Edge's STEP translation logs) can quote full
-# paths; the user folder in them is replaced before zipping. Native files with it were already failed and removed per recipe.
+# Last privacy pass, over the whole run folder, before zipping. Text the builder and Solid Edge wrote (FixtureBuilder.log,
+# results.json, Solid Edge's STEP translation logs) can quote full paths: the user folder in it becomes %USERPROFILE%, in the
+# file's own encoding. Any other file that still holds the user folder path (the recipes already failed and removed theirs)
+# is removed; so is any file this pass cannot read or rewrite. Nothing unchecked goes into the zip.
 $profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\')
 if ($profileDir.Length -gt 3) {
-    foreach ($t in @(Get-ChildItem -LiteralPath $run -Recurse -File | Where-Object { $_.Extension -in '.log', '.json', '.txt' })) {
-        $text = [IO.File]::ReadAllText($t.FullName)
-        $clean = [Regex]::Replace($text, [Regex]::Escape($profileDir), '%USERPROFILE%', 'IgnoreCase')
-        $clean = [Regex]::Replace($clean, [Regex]::Escape($profileDir.Replace('\', '\\')), '%USERPROFILE%', 'IgnoreCase')   # JSON-escaped
-        $clean = [Regex]::Replace($clean, '\\Users\\' + [Regex]::Escape($env:USERNAME) + '\\', '\Users\<user>\', 'IgnoreCase')
-        if ($clean -ne $text) { [IO.File]::WriteAllText($t.FullName, $clean) }
+    $userFrag = '\Users\' + $env:USERNAME + '\'
+    $forms = @(($profileDir + '\'), $userFrag) | ForEach-Object { $_; $_.Replace('\', '\\'); $_.Replace('\', '/') }
+    $pattern = '(?i)' + (($forms | ForEach-Object { [Regex]::Escape($_) }) -join '|')
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    foreach ($t in @(Get-ChildItem -LiteralPath $run -Recurse -File)) {
+        try {
+            $bytes = [IO.File]::ReadAllBytes($t.FullName)
+            if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
+            elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc = [Text.Encoding]::UTF8; $skip = 3 }
+            else { $enc = $latin; $skip = 0 }
+            $text = $enc.GetString($bytes, $skip, $bytes.Length - $skip)
+            $texts = @($text, $latin.GetString($bytes), [Text.Encoding]::UTF8.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes))
+            if ($bytes.Length -gt 1) { $texts += [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1) }
+            if (-not @($texts | Where-Object { $_ -match $pattern }).Count) { continue }
+            if ($t.Extension -in '.log', '.json', '.txt') {
+                $clean = [Regex]::Replace($text, '(?i)' + [Regex]::Escape($profileDir.Replace('\', '\\')), '%USERPROFILE%')   # JSON-escaped
+                $clean = [Regex]::Replace($clean, '(?i)' + [Regex]::Escape($profileDir), '%USERPROFILE%')
+                $clean = [Regex]::Replace($clean, '(?i)' + [Regex]::Escape($userFrag), '\Users\<user>\')
+                $clean = [Regex]::Replace($clean, $pattern, '%USERPROFILE%\')
+                $out = $enc.GetPreamble() + $enc.GetBytes($clean)
+                if ($skip -eq 0) { $out = $enc.GetBytes($clean) }
+                [IO.File]::WriteAllBytes($t.FullName, [byte[]]$out)
+            } else {
+                Remove-Item -LiteralPath $t.FullName -Force
+                Write-Output ('privacy: removed ' + $t.FullName.Substring($run.Length + 1) + ', which held the path of your Windows user folder')
+            }
+        } catch {
+            Remove-Item -LiteralPath $t.FullName -Force -ErrorAction SilentlyContinue
+            Write-Output ('privacy: removed ' + $t.Name + ', which could not be checked')
+        }
     }
 }
 $top = Split-Path -Leaf $run
@@ -3490,18 +3516,32 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Sub
-    ' The user's profile folder (C:\Users\<name>) or a \Users\<name>\ fragment, in the file's bytes as ANSI or UTF-16 text.
-    ' Returns which form was found ("" when none), never the name itself.
+    ' Text files the host rewrites before zipping (the user folder replaced); every other file is checked as bytes.
+    Public Function IsScrubbedText(ByVal file As String) As Boolean
+        Dim ext As String = Path.GetExtension(file).ToLowerInvariant()
+        Return ext = ".log" OrElse ext = ".json" OrElse ext = ".txt"
+    End Function
+    ' The user's profile folder (C:\Users\<name>\) or a \Users\<name>\ fragment, with single, doubled (STEP, JSON) or forward
+    ' slashes, in the file's bytes read as ANSI, UTF-8 or UTF-16 text. Returns which reading matched ("" when none), never the name.
+    ' A file that cannot be read throws: the caller fails closed.
     Public Function UserPathIn(ByVal file As String) As String
         If Not System.IO.File.Exists(file) Then Return ""
-        Dim tokens As New List(Of String)()
+        Dim bases As New List(Of String)()
         Dim profile As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd("\"c)
-        If profile.Length > 3 Then tokens.Add(profile)
-        If Environment.UserName.Length > 0 Then tokens.Add("\Users\" & Environment.UserName & "\")
-        If tokens.Count = 0 Then Return ""
+        If profile.Length > 3 Then bases.Add(profile & "\")
+        If Environment.UserName.Length > 0 Then bases.Add("\Users\" & Environment.UserName & "\")
+        If bases.Count = 0 Then Return ""
+        Dim tokens As New List(Of String)()
+        For Each b As String In bases
+            tokens.Add(b)
+            tokens.Add(b.Replace("\", "\\"))
+            tokens.Add(b.Replace("\", "/"))
+        Next
         Dim bytes As Byte() = System.IO.File.ReadAllBytes(file)
         Dim texts As New List(Of KeyValuePair(Of String, String))()
         texts.Add(New KeyValuePair(Of String, String)("text", System.Text.Encoding.GetEncoding(28591).GetString(bytes)))
+        texts.Add(New KeyValuePair(Of String, String)("UTF-8 text", System.Text.Encoding.UTF8.GetString(bytes)))
+        texts.Add(New KeyValuePair(Of String, String)("ANSI text", System.Text.Encoding.Default.GetString(bytes)))
         texts.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes)))
         If bytes.Length > 1 Then texts.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1)))
         For Each t As KeyValuePair(Of String, String) In texts
@@ -3912,6 +3952,7 @@ __DRAFT_VB__
                 Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
                 Dim nativeSuffix As String = CStr(design("suffix"))
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
+                Dim rowStart As DateTime = DateTime.UtcNow.AddSeconds(-2)
                 Dim doc As Object = Nothing
                 Try
                     If CBool(design("scripted")) AndAlso design.ContainsKey("draft") Then
@@ -3998,19 +4039,45 @@ __DRAFT_VB__
                         End Try
                     End If
                     If CStr(row("status")) = "ok" Then
-                        ' Linked documents (assembly occurrences, a drawing's model, inter-part copies) store the absolute path of what
-                        ' they link to. Under the Windows user folder that path names the person, so such a file is never kept.
-                        For Each f As String In CType(row("files"), String())
-                            Dim leak As String = UserPathIn(Path.Combine(RunFolder, f))
-                            If leak <> "" Then
-                                Dim errorText As String = id & ": privacy: " & f & " holds the path of your Windows user folder (" & leak & "); run with an -OutputFolder outside it, such as the default C:\Users\Public\FixtureOut"
-                                File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
-                                row("status") = "failed"
-                                row("error") = errorText
-                                Exit For
+                        ' Linked documents (assembly occurrences and subassemblies, a drawing's model, family members, inter-part copies)
+                        ' store the absolute path of what they link to. Under the Windows user folder that path names the person, so no
+                        ' file this recipe wrote (its listed files and every other non-text file written since it started) is kept with it.
+                        Dim leaks As New List(Of String)()
+                        Dim checkError As String = ""
+                        Try
+                            Dim written As New List(Of String)()
+                            For Each f As String In CType(row("files"), String())
+                                written.Add(Path.Combine(RunFolder, f))
+                            Next
+                            For Each f As String In Directory.GetFiles(RunFolder, "*", SearchOption.AllDirectories)
+                                If Not written.Contains(f) AndAlso Not IsScrubbedText(f) AndAlso System.IO.File.GetLastWriteTimeUtc(f) >= rowStart Then written.Add(f)
+                            Next
+                            For Each f As String In written
+                                If UserPathIn(f) <> "" Then leaks.Add(f)
+                            Next
+                        Catch ex As Exception
+                            checkError = SafeError(ex)
+                        End Try
+                        If leaks.Count > 0 OrElse checkError <> "" Then
+                            Dim errorText As String
+                            If checkError <> "" Then
+                                errorText = id & ": privacy: the saved files could not be checked for your Windows user folder path (" & checkError & ")"
+                            Else
+                                Dim names As New List(Of String)()
+                                For Each f As String In leaks
+                                    names.Add(f.Substring(RunFolder.Length).TrimStart("\"c))
+                                Next
+                                errorText = id & ": privacy: " & String.Join(", ", names.ToArray()) & " held the path of your Windows user folder and were removed; run with an -OutputFolder outside it, such as the default C:\Users\Public\FixtureOut"
                             End If
-                        Next
-                        If CStr(row("status")) = "failed" Then
+                            File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
+                            row("status") = "failed"
+                            row("error") = errorText
+                            For Each f As String In leaks
+                                Try
+                                    File.Delete(f)
+                                Catch ex As Exception
+                                End Try
+                            Next
                             For Each f As String In CType(row("files"), String())
                                 Try
                                     File.Delete(Path.Combine(RunFolder, f))

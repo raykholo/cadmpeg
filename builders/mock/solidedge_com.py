@@ -860,7 +860,7 @@ class Node:
             if str(args[0]).lower().endswith('.step') and self.values.get('progid')!='SolidEdge.AssemblyDocument':
                 bodies=max(1,len(self.values.get('models',[])))
                 Path(args[0]).write_text(step_text(1 if self.app.step_writes_one_body else bodies))
-            elif self.values.get('progid')=='SolidEdge.AssemblyDocument':
+            elif self.values.get('progid')=='SolidEdge.AssemblyDocument' and str(args[0]).lower().endswith('.asm'):
                 # A real assembly stores the absolute path of every part it places (measured on z87, 2026-11-25).
                 Path(args[0]).write_bytes(b'recording fixture '+str(Path(args[0]).parent/'P01a.par').encode('utf-16-le'))
             else:
@@ -1165,11 +1165,12 @@ def draft_run(d, app, folder, row):
 
 
 def user_path_in(file,profile,user):
-    """The VB UserPathIn: the profile folder or a \\Users\\<name>\\ fragment in the file as ANSI or UTF-16 text."""
-    if not profile and not user:return ''
-    tokens=[t for t in ([profile.rstrip('\\')] if profile and len(profile)>3 else [])+(['\\Users\\'+user+'\\'] if user else [])]
+    """The VB UserPathIn: the profile folder or a \\Users\\<name>\\ fragment (single, doubled or forward slashes) as ANSI, UTF-8 or UTF-16 text."""
+    bases=([profile.rstrip('\\')+'\\'] if profile and len(profile)>3 else [])+(['\\Users\\'+user+'\\'] if user else [])
+    if not bases:return ''
+    tokens=[t for b in bases for t in (b,b.replace('\\','\\\\'),b.replace('\\','/'))]
     data=Path(file).read_bytes() if Path(file).exists() else b''
-    for kind,text in (('text',data.decode('latin-1')),('UTF-16 text',data.decode('utf-16-le','ignore')),('UTF-16 text',data[1:].decode('utf-16-le','ignore'))):
+    for kind,text in (('text',data.decode('latin-1')),('UTF-8 text',data.decode('utf-8','ignore')),('UTF-16 text',data.decode('utf-16-le','ignore')),('UTF-16 text',data[1:].decode('utf-16-le','ignore'))):
         if any(t.lower() in text.lower() for t in tokens):return 'as '+kind
     return ''
 
@@ -1191,6 +1192,7 @@ def run(designs, app, output):
         app.set('DisplayAlerts', False)
         for d in designs:
             start = time.monotonic()
+            row_start=time.time()-2
             row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]), output=folder.name,
                        status='not_scripted', error=d['why_not'], files=[], seconds=0)
             doc, trace = None, ['Documents.Add', 1]
@@ -1254,14 +1256,14 @@ def run(designs, app, output):
                         app.record('log',d['id'])
                         row.update(status='failed',error=error)
                 if row['status']=='ok':
-                    for f in row['files']:
-                        leak=user_path_in(folder/f,app.user_profile,app.user_name)
-                        if leak:
-                            error=d['id']+': privacy: '+f+' holds the path of your Windows user folder ('+leak+'); run with an -OutputFolder outside it, such as the default C:\\Users\\Public\\FixtureOut'
-                            with (folder/'FixtureBuilder.log').open('a') as log:log.write(error+'\n')
-                            row.update(status='failed',error=error)
-                            for g in row['files']:(folder/g).unlink(missing_ok=True)
-                            break
+                    written=[folder/f for f in row['files']]
+                    written+=[f for f in folder.rglob('*') if f.is_file() and f not in written and f.suffix not in ('.log','.json','.txt') and f.stat().st_mtime>=row_start]
+                    leaks=[f for f in written if user_path_in(f,app.user_profile,app.user_name)]
+                    if leaks:
+                        error=d['id']+': privacy: '+', '.join(str(f.relative_to(folder)).replace('/','\\') for f in leaks)+' held the path of your Windows user folder and were removed; run with an -OutputFolder outside it, such as the default C:\\Users\\Public\\FixtureOut'
+                        with (folder/'FixtureBuilder.log').open('a') as log:log.write(error+'\n')
+                        row.update(status='failed',error=error)
+                        for f in leaks+[folder/g for g in row['files']]:f.unlink(missing_ok=True)
                 if row['status'] in ('failed','fail'):
                     row['files'] = []
                     for suffix in (d.get('suffix','.par'), '.step', '.pdf', '.dxf', '.zip'):
