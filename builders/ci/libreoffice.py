@@ -18,7 +18,7 @@ def prop(name, value):
     return p
 
 
-def main():
+def main(started):
     source = Path(sys.argv[1]).resolve()
     text = source.read_text(encoding='utf-8')
     # Export metadata is not Basic source. Preserve newlines for diagnostics.
@@ -71,6 +71,7 @@ def main():
             # can swallow a compile error rather than propagate a UNO exception.
             script = doc.getScriptProvider().getScript(
                 f'vnd.sun.star.script:Standard.FixtureBuilder.{probe}?language=Basic&location=document')
+            started[0] = True  # from here on, a failure is about the compiled module
             result, _, _ = script.invoke((), (), ())
             if result != sentinel:
                 raise RuntimeError(f'Basic compilation/probe failed: expected sentinel, got {result!r}')
@@ -86,9 +87,22 @@ def main():
                 process.communicate()
 
 
+ATTEMPTS = 3
+
+
 if __name__ == '__main__':
-    try:
-        main()
-    except Exception as error:
-        print('FAIL LibreOffice Basic compile:', error, file=sys.stderr)
-        sys.exit(1)
+    # A headless soffice sometimes fails while starting or wiring UNO (for example "illegal object given!
+    # at stoc/source/corereflection/crefl.cxx", 11-25 on PR #417) before our module is ever compiled.
+    # Only such start-up failures are retried, in a fresh profile; a failure once the probe is invoked
+    # (a compile error or a wrong sentinel) fails at once, so the negative controls still fail.
+    for attempt in range(1, ATTEMPTS + 1):
+        started = [False]
+        try:
+            main(started)
+            break
+        except Exception as error:
+            if started[0] or attempt == ATTEMPTS:
+                print('FAIL LibreOffice Basic compile:', error, file=sys.stderr)
+                sys.exit(1)
+            print(f'retry LibreOffice start-up ({attempt}/{ATTEMPTS}): {error}', file=sys.stderr)
+            time.sleep(2)

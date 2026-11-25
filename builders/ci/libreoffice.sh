@@ -5,5 +5,5 @@ cd "$(dirname "$0")/../.."
 # A compiler dialog, stalled UNO call, or crashed office must fail closed.
 if [[ $# -gt 0 ]]; then files=("$1"); else files=(builders/dist/solidworks/FixtureBuilder.bas builders/dist/solidworks/FixtureLauncher.bas); fi
 for f in "${files[@]}"; do
-  timeout --kill-after=5s 60s /usr/bin/python3 builders/ci/libreoffice.py "$f"
+  timeout --kill-after=5s 200s /usr/bin/python3 builders/ci/libreoffice.py "$f"
 done
