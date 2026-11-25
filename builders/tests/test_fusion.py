@@ -317,6 +317,7 @@ class FusionTests(unittest.TestCase):
         exec(compile(outputs['builders/dist/fusion/fixture_job.py'], 'job', 'exec'), ns)
         self.assertTrue(all(not r['scripted'] and r['why_not'] for r in ns['RECIPES']), ns['RECIPES'])
         self.assertIn('cloud-saved design', ns['RECIPES'][0]['why_not'])
+        self.assertIn('DataFile', ns['RECIPES'][0]['why_not'])
         _, run, log, _, _ = self.execute(spec)
         self.assertEqual([r['status'] for r in run], ['not_scripted', 'not_scripted'])
         self.assertFalse(log)
