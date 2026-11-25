@@ -2557,6 +2557,7 @@ class Document:
         object.__setattr__(self, 'Extension', Extension(self.app, self))
 
     def AddComponent5(self, path, option, new_config, use_reference, config, x, y, z):
+        self.mate_box['assembly'] = True  # round 23 (in the shared dict: an interface view copies attributes): a document that holds components is an assembly (its Mates folder is last in the tree)
         name = pathlib.Path(path).stem
         self.app.record('AddComponent5', name, option, new_config, use_reference, config, x, y, z)
         component = Component(self.app, name, self.app.opened[name], self.state)
@@ -2906,8 +2907,8 @@ class Document:
 
     def FirstFeature(self):
         feature = None
-        group = self.mate_box['group']
-        if group is not None and group.subfeatures:
+        group = self.mate_group() if self.mate_box.get('assembly', False) else self.mate_box['group']
+        if group is not None and (group.subfeatures or self.mate_box.get('assembly', False)):
             group.next = None
             feature = group
         for created in reversed(self.tree):
@@ -3054,10 +3055,23 @@ class Document:
     def EditSketch(self):
         self.app.record('EditSketch')
 
+    def mate_group(self):
+        if self.mate_box['group'] is None:
+            self.mate_box['group'] = Feature(self.app, 'MateGroup')
+            self.mate_box['group'].subfeatures = []
+        return self.mate_box['group']
+
     def FeatureByPositionReverse(self, index):
-        if index not in (0, 1) or len(self.tree) <= index:
+        # Field 2026.11.25.1, f15sim SW 2026: in an assembly a reference plane from InsertRefPlane goes ABOVE the Mates folder
+        # (MateGroup): A20's newest feature right after the offset plane was "MateGroup", so the mirror was handed the Mates
+        # folder. A reference axis from a 3D sketch line (InsertAxis2) goes below it: A21c's pattern direction, taken as the
+        # newest feature, built and placed correctly in the same run. Only those two cases are modelled.
+        tree = self.tree
+        if self.mate_box.get('assembly', False) and tree and tree[-1].kind == 'RefPlane':
+            tree = tree + [self.mate_group()]
+        if index not in (0, 1) or len(tree) <= index:
             raise AssertionError(index)
-        return self.tree[-1 - index]
+        return tree[-1 - index]
 
     def GraphicsRedraw2(self):
         self.app.record('GraphicsRedraw2')

@@ -1036,6 +1036,17 @@ def newest_feature(doc):
     return feature
 
 
+def newest_of_type(doc, wanted):
+    """The last feature of this type in the tree. In an assembly the Mates folder (MateGroup) is always last, so the newest
+    feature is never a plane just inserted (field 2026.11.25.1, A20: the mirror was handed the Mates folder as its plane)."""
+    feature, found = doc.FirstFeature(), None
+    while feature is not None:
+        if feature.GetTypeName2() == wanted:
+            found = feature
+        feature = feature.GetNextFeature()
+    return found
+
+
 def find_feature(doc, wanted):
     feature = doc.FirstFeature()
     while feature is not None:
@@ -4139,7 +4150,9 @@ class Builder:
         check(feature.Select2(False, 0), 'plane selection failed')
         if offset:
             check(self.doc.FeatureManager.InsertRefPlane(8, offset*MM, 0, 0, 0, 0), 'reference plane creation failed')
-            feature = check(newest_feature(self.doc), 'reference plane feature missing')
+            feature = check(newest_of_type(self.doc, 'RefPlane'), 'reference plane feature missing')
+            if self.folder is not None:
+                log_line(self.folder, 'option', 'reference plane %g mm from %s: %s (%s)' % (offset, plane, feature.Name, feature.GetTypeName2()))
         return feature
 
     def component_entity(self, query, cylindrical=False):
@@ -8700,7 +8713,11 @@ Private Function ReferencePlaneAt(ByVal baseName As String, ByVal offset As Doub
     If offset <> 0 Then
         Set made = doc.FeatureManager.InsertRefPlane(8, offset, 0, 0, 0, 0)
         Require made, "Reference plane creation failed"
-        Set feature = NewestFeature()
+        ' Not NewestFeature: an assembly keeps its Mates folder (MateGroup) last, so the newest feature is never this plane
+        ' (field 2026.11.25.1, A20: the mirror was handed the Mates folder).
+        Set feature = NewestOfType("RefPlane")
+        Require feature, "Reference plane feature missing"
+        NoteOption "reference plane " & NoteList(Array(offset * 1000#)) & " mm from " & baseName & ": " & feature.Name & " (" & feature.GetTypeName2() & ")"
     End If
     Set ReferencePlaneAt = feature
 End Function
@@ -10636,6 +10653,16 @@ Private Function NewestFeature() As Object
         If feature.GetTypeName2() = "FlatPattern" Then Set feature = doc.FeatureByPositionReverse(1)
     End If
     Set NewestFeature = feature
+End Function
+
+Private Function NewestOfType(ByVal wanted As String) As Object
+    ' The last feature of this type in the tree (see ReferencePlaneAt).
+    Dim feature As Object
+    Set feature = doc.FirstFeature()
+    Do While Not feature Is Nothing
+        If feature.GetTypeName2() = wanted Then Set NewestOfType = feature
+        Set feature = feature.GetNextFeature()
+    Loop
 End Function
 
 Private Function FindFeature(ByVal wanted As String) As Object

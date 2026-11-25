@@ -622,6 +622,19 @@ def newest_feature(doc):
         feature = doc.FeatureByPositionReverse(1)
     return feature
 
+def newest_of_type(doc, wanted):
+    """The last feature of this type in the tree. In an assembly the Mates folder (MateGroup) is always last, so the newest
+    feature is never a plane just inserted (field 2026.11.25.1, A20: the mirror was handed the Mates folder as its plane)."""
+    set_step('FirstFeature', 'newest_of_type')
+    feature, found = (doc.FirstFeature(), None)
+    while feature is not None:
+        set_step('GetTypeName2', 'newest_of_type')
+        if feature.GetTypeName2() == wanted:
+            found = feature
+        set_step('GetNextFeature', 'newest_of_type')
+        feature = feature.GetNextFeature()
+    return found
+
 def find_feature(doc, wanted):
     set_step('FirstFeature', 'find_feature')
     feature = doc.FirstFeature()
@@ -3801,7 +3814,10 @@ class Builder:
         if offset:
             set_step('InsertRefPlane', 'reference_plane')
             check(self.doc.FeatureManager.InsertRefPlane(8, offset * MM, 0, 0, 0, 0), 'reference plane creation failed')
-            feature = check(newest_feature(self.doc), 'reference plane feature missing')
+            feature = check(newest_of_type(self.doc, 'RefPlane'), 'reference plane feature missing')
+            if self.folder is not None:
+                set_step('Name', 'reference_plane')
+                log_line(self.folder, 'option', 'reference plane %g mm from %s: %s (%s)' % (offset, plane, feature.Name, feature.GetTypeName2()))
         return feature
 
     def component_entity(self, query, cylindrical=False):
