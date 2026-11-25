@@ -93,7 +93,8 @@ fn builder_ddl(batches: &str, results: &str) -> String {
           status TEXT NOT NULL CHECK(status IN ('ok','failed','not_scripted','skipped_built')),
           error TEXT NOT NULL DEFAULT '', mitigations TEXT, seconds REAL, upload_id INTEGER,
           built_in TEXT, probes TEXT, probe_kept TEXT,
-          PRIMARY KEY(batch_id, recipe));"
+          kind TEXT NOT NULL DEFAULT 'model' CHECK(kind IN ('model','drawing')),
+          PRIMARY KEY(batch_id, recipe, kind));"
     )
 }
 
@@ -111,7 +112,8 @@ fn migrate_builder_tables(c: &Connection) -> Res<()> {
     let old = |c: &Connection| -> Res<bool> {
         Ok(!schema(c, "builder_batches")?.contains("'portal'")
             || !schema(c, "builder_results")?.contains("'skipped_built'")
-            || !schema(c, "builder_results")?.contains("probe_kept"))
+            || !schema(c, "builder_results")?.contains("probe_kept")
+            || !schema(c, "builder_results")?.contains("kind TEXT"))
     };
     if !old(c)? {
         return Ok(());
@@ -2004,6 +2006,17 @@ mod pair_format_tests {
             .unwrap(),
             (String::new(), 1.5, 7)
         );
+        // Rows made before drawing companions are model rows; a drawing row of the same recipe can sit beside one.
+        assert_eq!(
+            c.query_row(
+                "SELECT COUNT(*) FROM builder_results WHERE kind='model'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+            3
+        );
+        c.execute("INSERT INTO builder_results(batch_id,recipe,status,kind) VALUES(5,'P01a','ok','drawing')", []).unwrap();
         assert!(c
             .execute("DELETE FROM builder_batches WHERE id=5", [])
             .is_err());

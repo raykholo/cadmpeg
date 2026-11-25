@@ -60,9 +60,43 @@ pub(crate) struct ResultRow {
     pub probes: serde_json::Value,
     #[serde(default)]
     pub probe_kept: serde_json::Value,
+    /// What the row is a result of: absent or "model" for the part itself, "drawing" for the
+    /// drawing companion (`<id>-drawing.<ext>`). A drawing row never counts as the part's result.
+    #[serde(default)]
+    pub kind: Option<String>,
+}
+
+/// File extensions of a drawing companion: native drawing formats and the usual exports.
+pub(crate) const DRAWING_EXTS: &[&str] = &["slddrw", "idw", "dwg", "dft", "f2d", "pdf", "dxf"];
+
+/// The recipe id ("P03a") of a drawing companion's file name (`P03a-drawing.slddrw`), or None
+/// for any other name. Case-insensitive, like the rest of the intake.
+pub(crate) fn drawing_file_id(name: &str) -> Option<String> {
+    let lower = name.to_ascii_lowercase();
+    let (stem, ext) = lower.rsplit_once('.')?;
+    if !DRAWING_EXTS.contains(&ext) {
+        return None;
+    }
+    let mut id = stem.strip_suffix("-drawing")?.to_string();
+    id.get_mut(0..1)?.make_ascii_uppercase();
+    recipe_id(&id).then_some(id)
 }
 
 impl ResultRow {
+    /// True for a drawing companion's row (`"kind": "drawing"`).
+    pub fn is_drawing(&self) -> bool {
+        self.kind.as_deref() == Some("drawing")
+    }
+
+    /// The stored kind: "drawing" or "model".
+    pub fn kind_text(&self) -> &'static str {
+        if self.is_drawing() {
+            "drawing"
+        } else {
+            "model"
+        }
+    }
+
     /// The probes as stored: at most 20, each {name, ok, error} with short text. Anything that
     /// isn't that shape is dropped, not refused.
     pub fn probes_json(&self) -> Option<String> {
@@ -116,15 +150,27 @@ pub(crate) struct BuilderRun {
 }
 
 impl BuilderRun {
+    /// Model rows with this status. Drawing rows are counted by `drawings`, never here.
     pub fn count(&self, status: &str) -> usize {
-        self.rows.iter().filter(|r| r.status == status).count()
+        self.rows
+            .iter()
+            .filter(|r| !r.is_drawing() && r.status == status)
+            .count()
+    }
+
+    /// Drawing rows with this status.
+    pub fn drawings(&self, status: &str) -> usize {
+        self.rows
+            .iter()
+            .filter(|r| r.is_drawing() && r.status == status)
+            .count()
     }
 
     /// The recipes it built, as lower-case file ids ("p04a").
     pub fn built(&self) -> HashSet<String> {
         self.rows
             .iter()
-            .filter(|r| r.status == "ok")
+            .filter(|r| !r.is_drawing() && r.status == "ok")
             .map(|r| r.id.to_ascii_lowercase())
             .collect()
     }
@@ -278,7 +324,13 @@ pub(crate) fn read_run(
                 ));
             }
         }
-        if !seen.insert(r.id.clone()) {
+        if !matches!(r.kind.as_deref(), None | Some("model") | Some("drawing")) {
+            return Err(format!(
+                "results.json row {} has a kind that isn't model or drawing",
+                r.id
+            ));
+        }
+        if !seen.insert((r.id.clone(), r.is_drawing())) {
             return Err(format!("results.json lists {} twice", r.id));
         }
     }
@@ -402,6 +454,8 @@ pub(crate) async fn record_run(
     let mut files = folder_files(staged)?;
     files.remove(&RESULTS_NAME.to_ascii_lowercase());
     files.remove(&LOG_NAME.to_ascii_lowercase());
+    // Drawing companions are kept with the batch's files, never imported as the part's design.
+    files.retain(|name, _| drawing_file_id(name).is_none());
     let built = run.built();
     let note = format!(
         "Fixture Builder {}, {} version {}",
@@ -527,7 +581,7 @@ pub(crate) async fn record_run(
     for r in &run.rows {
         let mitigations = (!r.mitigations.is_null()).then(|| r.mitigations.to_string());
         tx.execute(
-            "INSERT INTO builder_results(batch_id,recipe,status,error,mitigations,seconds,upload_id,built_in,probes,probe_kept) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
+            "INSERT INTO builder_results(batch_id,recipe,status,error,mitigations,seconds,upload_id,built_in,probes,probe_kept,kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             rusqlite::params![
                 batch,
                 r.id,
@@ -535,10 +589,11 @@ pub(crate) async fn record_run(
                 r.error.chars().take(2000).collect::<String>(),
                 mitigations,
                 r.seconds,
-                upload_of(&r.id),
+                if r.is_drawing() { None } else { upload_of(&r.id) },
                 r.built_in,
                 r.probes_json(),
-                r.probe_kept_text()
+                r.probe_kept_text(),
+                r.kind_text()
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -639,7 +694,7 @@ pub async fn rerecord_batch(st: &AppState, batch: i64) -> Result<Vec<String>, St
     let missing: HashSet<String> = {
         let c = st.conn().map_err(|e| e.1)?;
         let mut q = c
-            .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL")
+            .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND kind='model' AND status='ok' AND upload_id IS NULL")
             .map_err(|e| e.to_string())?;
         let rows = q
             .query_map([batch], |r| r.get::<_, String>(0))
@@ -685,7 +740,7 @@ pub async fn rerecord_batch(st: &AppState, batch: i64) -> Result<Vec<String>, St
                 seen.insert(id.to_ascii_lowercase());
                 let c = st.conn().map_err(|e| e.1)?;
                 c.execute(
-                    "UPDATE builder_results SET upload_id=?3 WHERE batch_id=?1 AND recipe=?2 COLLATE NOCASE AND upload_id IS NULL",
+                    "UPDATE builder_results SET upload_id=?3 WHERE batch_id=?1 AND recipe=?2 COLLATE NOCASE AND kind='model' AND upload_id IS NULL",
                     rusqlite::params![batch, id, upload],
                 )
                 .map_err(|e| e.to_string())?;
@@ -959,7 +1014,7 @@ fn receipt_json(
     let not_stored: Vec<serde_json::Value> = run
         .rows
         .iter()
-        .filter(|row| row.status == "ok" && !stored(&row.id))
+        .filter(|row| !row.is_drawing() && row.status == "ok" && !stored(&row.id))
         .map(|row| serde_json::json!({"recipe": row.id, "why": not_stored_why(st, run.app, &row.id, r.batch)}))
         .collect();
     let previous = previous_batch(st, v.id, run.app.key().as_str(), r.batch);
@@ -978,6 +1033,8 @@ fn receipt_json(
         "failed": run.count("failed"),
         "not_scripted": run.count("not_scripted"),
         "skipped_built": run.count("skipped_built"),
+        "drawings": run.drawings("ok"),
+        "drawings_failed": run.drawings("failed") + run.drawings("not_scripted"),
         "recorded": recorded,
         "already": already,
         "skipped": skipped,
@@ -1562,7 +1619,8 @@ fn unzip_run(zip_path: &FsPath, dest: &FsPath, budget: u64) -> Result<Unzipped, 
                 crate::upload_policy::message(&name.chars().take(60).collect::<String>()),
             ));
         }
-        if !is_text && !recipe_file {
+        let drawing_file = drawing_file_id(&name).is_some();
+        if !is_text && !recipe_file && !drawing_file {
             left_out.push(name);
             continue;
         }
@@ -1662,10 +1720,17 @@ fn portal_receipt(
         .collect::<Result<_, _>>()
         .map_err(internal)?;
     drop(q);
+    let drawings: i64 = c
+        .query_row(
+            "SELECT COUNT(*) FROM builder_results WHERE batch_id=?1 AND kind='drawing' AND status='ok'",
+            [batch],
+            |r| r.get(0),
+        )
+        .map_err(internal)?;
     let app = App::from_key(&flow);
     let unstored: Vec<String> = {
         let mut q = c
-            .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL ORDER BY recipe")
+            .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND kind='model' AND status='ok' AND upload_id IS NULL ORDER BY recipe")
             .map_err(internal)?;
         let ids = q
             .query_map([batch], |r| r.get(0))
@@ -1700,6 +1765,7 @@ fn portal_receipt(
         "counts": {
             "built": built, "failed": failed, "not_scripted": not_scripted,
             "skipped_built": skipped_built,
+            "drawings": drawings,
         },
         "uploads": uploads,
         "left_out": left_out,
@@ -1803,10 +1869,18 @@ async fn bot_builder_receipts(
         };
         drop(c);
         let app = App::from_key(&flow);
+        let drawings: i64 = st
+            .conn()?
+            .query_row(
+                "SELECT COUNT(*) FROM builder_results WHERE batch_id=?1 AND kind='drawing' AND status='ok'",
+                [batch],
+                |r| r.get(0),
+            )
+            .map_err(|e| e.to_string())?;
         let ids: Vec<String> = {
             let c = st.conn()?;
             let mut q = c
-                .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND status='ok' AND upload_id IS NULL ORDER BY recipe")
+                .prepare("SELECT recipe FROM builder_results WHERE batch_id=?1 AND kind='model' AND status='ok' AND upload_id IS NULL ORDER BY recipe")
                 .map_err(|e| e.to_string())?;
             let ids = q
                 .query_map([batch], |r| r.get::<_, String>(0))
@@ -1838,6 +1912,7 @@ async fn bot_builder_receipts(
             "built": built,
             "failed": failed,
             "not_scripted": not_scripted,
+            "drawings": drawings,
             "previous": previous_batch(&st, *volunteer, &flow, *batch),
             "not_stored": not_stored,
         }));

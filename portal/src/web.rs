@@ -17251,6 +17251,185 @@ esac
         assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 1);
     }
 
+    fn drawing_row(id: &str, status: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": id, "kind": "drawing", "status": status, "error": "",
+            "files": [format!("{id}-drawing.slddrw")],
+            "app": "SolidWorks", "version": "2026", "build": "4-0", "seconds": 0.5,
+        })
+    }
+
+    #[test]
+    fn drawing_companion_names_are_recognised_only_as_drawings() {
+        use builder::drawing_file_id;
+        for ext in ["slddrw", "idw", "dwg", "dft", "f2d", "pdf", "dxf", "SLDDRW"] {
+            assert_eq!(
+                drawing_file_id(&format!("P03a-drawing.{ext}")).as_deref(),
+                Some("P03a"),
+                "{ext}"
+            );
+        }
+        assert_eq!(drawing_file_id("p03a-drawing.pdf").as_deref(), Some("P03a"));
+        for name in [
+            "P03a.sldprt",
+            "P03a.pdf",
+            "P03a-v2.slddrw",
+            "P03a-drawing.sldprt",
+            "P03-drawing.pdf",
+            "P03a-drawing",
+            "xP03a-drawing.pdf",
+        ] {
+            assert_eq!(drawing_file_id(name), None, "{name}");
+        }
+    }
+
+    /// A drawing companion (file and results row) is kept beside the part but never counts as the part's
+    /// model result, never becomes its upload, and does not collide with the model row of the same id.
+    #[tokio::test]
+    async fn portal_builder_drawing_companion_never_counts_as_the_models_result() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "drawing-helper", None, "solidworks-2026");
+        let mut rows: Vec<serde_json::Value> =
+            serde_json::from_str(&builder_results(&[("P01a", "ok"), ("P02a", "failed")])).unwrap();
+        rows.push(drawing_row("P01a", "ok"));
+        rows.push(drawing_row("P02a", "ok"));
+        let results = serde_json::Value::Array(rows).to_string();
+        let zip = zip_of(&[
+            ("results.json", results.as_bytes()),
+            ("P01a.SLDPRT", b"sw part a"),
+            ("P01a.step", b"ISO-10303-21; a"),
+            ("P01a-drawing.SLDDRW", b"drawing a"),
+            ("P01a-drawing.pdf", b"%PDF-1.7 a"),
+            ("P02a-drawing.slddrw", b"drawing of a part that failed"),
+        ]);
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "cc0")]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["counts"]["built"], 1);
+        assert_eq!(j["counts"]["failed"], 1);
+        assert_eq!(j["counts"]["drawings"], 2);
+        assert_eq!(j["left_out"], serde_json::json!([]));
+        // Only the model file became an upload; P02a's model failed, so its ok drawing doesn't make it built.
+        assert_eq!(j["uploads"].as_array().unwrap().len(), 1);
+        assert_eq!(j["uploads"][0]["recipe"], "P01a");
+        let c = st.conn().unwrap();
+        let kinds: Vec<(String, String, String, Option<i64>)> = c
+            .prepare(
+                "SELECT recipe,kind,status,upload_id FROM builder_results ORDER BY recipe,kind",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(kinds.len(), 4);
+        assert!(kinds
+            .iter()
+            .filter(|k| k.1 == "drawing")
+            .all(|k| k.3.is_none()));
+        assert_eq!(
+            kinds
+                .iter()
+                .filter(|k| k.1 == "model" && k.3.is_some())
+                .count(),
+            1
+        );
+        let dir: String = c
+            .query_row("SELECT dir FROM builder_batches", [], |r| r.get(0))
+            .unwrap();
+        drop(c);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 1);
+        for name in [
+            "P01a-drawing.SLDDRW",
+            "P01a-drawing.pdf",
+            "P02a-drawing.slddrw",
+        ] {
+            assert!(
+                st.data_dir.join(&dir).join(name).exists(),
+                "{name} is kept with the batch"
+            );
+        }
+    }
+
+    /// A zip of drawings only (FixtureDrawings-<Program>-<ver>.zip) is accepted like a builder zip, with
+    /// the run's consent, its rows keeping their kind, and sent again it is the same batch.
+    #[tokio::test]
+    async fn portal_builder_takes_a_drawings_only_zip_and_keeps_kind() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "drawings-only", None, "solidworks-2026");
+        let results = serde_json::Value::Array(vec![
+            drawing_row("P03a", "ok"),
+            drawing_row("P04a", "failed"),
+        ])
+        .to_string();
+        let zip = zip_of(&[
+            ("results.json", results.as_bytes()),
+            ("P03a-drawing.slddrw", b"drawing"),
+            ("notes.txt", b"left out"),
+        ]);
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "cc0")]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["consent"], "cc0");
+        assert_eq!(j["counts"]["built"], 0);
+        assert_eq!(j["counts"]["failed"], 0);
+        assert_eq!(j["counts"]["drawings"], 1);
+        assert_eq!(j["uploads"], serde_json::json!([]));
+        assert_eq!(j["left_out"], serde_json::json!(["notes.txt"]));
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 0);
+        assert_eq!(
+            count(
+                &st,
+                "SELECT COUNT(*) FROM builder_results WHERE kind='drawing'"
+            ),
+            2
+        );
+        assert_eq!(
+            count(
+                &st,
+                "SELECT COUNT(*) FROM builder_results WHERE kind='model'"
+            ),
+            0
+        );
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_json(r).await["batch_id"], j["batch_id"]);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 1);
+        // The bot route keeps kind too, and an unknown kind or a repeated (id, kind) is refused.
+        let bot = serde_json::Value::Array(vec![drawing_row("P03a", "ok")]).to_string();
+        let files = [
+            ("results", "results.json", bot.as_str()),
+            ("file", "P03a-drawing.slddrw", "d2"),
+        ];
+        let r = builder_post(
+            &st,
+            Some("bot-secret"),
+            &files,
+            &[("discord_user_id", "123456789012345678")],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(
+            (j["built"].as_u64(), j["drawings"].as_u64()),
+            (Some(0), Some(1))
+        );
+        for rows in [
+            serde_json::json!([{"id": "P03a", "kind": "sketch", "status": "ok", "app": "SolidWorks", "version": "2026"}]),
+            serde_json::json!([drawing_row("P03a", "ok"), drawing_row("P03a", "ok")]),
+        ] {
+            let bad = rows.to_string();
+            let r = builder_post(
+                &st,
+                Some("bot-secret"),
+                &[("results", "results.json", bad.as_str())],
+                &[("discord_user_id", "123456789012345678")],
+            )
+            .await;
+            assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        }
+    }
+
     /// A Fusion Fixture Builder zip as the builder makes it: one folder named for the app version and
     /// build, `results.json` and `FixtureBuilder.log` inside it, designs named by recipe id.
     fn fusion_zip(builder_in_rows: bool, log: Option<&str>) -> Vec<u8> {
