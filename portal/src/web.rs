@@ -17430,6 +17430,96 @@ esac
         }
     }
 
+    /// A re-send whose model files and results.json are unchanged but whose drawing file changed is a new
+    /// batch, not "already recorded"; the same bytes again are the same batch.
+    #[tokio::test]
+    async fn portal_builder_resend_with_a_regenerated_drawing_is_a_new_batch() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "regen-helper", None, "solidworks-2026");
+        let mut rows: Vec<serde_json::Value> =
+            serde_json::from_str(&builder_results(&[("P01a", "ok")])).unwrap();
+        rows.push(drawing_row("P01a", "ok"));
+        let results = serde_json::Value::Array(rows).to_string();
+        let zip_with = |drawing: &[u8]| {
+            zip_of(&[
+                ("results.json", results.as_bytes()),
+                ("P01a.SLDPRT", b"sw part a"),
+                ("P01a.step", b"ISO-10303-21; a"),
+                ("P01a-drawing.slddrw", drawing),
+            ])
+        };
+        let r = portal_builder_post(&st, &v.token, Some(&zip_with(b"drawing v1")), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let first = pair_json(r).await;
+        let r = portal_builder_post(&st, &v.token, Some(&zip_with(b"drawing v1")), &[]).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_json(r).await["batch_id"], first["batch_id"]);
+        let r = portal_builder_post(&st, &v.token, Some(&zip_with(b"drawing v2")), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let second = pair_json(r).await;
+        assert_ne!(second["batch_id"], first["batch_id"]);
+        assert_eq!(second["counts"]["drawings"], 1);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM builder_batches"), 2);
+        assert_eq!(count(&st, "SELECT COUNT(*) FROM uploads"), 1, "the model is not recorded twice");
+    }
+
+    /// An ok drawing row with no file is stored and counted as failed; a drawing file no row lists is
+    /// reported as unlisted; failed and not_scripted drawings stay apart; a file named by the id itself
+    /// (D13a.slddrw) is the row's file.
+    #[tokio::test]
+    async fn portal_builder_checks_drawing_rows_against_the_files() {
+        let st = pair_state();
+        let v = bot_volunteer(&st, "xcheck-helper", None, "solidworks-2026");
+        let mut rows = vec![
+            drawing_row("P01a", "ok"),
+            drawing_row("P02a", "ok"),
+            drawing_row("P03a", "failed"),
+            drawing_row("P04a", "not_scripted"),
+            drawing_row("D13a", "ok"),
+        ];
+        rows[4]["files"] = serde_json::json!(["D13a.slddrw"]);
+        let results = serde_json::Value::Array(rows).to_string();
+        let zip = zip_of(&[
+            ("results.json", results.as_bytes()),
+            ("P01a-drawing.slddrw", b"drawing a"),
+            ("D13a.slddrw", b"drawing d13a"),
+            ("P09a-drawing.pdf", b"no row for this one"),
+        ]);
+        let r = portal_builder_post(&st, &v.token, Some(&zip), &[]).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(j["counts"]["drawings"], 2, "P01a and D13a have their files");
+        assert_eq!(j["counts"]["drawings_failed"], 2, "P03a failed, P02a has no file");
+        assert_eq!(j["counts"]["drawings_not_scripted"], 1);
+        assert_eq!(j["unlisted_drawings"], serde_json::json!(["p09a-drawing.pdf"]));
+        let (status, error): (String, String) = st
+            .conn()
+            .unwrap()
+            .query_row(
+                "SELECT status,error FROM builder_results WHERE recipe='P02a' AND kind='drawing'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(status, "failed");
+        assert!(error.contains("no drawing file"), "{error}");
+        // The bot route reports the same split.
+        let bot = serde_json::Value::Array(vec![drawing_row("P05a", "ok"), drawing_row("P06a", "not_scripted")]).to_string();
+        let r = builder_post(
+            &st,
+            Some("bot-secret"),
+            &[("results", "results.json", bot.as_str())],
+            &[("discord_user_id", "123456789012345678")],
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let j = pair_json(r).await;
+        assert_eq!(
+            (j["drawings"].as_u64(), j["drawings_failed"].as_u64(), j["drawings_not_scripted"].as_u64()),
+            (Some(0), Some(1), Some(1))
+        );
+    }
+
     /// A Fusion Fixture Builder zip as the builder makes it: one folder named for the app version and
     /// build, `results.json` and `FixtureBuilder.log` inside it, designs named by recipe id.
     fn fusion_zip(builder_in_rows: bool, log: Option<&str>) -> Vec<u8> {
@@ -17672,6 +17762,8 @@ esac
             .unwrap();
         std::fs::write(st.data_dir.join(&dir).join("X01a.f3d"), b"fusion x01a").unwrap();
         std::fs::write(st.data_dir.join(&dir).join("X01a.step"), b"ISO-10303-21; x").unwrap();
+        // A drawing companion in the folder is filtered like record_run does: never read as the part.
+        std::fs::write(st.data_dir.join(&dir).join("X01a-drawing.slddrw"), b"drawing").unwrap();
         let lines = builder::rerecord_batch(&st, batch).await.unwrap();
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(lines[0].starts_with("fusion:X01a: "), "{lines:?}");

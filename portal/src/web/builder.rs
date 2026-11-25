@@ -82,6 +82,36 @@ pub(crate) fn drawing_file_id(name: &str) -> Option<String> {
     recipe_id(&id).then_some(id)
 }
 
+/// Whether a folder (lower-case name to path) holds a file for a drawing row of recipe `id`: its
+/// `<id>-drawing.<ext>` companion, or a file named by the id itself (`D13a.slddrw`).
+fn has_drawing_file(files: &HashMap<String, std::path::PathBuf>, id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    DRAWING_EXTS.iter().any(|e| {
+        files.contains_key(&format!("{id}-drawing.{e}")) || files.contains_key(&format!("{id}.{e}"))
+    })
+}
+
+/// The key that says "this exact run was already recorded": the results.json hash, and for a run that
+/// carries `<id>-drawing.<ext>` files their names and hashes too, so a regenerated drawing is a new batch.
+fn run_key(run: &BuilderRun, staged: &FsPath) -> Result<String, String> {
+    let files = folder_files(staged)?;
+    let mut drawing: Vec<(&String, &std::path::PathBuf)> = files
+        .iter()
+        .filter(|(n, _)| drawing_file_id(n).is_some())
+        .collect();
+    if drawing.is_empty() {
+        return Ok(run.results_sha256.clone());
+    }
+    drawing.sort();
+    let mut h = Sha256::new();
+    h.update(run.results_sha256.as_bytes());
+    for (name, path) in drawing {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        h.update(format!("\n{name}:{}", hex(&Sha256::digest(&bytes))).as_bytes());
+    }
+    Ok(hex(&h.finalize()))
+}
+
 impl ResultRow {
     /// True for a drawing companion's row (`"kind": "drawing"`).
     pub fn is_drawing(&self) -> bool {
@@ -420,6 +450,10 @@ pub(crate) struct BatchReceipt {
     pub imported: Vec<Imported>,
     /// Recipes whose CC0 choice was not applied because the file did not pass the privacy check.
     pub held_private: Vec<String>,
+    /// Drawing rows marked ok whose drawing file is not in the run: stored as failed.
+    pub missing_drawings: Vec<String>,
+    /// Kept `<id>-drawing.<ext>` files that no drawing row lists.
+    pub unlisted_drawings: Vec<String>,
 }
 
 /// Puts the flow in the volunteer's list when it isn't there yet, so the files show on their page
@@ -454,7 +488,27 @@ pub(crate) async fn record_run(
     let mut files = folder_files(staged)?;
     files.remove(&RESULTS_NAME.to_ascii_lowercase());
     files.remove(&LOG_NAME.to_ascii_lowercase());
-    // Drawing companions are kept with the batch's files, never imported as the part's design.
+    // Drawing rows are checked against the files: an ok row with no file is stored as failed, and a kept
+    // companion file no row lists is reported. Companions are never imported as the part's design.
+    let missing_drawings: Vec<String> = run
+        .rows
+        .iter()
+        .filter(|r| r.is_drawing() && r.status == "ok" && !has_drawing_file(&files, &r.id))
+        .map(|r| r.id.clone())
+        .collect();
+    let mut unlisted_drawings: Vec<String> = files
+        .keys()
+        .filter(|n| {
+            drawing_file_id(n).is_some_and(|id| {
+                !run.rows
+                    .iter()
+                    .any(|r| r.is_drawing() && r.id.eq_ignore_ascii_case(&id))
+            })
+        })
+        .cloned()
+        .collect();
+    unlisted_drawings.sort();
+    let key = run_key(run, staged)?;
     files.retain(|name, _| drawing_file_id(name).is_none());
     let built = run.built();
     let note = format!(
@@ -521,7 +575,7 @@ pub(crate) async fn record_run(
         let same: Option<i64> = c
             .query_row(
                 "SELECT id FROM builder_batches WHERE volunteer_id=?1 AND results_sha256=?2 AND flow=?3 ORDER BY id DESC LIMIT 1",
-                rusqlite::params![v.id, run.results_sha256, run.app.key()],
+                rusqlite::params![v.id, key, run.app.key()],
                 |r| r.get(0),
             )
             .optional()
@@ -533,6 +587,8 @@ pub(crate) async fn record_run(
                 new: false,
                 imported,
                 held_private: Vec::new(),
+                missing_drawings: Vec::new(),
+                unlisted_drawings: Vec::new(),
             });
         }
     }
@@ -562,7 +618,7 @@ pub(crate) async fn record_run(
             terms.consent_note,
             terms.via,
             terms.origin,
-            run.results_sha256,
+            key,
             run.count("ok") as i64,
             run.count("failed") as i64,
             run.count("not_scripted") as i64,
@@ -580,13 +636,19 @@ pub(crate) async fn record_run(
     .map_err(|e| e.to_string())?;
     for r in &run.rows {
         let mitigations = (!r.mitigations.is_null()).then(|| r.mitigations.to_string());
+        let no_file = r.is_drawing() && missing_drawings.contains(&r.id);
+        let (status, error) = if no_file {
+            ("failed", "marked ok, but the run has no drawing file for it".to_string())
+        } else {
+            (r.status.as_str(), r.error.chars().take(2000).collect::<String>())
+        };
         tx.execute(
             "INSERT INTO builder_results(batch_id,recipe,status,error,mitigations,seconds,upload_id,built_in,probes,probe_kept,kind) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
             rusqlite::params![
                 batch,
                 r.id,
-                r.status,
-                r.error.chars().take(2000).collect::<String>(),
+                status,
+                error,
                 mitigations,
                 r.seconds,
                 if r.is_drawing() { None } else { upload_of(&r.id) },
@@ -652,6 +714,8 @@ pub(crate) async fn record_run(
         new: true,
         imported,
         held_private,
+        missing_drawings,
+        unlisted_drawings,
     })
 }
 
@@ -711,6 +775,7 @@ pub async fn rerecord_batch(st: &AppState, batch: i64) -> Result<Vec<String>, St
     let mut files = folder_files(&st.data_dir.join(&dir))?;
     files.remove(&RESULTS_NAME.to_ascii_lowercase());
     files.remove(&LOG_NAME.to_ascii_lowercase());
+    files.retain(|name, _| drawing_file_id(name).is_none());
     let v = ensure_flow(st, &v, app)?;
     let note = format!(
         "Fixture Builder {builder}, {} version {app_version}",
@@ -1033,8 +1098,10 @@ fn receipt_json(
         "failed": run.count("failed"),
         "not_scripted": run.count("not_scripted"),
         "skipped_built": run.count("skipped_built"),
-        "drawings": run.drawings("ok"),
-        "drawings_failed": run.drawings("failed") + run.drawings("not_scripted"),
+        "drawings": run.drawings("ok") - r.missing_drawings.len(),
+        "drawings_failed": run.drawings("failed") + r.missing_drawings.len(),
+        "drawings_not_scripted": run.drawings("not_scripted"),
+        "unlisted_drawings": r.unlisted_drawings,
         "recorded": recorded,
         "already": already,
         "skipped": skipped,
@@ -1668,12 +1735,25 @@ fn unzip_run(zip_path: &FsPath, dest: &FsPath, budget: u64) -> Result<Unzipped, 
     Ok(Unzipped { left_out })
 }
 
+/// A batch's drawing rows as (ok, failed, not_scripted), read from the stored rows.
+fn drawing_counts(c: &rusqlite::Connection, batch: i64) -> rusqlite::Result<(i64, i64, i64)> {
+    let n = |status: &str| -> rusqlite::Result<i64> {
+        c.query_row(
+            "SELECT COUNT(*) FROM builder_results WHERE batch_id=?1 AND kind='drawing' AND status=?2",
+            rusqlite::params![batch, status],
+            |r| r.get(0),
+        )
+    };
+    Ok((n("ok")?, n("failed")?, n("not_scripted")?))
+}
+
 /// A batch as the launcher sees it, read back from the records so a re-post answers the same.
 fn portal_receipt(
     st: &AppState,
     batch: i64,
     already: bool,
     left_out: &[String],
+    unlisted_drawings: &[String],
 ) -> Result<serde_json::Value, Refusal> {
     let c = st.conn().map_err(app_error)?;
     let (flow, builder, app_version, consent, built, failed, not_scripted, skipped_built): (
@@ -1720,13 +1800,8 @@ fn portal_receipt(
         .collect::<Result<_, _>>()
         .map_err(internal)?;
     drop(q);
-    let drawings: i64 = c
-        .query_row(
-            "SELECT COUNT(*) FROM builder_results WHERE batch_id=?1 AND kind='drawing' AND status='ok'",
-            [batch],
-            |r| r.get(0),
-        )
-        .map_err(internal)?;
+    let (drawings, drawings_failed, drawings_not_scripted) =
+        drawing_counts(&c, batch).map_err(internal)?;
     let app = App::from_key(&flow);
     let unstored: Vec<String> = {
         let mut q = c
@@ -1766,7 +1841,10 @@ fn portal_receipt(
             "built": built, "failed": failed, "not_scripted": not_scripted,
             "skipped_built": skipped_built,
             "drawings": drawings,
+            "drawings_failed": drawings_failed,
+            "drawings_not_scripted": drawings_not_scripted,
         },
+        "unlisted_drawings": unlisted_drawings,
         "uploads": uploads,
         "left_out": left_out,
     }))
@@ -1869,14 +1947,8 @@ async fn bot_builder_receipts(
         };
         drop(c);
         let app = App::from_key(&flow);
-        let drawings: i64 = st
-            .conn()?
-            .query_row(
-                "SELECT COUNT(*) FROM builder_results WHERE batch_id=?1 AND kind='drawing' AND status='ok'",
-                [batch],
-                |r| r.get(0),
-            )
-            .map_err(|e| e.to_string())?;
+        let (drawings, drawings_failed, drawings_not_scripted) =
+            drawing_counts(&*st.conn()?, *batch).map_err(|e| e.to_string())?;
         let ids: Vec<String> = {
             let c = st.conn()?;
             let mut q = c
@@ -1913,6 +1985,8 @@ async fn bot_builder_receipts(
             "failed": failed,
             "not_scripted": not_scripted,
             "drawings": drawings,
+            "drawings_failed": drawings_failed,
+            "drawings_not_scripted": drawings_not_scripted,
             "previous": previous_batch(&st, *volunteer, &flow, *batch),
             "not_stored": not_stored,
         }));
@@ -2109,20 +2183,21 @@ async fn portal_builder_inner(
     let log = read(LOG_NAME).map(|l| String::from_utf8_lossy(&l).into_owned());
     let run = read_run(&results, log.as_deref(), None, None, None)
         .map_err(|m| refuse(StatusCode::BAD_REQUEST, "bad_results", m))?;
-    // The same results.json already recorded for this volunteer and flow: answer with that batch.
+    // The same results.json (and drawing files) already recorded for this volunteer and flow: answer with that batch.
+    let key = run_key(&run, &staging.0).map_err(internal)?;
     let same: Option<i64> = st
         .conn()
         .map_err(app_error)?
         .query_row(
             "SELECT id FROM builder_batches WHERE volunteer_id=?1 AND results_sha256=?2 AND flow=?3 ORDER BY id DESC LIMIT 1",
-            rusqlite::params![v.id, run.results_sha256, run.app.key()],
+            rusqlite::params![v.id, key, run.app.key()],
             |r| r.get(0),
         )
         .optional()
         .map_err(internal)?;
     if let Some(batch) = same {
         let discord = queue_discord_receipt(&st, &v, batch, true)?;
-        let mut body = portal_receipt(&st, batch, true, &unzipped.left_out)?;
+        let mut body = portal_receipt(&st, batch, true, &unzipped.left_out, &[])?;
         add_discord_receipt(&mut body, discord);
         return Ok(receipt_response(StatusCode::OK, body));
     }
@@ -2142,7 +2217,13 @@ async fn portal_builder_inner(
     // record_run kept or removed the folder itself.
     staging.0 = std::path::PathBuf::new();
     let discord = queue_discord_receipt(&st, &v, receipt.batch, !receipt.new)?;
-    let mut body = portal_receipt(&st, receipt.batch, !receipt.new, &unzipped.left_out)?;
+    let mut body = portal_receipt(
+        &st,
+        receipt.batch,
+        !receipt.new,
+        &unzipped.left_out,
+        &receipt.unlisted_drawings,
+    )?;
     add_discord_receipt(&mut body, discord);
     body["kept_private"] = receipt
         .held_private
