@@ -43,9 +43,14 @@ EXTRA_CONSTANTS = {'swDetailingDimensionStandard': 13, 'swUnitsLinear': 47}
 # SolidWorks view -> (the model axis it looks along, its horizontal model axis, its vertical model axis), 0 = X, 1 = Y, 2 = Z. A view the
 # drawing shows is checked against this with IView.ModelToViewTransform (drawing_axis), never taken on trust.
 SW_VIEW_AXES = {'*Front': (2, 0, 1), '*Back': (2, 0, 1), '*Top': (1, 0, 2), '*Bottom': (1, 0, 2), '*Right': (0, 2, 1), '*Left': (0, 2, 1)}
-# The booklet's view names (recipe world, Z up, coordinates as written) -> the SolidWorks standard view that looks along the same model axis
-# (the SolidWorks mapping table: the recipe's XZ plane is SolidWorks' Top plane, so the view of the L is *Top; D05a's proven choice).
-RECIPE_VIEWS = {'Front': '*Top', 'Back': '*Bottom', 'Top': '*Front', 'Bottom': '*Back', 'Right': '*Right', 'Left': '*Left', 'show_L': '*Top'}
+# The booklet's view names as the recipe means them: world XYZ as written, Z up. SolidWorks keeps the same XYZ, so only a view that shows +Z pointing up
+# on the sheet draws the part the way the recipe does: the recipe's Front (looks along +Y: X to the right, Z up) is SolidWorks' *Bottom, and its Top
+# (from +Z: X right, Y up) is *Front. SolidWorks' *Top would show +Z pointing DOWN. The recipe's Right, Back, Bottom and Left have no SolidWorks
+# standard view with Z up (or the right way round), so as a base view they need a rotated view: precise NotScripted until a recipe needs one.
+RECIPE_VIEWS = {'Front': '*Bottom', 'Top': '*Front', 'show_L': '*Bottom'}
+ROTATED_VIEWS = ('Right', 'Back', 'Bottom', 'Left')
+# A projected view named by the booklet: (the model axis it looks along, the side the viewer is on: +1 / -1 along that axis).
+PROJECTED_VIEWS = {'Front': (1, -1), 'Back': (1, 1), 'Top': (2, 1), 'Bottom': (2, -1), 'Right': (0, 1), 'Left': (0, -1)}
 STANDARDS = {'ANSI': 1, 'ISO': 2, 'DIN': 3, 'JIS': 4, 'BS': 5, 'GOST': 6, 'GB': 7}      # swDetailingStandard_e
 UNITS = {'mm': 0, 'cm': 1, 'm': 2, 'in': 3}                                               # swLengthUnit_e
 # swDwgPaperSizes_e and the sheet's size in metres: (size, orientation) -> (enum, width, height). SolidWorks has no portrait A3 and up.
@@ -56,8 +61,8 @@ PAPER = {('A4', 'landscape'): (6, 0.297, 0.210), ('A4', 'portrait'): (7, 0.210, 
          ('D', 'landscape'): (4, 0.8636, 0.5588), ('E', 'landscape'): (5, 1.1176, 0.8636)}
 # Where each view goes, as fractions of the sheet (x, y from the lower left). The projected views have an opposite side to be placed on
 # when the template's projection puts the first one on the wrong axis.
-SLOTS = {'base': (0.34, 0.60), 'vertical': (0.34, 0.29), 'vertical-opposite': (0.34, 0.91), 'beside': (0.57, 0.60), 'beside-opposite': (0.10, 0.60),
-         'iso': (0.83, 0.29), 'section-beside': (0.83, 0.69), 'section-below': (0.57, 0.29)}
+SLOTS = {'base': (0.34, 0.45), 'vertical': (0.34, 0.80), 'vertical-opposite': (0.34, 0.12), 'beside': (0.57, 0.45), 'beside-opposite': (0.10, 0.45),
+         'iso': (0.83, 0.20), 'section-beside': (0.83, 0.65), 'section-below': (0.57, 0.12)}
 # Title block fields -> the drawing custom property each is written to. A field not listed is written under its own name.
 TITLE_PROPERTIES = {'title': 'Title', 'part_number': 'PartNo', 'designer': 'DrawnBy', 'drawn_by': 'DrawnBy', 'checked_by': 'CheckedBy',
                     'company': 'Company', 'author': 'Author', 'description': 'Description', 'revision': 'Revision', 'material': 'Material'}
@@ -122,6 +127,8 @@ def package_plan(part, op, box):
     if not views or views[0].get('type') != 'base':
         raise NotScripted('drawing views: the first view must be the base view, got ' + json.dumps(views[:1], sort_keys=True))
     base = views[0]
+    if base.get('orientation') in ROTATED_VIEWS:
+        raise NotScripted('drawing views: a %s base view needs a rotated view (SolidWorks has no standard view that shows it with Z up), which is not scripted yet' % base['orientation'])
     if base.get('orientation') not in RECIPE_VIEWS:
         raise NotScripted('drawing views: the base view orientation must be one of %s, got %r' % (', '.join(sorted(RECIPE_VIEWS)), base.get('orientation')))
     numerator, denominator = _ratio(base.get('scale', '1:1'))
@@ -129,7 +136,7 @@ def package_plan(part, op, box):
     look, across, up = SW_VIEW_AXES[orientation]
     build = [('Sheet', standard if standard is not None else -1, units if units is not None else -1, paper if paper is not None else -1,
               float(width), float(height), float(numerator), float(denominator)),
-             ('Base', orientation, look) + SLOTS['base']]
+             ('Base', orientation, look, across, up) + SLOTS['base']]
     seen = set()
     sections = []
     for view in views[1:]:
@@ -137,11 +144,12 @@ def package_plan(part, op, box):
         if kind != 'iso' and 'scale' in view and _ratio(view['scale']) != (numerator, denominator):
             raise NotScripted('drawing views: a %s view with a scale of its own is not scripted yet (the views follow the base view scale)' % kind)
         if kind == 'projected':
-            direction = view.get('direction')
-            if direction is None and view.get('orientation') in RECIPE_VIEWS:
-                # A projected view named by the booklet's view: it is the one above or below the base view when it looks along the base view's vertical
-                # model axis, the one beside it when along its horizontal axis (Front base: Top is above, Right is beside).
-                looks = SW_VIEW_AXES[RECIPE_VIEWS[view['orientation']]][0]
+            direction, looks, sign = view.get('direction'), None, 0
+            if direction is None and view.get('orientation') in PROJECTED_VIEWS:
+                # A projected view named by the booklet's view: the one above or below the base view when it looks along the base view's vertical
+                # model axis, the one beside it when along its horizontal axis (Front base: Top is above, Right is to the right), with the side
+                # the viewer must be on (checked on the view SolidWorks makes; a first-angle template puts it on the other side).
+                looks, sign = PROJECTED_VIEWS[view['orientation']]
                 direction = 'vertical' if looks == up else 'beside' if looks == across else None
             if direction not in ('vertical', 'beside'):
                 raise NotScripted('drawing views: a projected view needs the direction vertical or beside (or an orientation that is one of the base view\'s neighbours), got '
@@ -149,7 +157,10 @@ def package_plan(part, op, box):
             if direction in seen:
                 raise NotScripted('drawing views: two %s projected views are not scripted' % direction)
             seen.add(direction)
-            build.append(('Projected', direction, up if direction == 'vertical' else across) + SLOTS[direction] + SLOTS[direction + '-opposite'])
+            first_slot, second_slot = SLOTS[direction], SLOTS[direction + '-opposite']
+            if sign < 0:
+                first_slot, second_slot = second_slot, first_slot     # the third-angle side of a viewer on the negative side
+            build.append(('Projected', direction, up if direction == 'vertical' else across, sign) + first_slot + second_slot)
         elif kind == 'iso':
             if 'iso' in seen:
                 raise NotScripted('drawing views: two isometric views are not scripted')
@@ -452,30 +463,45 @@ class PackageBuilder:
         check(self.doc.Extension.DeleteSelection2(swDelete_Absorbed), 'the view could not be deleted: ' + call_inputs)
         self.doc.ClearSelection2(True)
 
-    def step_base(self, orientation, axis, fraction_x, fraction_y):
+    def view_sign(self, view, axis):
+        """Which side of the model the viewer is on along `axis` (+1 or -1): the view's own z axis (toward the viewer) is column 2 of the rotation."""
+        return 1 if float(view.ModelToViewTransform.ArrayData[3 * axis + 2]) > 0 else -1
+
+    def step_base(self, orientation, axis, across, up, fraction_x, fraction_y):
         x, y = self.place(fraction_x, fraction_y)
         view = self.model_view(orientation, 'base', x, y)
         found = self.view_axis(view)
         if found != axis:
             raise RuntimeError('the base view %s looks along %s, not %s: %s' % (orientation, axis_text(found), axis_text(axis), call_inputs))
+        # The sign, not only the axis: model +across must point to the right on the sheet and model +up must point up (the recipe's Z-up world).
+        matrix = [float(v) for v in view.ModelToViewTransform.ArrayData]
+        if matrix[3 * across] <= 0.5 or matrix[3 * up + 1] <= 0.5:
+            raise RuntimeError('the base view %s does not show the recipe\'s orientation: model +%s runs %s on the sheet (x component %g) and model +%s runs %s (y component %g); '
+                               'it must be right and up: %s' % (orientation, axis_text(across), 'right' if matrix[3 * across] > 0 else 'left', matrix[3 * across],
+                                                                axis_text(up), 'up' if matrix[3 * up + 1] > 0 else 'down', matrix[3 * up + 1], call_inputs))
         self.views['base'] = view
         self.search.append('base')
         self.log('drawing: base view %s %s looks along %s' % (view.GetName2(), orientation, axis_text(found)))
 
-    def step_projected(self, direction, axis, fraction_x, fraction_y, opposite_x, opposite_y):
+    def view_ok(self, view, axis, sign):
+        found = self.view_axis(view)
+        return found == axis and (sign == 0 or self.view_sign(view, axis) == sign)
+
+    def step_projected(self, direction, axis, sign, fraction_x, fraction_y, opposite_x, opposite_y):
         x, y = self.place(fraction_x, fraction_y)
         view = self.projected_view(direction, x, y)
         found = self.view_axis(view)
-        if found != axis:
+        if not self.view_ok(view, axis, sign):
             # A first-angle template puts the projected view on the other side: delete it and place it on the opposite side of the base view.
             record_mitigation('drawing-projection-opposite-side', primary_failed=True, always=True)
-            self.log('drawing: the %s view %s looks along %s, not %s; deleting it and projecting on the opposite side' % (direction, view.GetName2(), axis_text(found), axis_text(axis)))
+            self.log('drawing: the %s view %s looks along %s with the viewer on side %s, wanted %s along %s; deleting it and projecting on the opposite side'
+                     % (direction, view.GetName2(), axis_text(found), self.view_sign(view, found) if found >= 0 else '?', sign or 'either', axis_text(axis)))
             self.delete_view(view)
             x, y = self.place(opposite_x, opposite_y)
             view = self.projected_view(direction, x, y)
             found = self.view_axis(view)
-            if found != axis:
-                raise RuntimeError('the %s view looks along %s, not %s, on either side of the base view: %s' % (direction, axis_text(found), axis_text(axis), call_inputs))
+            if not self.view_ok(view, axis, sign):
+                raise RuntimeError('the %s view looks along %s, not %s (viewer side %s), on either side of the base view: %s' % (direction, axis_text(found), axis_text(axis), sign or 'either', call_inputs))
             mitigations['drawing-projection-opposite-side']['fallback_ok'] += 1
         self.views[direction] = view
         self.search.append(direction)
@@ -532,12 +558,30 @@ class PackageBuilder:
         outline = [float(v) for v in source.GetOutline()]
         left_edge, right_edge = min(outline[0], outline[2]), max(outline[0], outline[2])
         bottom_edge, top_edge = min(outline[1], outline[3]), max(outline[1], outline[3])
-        for corner in ((a, b, c) for a in (low[0], high[0]) for b in (low[1], high[1]) for c in (low[2], high[2])):
-            sheet_point = matrix_point(matrix, corner)
-            if not (left_edge - SECTION_TOLERANCE <= sheet_point[0] <= right_edge + SECTION_TOLERANCE
-                    and bottom_edge - SECTION_TOLERANCE <= sheet_point[1] <= top_edge + SECTION_TOLERANCE):
-                raise RuntimeError('the base view transform puts the model corner %s at %s on the sheet, outside the view outline %s: the section line cannot be placed'
-                                   % (corner, sheet_point[:2], outline))
+        corners = [(a, b, c) for a in (low[0], high[0]) for b in (low[1], high[1]) for c in (low[2], high[2])]
+
+        def fits(m):
+            points = [matrix_point(m, corner) for corner in corners]
+            return all(left_edge - SECTION_TOLERANCE <= p[0] <= right_edge + SECTION_TOLERANCE and bottom_edge - SECTION_TOLERANCE <= p[1] <= top_edge + SECTION_TOLERANCE
+                       for p in points), points
+        fitted, points = fits(matrix)
+        if fitted:
+            self.log('drawing: section line mapped through the base view transform (the model box lands inside the outline %s)' % mm_list(outline))
+        else:
+            # The transform does not map model metres to sheet metres (it may be view-local): the mapping is derived from the outline instead. Its rotation
+            # is the transform's, its scale the view's own, and its translation puts the model box centre at the centre of the outline.
+            record_mitigation('drawing-section-outline-fit', primary_failed=True, always=True)
+            scale = float(source.ScaleDecimal)
+            rotated = matrix_point(tuple(matrix[0:9]) + (0.0, 0.0, 0.0, scale), middle)
+            translation = ((left_edge + right_edge) / 2 - rotated[0], (bottom_edge + top_edge) / 2 - rotated[1])
+            self.log('drawing: the base view transform puts the model box at %s on the sheet, outside the outline %s; mapping from the outline instead: rotation of the '
+                     'transform, scale %g (the view\'s), translation %g,%g m' % ([tuple(round(c, 6) for c in p[:2]) for p in points[:2]], mm_list(outline), scale, translation[0], translation[1]))
+            matrix = tuple(matrix[0:9]) + (translation[0], translation[1], 0.0, scale)
+            fitted, points = fits(matrix)
+            if not fitted:
+                raise RuntimeError('the model box does not land inside the view outline %s even when mapped from it (corners at %s): the section line cannot be placed'
+                                   % (outline, [p[:2] for p in points]))
+            mitigations['drawing-section-outline-fit']['fallback_ok'] += 1
         ends = []
         for value in (low[line_axis], high[line_axis]):
             point = list(middle)
@@ -558,6 +602,14 @@ class PackageBuilder:
         check(drawing.ActivateView(source.GetName2()), 'ActivateView failed: ' + call_inputs)
         doc.ClearSelection2(True)
         segment = check(doc.SketchManager.CreateLine(first[0], first[1], 0.0, second[0], second[1], 0.0), 'the section line was not created: ' + call_inputs)
+        # The end points as SolidWorks reports them, logged beside the ones asked for (never a failure on its own: it tells whether a view's sketch takes sheet coordinates).
+        try:
+            start, end = segment.GetStartPoint2(), segment.GetEndPoint2()
+            got = (float(start.X), float(start.Y), float(end.X), float(end.Y))
+            same = all(abs(a - b) <= 1e-6 for a, b in zip(got, (first[0], first[1], second[0], second[1])))
+            self.log('drawing: section line asked at(m)=%s, SolidWorks reports %s: %s' % (mm_list(first + second), mm_list(got), 'the same' if same else 'DIFFERENT (the view sketch does not take sheet coordinates as given)'))
+        except Exception as exc:
+            self.log('drawing: section line end points could not be read back: ' + safe_error(exc))
         if doc.SelectionManager.GetSelectedObjectCount2(-1) != 1:
             # The new line is normally still selected; when it is not, select it.
             record_mitigation('drawing-section-line-reselect', primary_failed=True, always=True)
@@ -1348,28 +1400,48 @@ Private Sub PackageDeleteView(ByVal view As Object)
     doc.ClearSelection2 True
 End Sub
 
-Private Sub PackageBase(ByVal orientation As String, ByVal axisIndex As Long, ByVal fractionX As Double, ByVal fractionY As Double)
-    Dim created As Object, found As Long
+Private Function PackageViewSign(ByVal view As Object, ByVal axisIndex As Long) As Long
+    ' Which side of the model the viewer is on along the axis (+1 or -1): the view's own z axis (toward the viewer) is column 2 of the rotation.
+    Dim matrix As Variant
+    matrix = view.ModelToViewTransform.ArrayData
+    If CDbl(matrix(LBound(matrix) + 3 * axisIndex + 2)) > 0 Then PackageViewSign = 1 Else PackageViewSign = -1
+End Function
+
+Private Function PackageViewOk(ByVal view As Object, ByVal axisIndex As Long, ByVal signValue As Long) As Boolean
+    If PackageViewAxis(view) <> axisIndex Then Exit Function
+    If signValue <> 0 Then
+        If PackageViewSign(view, axisIndex) <> signValue Then Exit Function
+    End If
+    PackageViewOk = True
+End Function
+
+Private Sub PackageBase(ByVal orientation As String, ByVal axisIndex As Long, ByVal acrossIndex As Long, ByVal upIndex As Long, ByVal fractionX As Double, ByVal fractionY As Double)
+    Dim created As Object, found As Long, matrix As Variant, rightPart As Double, upPart As Double
     Set created = PackageModelView(orientation, "base", fractionX * packageSheetW, fractionY * packageSheetH, 0#, 0#)
     found = PackageViewAxis(created)
     If found <> axisIndex Then Err.Raise 5, , "The base view " & orientation & " looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & ": " & callInputs
+    ' The sign, not only the axis: model +across must point to the right on the sheet and model +up must point up (the recipe's Z-up world).
+    matrix = created.ModelToViewTransform.ArrayData
+    rightPart = CDbl(matrix(LBound(matrix) + 3 * acrossIndex))
+    upPart = CDbl(matrix(LBound(matrix) + 3 * upIndex + 1))
+    If rightPart <= 0.5 Or upPart <= 0.5 Then Err.Raise 5, , "The base view " & orientation & " does not show the recipe's orientation: model +" & PackageAxisText(acrossIndex) & " has the x component " & NumberList(Array(rightPart)) & " and model +" & PackageAxisText(upIndex) & " the y component " & NumberList(Array(upPart)) & " on the sheet; they must be right and up: " & callInputs
     Set packageViews("base") = created
     packageOrder = "base"
     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: base view " & created.GetName2() & " " & orientation & " looks along " & PackageAxisText(found)
 End Sub
 
-Private Sub PackageProjected(ByVal direction As String, ByVal axisIndex As Long, ByVal fractionX As Double, ByVal fractionY As Double, ByVal oppositeX As Double, ByVal oppositeY As Double)
+Private Sub PackageProjected(ByVal direction As String, ByVal axisIndex As Long, ByVal signValue As Long, ByVal fractionX As Double, ByVal fractionY As Double, ByVal oppositeX As Double, ByVal oppositeY As Double)
     Dim created As Object, found As Long
     Set created = PackageProjectedView(direction, fractionX * packageSheetW, fractionY * packageSheetH)
     found = PackageViewAxis(created)
-    If found <> axisIndex Then
+    If Not PackageViewOk(created, axisIndex, signValue) Then
         ' A first-angle template puts the projected view on the other side: delete it and place it on the opposite side of the base view.
         RecordMitigation "drawing-projection-opposite-side", True, True
-        AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the " & direction & " view " & created.GetName2() & " looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & "; deleting it and projecting on the opposite side"
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the " & direction & " view " & created.GetName2() & " looks along " & PackageAxisText(found) & " with the viewer on another side than wanted (" & CStr(signValue) & " along " & PackageAxisText(axisIndex) & "); deleting it and projecting on the opposite side"
         PackageDeleteView created
         Set created = PackageProjectedView(direction, oppositeX * packageSheetW, oppositeY * packageSheetH)
         found = PackageViewAxis(created)
-        If found <> axisIndex Then Err.Raise 5, , "The " & direction & " view looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & ", on either side of the base view: " & callInputs
+        If Not PackageViewOk(created, axisIndex, signValue) Then Err.Raise 5, , "The " & direction & " view looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & " (viewer side " & CStr(signValue) & "), on either side of the base view: " & callInputs
         fallbackSuccesses("drawing-projection-opposite-side") = fallbackSuccesses("drawing-projection-opposite-side") + 1
     End If
     Set packageViews(direction) = created
@@ -1444,14 +1516,43 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing dimension " & NumberList(Array(valueMm)) & ": " & chosen & " view " & activeView.GetName2() & ", " & text & ", entity coordinates were " & packageSpaces(chosen) & " coordinates, measured " & Replace(Format$(measured, "0.000000"), ",", ".") & " mm"
 End Sub
 
+Private Function PackageBoxFits(ByVal matrix As Variant, ByVal outline As Variant) As Boolean
+    ' Every corner of the model box, mapped through the matrix, lies inside the view's outline (within SECTION_TOLERANCE).
+    Dim a As Long, b As Long, c As Long, p As Variant
+    Dim leftEdge As Double, rightEdge As Double, bottomEdge As Double, topEdge As Double
+    leftEdge = IIf(outline(0) < outline(2), outline(0), outline(2))
+    rightEdge = IIf(outline(0) > outline(2), outline(0), outline(2))
+    bottomEdge = IIf(outline(1) < outline(3), outline(1), outline(3))
+    topEdge = IIf(outline(1) > outline(3), outline(1), outline(3))
+    For a = 0 To 1
+        For b = 0 To 1
+            For c = 0 To 1
+                p = MatrixPoint(matrix, CDbl(IIf(a = 0, packageLow(0), packageHigh(0))), CDbl(IIf(b = 0, packageLow(1), packageHigh(1))), CDbl(IIf(c = 0, packageLow(2), packageHigh(2))))
+                If p(0) < leftEdge - SECTION_TOLERANCE Or p(0) > rightEdge + SECTION_TOLERANCE Or p(1) < bottomEdge - SECTION_TOLERANCE Or p(1) > topEdge + SECTION_TOLERANCE Then Exit Function
+            Next c
+        Next b
+    Next a
+    PackageBoxFits = True
+End Function
+
+Private Function PackageFitMatrix(ByVal matrix As Variant, ByVal outline As Variant, ByVal scaleFactor As Double) As Variant
+    ' The view's rotation, the given scale, and the translation that puts the model box centre at the centre of the view's outline.
+    Dim first As Long, rotation As Variant, rotated As Variant
+    first = LBound(matrix)
+    rotation = Array(matrix(first), matrix(first + 1), matrix(first + 2), matrix(first + 3), matrix(first + 4), matrix(first + 5), matrix(first + 6), matrix(first + 7), matrix(first + 8), 0#, 0#, 0#, scaleFactor)
+    rotated = MatrixPoint(rotation, (CDbl(packageLow(0)) + CDbl(packageHigh(0))) / 2, (CDbl(packageLow(1)) + CDbl(packageHigh(1))) / 2, (CDbl(packageLow(2)) + CDbl(packageHigh(2))) / 2)
+    PackageFitMatrix = Array(matrix(first), matrix(first + 1), matrix(first + 2), matrix(first + 3), matrix(first + 4), matrix(first + 5), matrix(first + 6), matrix(first + 7), matrix(first + 8), (outline(0) + outline(2)) / 2 - rotated(0), (outline(1) + outline(3)) / 2 - rotated(1), 0#, scaleFactor)
+End Function
+
 Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal lineAxis As Long, ByVal vertical As Boolean, ByVal coordinate As Double, ByVal fractionX As Double, ByVal fractionY As Double)
     ' A section view from a line drawn in the base view, in sheet coordinates: the model points of the line go through the base view's
     ' ModelToViewTransform (model metres to sheet metres, scale and position included) and the line is extended past the view's outline.
     Dim source As Object, created As Object, segment As Object, sectionData As Object, matrix As Variant, outline As Variant
-    Dim middle(2) As Double, endPoint(1) As Variant, sheetPoint As Variant, point(2) As Double
+    Dim middle(2) As Double, endPoint(1) As Variant, point(2) As Double
     Dim leftEdge As Double, rightEdge As Double, bottomEdge As Double, topEdge As Double
     Dim firstX As Double, firstY As Double, secondX As Double, secondY As Double, placeX As Double, placeY As Double
-    Dim i As Long, a As Long, b As Long, c As Long, found As Long, side As Long, labelText As String, corner As Variant
+    Dim i As Long, found As Long, side As Long, labelText As String, fitted As Variant, readText As String
+    Dim sketchLine As Object, lineStart As Object, lineEnd As Object
     Set source = packageViews("base")
     matrix = source.ModelToViewTransform.ArrayData
     For i = 0 To 2
@@ -1462,17 +1563,18 @@ Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal 
     rightEdge = IIf(outline(0) > outline(2), outline(0), outline(2))
     bottomEdge = IIf(outline(1) < outline(3), outline(1), outline(3))
     topEdge = IIf(outline(1) > outline(3), outline(1), outline(3))
-    For a = 0 To 1
-        For b = 0 To 1
-            For c = 0 To 1
-                corner = Array(IIf(a = 0, packageLow(0), packageHigh(0)), IIf(b = 0, packageLow(1), packageHigh(1)), IIf(c = 0, packageLow(2), packageHigh(2)))
-                sheetPoint = MatrixPoint(matrix, CDbl(corner(0)), CDbl(corner(1)), CDbl(corner(2)))
-                If sheetPoint(0) < leftEdge - SECTION_TOLERANCE Or sheetPoint(0) > rightEdge + SECTION_TOLERANCE Or sheetPoint(1) < bottomEdge - SECTION_TOLERANCE Or sheetPoint(1) > topEdge + SECTION_TOLERANCE Then
-                    Err.Raise 5, , "The base view transform puts a model corner at " & NumberList(Array(sheetPoint(0), sheetPoint(1))) & " on the sheet, outside the view outline " & NumberList(outline) & ": the section line cannot be placed"
-                End If
-            Next c
-        Next b
-    Next a
+    If PackageBoxFits(matrix, outline) Then
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line mapped through the base view transform (the model box lands inside the outline " & NumberList(outline) & ")"
+    Else
+        ' The transform does not map model metres to sheet metres (it may be view-local): the mapping is derived from the outline instead. Its rotation
+        ' is the transform's, its scale the view's own, and its translation puts the model box centre at the centre of the outline.
+        RecordMitigation "drawing-section-outline-fit", True, True
+        fitted = PackageFitMatrix(matrix, outline, CDbl(source.ScaleDecimal))
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the base view transform puts the model box outside the outline " & NumberList(outline) & "; mapping from the outline instead: rotation of the transform, scale " & NumberList(Array(fitted(12))) & " (the view's), translation " & NumberList(Array(fitted(9), fitted(10))) & " m"
+        If Not PackageBoxFits(fitted, outline) Then Err.Raise 5, , "The model box does not land inside the view outline " & NumberList(outline) & " even when mapped from it: the section line cannot be placed"
+        matrix = fitted
+        fallbackSuccesses("drawing-section-outline-fit") = fallbackSuccesses("drawing-section-outline-fit") + 1
+    End If
     For side = 0 To 1
         For i = 0 To 2
             point(i) = middle(i)
@@ -1501,6 +1603,23 @@ Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal 
     doc.ClearSelection2 True
     Set segment = doc.SketchManager.CreateLine(firstX, firstY, 0#, secondX, secondY, 0#)
     Require segment, "The section line was not created: " & callInputs
+    ' The end points as SolidWorks reports them, logged beside the ones asked for (never a failure on its own: it tells whether a view's sketch takes sheet coordinates).
+    readText = ""
+    On Error Resume Next
+    Set sketchLine = segment
+    Set lineStart = sketchLine.GetStartPoint2()
+    Set lineEnd = sketchLine.GetEndPoint2()
+    readText = NumberList(Array(lineStart.X, lineStart.Y, lineEnd.X, lineEnd.Y))
+    If Err.Number <> 0 Then
+        readText = ""
+        Err.Clear
+    End If
+    On Error GoTo 0
+    If Len(readText) = 0 Then
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line end points could not be read back"
+    Else
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line asked at(m)=" & NumberList(Array(firstX, firstY, secondX, secondY)) & ", SolidWorks reports " & readText
+    End If
     If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then
         ' The new line is normally still selected; when it is not, select it.
         RecordMitigation "drawing-section-line-reselect", True, True

@@ -628,397 +628,470 @@ Private Sub PackageDeleteView(ByVal view As Object)
 628     doc.ClearSelection2 True
 End Sub
 
-Private Sub PackageBase(ByVal orientation As String, ByVal axisIndex As Long, ByVal fractionX As Double, ByVal fractionY As Double)
-    Dim created As Object, found As Long
-633     Set created = PackageModelView(orientation, "base", fractionX * packageSheetW, fractionY * packageSheetH, 0#, 0#)
-634     found = PackageViewAxis(created)
-635     If found <> axisIndex Then Err.Raise 5, , "The base view " & orientation & " looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & ": " & callInputs
-636     Set packageViews("base") = created
-637     packageOrder = "base"
+Private Function PackageViewSign(ByVal view As Object, ByVal axisIndex As Long) As Long
+    ' Which side of the model the viewer is on along the axis (+1 or -1): the view's own z axis (toward the viewer) is column 2 of the rotation.
+    Dim matrix As Variant
+    stepLabel = currentIdentity & ": PackageViewSign ArrayData"
+635     matrix = view.ModelToViewTransform.ArrayData
+636     If CDbl(matrix(LBound(matrix) + 3 * axisIndex + 2)) > 0 Then PackageViewSign = 1 Else PackageViewSign = -1
+End Function
+
+Private Function PackageViewOk(ByVal view As Object, ByVal axisIndex As Long, ByVal signValue As Long) As Boolean
+640     If PackageViewAxis(view) <> axisIndex Then Exit Function
+641     If signValue <> 0 Then
+642         If PackageViewSign(view, axisIndex) <> signValue Then Exit Function
+    End If
+644     PackageViewOk = True
+End Function
+
+Private Sub PackageBase(ByVal orientation As String, ByVal axisIndex As Long, ByVal acrossIndex As Long, ByVal upIndex As Long, ByVal fractionX As Double, ByVal fractionY As Double)
+    Dim created As Object, found As Long, matrix As Variant, rightPart As Double, upPart As Double
+649     Set created = PackageModelView(orientation, "base", fractionX * packageSheetW, fractionY * packageSheetH, 0#, 0#)
+650     found = PackageViewAxis(created)
+651     If found <> axisIndex Then Err.Raise 5, , "The base view " & orientation & " looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & ": " & callInputs
+    ' The sign, not only the axis: model +across must point to the right on the sheet and model +up must point up (the recipe's Z-up world).
+    stepLabel = currentIdentity & ": PackageBase ArrayData"
+654     matrix = created.ModelToViewTransform.ArrayData
+655     rightPart = CDbl(matrix(LBound(matrix) + 3 * acrossIndex))
+656     upPart = CDbl(matrix(LBound(matrix) + 3 * upIndex + 1))
+657     If rightPart <= 0.5 Or upPart <= 0.5 Then Err.Raise 5, , "The base view " & orientation & " does not show the recipe's orientation: model +" & PackageAxisText(acrossIndex) & " has the x component " & NumberList(Array(rightPart)) & " and model +" & PackageAxisText(upIndex) & " the y component " & NumberList(Array(upPart)) & " on the sheet; they must be right and up: " & callInputs
+658     Set packageViews("base") = created
+659     packageOrder = "base"
     stepLabel = currentIdentity & ": PackageBase GetName2"
-639     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: base view " & created.GetName2() & " " & orientation & " looks along " & PackageAxisText(found)
+661     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: base view " & created.GetName2() & " " & orientation & " looks along " & PackageAxisText(found)
 End Sub
 
-Private Sub PackageProjected(ByVal direction As String, ByVal axisIndex As Long, ByVal fractionX As Double, ByVal fractionY As Double, ByVal oppositeX As Double, ByVal oppositeY As Double)
+Private Sub PackageProjected(ByVal direction As String, ByVal axisIndex As Long, ByVal signValue As Long, ByVal fractionX As Double, ByVal fractionY As Double, ByVal oppositeX As Double, ByVal oppositeY As Double)
     Dim created As Object, found As Long
-644     Set created = PackageProjectedView(direction, fractionX * packageSheetW, fractionY * packageSheetH)
-645     found = PackageViewAxis(created)
-646     If found <> axisIndex Then
+666     Set created = PackageProjectedView(direction, fractionX * packageSheetW, fractionY * packageSheetH)
+667     found = PackageViewAxis(created)
+668     If Not PackageViewOk(created, axisIndex, signValue) Then
         ' A first-angle template puts the projected view on the other side: delete it and place it on the opposite side of the base view.
-648         RecordMitigation "drawing-projection-opposite-side", True, True
+670         RecordMitigation "drawing-projection-opposite-side", True, True
     stepLabel = currentIdentity & ": PackageProjected GetName2"
-650         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the " & direction & " view " & created.GetName2() & " looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & "; deleting it and projecting on the opposite side"
-651         PackageDeleteView created
-652         Set created = PackageProjectedView(direction, oppositeX * packageSheetW, oppositeY * packageSheetH)
-653         found = PackageViewAxis(created)
-654         If found <> axisIndex Then Err.Raise 5, , "The " & direction & " view looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & ", on either side of the base view: " & callInputs
-655         fallbackSuccesses("drawing-projection-opposite-side") = fallbackSuccesses("drawing-projection-opposite-side") + 1
+672         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the " & direction & " view " & created.GetName2() & " looks along " & PackageAxisText(found) & " with the viewer on another side than wanted (" & CStr(signValue) & " along " & PackageAxisText(axisIndex) & "); deleting it and projecting on the opposite side"
+673         PackageDeleteView created
+674         Set created = PackageProjectedView(direction, oppositeX * packageSheetW, oppositeY * packageSheetH)
+675         found = PackageViewAxis(created)
+676         If Not PackageViewOk(created, axisIndex, signValue) Then Err.Raise 5, , "The " & direction & " view looks along " & PackageAxisText(found) & ", not " & PackageAxisText(axisIndex) & " (viewer side " & CStr(signValue) & "), on either side of the base view: " & callInputs
+677         fallbackSuccesses("drawing-projection-opposite-side") = fallbackSuccesses("drawing-projection-opposite-side") + 1
     End If
-657     Set packageViews(direction) = created
-658     packageOrder = packageOrder & "," & direction
+679     Set packageViews(direction) = created
+680     packageOrder = packageOrder & "," & direction
     stepLabel = currentIdentity & ": PackageProjected GetName2"
-660     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: " & direction & " view " & created.GetName2() & " looks along " & PackageAxisText(found)
+682     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: " & direction & " view " & created.GetName2() & " looks along " & PackageAxisText(found)
 End Sub
 
 Private Sub PackageIso(ByVal numerator As Double, ByVal denominator As Double, ByVal fractionX As Double, ByVal fractionY As Double)
     Dim created As Object, ownN As Double, ownD As Double
-665     If numerator * packageRatioD <> denominator * packageRatioN Then
-666         ownN = numerator
-667         ownD = denominator
+687     If numerator * packageRatioD <> denominator * packageRatioN Then
+688         ownN = numerator
+689         ownD = denominator
     End If
-669     Set created = PackageModelView("*Isometric", "iso", fractionX * packageSheetW, fractionY * packageSheetH, ownN, ownD)
+691     Set created = PackageModelView("*Isometric", "iso", fractionX * packageSheetW, fractionY * packageSheetH, ownN, ownD)
     stepLabel = currentIdentity & ": PackageIso ArrayData"
-671     If Not MatrixUsable(created.ModelToViewTransform.ArrayData) Then Err.Raise 5, , "The isometric view transform is not a rotation: " & callInputs
-672     If PackageViewAxis(created) >= 0 Then Err.Raise 5, , "The isometric view is an axis-aligned view (it looks along " & PackageAxisText(PackageViewAxis(created)) & "): " & callInputs
-673     Set packageViews("iso") = created
+693     If Not MatrixUsable(created.ModelToViewTransform.ArrayData) Then Err.Raise 5, , "The isometric view transform is not a rotation: " & callInputs
+694     If PackageViewAxis(created) >= 0 Then Err.Raise 5, , "The isometric view is an axis-aligned view (it looks along " & PackageAxisText(PackageViewAxis(created)) & "): " & callInputs
+695     Set packageViews("iso") = created
     stepLabel = currentIdentity & ": PackageIso GetName2"
-675     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: isometric view " & created.GetName2() & " is not axis-aligned"
+697     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: isometric view " & created.GetName2() & " is not axis-aligned"
 End Sub
 
 Private Function PackageTryPlan(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Collection
     ' The dimension plan of a view, or Nothing when the two points coincide in that view (a view that looks along the line between them cannot show it).
     Dim failure As String, failureNumber As Long
-681     On Error Resume Next
-682     Set PackageTryPlan = DimensionPlan(records, first, second)
-683     failureNumber = Err.Number
-684     failure = Err.Description
-685     Err.Clear
-686     On Error GoTo 0
-687     If failureNumber <> 0 Then
-688         If InStr(1, failure, "coincide", vbTextCompare) = 0 Then Err.Raise failureNumber, , failure
-689         Set PackageTryPlan = Nothing
+703     On Error Resume Next
+704     Set PackageTryPlan = DimensionPlan(records, first, second)
+705     failureNumber = Err.Number
+706     failure = Err.Description
+707     Err.Clear
+708     On Error GoTo 0
+709     If failureNumber <> 0 Then
+710         If InStr(1, failure, "coincide", vbTextCompare) = 0 Then Err.Raise failureNumber, , failure
+711         Set PackageTryPlan = Nothing
     End If
 End Function
 
 Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, ByVal secondMm As Variant)
     Dim first As Variant, second As Variant, labels As Variant, k As Long, key As String, plan As Collection, chosen As String
     Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long
-696     index = packageDimCount
-697     packageDimCount = packageDimCount + 1
-698     If index = 0 Then
-699         ReDim packageValues(0)
+718     index = packageDimCount
+719     packageDimCount = packageDimCount + 1
+720     If index = 0 Then
+721         ReDim packageValues(0)
     Else
-701         ReDim Preserve packageValues(index)
+723         ReDim Preserve packageValues(index)
     End If
-703     packageValues(index) = valueMm
-704     first = Array(CDbl(firstMm(0)) * 0.001, CDbl(firstMm(1)) * 0.001, CDbl(firstMm(2)) * 0.001)
-705     second = Array(CDbl(secondMm(0)) * 0.001, CDbl(secondMm(1)) * 0.001, CDbl(secondMm(2)) * 0.001)
-706     labels = Split(packageOrder, ",")
-707     For k = 0 To UBound(labels)
-708         key = CStr(labels(k))
+725     packageValues(index) = valueMm
+726     first = Array(CDbl(firstMm(0)) * 0.001, CDbl(firstMm(1)) * 0.001, CDbl(firstMm(2)) * 0.001)
+727     second = Array(CDbl(secondMm(0)) * 0.001, CDbl(secondMm(1)) * 0.001, CDbl(secondMm(2)) * 0.001)
+728     labels = Split(packageOrder, ",")
+729     For k = 0 To UBound(labels)
+730         key = CStr(labels(k))
     stepLabel = currentIdentity & ": PackageDimension Exists"
-710         If Not packageRecords.Exists(key) Then
-711             Set activeView = packageViews(key)
-712             Set packageRecords(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName)
-713             packageDrops(key) = drop
-714             packageSpaces(key) = spaceName
+732         If Not packageRecords.Exists(key) Then
+733             Set activeView = packageViews(key)
+734             Set packageRecords(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName)
+735             packageDrops(key) = drop
+736             packageSpaces(key) = spaceName
         End If
-716         Set plan = PackageTryPlan(packageRecords(key), FlatPoint(first, packageDrops(key)), FlatPoint(second, packageDrops(key)))
-717         If Not plan Is Nothing Then
-718             chosen = key
-719             Exit For
+738         Set plan = PackageTryPlan(packageRecords(key), FlatPoint(first, packageDrops(key)), FlatPoint(second, packageDrops(key)))
+739         If Not plan Is Nothing Then
+740             chosen = key
+741             Exit For
         End If
     Next k
-722     If Len(chosen) = 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(valueMm)) & " dimension between " & NumberList(firstMm) & " and " & NumberList(secondMm) & " (mm)"
-723     Set activeView = packageViews(chosen)
+744     If Len(chosen) = 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(valueMm)) & " dimension between " & NumberList(firstMm) & " and " & NumberList(secondMm) & " (mm)"
+745     Set activeView = packageViews(chosen)
     stepLabel = currentIdentity & ": PackageDimension GetOutline"
-725     outline = activeView.GetOutline()
-726     measured = AddDrawingDimension(activeView, plan, IIf(outline(0) > outline(2), outline(0), outline(2)) + PACKAGE_TEXT_STEP * (index + 1), IIf(outline(1) > outline(3), outline(1), outline(3)) + PACKAGE_TEXT_STEP * (index + 1), valueMm, "dimension " & CStr(index + 1))
+747     outline = activeView.GetOutline()
+748     measured = AddDrawingDimension(activeView, plan, IIf(outline(0) > outline(2), outline(0), outline(2)) + PACKAGE_TEXT_STEP * (index + 1), IIf(outline(1) > outline(3), outline(1), outline(3)) + PACKAGE_TEXT_STEP * (index + 1), valueMm, "dimension " & CStr(index + 1))
     stepLabel = currentIdentity & ": PackageDimension Count"
-728     For k = 0 To plan.Count - 1
-729         If k > 0 Then text = text & " + "
-730         text = text & plan(k + 1)("kind")
+750     For k = 0 To plan.Count - 1
+751         If k > 0 Then text = text & " + "
+752         text = text & plan(k + 1)("kind")
     Next k
     stepLabel = currentIdentity & ": PackageDimension GetName2"
-733     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing dimension " & NumberList(Array(valueMm)) & ": " & chosen & " view " & activeView.GetName2() & ", " & text & ", entity coordinates were " & packageSpaces(chosen) & " coordinates, measured " & Replace(Format$(measured, "0.000000"), ",", ".") & " mm"
+755     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing dimension " & NumberList(Array(valueMm)) & ": " & chosen & " view " & activeView.GetName2() & ", " & text & ", entity coordinates were " & packageSpaces(chosen) & " coordinates, measured " & Replace(Format$(measured, "0.000000"), ",", ".") & " mm"
 End Sub
+
+Private Function PackageBoxFits(ByVal matrix As Variant, ByVal outline As Variant) As Boolean
+    ' Every corner of the model box, mapped through the matrix, lies inside the view's outline (within SECTION_TOLERANCE).
+    Dim a As Long, b As Long, c As Long, p As Variant
+    Dim leftEdge As Double, rightEdge As Double, bottomEdge As Double, topEdge As Double
+762     leftEdge = IIf(outline(0) < outline(2), outline(0), outline(2))
+763     rightEdge = IIf(outline(0) > outline(2), outline(0), outline(2))
+764     bottomEdge = IIf(outline(1) < outline(3), outline(1), outline(3))
+765     topEdge = IIf(outline(1) > outline(3), outline(1), outline(3))
+766     For a = 0 To 1
+767         For b = 0 To 1
+768             For c = 0 To 1
+769                 p = MatrixPoint(matrix, CDbl(IIf(a = 0, packageLow(0), packageHigh(0))), CDbl(IIf(b = 0, packageLow(1), packageHigh(1))), CDbl(IIf(c = 0, packageLow(2), packageHigh(2))))
+770                 If p(0) < leftEdge - SECTION_TOLERANCE Or p(0) > rightEdge + SECTION_TOLERANCE Or p(1) < bottomEdge - SECTION_TOLERANCE Or p(1) > topEdge + SECTION_TOLERANCE Then Exit Function
+            Next c
+        Next b
+    Next a
+774     PackageBoxFits = True
+End Function
+
+Private Function PackageFitMatrix(ByVal matrix As Variant, ByVal outline As Variant, ByVal scaleFactor As Double) As Variant
+    ' The view's rotation, the given scale, and the translation that puts the model box centre at the centre of the view's outline.
+    Dim first As Long, rotation As Variant, rotated As Variant
+780     first = LBound(matrix)
+781     rotation = Array(matrix(first), matrix(first + 1), matrix(first + 2), matrix(first + 3), matrix(first + 4), matrix(first + 5), matrix(first + 6), matrix(first + 7), matrix(first + 8), 0#, 0#, 0#, scaleFactor)
+782     rotated = MatrixPoint(rotation, (CDbl(packageLow(0)) + CDbl(packageHigh(0))) / 2, (CDbl(packageLow(1)) + CDbl(packageHigh(1))) / 2, (CDbl(packageLow(2)) + CDbl(packageHigh(2))) / 2)
+783     PackageFitMatrix = Array(matrix(first), matrix(first + 1), matrix(first + 2), matrix(first + 3), matrix(first + 4), matrix(first + 5), matrix(first + 6), matrix(first + 7), matrix(first + 8), (outline(0) + outline(2)) / 2 - rotated(0), (outline(1) + outline(3)) / 2 - rotated(1), 0#, scaleFactor)
+End Function
 
 Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal lineAxis As Long, ByVal vertical As Boolean, ByVal coordinate As Double, ByVal fractionX As Double, ByVal fractionY As Double)
     ' A section view from a line drawn in the base view, in sheet coordinates: the model points of the line go through the base view's
     ' ModelToViewTransform (model metres to sheet metres, scale and position included) and the line is extended past the view's outline.
     Dim source As Object, created As Object, segment As Object, sectionData As Object, matrix As Variant, outline As Variant
-    Dim middle(2) As Double, endPoint(1) As Variant, sheetPoint As Variant, point(2) As Double
+    Dim middle(2) As Double, endPoint(1) As Variant, point(2) As Double
     Dim leftEdge As Double, rightEdge As Double, bottomEdge As Double, topEdge As Double
     Dim firstX As Double, firstY As Double, secondX As Double, secondY As Double, placeX As Double, placeY As Double
-    Dim i As Long, a As Long, b As Long, c As Long, found As Long, side As Long, labelText As String, corner As Variant
-744     Set source = packageViews("base")
+    Dim i As Long, found As Long, side As Long, labelText As String, fitted As Variant, readText As String
+    Dim sketchLine As Object, lineStart As Object, lineEnd As Object
+795     Set source = packageViews("base")
     stepLabel = currentIdentity & ": PackageSection ArrayData"
-746     matrix = source.ModelToViewTransform.ArrayData
-747     For i = 0 To 2
-748         middle(i) = (CDbl(packageLow(i)) + CDbl(packageHigh(i))) / 2
+797     matrix = source.ModelToViewTransform.ArrayData
+798     For i = 0 To 2
+799         middle(i) = (CDbl(packageLow(i)) + CDbl(packageHigh(i))) / 2
     Next i
     stepLabel = currentIdentity & ": PackageSection GetOutline"
-751     outline = source.GetOutline()
-752     leftEdge = IIf(outline(0) < outline(2), outline(0), outline(2))
-753     rightEdge = IIf(outline(0) > outline(2), outline(0), outline(2))
-754     bottomEdge = IIf(outline(1) < outline(3), outline(1), outline(3))
-755     topEdge = IIf(outline(1) > outline(3), outline(1), outline(3))
-756     For a = 0 To 1
-757         For b = 0 To 1
-758             For c = 0 To 1
-759                 corner = Array(IIf(a = 0, packageLow(0), packageHigh(0)), IIf(b = 0, packageLow(1), packageHigh(1)), IIf(c = 0, packageLow(2), packageHigh(2)))
-760                 sheetPoint = MatrixPoint(matrix, CDbl(corner(0)), CDbl(corner(1)), CDbl(corner(2)))
-761                 If sheetPoint(0) < leftEdge - SECTION_TOLERANCE Or sheetPoint(0) > rightEdge + SECTION_TOLERANCE Or sheetPoint(1) < bottomEdge - SECTION_TOLERANCE Or sheetPoint(1) > topEdge + SECTION_TOLERANCE Then
-762                     Err.Raise 5, , "The base view transform puts a model corner at " & NumberList(Array(sheetPoint(0), sheetPoint(1))) & " on the sheet, outside the view outline " & NumberList(outline) & ": the section line cannot be placed"
-                End If
-            Next c
-        Next b
-    Next a
-767     For side = 0 To 1
-768         For i = 0 To 2
-769             point(i) = middle(i)
-        Next i
-771         point(cutAxis) = coordinate * 0.001
-772         point(lineAxis) = IIf(side = 0, packageLow(lineAxis), packageHigh(lineAxis))
-773         endPoint(side) = MatrixPoint(matrix, point(0), point(1), point(2))
-    Next side
-775     If vertical Then
-776         If Abs(endPoint(0)(0) - endPoint(1)(0)) > 0.000000001 Then Err.Raise 5, , "The " & letter & " section line is not vertical in the base view (its ends are at x = " & NumberList(Array(endPoint(0)(0), endPoint(1)(0))) & " m)"
-777         firstX = endPoint(0)(0)
-778         secondX = endPoint(0)(0)
-779         firstY = bottomEdge - SECTION_MARGIN
-780         secondY = topEdge + SECTION_MARGIN
+802     outline = source.GetOutline()
+803     leftEdge = IIf(outline(0) < outline(2), outline(0), outline(2))
+804     rightEdge = IIf(outline(0) > outline(2), outline(0), outline(2))
+805     bottomEdge = IIf(outline(1) < outline(3), outline(1), outline(3))
+806     topEdge = IIf(outline(1) > outline(3), outline(1), outline(3))
+807     If PackageBoxFits(matrix, outline) Then
+808         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line mapped through the base view transform (the model box lands inside the outline " & NumberList(outline) & ")"
     Else
-782         If Abs(endPoint(0)(1) - endPoint(1)(1)) > 0.000000001 Then Err.Raise 5, , "The " & letter & " section line is not horizontal in the base view (its ends are at y = " & NumberList(Array(endPoint(0)(1), endPoint(1)(1))) & " m)"
-783         firstX = leftEdge - SECTION_MARGIN
-784         secondX = rightEdge + SECTION_MARGIN
-785         firstY = endPoint(0)(1)
-786         secondY = endPoint(0)(1)
+        ' The transform does not map model metres to sheet metres (it may be view-local): the mapping is derived from the outline instead. Its rotation
+        ' is the transform's, its scale the view's own, and its translation puts the model box centre at the centre of the outline.
+812         RecordMitigation "drawing-section-outline-fit", True, True
+    stepLabel = currentIdentity & ": PackageSection ScaleDecimal"
+814         fitted = PackageFitMatrix(matrix, outline, CDbl(source.ScaleDecimal))
+815         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the base view transform puts the model box outside the outline " & NumberList(outline) & "; mapping from the outline instead: rotation of the transform, scale " & NumberList(Array(fitted(12))) & " (the view's), translation " & NumberList(Array(fitted(9), fitted(10))) & " m"
+816         If Not PackageBoxFits(fitted, outline) Then Err.Raise 5, , "The model box does not land inside the view outline " & NumberList(outline) & " even when mapped from it: the section line cannot be placed"
+817         matrix = fitted
+818         fallbackSuccesses("drawing-section-outline-fit") = fallbackSuccesses("drawing-section-outline-fit") + 1
     End If
-788     placeX = fractionX * packageSheetW
-789     placeY = fractionY * packageSheetH
+820     For side = 0 To 1
+821         For i = 0 To 2
+822             point(i) = middle(i)
+        Next i
+824         point(cutAxis) = coordinate * 0.001
+825         point(lineAxis) = IIf(side = 0, packageLow(lineAxis), packageHigh(lineAxis))
+826         endPoint(side) = MatrixPoint(matrix, point(0), point(1), point(2))
+    Next side
+828     If vertical Then
+829         If Abs(endPoint(0)(0) - endPoint(1)(0)) > 0.000000001 Then Err.Raise 5, , "The " & letter & " section line is not vertical in the base view (its ends are at x = " & NumberList(Array(endPoint(0)(0), endPoint(1)(0))) & " m)"
+830         firstX = endPoint(0)(0)
+831         secondX = endPoint(0)(0)
+832         firstY = bottomEdge - SECTION_MARGIN
+833         secondY = topEdge + SECTION_MARGIN
+    Else
+835         If Abs(endPoint(0)(1) - endPoint(1)(1)) > 0.000000001 Then Err.Raise 5, , "The " & letter & " section line is not horizontal in the base view (its ends are at y = " & NumberList(Array(endPoint(0)(1), endPoint(1)(1))) & " m)"
+836         firstX = leftEdge - SECTION_MARGIN
+837         secondX = rightEdge + SECTION_MARGIN
+838         firstY = endPoint(0)(1)
+839         secondY = endPoint(0)(1)
+    End If
+841     placeX = fractionX * packageSheetW
+842     placeY = fractionY * packageSheetH
     stepLabel = currentIdentity & ": PackageSection GetName2"
-791     callInputs = "section " & letter & " line(m)=" & NumberList(Array(firstX, firstY, secondX, secondY)) & " in " & source.GetName2() & ", cut normal " & PackageAxisText(cutAxis) & ", view at(m)=" & NumberList(Array(placeX, placeY))
+844     callInputs = "section " & letter & " line(m)=" & NumberList(Array(firstX, firstY, secondX, secondY)) & " in " & source.GetName2() & ", cut normal " & PackageAxisText(cutAxis) & ", view at(m)=" & NumberList(Array(placeX, placeY))
     stepLabel = currentIdentity & ": PackageSection ActivateView"
-793     If Not drawingInterface.ActivateView(source.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
+846     If Not drawingInterface.ActivateView(source.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
     stepLabel = currentIdentity & ": PackageSection ClearSelection2"
-795     doc.ClearSelection2 True
+848     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": PackageSection CreateLine" & " " & apiInputs & " " & callInputs
-797     Set segment = doc.SketchManager.CreateLine(firstX, firstY, 0#, secondX, secondY, 0#)
-798     Require segment, "The section line was not created: " & callInputs
+850     Set segment = doc.SketchManager.CreateLine(firstX, firstY, 0#, secondX, secondY, 0#)
+851     Require segment, "The section line was not created: " & callInputs
+    ' The end points as SolidWorks reports them, logged beside the ones asked for (never a failure on its own: it tells whether a view's sketch takes sheet coordinates).
+853     readText = ""
+854     On Error Resume Next
+855     Set sketchLine = segment
+    stepLabel = currentIdentity & ": PackageSection GetStartPoint2"
+857     Set lineStart = sketchLine.GetStartPoint2()
+    stepLabel = currentIdentity & ": PackageSection GetEndPoint2"
+859     Set lineEnd = sketchLine.GetEndPoint2()
+    stepLabel = currentIdentity & ": PackageSection X"
+861     readText = NumberList(Array(lineStart.X, lineStart.Y, lineEnd.X, lineEnd.Y))
+862     If Err.Number <> 0 Then
+863         readText = ""
+864         Err.Clear
+    End If
+866     On Error GoTo 0
+867     If Len(readText) = 0 Then
+868         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line end points could not be read back"
+    Else
+870         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line asked at(m)=" & NumberList(Array(firstX, firstY, secondX, secondY)) & ", SolidWorks reports " & readText
+    End If
     stepLabel = currentIdentity & ": PackageSection GetSelectedObjectCount2"
-800     If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then
+873     If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then
         ' The new line is normally still selected; when it is not, select it.
-802         RecordMitigation "drawing-section-line-reselect", True, True
+875         RecordMitigation "drawing-section-line-reselect", True, True
     stepLabel = currentIdentity & ": PackageSection ClearSelection2"
-804         doc.ClearSelection2 True
+877         doc.ClearSelection2 True
     stepLabel = currentIdentity & ": PackageSection Select4" & " " & apiInputs & " " & callInputs
-806         If Not segment.Select4(False, doc.SelectionManager.CreateSelectData()) Then Err.Raise 5, , "The section line could not be selected: " & callInputs
+879         If Not segment.Select4(False, doc.SelectionManager.CreateSelectData()) Then Err.Raise 5, , "The section line could not be selected: " & callInputs
     stepLabel = currentIdentity & ": PackageSection GetSelectedObjectCount2"
-808         If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then Err.Raise 5, , CStr(doc.SelectionManager.GetSelectedObjectCount2(-1)) & " objects are selected, not the one section line: " & callInputs
-809         fallbackSuccesses("drawing-section-line-reselect") = fallbackSuccesses("drawing-section-line-reselect") + 1
+881         If doc.SelectionManager.GetSelectedObjectCount2(-1) <> 1 Then Err.Raise 5, , CStr(doc.SelectionManager.GetSelectedObjectCount2(-1)) & " objects are selected, not the one section line: " & callInputs
+882         fallbackSuccesses("drawing-section-line-reselect") = fallbackSuccesses("drawing-section-line-reselect") + 1
     End If
     stepLabel = currentIdentity & ": PackageSection CreateSectionViewAt5" & " " & apiInputs & " " & callInputs
-812     Set created = drawingInterface.CreateSectionViewAt5(placeX, placeY, 0#, letter, 0, Nothing, 0#)
-813     Require created, "CreateSectionViewAt5 returned no view: " & callInputs
+885     Set created = drawingInterface.CreateSectionViewAt5(placeX, placeY, 0#, letter, 0, Nothing, 0#)
+886     Require created, "CreateSectionViewAt5 returned no view: " & callInputs
     stepLabel = currentIdentity & ": PackageSection ClearSelection2"
-815     doc.ClearSelection2 True
-816     PackageCheckScale created, "section", 0#, 0#
-817     found = PackageViewAxis(created)
+888     doc.ClearSelection2 True
+889     PackageCheckScale created, "section", 0#, 0#
+890     found = PackageViewAxis(created)
     stepLabel = currentIdentity & ": PackageSection GetName2"
-819     If found <> cutAxis Then Err.Raise 5, , "The section view " & created.GetName2() & " looks along " & PackageAxisText(found) & ", not along the cut normal " & PackageAxisText(cutAxis) & ": " & callInputs
+892     If found <> cutAxis Then Err.Raise 5, , "The section view " & created.GetName2() & " looks along " & PackageAxisText(found) & ", not along the cut normal " & PackageAxisText(cutAxis) & ": " & callInputs
     stepLabel = currentIdentity & ": PackageSection GetSection"
-821     Set sectionData = created.GetSection()
-822     Require sectionData, "IView.GetSection returned no section data for the new view: " & callInputs
+894     Set sectionData = created.GetSection()
+895     Require sectionData, "IView.GetSection returned no section data for the new view: " & callInputs
     stepLabel = currentIdentity & ": PackageSection GetLabel"
-824     labelText = CStr(sectionData.GetLabel())
-825     If UCase$(Trim$(labelText)) <> letter Then Err.Raise 5, , "The section view reads back the label " & labelText & ", not " & letter & ": " & callInputs
-826     Set packageViews("section") = created
+897     labelText = CStr(sectionData.GetLabel())
+898     If UCase$(Trim$(labelText)) <> letter Then Err.Raise 5, , "The section view reads back the label " & labelText & ", not " & letter & ": " & callInputs
+899     Set packageViews("section") = created
     stepLabel = currentIdentity & ": PackageSection GetName2"
-828     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section view " & created.GetName2() & ", label " & labelText & ", looks along " & PackageAxisText(found)
+901     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section view " & created.GetName2() & ", label " & labelText & ", looks along " & PackageAxisText(found)
 End Sub
 
 Private Sub PackageFinish()
     ' Every display dimension in the drawing, read from the drawing, must be exactly the recipe's.
     Dim listing As String
-834     If packageDimCount = 0 Then listing = DrawingReadBack(Array()) Else listing = DrawingReadBack(packageValues)
-835     If Len(listing) = 0 Then listing = "no dimensions"
-836     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing read-back: " & listing
+907     If packageDimCount = 0 Then listing = DrawingReadBack(Array()) Else listing = DrawingReadBack(packageValues)
+908     If Len(listing) = 0 Then listing = "no dimensions"
+909     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing read-back: " & listing
 End Sub
 
 Private Sub PackageProperty(ByVal propertyName As String, ByVal propertyText As String)
     ' One title block field as a drawing custom property, set after the privacy blanking and read back.
     Dim manager As Object, valueText As String, resolvedText As String, wasResolved As Boolean
-842     callInputs = "property=" & propertyName
+915     callInputs = "property=" & propertyName
     stepLabel = currentIdentity & ": PackageProperty CustomPropertyManager"
-844     Set manager = doc.Extension.CustomPropertyManager("")
+917     Set manager = doc.Extension.CustomPropertyManager("")
     stepLabel = currentIdentity & ": PackageProperty Add3"
-846     If manager.Add3(propertyName, swCustomInfoText, propertyText, swCustomPropertyReplaceValue) <> 0 Then Err.Raise 5, , "The title block property could not be set: " & callInputs
+919     If manager.Add3(propertyName, swCustomInfoText, propertyText, swCustomPropertyReplaceValue) <> 0 Then Err.Raise 5, , "The title block property could not be set: " & callInputs
     stepLabel = currentIdentity & ": PackageProperty Get5"
-848     If manager.Get5(propertyName, False, valueText, resolvedText, wasResolved) = swCustomInfoGetResult_NotPresent Or (valueText <> propertyText And resolvedText <> propertyText) Then
-849         Err.Raise 5, , "The title block property reads back " & valueText & ", not " & propertyText & ": " & callInputs
+921     If manager.Get5(propertyName, False, valueText, resolvedText, wasResolved) = swCustomInfoGetResult_NotPresent Or (valueText <> propertyText And resolvedText <> propertyText) Then
+922         Err.Raise 5, , "The title block property reads back " & valueText & ", not " & propertyText & ": " & callInputs
     End If
-851     packageTitle(propertyName) = propertyText
+924     packageTitle(propertyName) = propertyText
 End Sub
 
 Private Sub PackageTitleCheck()
     ' A look at the title block's own notes: never claims the text is shown on the sheet when the notes do not show it.
     Dim titleBlock As Object, notes As Variant, noteItem As Variant, key As Variant, shown As Boolean, found As Boolean, names As String
-857     shown = False
-858     On Error Resume Next
+930     shown = False
+931     On Error Resume Next
     stepLabel = currentIdentity & ": PackageTitleCheck TitleBlock"
-860     Set titleBlock = packageSheetObject.TitleBlock
-861     If Err.Number <> 0 Then
-862         Err.Clear
-863         Set titleBlock = Nothing
+933     Set titleBlock = packageSheetObject.TitleBlock
+934     If Err.Number <> 0 Then
+935         Err.Clear
+936         Set titleBlock = Nothing
     End If
-865     If Not titleBlock Is Nothing Then
+938     If Not titleBlock Is Nothing Then
     stepLabel = currentIdentity & ": PackageTitleCheck GetNotes"
-867         notes = titleBlock.GetNotes()
-868         If Err.Number <> 0 Then
-869             Err.Clear
-870             notes = Empty
+940         notes = titleBlock.GetNotes()
+941         If Err.Number <> 0 Then
+942             Err.Clear
+943             notes = Empty
         End If
     End If
-873     On Error GoTo 0
-874     If Not titleBlock Is Nothing Then
-875         shown = True
+946     On Error GoTo 0
+947     If Not titleBlock Is Nothing Then
+948         shown = True
     stepLabel = currentIdentity & ": PackageTitleCheck Keys"
-877         For Each key In packageTitle.Keys
-878             found = False
-879             If IsArray(notes) Then
-880                 For Each noteItem In notes
+950         For Each key In packageTitle.Keys
+951             found = False
+952             If IsArray(notes) Then
+953                 For Each noteItem In notes
     stepLabel = currentIdentity & ": PackageTitleCheck GetText"
-882                     If InStr(1, CStr(noteItem.GetText()), CStr(packageTitle(key)), vbBinaryCompare) > 0 Then found = True
+955                     If InStr(1, CStr(noteItem.GetText()), CStr(packageTitle(key)), vbBinaryCompare) > 0 Then found = True
                 Next noteItem
             End If
-885             If Not found Then shown = False
+958             If Not found Then shown = False
         Next key
     End If
     stepLabel = currentIdentity & ": PackageTitleCheck Keys"
-889     For Each key In packageTitle.Keys
-890         If Len(names) > 0 Then names = names & ", "
-891         names = names & CStr(key)
+962     For Each key In packageTitle.Keys
+963         If Len(names) > 0 Then names = names & ", "
+964         names = names & CStr(key)
     Next key
-893     If Not shown Then
+966     If Not shown Then
         ' The properties are set and read back; the sheet's title block does not show their text (no title block, or one that does not link them).
-895         RecordMitigation "title-block-property-only", True, True
-896         fallbackSuccesses("title-block-property-only") = fallbackSuccesses("title-block-property-only") + 1
-897         AppendLog currentFolder, currentIdentity, "option", 0, 0, "title block: the properties " & names & " are set and read back; the sheet's title block notes do not show their text, so it is not claimed as shown"
+968         RecordMitigation "title-block-property-only", True, True
+969         fallbackSuccesses("title-block-property-only") = fallbackSuccesses("title-block-property-only") + 1
+970         AppendLog currentFolder, currentIdentity, "option", 0, 0, "title block: the properties " & names & " are set and read back; the sheet's title block notes do not show their text, so it is not claimed as shown"
     Else
-899         AppendLog currentFolder, currentIdentity, "option", 0, 0, "title block: the properties " & names & " are set, read back, and shown in the title block notes"
+972         AppendLog currentFolder, currentIdentity, "option", 0, 0, "title block: the properties " & names & " are set, read back, and shown in the title block notes"
     End If
 End Sub
 
 Private Function PackageCount() As Long
-904     PackageCount = 1
+977     PackageCount = 1
 End Function
 
 Private Function PackageId(ByVal index As Long) As String
-908     Select Case index
+981     Select Case index
         Case 0: PackageId = "D11a"
     End Select
 End Function
 
 Private Function PackageModel(ByVal index As Long) As String
-914     Select Case index
+987     Select Case index
         Case 0: PackageModel = "D04a"
     End Select
 End Function
 
 Private Function PackageState(ByVal index As Long) As Long
     ' 0 drawn, 1 not scripted (PackageReason says why)
-921     Select Case index
+994     Select Case index
         Case 0: PackageState = 0
     End Select
 End Function
 
 Private Function PackageReason(ByVal index As Long) As String
-927     Select Case index
+1000     Select Case index
     End Select
 End Function
 
 Private Sub BuildPackage(ByVal index As Long)
-932     Select Case index
+1005     Select Case index
         Case 0: BuildPackage0
     End Select
 End Sub
 
 Private Sub BuildPackageTitle(ByVal index As Long)
-938     Select Case index
+1011     Select Case index
     End Select
 End Sub
 
 Private Sub BuildPackage0()
-943     PackageStart "D04a", Array(0.0#, 0.0#, 0.0#), Array(40.0#, 30.0#, 30.0#)
-944     PackageSheet 2, 0, 6, 0.297#, 0.21#, 1.0#, 1.0#
-945     PackageBase "*Top", 1, 0.34#, 0.6#
-946     PackageProjected "beside", 0, 0.57#, 0.6#, 0.1#, 0.6#
-947     PackageProjected "vertical", 2, 0.34#, 0.29#, 0.34#, 0.91#
-948     PackageIso 1.0#, 2.0#, 0.83#, 0.29#
-949     PackageDimension 40.0#, Array(0.0#, 0.0#, 0.0#), Array(40.0#, 0.0#, 0.0#)
-950     PackageDimension 30.0#, Array(0.0#, 0.0#, 0.0#), Array(0.0#, 0.0#, 30.0#)
-951     PackageDimension 5.0#, Array(40.0#, 0.0#, 0.0#), Array(40.0#, 0.0#, 5.0#)
-952     PackageDimension 25.0#, Array(0.0#, 15.0#, 5.0#), Array(25.0#, 15.0#, 5.0#)
-953     PackageSection "A", 0, 2, True, 25.0#, 0.83#, 0.69#
+1016     PackageStart "D04a", Array(0.0#, 0.0#, 0.0#), Array(40.0#, 30.0#, 30.0#)
+1017     PackageSheet 2, 0, 6, 0.297#, 0.21#, 1.0#, 1.0#
+1018     PackageBase "*Bottom", 1, 0, 2, 0.34#, 0.45#
+1019     PackageProjected "beside", 0, 1, 0.57#, 0.45#, 0.1#, 0.45#
+1020     PackageProjected "vertical", 2, 1, 0.34#, 0.8#, 0.34#, 0.12#
+1021     PackageIso 1.0#, 2.0#, 0.83#, 0.2#
+1022     PackageDimension 40.0#, Array(0.0#, 0.0#, 0.0#), Array(40.0#, 0.0#, 0.0#)
+1023     PackageDimension 30.0#, Array(0.0#, 0.0#, 0.0#), Array(0.0#, 0.0#, 30.0#)
+1024     PackageDimension 5.0#, Array(40.0#, 0.0#, 0.0#), Array(40.0#, 0.0#, 5.0#)
+1025     PackageDimension 25.0#, Array(0.0#, 15.0#, 5.0#), Array(25.0#, 15.0#, 5.0#)
+1026     PackageSection "A", 0, 2, True, 25.0#, 0.83#, 0.65#
 End Sub
 
 Private Function IsUnattended() As Boolean
-957     IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
+1030     IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
 End Function
 
 Private Function ZipReady(ByVal zipPath As String) As Boolean
     ' The zip exists and holds something (an empty zip is 22 bytes).
     Dim fs As Object
-963     On Error Resume Next
-964     Set fs = CreateObject("Scripting.FileSystemObject")
+1036     On Error Resume Next
+1037     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ZipReady FileExists"
-966     ZipReady = fs.FileExists(zipPath)
+1039     ZipReady = fs.FileExists(zipPath)
     stepLabel = currentIdentity & ": ZipReady GetFile"
-968     If ZipReady Then ZipReady = (fs.GetFile(zipPath).Size > 22)
-969     If Err.Number <> 0 Then ZipReady = False
-970     Err.Clear
+1041     If ZipReady Then ZipReady = (fs.GetFile(zipPath).Size > 22)
+1042     If Err.Number <> 0 Then ZipReady = False
+1043     Err.Clear
 End Function
 
 Private Function ZipErrorHead(ByVal errorFile As String) As String
     ' The first 300 characters of the PowerShell error file, one line, or "no error text".
     Dim fs As Object, stream As Object, text As String
-976     On Error Resume Next
-977     Set fs = CreateObject("Scripting.FileSystemObject")
+1049     On Error Resume Next
+1050     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ZipErrorHead FileExists"
-979     If fs.FileExists(errorFile) Then
+1052     If fs.FileExists(errorFile) Then
     stepLabel = currentIdentity & ": ZipErrorHead OpenTextFile"
-981         Set stream = fs.OpenTextFile(errorFile, 1)
+1054         Set stream = fs.OpenTextFile(errorFile, 1)
     stepLabel = currentIdentity & ": ZipErrorHead ReadAll"
-983         text = stream.ReadAll
+1056         text = stream.ReadAll
     stepLabel = currentIdentity & ": ZipErrorHead Close"
-985         stream.Close
+1058         stream.Close
     End If
-987     text = Trim$(Replace(Replace(text, vbCr, " "), vbLf, " "))
-988     If Len(text) > 300 Then text = Left$(text, 300)
-989     If Len(text) = 0 Then text = "no error text"
-990     ZipErrorHead = text
-991     Err.Clear
+1060     text = Trim$(Replace(Replace(text, vbCr, " "), vbLf, " "))
+1061     If Len(text) > 300 Then text = Left$(text, 300)
+1062     If Len(text) = 0 Then text = "no error text"
+1063     ZipErrorHead = text
+1064     Err.Clear
 End Function
 
 Private Sub ZipRemoveOld(ByVal folder As String)
     ' An old zip or error file of the same name (a manual Send to, an earlier run) never counts and is never shown.
     Dim fs As Object
-997     On Error Resume Next
-998     Set fs = CreateObject("Scripting.FileSystemObject")
+1070     On Error Resume Next
+1071     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ZipRemoveOld FileExists"
-1000     If fs.FileExists(folder & ".zip") Then fs.DeleteFile folder & ".zip", True
+1073     If fs.FileExists(folder & ".zip") Then fs.DeleteFile folder & ".zip", True
     stepLabel = currentIdentity & ": ZipRemoveOld FileExists"
-1002     If fs.FileExists(folder & "-zip-error.txt") Then fs.DeleteFile folder & "-zip-error.txt", True
-1003     Err.Clear
+1075     If fs.FileExists(folder & "-zip-error.txt") Then fs.DeleteFile folder & "-zip-error.txt", True
+1076     Err.Clear
 End Sub
 
 Private Function ZipPowerShell(ByVal folder As String, ByVal errorFile As String) As Boolean
     ' Compress-Archive; a failure is written to errorFile (ASCII) and exits 1. True only if the exit code is 0, the zip exists and holds something,
     ' and no error file was written. The old zip and error file are deleted first.
     Dim command As String, quotedFolder As String, quotedZip As String, quotedError As String, code As Long, fs As Object
-1010     ZipRemoveOld folder
-1011     quotedFolder = Replace(folder, "'", "''")
-1012     quotedZip = Replace(folder & ".zip", "'", "''")
-1013     quotedError = Replace(errorFile, "'", "''")
-1014     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
+1083     ZipRemoveOld folder
+1084     quotedFolder = Replace(folder, "'", "''")
+1085     quotedZip = Replace(folder & ".zip", "'", "''")
+1086     quotedError = Replace(errorFile, "'", "''")
+1087     command = "powershell.exe -NoProfile -NonInteractive -Command " & Chr$(34) & _
         "try { Compress-Archive -LiteralPath '" & quotedFolder & "' -DestinationPath '" & quotedZip & "' -Force -ErrorAction Stop } " & _
         "catch { $_ | Out-File -LiteralPath '" & quotedError & "' -Encoding ASCII; exit 1 }" & Chr$(34)
     stepLabel = currentIdentity & ": ZipPowerShell Run"
-1018     code = CreateObject("WScript.Shell").Run(command, 0, True)
-1019     Set fs = CreateObject("Scripting.FileSystemObject")
+1091     code = CreateObject("WScript.Shell").Run(command, 0, True)
+1092     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ZipPowerShell FileExists"
-1021     ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
+1094     ZipPowerShell = (code = 0) And ZipReady(folder & ".zip") And Not fs.FileExists(errorFile)
 End Function
 
 Private Function ZipWithShell(ByVal folder As String) As Boolean
@@ -1026,70 +1099,70 @@ Private Function ZipWithShell(ByVal folder As String) As Boolean
     ' folder's items are all inside, the zip stops growing, or about 120 seconds pass.
     Dim fs As Object, stream As Object, shellObject As Object, zipSpace As Object, parentSpace As Object, innerSpace As Object
     Dim zipPath As String, wanted As Long, started As Date, size As Double, lastSize As Double, steady As Long, pause As Double, complete As Boolean
-1029     On Error GoTo Failed
-1030     zipPath = folder & ".zip"
-1031     Set fs = CreateObject("Scripting.FileSystemObject")
-1032     ZipRemoveOld folder
+1102     On Error GoTo Failed
+1103     zipPath = folder & ".zip"
+1104     Set fs = CreateObject("Scripting.FileSystemObject")
+1105     ZipRemoveOld folder
     stepLabel = currentIdentity & ": ZipWithShell CreateTextFile" & " " & apiInputs & " " & callInputs
-1034     Set stream = fs.CreateTextFile(zipPath, True)
+1107     Set stream = fs.CreateTextFile(zipPath, True)
     stepLabel = currentIdentity & ": ZipWithShell Write"
-1036     stream.Write "PK" & Chr(5) & Chr(6) & String(18, 0)
+1109     stream.Write "PK" & Chr(5) & Chr(6) & String(18, 0)
     stepLabel = currentIdentity & ": ZipWithShell Close"
-1038     stream.Close
-1039     Set shellObject = CreateObject("Shell.Application")
+1111     stream.Close
+1112     Set shellObject = CreateObject("Shell.Application")
     stepLabel = currentIdentity & ": ZipWithShell Namespace"
-1041     Set parentSpace = shellObject.Namespace(CVar(fs.GetParentFolderName(folder)))
+1114     Set parentSpace = shellObject.Namespace(CVar(fs.GetParentFolderName(folder)))
     stepLabel = currentIdentity & ": ZipWithShell Namespace"
-1043     wanted = shellObject.Namespace(CVar(folder)).Items.Count
+1116     wanted = shellObject.Namespace(CVar(folder)).Items.Count
     stepLabel = currentIdentity & ": ZipWithShell Namespace"
-1045     Set zipSpace = shellObject.Namespace(CVar(zipPath))
+1118     Set zipSpace = shellObject.Namespace(CVar(zipPath))
     stepLabel = currentIdentity & ": ZipWithShell CopyHere"
-1047     zipSpace.CopyHere parentSpace.ParseName(fs.GetFileName(folder))
-1048     started = Now
-1049     lastSize = -1
-1050     Do While DateDiff("s", started, Now) < 120
-1051         pause = Timer + 0.25
-1052         Do While Timer >= pause - 0.25 And Timer < pause
-1053             DoEvents
+1120     zipSpace.CopyHere parentSpace.ParseName(fs.GetFileName(folder))
+1121     started = Now
+1122     lastSize = -1
+1123     Do While DateDiff("s", started, Now) < 120
+1124         pause = Timer + 0.25
+1125         Do While Timer >= pause - 0.25 And Timer < pause
+1126             DoEvents
         Loop
-1055         size = 0
+1128         size = 0
     stepLabel = currentIdentity & ": ZipWithShell FileExists"
-1057         If fs.FileExists(zipPath) Then size = fs.GetFile(zipPath).Size
+1130         If fs.FileExists(zipPath) Then size = fs.GetFile(zipPath).Size
     stepLabel = currentIdentity & ": ZipWithShell Count"
-1059         If zipSpace.Items.Count >= 1 Then
+1132         If zipSpace.Items.Count >= 1 Then
     stepLabel = currentIdentity & ": ZipWithShell Item"
-1061             Set innerSpace = zipSpace.Items.Item(0).GetFolder
-1062             If Not innerSpace Is Nothing Then
+1134             Set innerSpace = zipSpace.Items.Item(0).GetFolder
+1135             If Not innerSpace Is Nothing Then
     stepLabel = currentIdentity & ": ZipWithShell Count"
-1064                 If innerSpace.Items.Count >= wanted And size > 22 Then
-1065                     If size = lastSize Then steady = steady + 1 Else steady = 0
-1066                     If steady >= 8 Then
-1067                         complete = True
-1068                         Exit Do
+1137                 If innerSpace.Items.Count >= wanted And size > 22 Then
+1138                     If size = lastSize Then steady = steady + 1 Else steady = 0
+1139                     If steady >= 8 Then
+1140                         complete = True
+1141                         Exit Do
                     End If
                 End If
             End If
         End If
-1073         lastSize = size
+1146         lastSize = size
     Loop
     ' Only if every item arrived and the zip stopped growing; a timeout part way is not a zip.
-1076     ZipWithShell = complete And ZipReady(zipPath)
-1077     Exit Function
+1149     ZipWithShell = complete And ZipReady(zipPath)
+1150     Exit Function
 Failed:
-1079     ZipWithShell = False
+1152     ZipWithShell = False
 End Function
 
 Private Function ZipMitigationLine() As String
     ' A `mitigations:` line of the zip step alone (the recipes' lines are written before the zip).
     Dim itemName As Variant, text As String
-1085     For Each itemName In Array("zip-verify-retry", "zip-shell-application")
+1158     For Each itemName In Array("zip-verify-retry", "zip-shell-application")
     stepLabel = currentIdentity & ": ZipMitigationLine Exists"
-1087         If mitigations.Exists(CStr(itemName)) Then
-1088             If Len(text) > 0 Then text = text & " "
-1089             text = text & CStr(itemName) & "=" & CStr(mitigations(itemName)) & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
+1160         If mitigations.Exists(CStr(itemName)) Then
+1161             If Len(text) > 0 Then text = text & " "
+1162             text = text & CStr(itemName) & "=" & CStr(mitigations(itemName)) & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
         End If
     Next itemName
-1092     ZipMitigationLine = "mitigations: " & text
+1165     ZipMitigationLine = "mitigations: " & text
 End Function
 
 Private Function MakeZip(ByVal folder As String) As Boolean
@@ -1098,204 +1171,204 @@ Private Function MakeZip(ByVal folder As String) As Boolean
     ' second Compress-Archive with its error text kept (zip-verify-retry), then a zip written in-process (zip-shell-application). Never raises: the
     ' finish message tells the person what to do by hand. The mitigations are logged in a line of their own.
     Dim zipPath As String, errorFile As String
-1101     zipPath = folder & ".zip"
-1102     errorFile = folder & "-zip-error.txt"
-1103     On Error Resume Next
-1104     ZipRemoveOld folder
-1105     If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
-1106     Err.Clear
-1107     AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)
-1108     RecordMitigation "zip-verify-retry", True, True
+1174     zipPath = folder & ".zip"
+1175     errorFile = folder & "-zip-error.txt"
+1176     On Error Resume Next
+1177     ZipRemoveOld folder
+1178     If ZipPowerShell(folder, errorFile) Then MakeZip = True: Exit Function
+1179     Err.Clear
+1180     AppendLog folder, "setup", "zip", 0, 0, "zip: no zip was written; " & ZipErrorHead(errorFile)
+1181     RecordMitigation "zip-verify-retry", True, True
     stepLabel = currentIdentity & ": MakeZip CloseAllDocuments"
-1110     app.CloseAllDocuments True
-1111     Err.Clear
-1112     If ZipPowerShell(folder, errorFile) Then
-1113         fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
-1114         AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
-1115         AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
-1116         MakeZip = True: Exit Function
+1183     app.CloseAllDocuments True
+1184     Err.Clear
+1185     If ZipPowerShell(folder, errorFile) Then
+1186         fallbackSuccesses("zip-verify-retry") = fallbackSuccesses("zip-verify-retry") + 1
+1187         AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: the second Compress-Archive wrote the zip"
+1188         AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
+1189         MakeZip = True: Exit Function
     End If
-1118     Err.Clear
-1119     AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip; " & ZipErrorHead(errorFile)
-1120     RecordMitigation "zip-shell-application", True, True
-1121     If ZipWithShell(folder) Then
-1122         fallbackSuccesses("zip-shell-application") = fallbackSuccesses("zip-shell-application") + 1
-1123         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: Shell.Application wrote the zip"
-1124         MakeZip = True
+1191     Err.Clear
+1192     AppendLog folder, "setup", "zip", 0, 0, "zip-verify-retry: still no zip; " & ZipErrorHead(errorFile)
+1193     RecordMitigation "zip-shell-application", True, True
+1194     If ZipWithShell(folder) Then
+1195         fallbackSuccesses("zip-shell-application") = fallbackSuccesses("zip-shell-application") + 1
+1196         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: Shell.Application wrote the zip"
+1197         MakeZip = True
     Else
-1126         Err.Clear
-1127         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
+1199         Err.Clear
+1200         AppendLog folder, "setup", "zip", 0, 0, "zip-shell-application: no zip either; the folder is complete, the person zips it by hand"
     End If
-1129     AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
+1202     AppendLog folder, "setup", "zip", 0, 0, ZipMitigationLine()
 End Function
 
 Private Function CountStatus(ByVal status As String) As Long
     Dim needle As String
-1134     needle = """status"":" & Quote(status) & ",""error"""
-1135     CountStatus = (Len(resultRows) - Len(Replace(resultRows, needle, ""))) \ Len(needle)
+1207     needle = """status"":" & Quote(status) & ",""error"""
+1208     CountStatus = (Len(resultRows) - Len(Replace(resultRows, needle, ""))) \ Len(needle)
 End Function
 
 Private Sub ReportCleanupError(ByVal folder As String, ByRef finalMessage As String)
     Dim number As Long, lineNumber As Long, description As String, failedStep As String
     lineNumber = Erl: number = Err.Number: description = Err.Description: failedStep = stepLabel
-1141     finalMessage = failedStep & " (line " & CStr(lineNumber) & "): " & description
-1142     If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
+1214     finalMessage = failedStep & " (line " & CStr(lineNumber) & "): " & description
+1215     If Len(folder) > 0 Then AppendLog folder, currentIdentity, failedStep, lineNumber, number, description
 End Sub
 
 Private Function TryTopologySelect(ByVal topology As SldWorks.Entity, ByVal appendSelection As Boolean, ByVal data As Object) As Boolean
     ' Only the original call is trapped; fallback errors retain their own diagnostics.
-1147     On Error GoTo Failed
+1220     On Error GoTo Failed
     stepLabel = currentIdentity & ": TryTopologySelect Select4" & " " & apiInputs & " " & callInputs
-1149     TryTopologySelect = topology.Select4(appendSelection, data)
-1150     Exit Function
+1222     TryTopologySelect = topology.Select4(appendSelection, data)
+1223     Exit Function
 Failed:
-1152     TryTopologySelect = False
+1225     TryTopologySelect = False
 End Function
 
 Private Sub RecordMitigation(ByVal itemName As String, Optional ByVal primaryFailed As Boolean = False, Optional ByVal always As Boolean = False)
     ' Mitigations log on every revision (SolidWorks 2023 hit the 2026 failures too).
-1157     If Not mitigations.Exists(itemName) Then mitigations.Add itemName, 0
-1158     mitigations(itemName) = mitigations(itemName) + 1
-1159     If primaryFailed Then
-1160         If Not primaryFailures.Exists(itemName) Then primaryFailures.Add itemName, 0
-1161         If Not fallbackSuccesses.Exists(itemName) Then fallbackSuccesses.Add itemName, 0
-1162         primaryFailures(itemName) = primaryFailures(itemName) + 1
+1230     If Not mitigations.Exists(itemName) Then mitigations.Add itemName, 0
+1231     mitigations(itemName) = mitigations(itemName) + 1
+1232     If primaryFailed Then
+1233         If Not primaryFailures.Exists(itemName) Then primaryFailures.Add itemName, 0
+1234         If Not fallbackSuccesses.Exists(itemName) Then fallbackSuccesses.Add itemName, 0
+1235         primaryFailures(itemName) = primaryFailures(itemName) + 1
     End If
 End Sub
 
 Private Function MitigationText() As String
     Dim itemName As Variant, entries As String
-1168     For Each itemName In mitigations.Keys
-1169         If Len(entries) > 0 Then entries = entries & " "
-1170         entries = entries & CStr(itemName) & "=" & CStr(mitigations(itemName))
-1171         If primaryFailures.Exists(itemName) Then
-1172             entries = entries & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
+1241     For Each itemName In mitigations.Keys
+1242         If Len(entries) > 0 Then entries = entries & " "
+1243         entries = entries & CStr(itemName) & "=" & CStr(mitigations(itemName))
+1244         If primaryFailures.Exists(itemName) Then
+1245             entries = entries & ",primary-failed=" & CStr(primaryFailures(itemName)) & ",fallback-ok=" & CStr(fallbackSuccesses(itemName))
         End If
     Next itemName
-1175     If Len(entries) = 0 Then entries = "none"
-1176     MitigationText = "mitigations: " & entries
+1248     If Len(entries) = 0 Then entries = "none"
+1249     MitigationText = "mitigations: " & entries
 End Function
 
 Private Function MitigationJson() As String
     Dim itemName As Variant, entries As String, counts As String
-1181     For Each itemName In mitigations.Keys
-1182         If Len(entries) > 0 Then entries = entries & ","
-1183         counts = "{""count"":" & CStr(mitigations(itemName))
-1184         If primaryFailures.Exists(itemName) Then
-1185             counts = counts & ",""primary_failed"":" & CStr(primaryFailures(itemName)) & ",""fallback_ok"":" & CStr(fallbackSuccesses(itemName))
+1254     For Each itemName In mitigations.Keys
+1255         If Len(entries) > 0 Then entries = entries & ","
+1256         counts = "{""count"":" & CStr(mitigations(itemName))
+1257         If primaryFailures.Exists(itemName) Then
+1258             counts = counts & ",""primary_failed"":" & CStr(primaryFailures(itemName)) & ",""fallback_ok"":" & CStr(fallbackSuccesses(itemName))
         End If
-1187         entries = entries & Quote(CStr(itemName)) & ":" & counts & "}"
+1260         entries = entries & Quote(CStr(itemName)) & ":" & counts & "}"
     Next itemName
-1189     MitigationJson = "{" & entries & "}"
+1262     MitigationJson = "{" & entries & "}"
 End Function
 
 Private Function TryTemplate(ByVal path As String, ByRef tried As String) As String
     Dim fs As Object
-1194     Set fs = CreateObject("Scripting.FileSystemObject")
-1195     If Len(tried) > 0 Then tried = tried & "; "
-1196     tried = tried & path
+1267     Set fs = CreateObject("Scripting.FileSystemObject")
+1268     If Len(tried) > 0 Then tried = tried & "; "
+1269     tried = tried & path
     stepLabel = currentIdentity & ": TryTemplate FileExists"
-1198     If fs.FileExists(path) Then TryTemplate = path
+1271     If fs.FileExists(path) Then TryTemplate = path
 End Function
 
 Private Function ResolveTemplate(ByVal kind As String) As String
     Dim override As String, preference As Long, filename As String, extension As String
     Dim tried As String, candidate As String, defaultTemplate As String, folders As String
     Dim fs As Object, install As String, language As String, folder As Variant, match As String
-1205     Set fs = CreateObject("Scripting.FileSystemObject")
-1206     Select Case kind
+1278     Set fs = CreateObject("Scripting.FileSystemObject")
+1279     Select Case kind
         Case "part"
-1208             override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
+1281             override = TEMPLATE_PART: preference = swDefaultTemplatePart: filename = "part.prtdot"
         Case "assembly"
-1210             override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
+1283             override = TEMPLATE_ASSEMBLY: preference = swDefaultTemplateAssembly: filename = "assem.asmdot"
         Case "drawing"
-1212             override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
+1285             override = TEMPLATE_DRAWING: preference = swDefaultTemplateDrawing: filename = "drawing.drwdot"
     End Select
-1214     If Len(override) > 0 Then
-1215         candidate = TryTemplate(override, tried)
-1216         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+1287     If Len(override) > 0 Then
+1288         candidate = TryTemplate(override, tried)
+1289         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     End If
     stepLabel = currentIdentity & ": ResolveTemplate GetUserPreferenceStringValue"
-1219     defaultTemplate = app.GetUserPreferenceStringValue(preference)
-1220     If Len(defaultTemplate) > 0 Then
-1221         candidate = TryTemplate(defaultTemplate, tried)
-1222         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+1292     defaultTemplate = app.GetUserPreferenceStringValue(preference)
+1293     If Len(defaultTemplate) > 0 Then
+1294         candidate = TryTemplate(defaultTemplate, tried)
+1295         If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     End If
     stepLabel = currentIdentity & ": ResolveTemplate GetUserPreferenceStringValue"
-1225     folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
+1298     folders = app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates)
     stepLabel = currentIdentity & ": ResolveTemplate GetExecutablePath"
-1227     install = app.GetExecutablePath()
+1300     install = app.GetExecutablePath()
     stepLabel = currentIdentity & ": ResolveTemplate GetExtensionName"
-1229     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
+1302     If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-1231     language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+1304     language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-1233     folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
+1306     folders = folders & ";" & language & ";" & fs.BuildPath(language, "Tutorial")
     stepLabel = currentIdentity & ": ResolveTemplate GetExtensionName"
-1235     extension = fs.GetExtensionName(filename)
-1236     For Each folder In Split(folders, ";")
-1237         folder = Trim$(CStr(folder))
-1238         If Len(folder) > 0 Then
+1308     extension = fs.GetExtensionName(filename)
+1309     For Each folder In Split(folders, ";")
+1310         folder = Trim$(CStr(folder))
+1311         If Len(folder) > 0 Then
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-1240             candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
-1241             If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+1313             candidate = TryTemplate(fs.BuildPath(folder, filename), tried)
+1314             If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-1243             match = fs.BuildPath(folder, "*." & extension)
-1244             If Len(tried) > 0 Then tried = tried & "; "
-1245             tried = tried & match
+1316             match = fs.BuildPath(folder, "*." & extension)
+1317             If Len(tried) > 0 Then tried = tried & "; "
+1318             tried = tried & match
     stepLabel = currentIdentity & ": ResolveTemplate FolderExists"
-1247             If fs.FolderExists(folder) Then
-1248                 match = Dir$(match)
-1249                 Do While Len(match) > 0
+1320             If fs.FolderExists(folder) Then
+1321                 match = Dir$(match)
+1322                 Do While Len(match) > 0
     stepLabel = currentIdentity & ": ResolveTemplate BuildPath"
-1251                     candidate = TryTemplate(fs.BuildPath(folder, match), tried)
-1252                     If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
-1253                     match = Dir$()
+1324                     candidate = TryTemplate(fs.BuildPath(folder, match), tried)
+1325                     If Len(candidate) > 0 Then ResolveTemplate = candidate: Exit Function
+1326                     match = Dir$()
                 Loop
             End If
         End If
     Next folder
-1258     Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
+1331     Err.Raise 5, , kind & " template unavailable. Paths tried: " & tried
 End Function
 
 Private Sub Require(ByVal value As Object, ByVal message As String)
-1262     If value Is Nothing Then Err.Raise 5, , message
+1335     If value Is Nothing Then Err.Raise 5, , message
 End Sub
 
 Private Sub SaveFile(ByVal path As String)
     Dim errors As Long, warnings As Long, success As Boolean
     stepLabel = currentIdentity & ": SaveFile SaveAs"
-1268     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
-1269     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
+1341     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
+1342     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
 End Sub
 
 Private Sub BlankProperties()
     Dim configs As Variant, config As Variant, manager As Object, itemName As Variant
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-1275     doc.SummaryInfo(2) = ""
+1348     doc.SummaryInfo(2) = ""
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-1277     doc.SummaryInfo(4) = ""
+1350     doc.SummaryInfo(4) = ""
     stepLabel = currentIdentity & ": BlankProperties SummaryInfo"
-1279     doc.SummaryInfo(5) = ""
+1352     doc.SummaryInfo(5) = ""
     stepLabel = currentIdentity & ": BlankProperties CustomPropertyManager"
-1281     Set manager = doc.Extension.CustomPropertyManager("")
-1282     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+1354     Set manager = doc.Extension.CustomPropertyManager("")
+1355     For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": BlankProperties Delete2"
-1284         manager.Delete2 CStr(itemName)
+1357         manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": BlankProperties Add3"
-1286         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+1359         If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
     Next itemName
     stepLabel = currentIdentity & ": BlankProperties GetConfigurationNames"
-1289     configs = doc.GetConfigurationNames()
-1290     If Not IsEmpty(configs) Then
-1291         For Each config In configs
+1362     configs = doc.GetConfigurationNames()
+1363     If Not IsEmpty(configs) Then
+1364         For Each config In configs
     stepLabel = currentIdentity & ": BlankProperties CustomPropertyManager"
-1293             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
-1294             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
+1366             Set manager = doc.Extension.CustomPropertyManager(CStr(config))
+1367             For Each itemName In Array("Author", "Company", "DrawnBy", "CheckedBy")
     stepLabel = currentIdentity & ": BlankProperties Delete2"
-1296                 manager.Delete2 CStr(itemName)
+1369                 manager.Delete2 CStr(itemName)
     stepLabel = currentIdentity & ": BlankProperties Add3"
-1298                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
+1371                 If manager.Add3(CStr(itemName), 30, "", 2) <> 0 Then Err.Raise 5, , "Custom property blanking failed"
             Next itemName
         Next config
     End If
@@ -1303,117 +1376,117 @@ End Sub
 
 Private Function Quote(ByVal text As String) As String
     Dim code As Long
-1306     text = Replace(text, "\", "\\")
-1307     text = Replace(text, Chr$(34), "\" & Chr$(34))
-1308     text = Replace(text, vbCr, "\r")
-1309     text = Replace(text, vbLf, "\n")
-1310     text = Replace(text, vbTab, "\t")
-1311     For code = 0 To 31
-1312         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
+1379     text = Replace(text, "\", "\\")
+1380     text = Replace(text, Chr$(34), "\" & Chr$(34))
+1381     text = Replace(text, vbCr, "\r")
+1382     text = Replace(text, vbLf, "\n")
+1383     text = Replace(text, vbTab, "\t")
+1384     For code = 0 To 31
+1385         text = Replace(text, Chr$(code), "\u" & Right$("0000" & Hex$(code), 4))
     Next code
-1314     Quote = Chr$(34) & text & Chr$(34)
+1387     Quote = Chr$(34) & text & Chr$(34)
 End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
-1319     If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
-1320     Set regex = CreateObject("VBScript.RegExp")
-1321     regex.Global = True
+1392     If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
+1393     Set regex = CreateObject("VBScript.RegExp")
+1394     regex.Global = True
     ' A drive path, a UNC path, or a "/" that begins a word ("mid/pair/block", an instance path in a placement report, is not one).
-1323     regex.Pattern = "[A-Za-z]:[\\/][^\s""']*"
-1324     text = regex.Replace(text, "<path>")
-1325     regex.Pattern = "\\\\[^\s""']+"
-1326     text = regex.Replace(text, "<path>")
-1327     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
-1328     CleanError = regex.Replace(text, "$1<path>")
+1396     regex.Pattern = "[A-Za-z]:[\\/][^\s""']*"
+1397     text = regex.Replace(text, "<path>")
+1398     regex.Pattern = "\\\\[^\s""']+"
+1399     text = regex.Replace(text, "<path>")
+1400     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
+1401     CleanError = regex.Replace(text, "$1<path>")
 End Function
 
 Private Sub WriteUtf8(ByVal path As String, ByVal text As String)
     Dim stream As Object, binaryStream As Object
-1333     Set stream = CreateObject("ADODB.Stream")
-1334     stream.Type = 2
-1335     stream.Charset = "utf-8"
-1336     stream.Open
-1337     stream.WriteText text
-1338     stream.Position = 0
-1339     stream.Type = 1
-1340     stream.Position = 3
-1341     Set binaryStream = CreateObject("ADODB.Stream")
-1342     binaryStream.Type = 1
-1343     binaryStream.Open
-1344     stream.CopyTo binaryStream
-1345     binaryStream.SaveToFile path, 2
-1346     binaryStream.Close
-1347     stream.Close
+1406     Set stream = CreateObject("ADODB.Stream")
+1407     stream.Type = 2
+1408     stream.Charset = "utf-8"
+1409     stream.Open
+1410     stream.WriteText text
+1411     stream.Position = 0
+1412     stream.Type = 1
+1413     stream.Position = 3
+1414     Set binaryStream = CreateObject("ADODB.Stream")
+1415     binaryStream.Type = 1
+1416     binaryStream.Open
+1417     stream.CopyTo binaryStream
+1418     binaryStream.SaveToFile path, 2
+1419     binaryStream.Close
+1420     stream.Close
 End Sub
 
 Private Sub Pick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     Dim selected As Boolean, before As Long, afterSelect As Long
-1353     If Not replayingPicks Then RememberPick entity, appendSelection, mark
-1354     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
+1426     If Not replayingPicks Then RememberPick entity, appendSelection, mark
+1427     callInputs = callInputs & " append=" & CStr(appendSelection) & " mark=" & CStr(mark)
     stepLabel = currentIdentity & ": Pick CreateSelectData" & " " & apiInputs & " " & callInputs
-1356     Set data = doc.SelectionManager.CreateSelectData()
+1429     Set data = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": Pick Mark"
-1358     data.Mark = mark
+1431     data.Mark = mark
     ' An edge of a drawing view is selected in that view (ISelectData.View).
     stepLabel = currentIdentity & ": Pick View"
-1361     If Not pickView Is Nothing Then Set data.View = pickView
+1434     If Not pickView Is Nothing Then Set data.View = pickView
     stepLabel = currentIdentity & ": Pick SketchSegment"
-1363     If TypeOf entity Is SldWorks.SketchSegment Then
-1364         Set sketchSegment = entity
+1436     If TypeOf entity Is SldWorks.SketchSegment Then
+1437         Set sketchSegment = entity
     stepLabel = currentIdentity & ": Pick Select4" & " " & apiInputs & " " & callInputs
-1366         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
+1439         If Not sketchSegment.Select4(appendSelection, data) Then Err.Raise 5, , "Sketch segment selection failed"
     Else
-1368         Set topology = entity
+1441         Set topology = entity
         ' Baseline BEFORE Select4: round 3 measured it after a Select4 that
         ' returned False yet selected, and the fallback then selected twice.
     stepLabel = currentIdentity & ": Pick GetSelectedObjectCount2"
-1372         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-1373         selected = TryTopologySelect(topology, appendSelection, data)
-1374         afterSelect = before
-1375         If Not selected Then
+1445         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
+1446         selected = TryTopologySelect(topology, appendSelection, data)
+1447         afterSelect = before
+1448         If Not selected Then
     stepLabel = currentIdentity & ": Pick GetSelectedObjectCount2"
-1377             afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
-1378             callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
-1379             If Select4Grew(appendSelection, before, afterSelect) Then
-1380                 RecordMitigation "select4-false-but-selected", True
-1381                 fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
-1382                 selected = True
+1450             afterSelect = doc.SelectionManager.GetSelectedObjectCount2(-1)
+1451             callInputs = callInputs & " select4=False selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect)
+1452             If Select4Grew(appendSelection, before, afterSelect) Then
+1453                 RecordMitigation "select4-false-but-selected", True
+1454                 fallbackSuccesses("select4-false-but-selected") = fallbackSuccesses("select4-false-but-selected") + 1
+1455                 selected = True
             End If
         End If
-1385         If Not selected Then
-1386             RecordMitigation "select4->multiselect2", True
+1458         If Not selected Then
+1459             RecordMitigation "select4->multiselect2", True
     stepLabel = currentIdentity & ": Pick MultiSelect2" & " " & apiInputs & " " & callInputs
-1388             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
-1389                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
+1461             If doc.Extension.MultiSelect2(Array(entity), appendSelection, data) <> 1 Then
+1462                 If Not AppendCountConfirms(appendSelection, before, afterSelect) Then Err.Raise 5, , "Entity selection failed (Select4 and MultiSelect2)"
             End If
-1391             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
+1464             fallbackSuccesses("select4->multiselect2") = fallbackSuccesses("select4->multiselect2") + 1
         End If
     End If
 End Sub
 
 Private Sub RememberPick(ByVal entity As Object, ByVal appendSelection As Boolean, ByVal mark As Long)
     ' Keep what Pick selected, for ReplayPicks. A selection that is not appended to starts a new list; more than four entities cannot be kept.
-1398     If Not appendSelection Then pickCount = 0
-1399     If pickCount < 0 Then Exit Sub
-1400     If pickCount > 3 Then
-1401         pickCount = -1
-1402         Exit Sub
+1471     If Not appendSelection Then pickCount = 0
+1472     If pickCount < 0 Then Exit Sub
+1473     If pickCount > 3 Then
+1474         pickCount = -1
+1475         Exit Sub
     End If
-1404     Set pickEntities(pickCount) = entity
-1405     pickAppends(pickCount) = appendSelection
-1406     pickMarks(pickCount) = mark
-1407     pickCount = pickCount + 1
+1477     Set pickEntities(pickCount) = entity
+1478     pickAppends(pickCount) = appendSelection
+1479     pickMarks(pickCount) = mark
+1480     pickCount = pickCount + 1
 End Sub
 
 Private Function Select4Grew(ByVal appendSelection As Boolean, ByVal before As Long, ByVal after As Long) As Boolean
     ' Did a Select4 that returned False select anyway? Appending: grew by one.
     ' Replacing: only from an empty selection to one; otherwise fall back.
-1413     If appendSelection Then
-1414         Select4Grew = (after = before + 1)
+1486     If appendSelection Then
+1487         Select4Grew = (after = before + 1)
     Else
-1416         Select4Grew = (before = 0 And after = 1)
+1489         Select4Grew = (before = 0 And after = 1)
     End If
 End Function
 
@@ -1422,61 +1495,61 @@ Private Function AppendCountConfirms(ByVal appendSelection As Boolean, ByVal bef
     ' first, non-appended entity did. Accept it if the selection grew by one
     ' since before Select4.
     Dim after As Long
-1425     If Not appendSelection Then Exit Function
-1426     RecordMitigation "multiselect2-append-count", True
-1427     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
-1428     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-1429     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
-1430     If after <> before + 1 Then Exit Function
-1431     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
-1432     AppendCountConfirms = True
+1498     If Not appendSelection Then Exit Function
+1499     RecordMitigation "multiselect2-append-count", True
+1500     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+1501     callInputs = callInputs & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+1502     stepLabel = stepLabel & " selected-before=" & CStr(before) & " after-select4=" & CStr(afterSelect) & " after=" & CStr(after)
+1503     If after <> before + 1 Then Exit Function
+1504     fallbackSuccesses("multiselect2-append-count") = fallbackSuccesses("multiselect2-append-count") + 1
+1505     AppendCountConfirms = True
 End Function
 
 Private Function MatrixUsable(ByVal matrix As Variant) As Boolean
     ' IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12.
     Dim i As Long, j As Long, k As Long, first As Long, dot As Double, expected As Double
-1438     If Not IsArray(matrix) Then Exit Function
-1439     first = LBound(matrix)
-1440     If UBound(matrix) - first < 12 Then Exit Function
-1441     For i = 0 To 12
-1442         If Not IsNumeric(matrix(first + i)) Then Exit Function
+1511     If Not IsArray(matrix) Then Exit Function
+1512     first = LBound(matrix)
+1513     If UBound(matrix) - first < 12 Then Exit Function
+1514     For i = 0 To 12
+1515         If Not IsNumeric(matrix(first + i)) Then Exit Function
     Next i
-1444     For i = 0 To 2
-1445         For j = 0 To 2
-1446             dot = 0#
-1447             For k = 0 To 2
-1448                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
+1517     For i = 0 To 2
+1518         For j = 0 To 2
+1519             dot = 0#
+1520             For k = 0 To 2
+1521                 dot = dot + CDbl(matrix(first + 3 * i + k)) * CDbl(matrix(first + 3 * j + k))
             Next k
-1450             expected = 0#
-1451             If i = j Then expected = 1#
-1452             If Abs(dot - expected) > 0.000001 Then Exit Function
+1523             expected = 0#
+1524             If i = j Then expected = 1#
+1525             If Abs(dot - expected) > 0.000001 Then Exit Function
         Next j
     Next i
-1455     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
+1528     MatrixUsable = Abs(CDbl(matrix(first + 12))) > 0.000000001
 End Function
 
 Private Function MatrixPoint(ByVal matrix As Variant, ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
     ' Row-vector convention: local = (p x R) * scale + translation.
     Dim first As Long, scaleFactor As Double, result(2) As Double, j As Long
-1461     first = LBound(matrix)
-1462     scaleFactor = CDbl(matrix(first + 12))
-1463     For j = 0 To 2
-1464         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
+1534     first = LBound(matrix)
+1535     scaleFactor = CDbl(matrix(first + 12))
+1536     For j = 0 To 2
+1537         result(j) = (x * CDbl(matrix(first + j)) + y * CDbl(matrix(first + 3 + j)) + z * CDbl(matrix(first + 6 + j))) * scaleFactor + CDbl(matrix(first + 9 + j))
     Next j
-1466     MatrixPoint = Array(result(0), result(1), result(2))
+1539     MatrixPoint = Array(result(0), result(1), result(2))
 End Function
 
 Private Function NumberList(ByVal values As Variant) As String
     Dim i As Long, text As String
-1471     For i = LBound(values) To UBound(values)
-1472         If i > LBound(values) Then text = text & ","
-1473         text = text & Replace(CStr(values(i)), ",", ".")
+1544     For i = LBound(values) To UBound(values)
+1545         If i > LBound(values) Then text = text & ","
+1546         text = text & Replace(CStr(values(i)), ",", ".")
     Next i
-1475     NumberList = text
+1548     NumberList = text
 End Function
 
 Private Function DrawingDocument(ByVal model As Object) As SldWorks.DrawingDoc
-1479     Set DrawingDocument = model
+1552     Set DrawingDocument = model
 End Function
 
 Private Function ViewDrop(ByVal view As Object) As Long
@@ -1486,45 +1559,45 @@ Private Function ViewDrop(ByVal view As Object) As Long
     ' permutation (one +-1 and two zeros in every row and column, within 1e-9). A tilted view fails.
     Dim matrix As Variant, i As Long, j As Long, first As Long, ones As Long, zeros As Long, value As Double
     stepLabel = currentIdentity & ": ViewDrop ArrayData"
-1489     matrix = view.ModelToViewTransform.ArrayData
-1490     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
-1491     first = LBound(matrix)
-1492     For i = 0 To 5
-1493         ones = 0
-1494         zeros = 0
-1495         For j = 0 To 2
-1496             If i < 3 Then
-1497                 value = CDbl(matrix(first + 3 * i + j))
+1562     matrix = view.ModelToViewTransform.ArrayData
+1563     If Not MatrixUsable(matrix) Then Err.Raise 5, , "The drawing view transform is not a rotation"
+1564     first = LBound(matrix)
+1565     For i = 0 To 5
+1566         ones = 0
+1567         zeros = 0
+1568         For j = 0 To 2
+1569             If i < 3 Then
+1570                 value = CDbl(matrix(first + 3 * i + j))
             Else
-1499                 value = CDbl(matrix(first + 3 * j + (i - 3)))
+1572                 value = CDbl(matrix(first + 3 * j + (i - 3)))
             End If
-1501             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
-1502             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
+1574             If Abs(Abs(value) - 1#) <= 0.000000001 Then ones = ones + 1
+1575             If Abs(value) <= 0.000000001 Then zeros = zeros + 1
         Next j
-1504         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
+1577         If ones <> 1 Or zeros <> 2 Then Err.Raise 5, , "The drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: " & NumberList(matrix)
     Next i
-1506     For i = 0 To 2
-1507         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
+1579     For i = 0 To 2
+1580         If Abs(CDbl(matrix(first + 3 * i + 2))) > 0.5 Then ViewDrop = i
     Next i
 End Function
 
 Private Function ViewToModel(ByVal matrix As Variant, ByVal point As Variant) As Variant
     ' Undo IView.ModelToViewTransform: view = (model x R) * scale + t, R orthonormal.
     Dim first As Long, i As Long, j As Long, v(2) As Double, result(2) As Double
-1514     first = LBound(matrix)
-1515     For j = 0 To 2
-1516         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
+1587     first = LBound(matrix)
+1588     For j = 0 To 2
+1589         v(j) = (CDbl(point(j)) - CDbl(matrix(first + 9 + j))) / CDbl(matrix(first + 12))
     Next j
-1518     For i = 0 To 2
-1519         For j = 0 To 2
-1520             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
+1591     For i = 0 To 2
+1592         For j = 0 To 2
+1593             result(i) = result(i) + v(j) * CDbl(matrix(first + 3 * i + j))
         Next j
     Next i
-1523     ViewToModel = Array(result(0), result(1), result(2))
+1596     ViewToModel = Array(result(0), result(1), result(2))
 End Function
 
 Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Variant
-1527     Select Case drop
+1600     Select Case drop
         Case 0: FlatPoint = Array(CDbl(point(1)), CDbl(point(2)))
         Case 1: FlatPoint = Array(CDbl(point(0)), CDbl(point(2)))
         Case Else: FlatPoint = Array(CDbl(point(0)), CDbl(point(1)))
@@ -1532,25 +1605,25 @@ Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Varian
 End Function
 
 Private Function NearFlat(ByVal a As Variant, ByVal b As Variant) As Boolean
-1535     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
+1608     NearFlat = Abs(CDbl(a(0)) - CDbl(b(0))) <= 0.000001 And Abs(CDbl(a(1)) - CDbl(b(1))) <= 0.000001
 End Function
 
 Private Function InsideBox(ByVal point As Variant, ByVal low As Variant, ByVal high As Variant) As Boolean
     Dim i As Long
-1540     For i = 0 To 2
-1541         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
+1613     For i = 0 To 2
+1614         If CDbl(point(i)) < CDbl(low(i)) - 0.000001 Or CDbl(point(i)) > CDbl(high(i)) + 0.000001 Then Exit Function
     Next i
-1543     InsideBox = True
+1616     InsideBox = True
 End Function
 
 Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal convert As Long, ByVal matrix As Variant) As Variant
     ' A record's stored point as model metres: as reported (convert = 0) or with the view transform undone (1).
     Dim stored As Variant
-1549     stored = record(key)
-1550     If convert = 0 Then
-1551         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
+1622     stored = record(key)
+1623     If convert = 0 Then
+1624         RecordPoint = Array(CDbl(stored(0)), CDbl(stored(1)), CDbl(stored(2)))
     Else
-1553         RecordPoint = ViewToModel(matrix, stored)
+1626         RecordPoint = ViewToModel(matrix, stored)
     End If
 End Function
 
@@ -1561,74 +1634,74 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
     Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String
     stepLabel = currentIdentity & ": DrawingEdges GetName2"
-1564     viewName = view.GetName2()
+1637     viewName = view.GetName2()
     stepLabel = currentIdentity & ": DrawingEdges ArrayData"
-1566     matrix = view.ModelToViewTransform.ArrayData
-1567     drop = ViewDrop(view)
+1639     matrix = view.ModelToViewTransform.ArrayData
+1640     drop = ViewDrop(view)
     stepLabel = currentIdentity & ": DrawingEdges GetVisibleEntities2"
-1569     raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
-1570     If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
-1571     Set found = New Collection
-1572     For Each entity In raw
+1642     raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
+1643     If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
+1644     Set found = New Collection
+1645     For Each entity In raw
     stepLabel = currentIdentity & ": DrawingEdges GetCurve"
-1574         Set curve = entity.GetCurve()
-1575         If Not curve Is Nothing Then
+1647         Set curve = entity.GetCurve()
+1648         If Not curve Is Nothing Then
     stepLabel = currentIdentity & ": DrawingEdges IsLine"
-1577             If curve.IsLine() Then
-1578                 Set record = CreateObject("Scripting.Dictionary")
-1579                 record("kind") = "line"
-1580                 Set record("entity") = entity
+1650             If curve.IsLine() Then
+1651                 Set record = CreateObject("Scripting.Dictionary")
+1652                 record("kind") = "line"
+1653                 Set record("entity") = entity
     stepLabel = currentIdentity & ": DrawingEdges GetPoint"
-1582                 record("p0") = entity.GetStartVertex().GetPoint()
+1655                 record("p0") = entity.GetStartVertex().GetPoint()
     stepLabel = currentIdentity & ": DrawingEdges GetPoint"
-1584                 record("p1") = entity.GetEndVertex().GetPoint()
+1657                 record("p1") = entity.GetEndVertex().GetPoint()
     stepLabel = currentIdentity & ": DrawingEdges Add"
-1586                 found.Add record
+1659                 found.Add record
             ElseIf curve.IsCircle() Then
     stepLabel = currentIdentity & ": DrawingEdges CircleParams"
-1589                 parameters = curve.CircleParams
-1590                 Set record = CreateObject("Scripting.Dictionary")
-1591                 record("kind") = "circle"
-1592                 Set record("entity") = entity
-1593                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
+1662                 parameters = curve.CircleParams
+1663                 Set record = CreateObject("Scripting.Dictionary")
+1664                 record("kind") = "circle"
+1665                 Set record("entity") = entity
+1666                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
     stepLabel = currentIdentity & ": DrawingEdges Add"
-1595                 found.Add record
+1668                 found.Add record
             End If
         End If
     Next entity
     stepLabel = currentIdentity & ": DrawingEdges Count"
-1600     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
-1601     chosen = -1
-1602     For convert = 0 To 1
-1603         ok = True
-1604         For Each record In found
-1605             If Not InsideBox(RecordPoint(record, "p0", convert, matrix), low, high) Then ok = False
-1606             If record("kind") = "line" Then
-1607                 If Not InsideBox(RecordPoint(record, "p1", convert, matrix), low, high) Then ok = False
+1673     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
+1674     chosen = -1
+1675     For convert = 0 To 1
+1676         ok = True
+1677         For Each record In found
+1678             If Not InsideBox(RecordPoint(record, "p0", convert, matrix), low, high) Then ok = False
+1679             If record("kind") = "line" Then
+1680                 If Not InsideBox(RecordPoint(record, "p1", convert, matrix), low, high) Then ok = False
             End If
         Next record
-1610         If ok Then
-1611             chosen = convert
-1612             Exit For
+1683         If ok Then
+1684             chosen = convert
+1685             Exit For
         End If
     Next convert
-1615     If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
-1616     spaceName = IIf(chosen = 0, "model", "view")
-1617     For Each record In found
-1618         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
-1619         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
+1688     If chosen < 0 Then Err.Raise 5, , viewName & ": the visible edge points lie outside the model box as model coordinates and as view coordinates (transform " & NumberList(matrix) & ")"
+1689     spaceName = IIf(chosen = 0, "model", "view")
+1690     For Each record In found
+1691         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
+1692         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
     Next record
-1621     Set DrawingEdges = found
+1694     Set DrawingEdges = found
 End Function
 
 Private Function PlanSingle(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Object
     ' A line whose two ends are the two points: selecting it alone dimensions its length.
     Dim record As Object
-1627     For Each record In records
-1628         If record("kind") = "line" Then
-1629             If (NearFlat(record("a"), first) And NearFlat(record("b"), second)) Or (NearFlat(record("a"), second) And NearFlat(record("b"), first)) Then
-1630                 Set PlanSingle = record
-1631                 Exit Function
+1700     For Each record In records
+1701         If record("kind") = "line" Then
+1702             If (NearFlat(record("a"), first) And NearFlat(record("b"), second)) Or (NearFlat(record("a"), second) And NearFlat(record("b"), first)) Then
+1703                 Set PlanSingle = record
+1704                 Exit Function
             End If
         End If
     Next record
@@ -1637,28 +1710,28 @@ End Function
 Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
     ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction.
     Dim record As Object, a As Variant, b As Variant, runX As Double, runY As Double, size As Double, along As Double, off As Double
-1640     For Each record In records
-1641         If record("kind") = "circle" Then
-1642             If NearFlat(record("a"), point) Then
-1643                 Set PlanReference = record
-1644                 Exit Function
+1713     For Each record In records
+1714         If record("kind") = "circle" Then
+1715             If NearFlat(record("a"), point) Then
+1716                 Set PlanReference = record
+1717                 Exit Function
             End If
         End If
     Next record
-1648     For Each record In records
-1649         If record("kind") = "line" Then
-1650             a = record("a")
-1651             b = record("b")
-1652             runX = b(0) - a(0)
-1653             runY = b(1) - a(1)
-1654             size = Sqr(runX * runX + runY * runY)
-1655             If size > 0.000000001 Then
-1656                 If Abs(runX * ux + runY * uy) <= 0.000001 * size Then
-1657                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
-1658                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
-1659                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
-1660                         Set PlanReference = record
-1661                         Exit Function
+1721     For Each record In records
+1722         If record("kind") = "line" Then
+1723             a = record("a")
+1724             b = record("b")
+1725             runX = b(0) - a(0)
+1726             runY = b(1) - a(1)
+1727             size = Sqr(runX * runX + runY * runY)
+1728             If size > 0.000000001 Then
+1729                 If Abs(runX * ux + runY * uy) <= 0.000001 * size Then
+1730                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
+1731                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
+1732                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
+1733                         Set PlanReference = record
+1734                         Exit Function
                     End If
                 End If
             End If
@@ -1670,150 +1743,150 @@ Private Function DimensionPlan(ByVal records As Collection, ByVal first As Varia
     ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened
     ' points, or Nothing when the view cannot show it.
     Dim lineRecord As Object, one As Object, two As Object, dx As Double, dy As Double, length As Double
-1673     dx = second(0) - first(0)
-1674     dy = second(1) - first(1)
-1675     length = Sqr(dx * dx + dy * dy)
-1676     If length < 0.000000001 Then Err.Raise 5, , "The two dimension points coincide in the view"
-1677     Set lineRecord = PlanSingle(records, first, second)
-1678     If Not lineRecord Is Nothing Then
-1679         Set DimensionPlan = New Collection
+1746     dx = second(0) - first(0)
+1747     dy = second(1) - first(1)
+1748     length = Sqr(dx * dx + dy * dy)
+1749     If length < 0.000000001 Then Err.Raise 5, , "The two dimension points coincide in the view"
+1750     Set lineRecord = PlanSingle(records, first, second)
+1751     If Not lineRecord Is Nothing Then
+1752         Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": DimensionPlan Add"
-1681         DimensionPlan.Add lineRecord
-1682         Exit Function
+1754         DimensionPlan.Add lineRecord
+1755         Exit Function
     End If
-1684     Set one = PlanReference(records, first, dx / length, dy / length)
-1685     Set two = PlanReference(records, second, dx / length, dy / length)
-1686     If one Is Nothing Or two Is Nothing Then Exit Function
-1687     If one Is two Then Exit Function
-1688     Set DimensionPlan = New Collection
+1757     Set one = PlanReference(records, first, dx / length, dy / length)
+1758     Set two = PlanReference(records, second, dx / length, dy / length)
+1759     If one Is Nothing Or two Is Nothing Then Exit Function
+1760     If one Is two Then Exit Function
+1761     Set DimensionPlan = New Collection
     stepLabel = currentIdentity & ": DimensionPlan Add"
-1690     DimensionPlan.Add one
+1763     DimensionPlan.Add one
     stepLabel = currentIdentity & ": DimensionPlan Add"
-1692     DimensionPlan.Add two
+1765     DimensionPlan.Add two
 End Function
 
 Private Function TryPick(ByVal entity As Object, ByVal appendSelection As Boolean) As Boolean
-1696     On Error GoTo Failed
-1697     Pick entity, appendSelection, 0
-1698     TryPick = True
-1699     Exit Function
+1769     On Error GoTo Failed
+1770     Pick entity, appendSelection, 0
+1771     TryPick = True
+1772     Exit Function
 Failed:
-1701     TryPick = False
+1774     TryPick = False
 End Function
 
 Private Function AddDrawingDimension(ByVal view As Object, ByVal plan As Collection, ByVal textX As Double, ByVal textY As Double, ByVal expectedMm As Double, ByVal label As String) As Double
     ' Select the planned edges in the view, add the dimension, and read its value back.
     Dim record As Object, i As Long, selected As Long, display As Object, measured As Double, kinds As String
-1707     For Each record In plan
-1708         If Len(kinds) > 0 Then kinds = kinds & "+"
-1709         kinds = kinds & CStr(record("kind"))
+1780     For Each record In plan
+1781         If Len(kinds) > 0 Then kinds = kinds & "+"
+1782         kinds = kinds & CStr(record("kind"))
     Next record
     stepLabel = currentIdentity & ": AddDrawingDimension GetName2"
-1712     callInputs = label & " view=" & view.GetName2() & " edges=" & kinds & " text(m)=" & NumberList(Array(textX, textY)) & " expected(mm)=" & NumberList(Array(expectedMm))
+1785     callInputs = label & " view=" & view.GetName2() & " edges=" & kinds & " text(m)=" & NumberList(Array(textX, textY)) & " expected(mm)=" & NumberList(Array(expectedMm))
     stepLabel = currentIdentity & ": AddDrawingDimension ActivateView"
-1714     If Not drawingInterface.ActivateView(view.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
+1787     If Not drawingInterface.ActivateView(view.GetName2()) Then Err.Raise 5, , "ActivateView failed: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension ClearSelection2"
-1716     doc.ClearSelection2 True
-1717     Set pickView = view
-1718     i = 0
-1719     For Each record In plan
-1720         If Not TryPick(record("entity"), i > 0) Then
-1721             RecordMitigation "drawing-select-entity-via-view", True, True
+1789     doc.ClearSelection2 True
+1790     Set pickView = view
+1791     i = 0
+1792     For Each record In plan
+1793         If Not TryPick(record("entity"), i > 0) Then
+1794             RecordMitigation "drawing-select-entity-via-view", True, True
     stepLabel = currentIdentity & ": AddDrawingDimension SelectEntity" & " " & apiInputs & " " & callInputs
-1723             If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
-1724             fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1
+1796             If Not view.SelectEntity(record("entity"), i > 0) Then Err.Raise 5, , "IView.SelectEntity failed after the Select4 selection failed: " & callInputs
+1797             fallbackSuccesses("drawing-select-entity-via-view") = fallbackSuccesses("drawing-select-entity-via-view") + 1
         End If
-1726         i = i + 1
+1799         i = i + 1
     Next record
-1728     Set pickView = Nothing
+1801     Set pickView = Nothing
     stepLabel = currentIdentity & ": AddDrawingDimension GetSelectedObjectCount2"
-1730     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+1803     selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
     stepLabel = currentIdentity & ": AddDrawingDimension Count"
-1732     If selected <> plan.Count Then Err.Raise 5, , CStr(selected) & " edges are selected, not " & CStr(plan.Count) & ": " & callInputs
+1805     If selected <> plan.Count Then Err.Raise 5, , CStr(selected) & " edges are selected, not " & CStr(plan.Count) & ": " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension AddDimension2"
-1734     Set display = doc.AddDimension2(textX, textY, 0#)
-1735     Require display, "AddDimension2 returned no dimension: " & callInputs
+1807     Set display = doc.AddDimension2(textX, textY, 0#)
+1808     Require display, "AddDimension2 returned no dimension: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension GetDimension2"
-1737     Set dimensionValue = display.GetDimension2(0)
-1738     Require dimensionValue, "The new dimension has no value object: " & callInputs
+1810     Set dimensionValue = display.GetDimension2(0)
+1811     Require dimensionValue, "The new dimension has no value object: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension SystemValue"
-1740     measured = dimensionValue.SystemValue / 0.001
-1741     If Abs(measured - expectedMm) > 0.000001 Then Err.Raise 5, , "The drawing dimension measured " & NumberList(Array(measured)) & " mm, not " & NumberList(Array(expectedMm)) & " mm: " & callInputs
+1813     measured = dimensionValue.SystemValue / 0.001
+1814     If Abs(measured - expectedMm) > 0.000001 Then Err.Raise 5, , "The drawing dimension measured " & NumberList(Array(measured)) & " mm, not " & NumberList(Array(expectedMm)) & " mm: " & callInputs
     stepLabel = currentIdentity & ": AddDrawingDimension ClearSelection2"
-1743     doc.ClearSelection2 True
-1744     AddDrawingDimension = measured
+1816     doc.ClearSelection2 True
+1817     AddDrawingDimension = measured
 End Function
 
 Private Function DrawingReadBack(ByVal expected As Variant) As String
     ' Every display dimension in the drawing, read from the drawing, must be exactly the recipe's values.
     Dim seen As Object, view As Object, display As Object, key As String, listing As String, i As Long
-1750     Set seen = CreateObject("Scripting.Dictionary")
+1823     Set seen = CreateObject("Scripting.Dictionary")
     stepLabel = currentIdentity & ": DrawingReadBack GetFirstView"
-1752     Set view = drawingInterface.GetFirstView()
-1753     Do While Not view Is Nothing
+1825     Set view = drawingInterface.GetFirstView()
+1826     Do While Not view Is Nothing
     stepLabel = currentIdentity & ": DrawingReadBack GetFirstDisplayDimension5"
-1755         Set display = view.GetFirstDisplayDimension5()
-1756         Do While Not display Is Nothing
+1828         Set display = view.GetFirstDisplayDimension5()
+1829         Do While Not display Is Nothing
     stepLabel = currentIdentity & ": DrawingReadBack GetDimension2"
-1758             key = CStr(Round(display.GetDimension2(0).SystemValue * 1000#, 4))
-1759             If Len(listing) > 0 Then listing = listing & ", "
+1831             key = CStr(Round(display.GetDimension2(0).SystemValue * 1000#, 4))
+1832             If Len(listing) > 0 Then listing = listing & ", "
     stepLabel = currentIdentity & ": DrawingReadBack GetName2"
-1761             listing = listing & view.GetName2() & " " & key & " mm"
+1834             listing = listing & view.GetName2() & " " & key & " mm"
     stepLabel = currentIdentity & ": DrawingReadBack Exists"
-1763             If seen.Exists(key) Then
-1764                 seen(key) = seen(key) + 1
+1836             If seen.Exists(key) Then
+1837                 seen(key) = seen(key) + 1
             Else
     stepLabel = currentIdentity & ": DrawingReadBack Add"
-1767                 seen.Add key, 1
+1840                 seen.Add key, 1
             End If
     stepLabel = currentIdentity & ": DrawingReadBack GetNext3"
-1770             Set display = display.GetNext3()
+1843             Set display = display.GetNext3()
         Loop
     stepLabel = currentIdentity & ": DrawingReadBack GetNextView"
-1773         Set view = view.GetNextView()
+1846         Set view = view.GetNextView()
     Loop
-1775     For i = LBound(expected) To UBound(expected)
-1776         key = CStr(Round(CDbl(expected(i)), 4))
+1848     For i = LBound(expected) To UBound(expected)
+1849         key = CStr(Round(CDbl(expected(i)), 4))
     stepLabel = currentIdentity & ": DrawingReadBack Exists"
-1778         If Not seen.Exists(key) Then Err.Raise 5, , "The drawing is missing the dimension " & key & " mm; it holds: " & listing
-1779         If seen(key) = 1 Then
+1851         If Not seen.Exists(key) Then Err.Raise 5, , "The drawing is missing the dimension " & key & " mm; it holds: " & listing
+1852         If seen(key) = 1 Then
     stepLabel = currentIdentity & ": DrawingReadBack Remove"
-1781             seen.Remove key
+1854             seen.Remove key
         Else
-1783             seen(key) = seen(key) - 1
+1856             seen(key) = seen(key) - 1
         End If
     Next i
     stepLabel = currentIdentity & ": DrawingReadBack Count"
-1787     If seen.Count > 0 Then Err.Raise 5, , "The drawing holds more dimensions than the recipe's: " & listing
-1788     DrawingReadBack = listing
+1860     If seen.Count > 0 Then Err.Raise 5, , "The drawing holds more dimensions than the recipe's: " & listing
+1861     DrawingReadBack = listing
 End Function
 
 Private Sub ExportDrawing(ByVal path As String)
     ' A copy of the sheet as DXF (R2000, which the recipe allows); the file must exist and hold data.
     Dim previous As Long, fs As Object, failureNumber As Long, failure As String, failingStep As String
     stepLabel = currentIdentity & ": ExportDrawing GetUserPreferenceIntegerValue"
-1795     previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
+1868     previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
     stepLabel = currentIdentity & ": ExportDrawing SetUserPreferenceIntegerValue"
-1797     If Not app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000) Then Err.Raise 5, , "Cannot set the DXF version"
-1798     On Error Resume Next
+1870     If Not app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000) Then Err.Raise 5, , "Cannot set the DXF version"
+1871     On Error Resume Next
     stepLabel = currentIdentity & ": ExportDrawing GetUserPreferenceIntegerValue"
-1800     If app.GetUserPreferenceIntegerValue(swDxfVersion) <> swDxfFormat_R2000 Then Err.Raise 5, , "The DXF version did not stay at R2000"
-1801     If Err.Number = 0 Then SaveFile path
-1802     failureNumber = Err.Number
-1803     failure = Err.Description
-1804     failingStep = stepLabel
-1805     Err.Clear
+1873     If app.GetUserPreferenceIntegerValue(swDxfVersion) <> swDxfFormat_R2000 Then Err.Raise 5, , "The DXF version did not stay at R2000"
+1874     If Err.Number = 0 Then SaveFile path
+1875     failureNumber = Err.Number
+1876     failure = Err.Description
+1877     failingStep = stepLabel
+1878     Err.Clear
     stepLabel = currentIdentity & ": ExportDrawing SetUserPreferenceIntegerValue"
-1807     app.SetUserPreferenceIntegerValue swDxfVersion, previous
-1808     stepLabel = failingStep
-1809     On Error GoTo 0
-1810     If failureNumber <> 0 Then Err.Raise failureNumber, , failure
-1811     stepLabel = currentIdentity & ": DXF file check"
-1812     Set fs = CreateObject("Scripting.FileSystemObject")
+1880     app.SetUserPreferenceIntegerValue swDxfVersion, previous
+1881     stepLabel = failingStep
+1882     On Error GoTo 0
+1883     If failureNumber <> 0 Then Err.Raise failureNumber, , failure
+1884     stepLabel = currentIdentity & ": DXF file check"
+1885     Set fs = CreateObject("Scripting.FileSystemObject")
     stepLabel = currentIdentity & ": ExportDrawing FileExists"
-1814     If Not fs.FileExists(path) Then Err.Raise 5, , "The DXF export wrote no file"
+1887     If Not fs.FileExists(path) Then Err.Raise 5, , "The DXF export wrote no file"
     stepLabel = currentIdentity & ": ExportDrawing GetFile"
-1816     If fs.GetFile(path).Size = 0 Then Err.Raise 5, , "The DXF export wrote an empty file"
+1889     If fs.GetFile(path).Size = 0 Then Err.Raise 5, , "The DXF export wrote an empty file"
     stepLabel = currentIdentity & ": ExportDrawing GetFileName"
-1818     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing DXF: " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes, DXF version R2000 (3), previous setting " & CStr(previous) & " restored; scale and text options left at the user defaults (the interop does not say what their values mean)"
+1891     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing DXF: " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes, DXF version R2000 (3), previous setting " & CStr(previous) & " restored; scale and text options left at the user defaults (the interop does not say what their values mean)"
 End Sub

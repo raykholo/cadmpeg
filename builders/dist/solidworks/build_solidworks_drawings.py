@@ -212,6 +212,10 @@ def matrix_point(m, p):
     """Row-vector convention: local = (p x R) * scale + translation."""
     return tuple(((p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j]) * m[12] + m[9 + j] for j in range(3)))
 
+def mm_list(values):
+    """Compact millimetres for a probe note: 5 significant digits, no negative zero."""
+    return ','.join(('%.5g' % (0.0 if abs(v) < 1e-09 else v) for v in values))
+
 def api_interface(obj, name):
     """Query the documented COM interface using the installed type library's IID."""
     import pythoncom
@@ -623,7 +627,7 @@ SHEET_FALLBACK = (0.297, 0.21)
 SECTION_MARGIN = 0.01
 SECTION_TOLERANCE = 0.005
 NO_PART = 'the part file is not in this folder'
-PACKAGE = {'D11a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D11a', 'model': 'D04a', 'box': [[0.0, 0.0, 0.0], [40.0, 30.0, 30.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Top', 1, 0.34, 0.6), ('Projected', 'beside', 0, 0.57, 0.6, 0.1, 0.6), ('Projected', 'vertical', 2, 0.34, 0.29, 0.34, 0.91), ('Iso', 1.0, 2.0, 0.83, 0.29), ('Dimension', 40.0, [0.0, 0.0, 0.0], [40.0, 0.0, 0.0]), ('Dimension', 30.0, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]), ('Dimension', 5.0, [40.0, 0.0, 0.0], [40.0, 0.0, 5.0]), ('Dimension', 25.0, [0.0, 15.0, 5.0], [25.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 25.0, 0.83, 0.69)], 'title': []}, 'model': 'D04a'}}
+PACKAGE = {'D11a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D11a', 'model': 'D04a', 'box': [[0.0, 0.0, 0.0], [40.0, 30.0, 30.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 40.0, [0.0, 0.0, 0.0], [40.0, 0.0, 0.0]), ('Dimension', 30.0, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]), ('Dimension', 5.0, [40.0, 0.0, 0.0], [40.0, 0.0, 5.0]), ('Dimension', 25.0, [0.0, 15.0, 5.0], [25.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 25.0, 0.83, 0.65)], 'title': []}, 'model': 'D04a'}}
 
 def axis_text(index):
     return 'XYZ'[index] if 0 <= index < 3 else 'no model axis'
@@ -898,31 +902,44 @@ class PackageBuilder:
         set_step('ClearSelection2', 'delete_view')
         self.doc.ClearSelection2(True)
 
-    def step_base(self, orientation, axis, fraction_x, fraction_y):
+    def view_sign(self, view, axis):
+        """Which side of the model the viewer is on along `axis` (+1 or -1): the view's own z axis (toward the viewer) is column 2 of the rotation."""
+        set_step('ArrayData', 'view_sign')
+        return 1 if float(view.ModelToViewTransform.ArrayData[3 * axis + 2]) > 0 else -1
+
+    def step_base(self, orientation, axis, across, up, fraction_x, fraction_y):
         x, y = self.place(fraction_x, fraction_y)
         view = self.model_view(orientation, 'base', x, y)
         found = self.view_axis(view)
         if found != axis:
             raise RuntimeError('the base view %s looks along %s, not %s: %s' % (orientation, axis_text(found), axis_text(axis), call_inputs))
+        set_step('ArrayData', 'step_base')
+        matrix = [float(v) for v in view.ModelToViewTransform.ArrayData]
+        if matrix[3 * across] <= 0.5 or matrix[3 * up + 1] <= 0.5:
+            raise RuntimeError("the base view %s does not show the recipe's orientation: model +%s runs %s on the sheet (x component %g) and model +%s runs %s (y component %g); it must be right and up: %s" % (orientation, axis_text(across), 'right' if matrix[3 * across] > 0 else 'left', matrix[3 * across], axis_text(up), 'up' if matrix[3 * up + 1] > 0 else 'down', matrix[3 * up + 1], call_inputs))
         self.views['base'] = view
         self.search.append('base')
         set_step('GetName2', 'step_base')
         self.log('drawing: base view %s %s looks along %s' % (view.GetName2(), orientation, axis_text(found)))
 
-    def step_projected(self, direction, axis, fraction_x, fraction_y, opposite_x, opposite_y):
+    def view_ok(self, view, axis, sign):
+        found = self.view_axis(view)
+        return found == axis and (sign == 0 or self.view_sign(view, axis) == sign)
+
+    def step_projected(self, direction, axis, sign, fraction_x, fraction_y, opposite_x, opposite_y):
         x, y = self.place(fraction_x, fraction_y)
         view = self.projected_view(direction, x, y)
         found = self.view_axis(view)
-        if found != axis:
+        if not self.view_ok(view, axis, sign):
             record_mitigation('drawing-projection-opposite-side', primary_failed=True, always=True)
             set_step('GetName2', 'step_projected')
-            self.log('drawing: the %s view %s looks along %s, not %s; deleting it and projecting on the opposite side' % (direction, view.GetName2(), axis_text(found), axis_text(axis)))
+            self.log('drawing: the %s view %s looks along %s with the viewer on side %s, wanted %s along %s; deleting it and projecting on the opposite side' % (direction, view.GetName2(), axis_text(found), self.view_sign(view, found) if found >= 0 else '?', sign or 'either', axis_text(axis)))
             self.delete_view(view)
             x, y = self.place(opposite_x, opposite_y)
             view = self.projected_view(direction, x, y)
             found = self.view_axis(view)
-            if found != axis:
-                raise RuntimeError('the %s view looks along %s, not %s, on either side of the base view: %s' % (direction, axis_text(found), axis_text(axis), call_inputs))
+            if not self.view_ok(view, axis, sign):
+                raise RuntimeError('the %s view looks along %s, not %s (viewer side %s), on either side of the base view: %s' % (direction, axis_text(found), axis_text(axis), sign or 'either', call_inputs))
             mitigations['drawing-projection-opposite-side']['fallback_ok'] += 1
         self.views[direction] = view
         self.search.append(direction)
@@ -984,10 +1001,26 @@ class PackageBuilder:
         outline = [float(v) for v in source.GetOutline()]
         left_edge, right_edge = (min(outline[0], outline[2]), max(outline[0], outline[2]))
         bottom_edge, top_edge = (min(outline[1], outline[3]), max(outline[1], outline[3]))
-        for corner in ((a, b, c) for a in (low[0], high[0]) for b in (low[1], high[1]) for c in (low[2], high[2])):
-            sheet_point = matrix_point(matrix, corner)
-            if not (left_edge - SECTION_TOLERANCE <= sheet_point[0] <= right_edge + SECTION_TOLERANCE and bottom_edge - SECTION_TOLERANCE <= sheet_point[1] <= top_edge + SECTION_TOLERANCE):
-                raise RuntimeError('the base view transform puts the model corner %s at %s on the sheet, outside the view outline %s: the section line cannot be placed' % (corner, sheet_point[:2], outline))
+        corners = [(a, b, c) for a in (low[0], high[0]) for b in (low[1], high[1]) for c in (low[2], high[2])]
+
+        def fits(m):
+            points = [matrix_point(m, corner) for corner in corners]
+            return (all((left_edge - SECTION_TOLERANCE <= p[0] <= right_edge + SECTION_TOLERANCE and bottom_edge - SECTION_TOLERANCE <= p[1] <= top_edge + SECTION_TOLERANCE for p in points)), points)
+        fitted, points = fits(matrix)
+        if fitted:
+            self.log('drawing: section line mapped through the base view transform (the model box lands inside the outline %s)' % mm_list(outline))
+        else:
+            record_mitigation('drawing-section-outline-fit', primary_failed=True, always=True)
+            set_step('ScaleDecimal', 'step_section')
+            scale = float(source.ScaleDecimal)
+            rotated = matrix_point(tuple(matrix[0:9]) + (0.0, 0.0, 0.0, scale), middle)
+            translation = ((left_edge + right_edge) / 2 - rotated[0], (bottom_edge + top_edge) / 2 - rotated[1])
+            self.log("drawing: the base view transform puts the model box at %s on the sheet, outside the outline %s; mapping from the outline instead: rotation of the transform, scale %g (the view's), translation %g,%g m" % ([tuple((round(c, 6) for c in p[:2])) for p in points[:2]], mm_list(outline), scale, translation[0], translation[1]))
+            matrix = tuple(matrix[0:9]) + (translation[0], translation[1], 0.0, scale)
+            fitted, points = fits(matrix)
+            if not fitted:
+                raise RuntimeError('the model box does not land inside the view outline %s even when mapped from it (corners at %s): the section line cannot be placed' % (outline, [p[:2] for p in points]))
+            mitigations['drawing-section-outline-fit']['fallback_ok'] += 1
         ends = []
         for value in (low[line_axis], high[line_axis]):
             point = list(middle)
@@ -1011,6 +1044,14 @@ class PackageBuilder:
         doc.ClearSelection2(True)
         set_step('CreateLine', 'step_section')
         segment = check(doc.SketchManager.CreateLine(first[0], first[1], 0.0, second[0], second[1], 0.0), 'the section line was not created: ' + call_inputs)
+        try:
+            set_step('GetStartPoint2', 'step_section')
+            start, end = (segment.GetStartPoint2(), segment.GetEndPoint2())
+            got = (float(start.X), float(start.Y), float(end.X), float(end.Y))
+            same = all((abs(a - b) <= 1e-06 for a, b in zip(got, (first[0], first[1], second[0], second[1]))))
+            self.log('drawing: section line asked at(m)=%s, SolidWorks reports %s: %s' % (mm_list(first + second), mm_list(got), 'the same' if same else 'DIFFERENT (the view sketch does not take sheet coordinates as given)'))
+        except Exception as exc:
+            self.log('drawing: section line end points could not be read back: ' + safe_error(exc))
         set_step('GetSelectedObjectCount2', 'step_section')
         if doc.SelectionManager.GetSelectedObjectCount2(-1) != 1:
             record_mitigation('drawing-section-line-reselect', primary_failed=True, always=True)

@@ -461,7 +461,10 @@ class VbaReservedWordTests(unittest.TestCase):
     def test_generated_macro_uses_no_vba_word_as_an_identifier(self):
         from importlib import util
         spec = util.spec_from_file_location('emit_sw_reserved', Path(__file__).resolve().parents[1] / 'gen/emit_solidworks.py')
-        emitter = util.module_from_spec(spec); spec.loader.exec_module(emitter)
+        emitter = util.module_from_spec(spec)
+        # Loaded by path, the emitter falls back to `import version_guard`: that module's folder must be importable whatever test ran first.
+        with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1] / 'gen')] + sys.path):
+            spec.loader.exec_module(emitter)
         macro = (Path(__file__).resolve().parents[1] / 'dist/solidworks/FixtureBuilder.bas').read_text()
         self.assertEqual(emitter.vba_reserved_identifiers(macro), [])
         # The check itself catches the 11-20 field failure and leaves members and strings alone.

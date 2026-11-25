@@ -6,7 +6,7 @@ test needs SolidWorks to misbehave it injects exactly that (a knob on the applic
 
 THE INTERIM D04a ENTRY (builders/spec/drawing_package.json), derived from D05a and D04a's geometry:
   D04a is the L of recipes D04: on XZ the profile (0,0) (40,0) (40,5) (5,5) (5,30) (0,30), extruded 30 along Y, with a hole of diameter 6 at (25, 15) through
-  the base (z 0..5); expect.json bbox [[0,0,0],[40,30,30]]. D05a shows the L with SolidWorks' *Top (it looks along model Y), so the booklet name of that
+  the base (z 0..5); expect.json bbox [[0,0,0],[40,30,30]]. The L is seen along model Y with X to the right and Z up, which is SolidWorks' *Bottom (D05a's *Top shows Z pointing down), so the booklet name of that
   view is Front (recipe world, Z up: Front looks along Y; SolidWorks' Top plane is the recipe's XZ plane): base orientation "Front", scale 1:1.
   Its horizontal model axis is X and its vertical one Z. The section line goes through the hole's centre, x = 25 (inside the box 0..40, and 25 - 25 < the
   hole radius 3), and is vertical in that view (a vertical line sits at an X coordinate), which is the D03a convention: its `x` is the model X in
@@ -35,7 +35,7 @@ from builders.tests.test_solidworks import lint_vba, source_spec
 from builders.tests.test_solidworks_api import RECEIVERS, validate_vba_dispatch
 from builders.tests.test_solidworks_vba_lint import bare_references, undeclared, undeclared_reads
 
-RECEIVERS.update({'sectionData': ('IDrSection',), 'titleBlock': ('ITitleBlock',), 'noteItem': ('INote',), 'packageSheetObject': ('ISheet',)})
+RECEIVERS.update({'sketchLine': ('ISketchLine',), 'lineStart': ('ISketchPoint',), 'lineEnd': ('ISketchPoint',), 'sectionData': ('IDrSection',), 'titleBlock': ('ITitleBlock',), 'noteItem': ('INote',), 'packageSheetObject': ('ISheet',)})
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / 'builders' / 'dist' / 'solidworks'
 BAS = 'builders/dist/solidworks/FixtureDrawings.bas'
@@ -147,9 +147,9 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual([v.get('orientation') for v in op['views'][1:3]], ['Right', 'Top'])
         self.assertEqual(op['views'][3]['scale'], '1:2')
         self.assertEqual(op['views'][0], {'type': 'base', 'orientation': 'Front', 'scale': '1:1'})
-        # The base view is the one D05a shows the L with (*Top), which looks along Y.
-        self.assertEqual(drawings.RECIPE_VIEWS['Front'], '*Top')
-        self.assertEqual(drawings.SW_VIEW_AXES['*Top'][0], 1)
+        # The base view shows the L with X to the right and Z up: SolidWorks' *Bottom (it looks along Y); D05a's *Top has Z pointing down.
+        self.assertEqual(drawings.RECIPE_VIEWS['Front'], '*Bottom')
+        self.assertEqual(drawings.SW_VIEW_AXES['*Bottom'][0], 1)
         hole = next(o for o in d04['ops'] if o['kind'] == 'hole')
         section = op['views'][4]
         self.assertEqual(section['line'], {'x': hole['at'][0], 'direction': 'vertical'})
@@ -183,9 +183,10 @@ class PlanTests(unittest.TestCase):
         sheet, base, beside, vertical, iso = plan['build'][:5]
         # standard ISO 2, units mm 0, paper A4 landscape 6 (0.297 x 0.21 m), scale 1:1.
         self.assertEqual(sheet, ('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0))
-        self.assertEqual(base[:3], ('Base', '*Top', 1))
-        # The base view looks along Y with X across and Z up: the vertical projection looks along Z, the one beside along X.
-        self.assertEqual((vertical[:3], beside[:3]), (('Projected', 'vertical', 2), ('Projected', 'beside', 0)))
+        self.assertEqual(base[:5], ('Base', '*Bottom', 1, 0, 2))
+        # The base view looks along Y with X across and Z up: the Top view (viewer on +Z) is above and looks along Z, the Right view (viewer on +X) is to the right.
+        self.assertEqual((vertical[:4], beside[:4]), (('Projected', 'vertical', 2, 1), ('Projected', 'beside', 0, 1)))
+        self.assertEqual((vertical[4:6], beside[4:6]), (drawings.SLOTS['vertical'], drawings.SLOTS['beside']))
         self.assertEqual(iso[:3], ('Iso', 1.0, 2.0))
         section = plan['build'][-1]
         self.assertEqual(section[:6], ('Section', 'A', 0, 2, True, 25.0))
@@ -238,10 +239,24 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(plan['title'], [('Title', 'D04A'), ('DrawnBy', 'VOL'), ('Revision', 'A')])
 
     def test_views_follow_the_booklet_names_through_the_mapping(self):
-        for name, sw_view in (('Front', '*Top'), ('Top', '*Front'), ('Right', '*Right'), ('Back', '*Bottom'), ('Bottom', '*Back'), ('Left', '*Left')):
+        # Z up: the recipe's Front is *Bottom and its Top is *Front; the others have no SolidWorks view with Z up and are refused as a base view.
+        for name, sw_view, up in (('Front', '*Bottom', 2), ('Top', '*Front', 1)):
             plan = self.plan(views=[{'type': 'base', 'orientation': name, 'scale': '2:1'}], dims=False, dimensions=None)
             self.assertEqual(plan['build'][1][:2], ('Base', sw_view))
+            self.assertEqual(plan['build'][1][3:5], (0, up))
             self.assertEqual(plan['build'][0][6:], (2.0, 1.0))
+        for name in ('Right', 'Back', 'Bottom', 'Left'):
+            self.refused('a %s base view needs a rotated view' % name, views=[{'type': 'base', 'orientation': name, 'scale': '1:1'}], dims=False, dimensions=None)
+
+    def test_a_projected_view_wants_the_viewer_on_the_side_its_name_says(self):
+        base = {'type': 'base', 'orientation': 'Front', 'scale': '1:1'}
+        plan = self.plan(views=[base, {'type': 'projected', 'orientation': 'Bottom'}, {'type': 'projected', 'orientation': 'Left'}], dims=False, dimensions=None)
+        bottom, left = plan['build'][2:4]
+        # A viewer on the negative side: the third-angle side of it is first (below, to the left).
+        self.assertEqual((bottom[:4], left[:4]), (('Projected', 'vertical', 2, -1), ('Projected', 'beside', 0, -1)))
+        self.assertEqual(bottom[4:6], drawings.SLOTS['vertical-opposite'])
+        self.assertEqual(left[4:6], drawings.SLOTS['beside-opposite'])
+        self.refused('needs the direction vertical or beside', views=[base, {'type': 'projected', 'orientation': 'Front'}])
 
 
 class HappyPathTests(PackageBase):
@@ -261,7 +276,7 @@ class HappyPathTests(PackageBase):
         log = [e['Err.Description'] for e in entries if e['step'] == 'option']
         self.assertIn('drawing read-back: Drawing View1 40 mm, Drawing View1 30 mm, Drawing View1 5 mm, Drawing View3 25 mm', log)
         self.assertIn('drawing: sheet 0.297x0.21 m, scale 1:1, first angle False', log)
-        self.assertIn('drawing: base view Drawing View1 *Top looks along Y', log)
+        self.assertIn('drawing: base view Drawing View1 *Bottom looks along Y', log)
         self.assertIn('drawing: vertical view Drawing View3 looks along Z', log)
         self.assertIn('drawing: beside view Drawing View2 looks along X', log)
         self.assertIn('drawing: isometric view Drawing View4 is not axis-aligned', log)
@@ -285,7 +300,7 @@ class HappyPathTests(PackageBase):
         self.assertEqual(self.calls(app, 'SetScale'), [('SetScale', 1.0, 1.0, False, False)])
         self.assertLess(names.index('SetScale'), names.index('CreateDrawViewFromModelView3'))
         self.assertLess(len(names) - 1 - names[::-1].index('AddDimension2'), names.index('CreateLine'))
-        self.assertEqual(self.calls(app, 'CreateDrawViewFromModelView3')[0][1:], ('D04a.sldprt', '*Top', 0.34 * 0.297, 0.6 * 0.21, 0.0))
+        self.assertEqual(self.calls(app, 'CreateDrawViewFromModelView3')[0][1:], ('D04a.sldprt', '*Bottom', 0.34 * 0.297, 0.45 * 0.21, 0.0))
         self.assertEqual(self.calls(app, 'CreateDrawViewFromModelView3')[1][2], '*Isometric')
         self.assertEqual([c[1:] for c in self.calls(app, 'GetUserPreferenceInteger')], [(13, 0), (47, 0)])
         self.assertEqual(self.calls(app, 'SetUserPreferenceInteger'), [])
@@ -307,7 +322,7 @@ class HappyPathTests(PackageBase):
         line = self.calls(app, 'CreateLine')[0]
         # The base view is placed at (0.34, 0.60) of the 0.297 x 0.21 m sheet with the model box centre (x 20 mm) there; the L is 40 mm wide at 1:1, so the
         # line x = 25 mm lands 5 mm right of the view's centre, and it runs 10 mm beyond the view's outline (30 mm tall) top and bottom.
-        centre_x, centre_y = 0.34 * 0.297, 0.6 * 0.21
+        centre_x, centre_y = 0.34 * 0.297, 0.45 * 0.21
         self.assertAlmostEqual(line[1], centre_x + 0.005, places=9)
         self.assertAlmostEqual(line[4], centre_x + 0.005, places=9)
         self.assertAlmostEqual(line[2], centre_y - 0.015 - 0.01, places=9)
@@ -315,7 +330,7 @@ class HappyPathTests(PackageBase):
         self.assertEqual((line[3], line[6]), (0.0, 0.0))
         section = self.calls(app, 'CreateSectionViewAt5')[0]
         self.assertAlmostEqual(section[1], 0.83 * 0.297, places=9)
-        self.assertAlmostEqual(section[2], 0.69 * 0.21, places=9)
+        self.assertAlmostEqual(section[2], 0.65 * 0.21, places=9)
         self.assertEqual(section[3:], (0.0, 'A', 0, None, 0.0))
 
     def test_a_two_to_one_base_scale_sets_the_sheet_and_every_view(self):
@@ -467,18 +482,44 @@ class KnobTests(PackageBase):
         self.assertEqual(len(self.calls(app, 'DeleteSelection2')), 2)
         positions = [c[1:3] for c in self.calls(app, 'CreateUnfoldedViewAt3')]
         w, h = 0.297, 0.21
-        self.assertEqual(positions, [(0.57 * w, 0.6 * h), (0.10 * w, 0.6 * h), (0.34 * w, 0.29 * h), (0.34 * w, 0.91 * h)])
+        self.assertEqual(positions, [(0.57 * w, 0.45 * h), (0.10 * w, 0.45 * h), (0.34 * w, 0.80 * h), (0.34 * w, 0.12 * h)])
         log = ' '.join(e['Err.Description'] for e in entries)
         self.assertIn('deleting it and projecting on the opposite side', log)
 
     def test_a_projected_view_that_is_wrong_on_both_sides_fails(self):
-        self.failed(r'The beside view looks along Z, not X, on either side of the base view: projected from Drawing View1 at\(m\)=0\.0297,0\.126',
+        self.failed(r'The beside view looks along Z, not X \(viewer side 1\), on either side of the base view: projected from Drawing View1 at\(m\)=0\.0297,0\.0945',
                     projection_both_wrong=True)
 
-    def test_a_first_angle_template_is_a_correct_projection_on_the_same_axes(self):
+    def test_a_first_angle_template_puts_the_views_on_the_other_side_and_the_macro_moves_them(self):
+        # The views look along the same axes, but with the viewer on the wrong side (the Top view would be a Bottom view): the sign is checked too.
         row, app, out, entries = self.ok(first_angle=True)
-        self.assertEqual(row['mitigations'], {})
+        self.assertEqual(row['mitigations'], {'drawing-projection-opposite-side': {'count': 2, 'primary_failed': 2, 'fallback_ok': 2}})
         self.assertIn('first angle True', ' '.join(e['Err.Description'] for e in entries))
+        self.assertEqual(len(self.calls(app, 'DeleteSelection2')), 2)
+
+    def test_a_base_view_with_z_pointing_down_fails_on_the_sign(self):
+        self.failed(r"The base view \*Bottom does not show the recipe's orientation: model \+X runs right on the sheet \(x component 1\) and model \+Z runs down \(y component -1\)",
+                    base_view_upside_down=True)
+
+    def test_a_view_local_transform_is_mapped_from_the_outline(self):
+        normal, app0, out0, entries0 = self.ok()
+        row, app, out, entries = self.ok(view_local_transform=True)
+        self.assertEqual(row['mitigations'], {'drawing-section-outline-fit': {'count': 1, 'primary_failed': 1, 'fallback_ok': 1}})
+        # The outline fit puts the line where the true transform does.
+        for a, b in zip(self.calls(app0, 'CreateLine')[0][1:], self.calls(app, 'CreateLine')[0][1:]):
+            self.assertAlmostEqual(a, b, places=9)
+        log = [e['Err.Description'] for e in entries]
+        self.assertTrue(any('mapping from the outline instead' in l and 'scale 1' in l and 'translation' in l for l in log), log)
+        self.assertTrue(any('section line mapped through the base view transform' in l for l in [e['Err.Description'] for e in entries0]))
+
+    def test_the_section_line_end_points_are_read_back_and_logged_even_when_they_differ(self):
+        row, app, out, entries = self.ok()
+        log = [e['Err.Description'] for e in entries]
+        self.assertTrue(any(l.startswith('drawing: section line asked at(m)=') and l.endswith(': the same') for l in log), log)
+        row, app, out, entries = self.ok(line_points_shifted=True)
+        log = [e['Err.Description'] for e in entries]
+        self.assertTrue(any(l.startswith('drawing: section line asked at(m)=') and 'DIFFERENT' in l for l in log), log)
+        self.assertEqual(row['mitigations'], {})
 
     def test_the_view_that_cannot_be_deleted_fails_the_opposite_side_rung(self):
         self.failed(r'the view could not be deleted: delete Drawing View2', projection_wrong_side=True, delete_selection_fails=True)
@@ -487,7 +528,7 @@ class KnobTests(PackageBase):
         self.failed(r'The isometric view is an axis-aligned view \(it looks along Z\): model=D04a\.sldprt view=\*Isometric', iso_axis_aligned=True)
 
     def test_every_section_failure_names_the_inputs(self):
-        inputs = r'section A line\(m\)=0\.10598,0\.101 to 0\.10598,0\.151 in Drawing View1, cut normal X, view at\(m\)=0\.24651,0\.1449'
+        inputs = r'section A line\(m\)=0\.10598,0\.0695 to 0\.10598,0\.1195 in Drawing View1, cut normal X, view at\(m\)=0\.24651,0\.1365'
         self.failed(r'CreateSectionViewAt5 returned no view: ' + inputs, section_returns_nothing=True)
         self.failed(r'The section view Drawing View5 looks along Y, not along the cut normal X: ' + inputs, section_wrong_axis=True)
         self.failed(r"The section view reads back the label 'B', not 'A': " + inputs, section_label_wrong=True)
@@ -544,7 +585,7 @@ class KnobTests(PackageBase):
     def test_a_view_that_is_not_at_the_sheet_scale_is_set_explicitly(self):
         row, app, out, entries = self.ok(view_scale_wrong=True)
         self.assertEqual(row['mitigations'], {'drawing-view-scale-explicit': {'count': 4, 'primary_failed': 4, 'fallback_ok': 4}})
-        self.failed(r'The base view scale is 0\.5, not 1, after setting it: model=D04a\.sldprt view=\*Top', view_scale_wrong=True, view_scale_stuck=True)
+        self.failed(r'The base view scale is 0\.5, not 1, after setting it: model=D04a\.sldprt view=\*Bottom', view_scale_wrong=True, view_scale_stuck=True)
 
     def test_the_template_standard_units_and_sheet_are_set_when_they_differ_and_read_back(self):
         row, app, out, entries = self.ok(template_standard=1, template_units=3, template_paper=(8, 0.42, 0.297))
@@ -576,6 +617,29 @@ class KnobTests(PackageBase):
         self.assertIn('step_section', failure['step'])
         with zipfile.ZipFile(out.parent / (OUT_NAME + '.zip')) as bundle:
             self.assertNotIn(OUT_NAME + '/D11a.pdf', bundle.namelist())
+
+
+class ReadOnlyTests(PackageBase):
+    def test_a_package_run_never_saves_a_part(self):
+        rows, app, out, entries, run = self.run_package()
+        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+        saved = [c[1] for c in app.calls if c[0] == 'SaveAs']
+        self.assertEqual(saved, D11A_FILES)
+        self.assertEqual([n for n in saved if n.endswith('.sldprt')], [])
+        self.assertEqual(self.calls(app, 'OpenDoc6')[0][3], 3)       # silent + read-only
+        self.assertEqual(tree(run), self.before)
+
+    def test_the_mock_refuses_to_save_a_part_that_was_opened_read_only(self):
+        app = sw.Application('26.5.0')
+        part = Path(self.temp.name) / 'P.sldprt'
+        part.write_text('part')
+        errors, warnings = sw.Variant(16387, 0), sw.Variant(16387, 0)
+        for options, saved in ((1, True), (3, False)):
+            model = app.OpenDoc6(str(part), 1, options, '', sw.Variant(16387, 0), sw.Variant(16387, 0))
+            app.file_docs.clear()
+            errors.value = 0
+            result = model.Extension.SaveAs(str(part), 0, 1, None, errors, warnings)
+            self.assertEqual((result, errors.value), (True, 0) if saved else (False, 2))
 
 
 class ReuseTests(unittest.TestCase):
@@ -679,7 +743,7 @@ class TwinTests(PackageBase):
             self.assertIn(name, py_names)
         for phrase in ('looks along', 'on either side of the base view', 'is an axis-aligned view', 'not along the cut normal', 'reads back the label',
                        'returned no section data', 'could not be deleted', 'is not vertical in the base view', 'is not horizontal in the base view',
-                       'outside the view outline', 'the sheet scale reads back', 'stays', 'after setting it', 'reads back', 'file check',
+                       'even when mapped from it', 'the sheet scale reads back', 'stays', 'after setting it', 'reads back', 'file check',
                        'not claimed as shown', 'so it is not claimed as shown', 'are set and read back'):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase.lower(), vb.lower())
@@ -735,7 +799,12 @@ class MacroLintTests(PackageBase):
         for line in vb.splitlines():
             if re.search(r'SaveFile|ExportDrawing|WriteUtf8|DeleteFile|Open .* For Append', line) and 'Sub ' not in line and 'Function ' not in line:
                 self.assertNotIn('packageFolder', line, line)
-        self.assertEqual(len(re.findall(r'packageFolder', vb)), len(re.findall(r'packageFolder', vb)))
+        # The run folder's name appears only where a part is looked up or opened, and once where it is set; never next to anything that is written.
+        allowed = (r'^Private packageFolder As String$', r'^packageFolder = runFolder$', r'FileExists\(packageFolder & "\\" & PackageModel\(index\) & "\.sldprt"\)',
+                   r'OpenDoc6\(packageFolder & "\\" & PackageModel\(index\) & "\.sldprt"', r'^packagePart = packageFolder & "\\" & partId & "\.sldprt"$')
+        for line in vb.splitlines():
+            if 'packageFolder' in line:
+                self.assertTrue(any(re.search(pattern, line.strip()) for pattern in allowed), line)
         self.assertIn('parentFolder = fs.GetParentFolderName(runFolder)', vb)
 
     def test_the_macro_asks_for_the_folder_and_defaults_to_the_newest_run_under_the_builders_output_root(self):
@@ -828,6 +897,9 @@ class DocsTests(unittest.TestCase):
         self.assertRegex(section, r'(?m)^5\. ')
         self.assertIn('2026.11.25.2', docs)
         self.assertNotIn('licensed copy', section.lower())
+        self.assertNotIn('nothing private is copied', docs.lower())
+        for text in ("keeps SolidWorks' reference to the part file", 'name folders and files, not paths', 'privacy scan', 'Bottom', 'needs a rotated view', 'drawing-section-outline-fit'):
+            self.assertIn(text, section)
         self.assertEqual((DIST / 'README.md').read_text(encoding='utf-8'), docs)
 
 

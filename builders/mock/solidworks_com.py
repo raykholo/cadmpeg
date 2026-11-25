@@ -515,7 +515,7 @@ def _same_entity(a, b):
 
 class SketchPoint:
     def __init__(self, app, x, y):
-        self.app, self.X, self.Y = app, x, y
+        self.app, self.X, self.Y, self.Z = app, x, y, 0.0
 
 
 class CustomBendAllowance:
@@ -1218,6 +1218,8 @@ class SketchManager:
         if isinstance(document, DrawingDocument):
             # A line drawn in the active drawing view (sheet coordinates): it stays selected unless the knob says SolidWorks leaves nothing selected.
             self.app.section_line = line
+            shift = 0.001 if self.app.line_points_shifted else 0.0
+            line.ends = (SketchPoint(self.app, x1 + shift, y1), SketchPoint(self.app, x2 + shift, y2))
             if not self.app.section_line_unselected:
                 self.app.selections = [(line, 0)]
         return line
@@ -2080,6 +2082,10 @@ class Extension:
     def SaveAs(self, path, version, options, export, errors, warnings):
         self.app.record('SaveAs', pathlib.Path(path).name, version, options)
         errors.value = self.app.save_error
+        if self.owner is not None and getattr(self.owner, 'read_only', False) and pathlib.Path(path).name == self.owner.title:
+            # A document opened read-only refuses to be saved over its own file (swFileSaveError: the file is read-only).
+            errors.value = 2
+            return False
         if str(path).endswith('.dxf'):
             self.app.dxf_version_at_save = self.app.preferences[0]
             if self.app.dxf_missing:
@@ -3780,11 +3786,17 @@ class DrawingView:
         its scale slot and the model box centre at the view's position. Otherwise the older one (no position, scale 1)."""
         if self.orientation is None or not self.app.sheet_space_views or self.wire is None:
             return self._transform
+        return self.sheet_matrix(self.app.view_local_transform)
+
+    def sheet_matrix(self, local=False):
+        """The model-to-sheet transform (metres, scale in slot 12). local=True is a view-local one: the model box centre lands at VIEW_ORIGIN_OFFSET, not at the
+        view's place on the sheet."""
         columns, scale = self.columns, self._scale
         low, high = wire_box(self.wire)
         centre = [(low[i] + high[i]) / 2 for i in range(3)]
         rotated = [sum(centre[i] * columns[j][i] for i in range(3)) for j in range(3)]
-        translation = (self.position[0] - rotated[0] * scale, self.position[1] - rotated[1] * scale, -rotated[2] * scale)
+        place = VIEW_ORIGIN_OFFSET if local else self.position
+        translation = (place[0] - rotated[0] * scale, place[1] - rotated[1] * scale, -rotated[2] * scale)
         values = [float(columns[j][i]) for i in range(3) for j in range(3)]
         return MathTransform(self.app, tuple(values) + translation + (scale, 0.0, 0.0, 0.0))
 
@@ -3920,6 +3932,8 @@ class DrawingDocument(Document):
         if not pathlib.Path(model_name).is_file() or stem not in self.app.opened:
             return None
         self.model_wire = self.app.drawing_models[stem]
+        if view_name == '*Bottom' and self.app.base_view_upside_down:
+            view_name = '*Top'        # SolidWorks' Top shows +Z pointing down: the L upside down
         if view_name == '*Isometric' and self.app.iso_axis_aligned:
             view_name = '*Front'      # SolidWorks gave a flat view where the isometric one was asked for
         return self._add_view(view_name, (x, y))
@@ -3936,9 +3950,11 @@ class DrawingDocument(Document):
         axis, sign = (columns[1], -1 if dy < 0 else 1) if vertical else (columns[0], 1 if dx > 0 else -1)
         if self.app.first_angle:
             sign = -sign
-        primary_side = dy < 0 if vertical else dx > 0
+        primary_side = dy > 0 if vertical else dx > 0     # the package places the Top view above and the Right view to the right first
         if self.app.projection_both_wrong or (self.app.projection_wrong_side and primary_side):
             axis = columns[0] if vertical else columns[1]    # a projection along the other axis
+        elif self.app.projection_wrong_side and not primary_side:
+            sign = -sign        # the opposite side of this template is a first-angle one: the viewer is on the other side
         toward = tuple(sign * c for c in axis)
         orientation = next(name for name, cols in VIEW_COLUMNS.items() if tuple(cols[2]) == toward)
         return self._add_view(orientation, (x, y))
@@ -3968,7 +3984,7 @@ class DrawingDocument(Document):
         view = self._add_view(orientation, (x, y))
         view.section_label = 'B' if self.app.section_label_wrong else label
         # The model coordinate the line cuts at (mm), along the axis the view's horizontal (or vertical) direction runs: undo the base transform.
-        matrix = base.ModelToViewTransform.ArrayData
+        matrix = base.sheet_matrix().ArrayData if self.app.sheet_space_views else base.ModelToViewTransform.ArrayData
         sheet_point = (x1, (y1 + y2) / 2, matrix[11])
         local = [(sheet_point[j] - matrix[9 + j]) / matrix[12] for j in range(3)]
         model = [sum(local[j] * matrix[3 * i + j] for j in range(3)) for i in range(3)]
@@ -4076,6 +4092,7 @@ class Application:
         # section_*: CreateSectionViewAt5 returns Nothing; makes a view along the wrong axis; reads back another label; the view has no section data;
         # the new section line is not left selected. title_block: 'shown' (its notes show the drawing's property values), 'unlinked', 'absent'.
         self.sheet_space_views, self.section_line = False, None
+        self.view_local_transform = self.line_points_shifted = self.base_view_upside_down = False
         self.template_standard, self.template_units, self.template_paper = 2, 0, (6, 0.297, 0.210)
         self.projection_wrong_side = self.projection_both_wrong = False
         self.section_returns_nothing = self.section_wrong_axis = self.section_label_wrong = self.section_no_data = self.section_line_unselected = False
@@ -4251,6 +4268,7 @@ class Application:
             return already
         model = Document(self)
         model.title = pathlib.Path(path).name
+        model.read_only = bool(options & 2)      # swOpenDocOptions_ReadOnly
         self.file_docs.append(model)
         if str(path).endswith('.sldprt'):
             model.open_as_part(self.saved_parts.get(pathlib.Path(path).name))
