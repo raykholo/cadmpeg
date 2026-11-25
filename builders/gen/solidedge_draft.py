@@ -25,7 +25,6 @@ def normalize(design, lookup):
     export = edit = None
     update = False
     title_block = 'default'
-    drawing_file = None
     for o in design['ops']:
         kind = o['type']
         if kind == 'app_specific' and o['op'] == 'external_design':
@@ -35,8 +34,6 @@ def normalize(design, lookup):
         elif kind == 'drawing' and o.get('update'):
             update = True
         elif kind == 'drawing':
-            if o.get('file'):
-                drawing_file = str(o['file'])
             if o.get('title_block') is not None:
                 title_block = copy.deepcopy(o['title_block'])
             if o.get('export'):
@@ -73,10 +70,7 @@ def normalize(design, lookup):
         bbox = next((m['bbox'] for m in built if m['name'] == sheet['model']), None)
         if bbox and any(v['type'] == 'section' for v in sheet['views']) and abs(bbox[0][0] + bbox[1][0]) > 1e-9:
             sheet['x_min'] = bbox[0][0]
-    data = dict(models=built, sheets=sheets, title_block=title_block, export=export, edit=edit, update=update)
-    if drawing_file:
-        data['file'] = drawing_file
-    return data
+    return dict(models=built, sheets=sheets, title_block=title_block, export=export, edit=edit, update=update)
 
 
 def components_of(model):

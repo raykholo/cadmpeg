@@ -290,9 +290,7 @@
         Return record
     End Function
 
-    Private Sub DDraftRun(ByVal app As Object, ByVal runId As String, ByVal data As Dictionary(Of String, Object), ByVal row As Dictionary(Of String, Object))
-        ' The files are named by the drawing's own file stem when it has one (a drawing companion: F04a-drawing), else by the recipe id.
-        Dim id As String = If(DHas(data, "file"), CStr(data("file")), runId)
+    Private Sub DDraftRun(ByVal app As Object, ByVal id As String, ByVal data As Dictionary(Of String, Object), ByVal row As Dictionary(Of String, Object))
         Dim notes As New List(Of String)()
         Dim models As New Dictionary(Of String, Dictionary(Of String, Object))()
         For Each m As Object In DList(data("models"))

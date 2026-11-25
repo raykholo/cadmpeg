@@ -307,7 +307,8 @@ class SpecTests(unittest.TestCase):
 
     def check_companion(self, rid, op, model, expected):
         X = self.COMPANIONS[rid]
-        self.assertEqual((op['type'], op['model'], op['file']), ('drawing', X, X + '-drawing'), rid)
+        self.assertEqual((op['type'], op['model']), ('drawing', X), rid)
+        self.assertNotIn('file', op, rid)
         self.assertEqual((op['standard'], op['units'], op['sheet'], op['orientation']), ('ISO', 'mm', 'A4', 'landscape'), rid)
         self.assertEqual(op['title_block'], {'title': X + ' drawing', 'designer': 'Fixture Builder'}, rid)
         self.assertEqual(op['export']['format'], 'DXF', rid)
@@ -377,7 +378,7 @@ class SpecTests(unittest.TestCase):
             text, twins = rows[rid]
             self.assertIn('companion drawing of ' + model + ' ', text)
             self.assertEqual(twins, 'none')
-            self.assertIn(model + '-drawing', text)
+            self.assertIn('Save the drawing as ' + rid + 'a,', text)
 
     @staticmethod
     def booklet_rows_of(section_id):

@@ -632,25 +632,24 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(row['status'],'fail');self.assertIn('dimension values',row['error']);self.assertEqual(row['files'],[])
         self.assertFalse(list(Path(self.tmp.name).glob('*/D01f.dft')))
 
-    def test_the_d04a_companion_is_scripted_with_an_iso_view_files_named_from_its_part_and_a_section_from_the_left_edge(self):
+    def test_the_d04a_companion_is_scripted_with_an_iso_view_and_a_section_from_the_left_edge(self):
         d=self.by_id['D11a'];self.assertTrue(d['scripted'],d['why_not'])
-        draft=d['draft'];self.assertEqual(draft['file'],'D04a-drawing');sheet=draft['sheets'][0]
+        draft=d['draft'];self.assertNotIn('file',draft);sheet=draft['sheets'][0]
         self.assertEqual([v['type'] for v in sheet['views']],['base','projected','projected','iso','section'])
         self.assertEqual(sheet['x_min'],0);self.assertEqual(draft['models'][0]['bbox'],[[0,0,0],[40,30,30]])
         self.assertEqual(draft['title_block'],{'title':'D04a drawing','designer':'Fixture Builder'})
         app=Application();row=run([dict(d,expect={})],app,self.tmp.name)[0]
         self.assertEqual(row['status'],'ok',row)
-        self.assertEqual(row['files'][:2],['D04a-drawing.dft','D04a-drawing.pdf']);self.assertIn('D04a-drawing.dxf',row['files'])
+        self.assertEqual(row['files'][:2],['D11a.dft','D11a.pdf']);self.assertIn('D11a.dxf',row['files'])
         self.assertEqual(row['measured']['views'],[5]);self.assertEqual(row['measured']['dimensions'],[40.0,30.0,5.0,25.0])
         self.assertIn(('DrawingViews.AddPartView',1,'1:2'),app.calls)
         self.assertIn(('SummaryInfo','Fixture Builder','Fixture Builder',{'title':'D04a drawing','designer':'Fixture Builder'}),app.calls)
-        self.assertFalse(list(Path(self.tmp.name).glob('*/D11a.dft')))
 
-    def test_a_companion_that_reads_back_wrong_removes_the_files_named_from_its_part(self):
+    def test_a_companion_that_reads_back_wrong_removes_its_files(self):
         d=dict(self.by_id['D11a'],expect={});app=Application();app.readback_override['draft']=lambda m:dict(m,dimensions=[40.0,30.0,5.0,24.0])
         row=run([d],app,self.tmp.name)[0]
         self.assertEqual(row['status'],'fail');self.assertEqual(row['files'],[])
-        self.assertFalse(list(Path(self.tmp.name).glob('*/D04a-drawing.*')))
+        self.assertFalse(list(Path(self.tmp.name).glob('*/D11a.*')))
 
     def test_companions_whose_dimensions_the_builder_cannot_pick_say_which_one_and_why(self):
         for rid in ('D10a','D12a','D13a','D14a','D15a','D16a','D17a','D18a','D19a'):
@@ -659,16 +658,16 @@ class SolidEdgeTests(unittest.TestCase):
         # the views and the section are fine: only the dimensions are refused
         from builders.gen import solidedge_draft
         for rid in ('D10a','D13a','D17a'):
-            self.assertEqual(self.by_id[rid]['draft']['file'],self.by_id[rid]['draft']['models'][0]['name']+'-drawing')
+            self.assertNotIn('file',self.by_id[rid]['draft'])
             for v in self.by_id[rid]['draft']['sheets'][0]['views']:self.assertIn(v['type'],('base','projected','iso','section'))
         edge={'between':[[-10,-15,10],[10,-15,10]],'value':20};inner={'between':[[0,-15,10],[0,0,10]],'value':15}
         bbox=[[-10,-15,0],[10,15,10]]
         self.assertEqual(solidedge_draft.dimension_why(edge,'P03a',bbox),'');self.assertIn('not an edge',solidedge_draft.dimension_why(inner,'P03a',bbox))
         self.assertEqual(solidedge_draft.dimension_why(inner,'D04a',bbox),'')
 
-    def test_the_iso_view_of_an_assembly_and_the_companion_file_stem_are_in_the_generated_builder(self):
+    def test_the_iso_view_of_an_assembly_and_the_section_from_the_left_edge_are_in_the_generated_builder(self):
         vb=module_source(self.spec)
-        for needle in ('t = "iso"','AddAssemblyView(ml, 9','DHas(data, "file")','cleanStem','x_min','Math.Max(Math.Max(dx, dy), dz)'):self.assertIn(needle,vb)
+        for needle in ('t = "iso"','AddAssemblyView(ml, 9','x_min','Math.Max(Math.Max(dx, dy), dz)'):self.assertIn(needle,vb)
 
     def test_drawing_models_and_views_come_from_the_recipe_text(self):
         d=self.by_id['D09b']['draft'];self.assertEqual(d['edit']['distance'],12);self.assertEqual(d['models'][0]['file'],'D09b-D09-part.par')

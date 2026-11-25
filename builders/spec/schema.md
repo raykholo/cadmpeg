@@ -115,8 +115,8 @@ that checks placements reads expect.json when it generates.
 A `drawing` op shows the model recipe named by `model` (`F04a`, `D04a`, `P03a`, ...). Keys: `standard` (ISO), `units` (mm),
 `sheet` (A4, A3, Letter), `orientation` (landscape or portrait), `title_block` (`"default"` or `{title, part_number, designer}`),
 `views[]`, `dims`, `dimensions[]`, `parts_list`, `balloons`, `centerlines`, `export`, and `sheets[]` for several sheets (each
-sheet then carries its own `size`, `orientation`, `views`, `dimensions`). `file` (optional) is the stem of the drawing's output
-files: `<file>.<native ext>`, `<file>.pdf`, `<file>.dxf` (default: the recipe id).
+sheet then carries its own `size`, `orientation`, `views`, `dimensions`).
+The drawing's output files are named by the recipe id like every other recipe (`D13a.FCStd`, `D13a.pdf`, `D13a.dxf`, `D11a.dft`).
 
 View `type`: `base`, `projected`, `section`, `detail` and `iso`.
 - `base`: `orientation` (Front, Top, ...) and `scale` ("1:1").
@@ -140,15 +140,12 @@ always written; `pdf: true` states that the recipe asks for it.
 ### Drawing companions
 
 A drawing companion gives a part recipe `X` a standard drawing, so a drawings converter gets a test file for each part. It is a
-recipe of its own, in the booklet's Drawings table, with the next free `D` id from D10 (D10 F04a, D11 D04a, D12 D06a, D13 P03a,
-D14 P03b, D15 P07a, D16 P08a, D17 P06a, D18 P06b, D19 F10a). The id is a distinct recipe id because `D<nn>a` is the id the
-booklet table, the portal and every builder's file names and results key on; the companion's output files are named from `X`
-instead, through the drawing op's `file`: `<X>-drawing.<ext>` (`F04a-drawing.f3z/.FCStd/.dft`, `F04a-drawing.pdf`,
-`F04a-drawing.dxf`). So a results row has `id: "D10a"`, `kind: "drawing"`, and `files` named `F04a-drawing.*`; the model it
-shows is `X` (the op's `model`).
+plain D recipe: it has its own booklet row and id from D10 (D10 F04a, D11 D04a, D12 D06a, D13 P03a, D14 P03b, D15 P07a, D16 P08a,
+D17 P06a, D18 P06b, D19 F10a), and its files and results row are named by that id like any other recipe (`D13a.pdf`,
+`id: "D13a"`), so a drawing file is never taken for the part's own model. The part it shows is the op's `model` (`X`).
 
 A companion's drawing op has exactly:
-- `model: X`, `file: "<X>-drawing"`, `standard: "ISO"`, `units: "mm"`, `sheet: "A4"`, `orientation: "landscape"` (one sheet);
+- `model: X`, `standard: "ISO"`, `units: "mm"`, `sheet: "A4"`, `orientation: "landscape"` (one sheet);
 - `title_block: {title: "<X> drawing", designer: "Fixture Builder"}`;
 - views, all at scale 1:1 except the isometric (1:2; use 1:2 for every view of a part larger than about 120 mm, none of the
   first ten is): a Front `base`, two `projected` views (Right, Top), an `iso` view at 1:2 and, when the part has a hole or a

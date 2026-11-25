@@ -3472,14 +3472,6 @@ def parse_scale(text):
     return float(a) / float(b)
 
 
-def drawing_stem(recipe):
-    """File name stem of a drawing recipe's outputs: the drawing op's `file` (a drawing companion, F04a-drawing), else the recipe id."""
-    for op in recipe.get('ops') or []:
-        if op.get('type') == 'drawing' and op.get('file'):
-            return str(op['file'])
-    return recipe['id']
-
-
 def sheet_size(size, orientation):
     w, h = SHEET_MM[size]
     return (h, w) if orientation == 'portrait' else (w, h)
@@ -4754,8 +4746,7 @@ def build_drawing_design(app, recipe, out, fc, part, sketcher, importer):
         finish_title_blocks(b)
         doc.recompute()
         settle_techdraw(doc)
-        stem = drawing_stem(recipe)
-        native, pdf_name = stem + '.FCStd', stem + '.pdf'
+        native, pdf_name = recipe['id'] + '.FCStd', recipe['id'] + '.pdf'
         set_neutral_properties(doc)
         doc.saveAs(str(out / native))
         render_pdf(b, out / pdf_name)
@@ -4763,17 +4754,17 @@ def build_drawing_design(app, recipe, out, fc, part, sketcher, importer):
         export = [op.get('export') for op in recipe['ops'] if op.get('type') == 'drawing' and op.get('export')]
         if export and export[0].get('format') == 'DXF':
             if export[0].get('all_sheets') and len(b.pages) > 1:
-                zip_name = stem + '.zip'
+                zip_name = recipe['id'] + '.zip'
                 with zipfile.ZipFile(out / zip_name, 'w', zipfile.ZIP_DEFLATED) as z:
                     for n, entry in enumerate(b.pages, 1):
-                        part_path = out / ('%s-sheet%d.dxf' % (stem, n))
+                        part_path = out / ('%s-sheet%d.dxf' % (recipe['id'], n))
                         TechDraw.writeDXFPage(entry['page'], str(part_path))
                         check_dxf(part_path)
                         z.write(part_path, part_path.name)
                         part_path.unlink()
                 files.append(zip_name)
             else:
-                dxf_name = stem + '.dxf'
+                dxf_name = recipe['id'] + '.dxf'
                 TechDraw.writeDXFPage(b.pages[0]['page'], str(out / dxf_name))
                 check_dxf(out / dxf_name)
                 files.append(dxf_name)
@@ -5052,7 +5043,6 @@ def main():
             if row['status'] != 'ok':
                 for ext in ('.FCStd', '.step', '.pdf', '.dxf', '.zip'):
                     (out / (recipe['id'] + ext)).unlink(missing_ok=True)
-                    (out / (drawing_stem(recipe) + ext)).unlink(missing_ok=True)
             if row['error']:
                 home, user, host = identity_words()
                 row['error'] = scrub_text(row['error'], home, user, host)

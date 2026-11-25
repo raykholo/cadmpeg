@@ -86,7 +86,7 @@ class EmitterTests(unittest.TestCase):
         self.assertEqual(sorted(rows['D09b']['models']), ['D09-part'])
         self.assertEqual(sorted(rows['D08a']['models']), ['F10a'])
 
-    def test_drawing_companions_are_drawing_rows_that_show_their_part_and_are_named_from_it(self):
+    def test_drawing_companions_are_drawing_rows_that_show_their_part(self):
         rt = load_runtime(self.out['builders/dist/freecad/build_freecad.py'])
         rows = {r['id']: r for r in rt['RECIPES']}
         companions = dict(D10='F04a', D11='D04a', D12='D06a', D13='P03a', D14='P03b', D15='P07a', D16='P08a', D17='P06a', D18='P06b', D19='F10a')
@@ -95,11 +95,9 @@ class EmitterTests(unittest.TestCase):
             self.assertTrue(row['scripted'], rid)
             self.assertEqual((row['kind'], sorted(row['models'])), ('drawing', [model]), rid)
             op = [o for o in row['ops'] if o['type'] == 'drawing'][0]
-            self.assertEqual(rt['drawing_stem'](row), model + '-drawing', rid)
             self.assertIn('iso', [v['type'] for v in op['views']], rid)
             self.assertEqual(self.cap[rid + 'a'], {'scripted': True, 'why_not': ''}, rid)
         self.assertEqual(rows['D19a']['ops'][0]['parts_list'], {'placement': 'top_right'})
-        self.assertEqual(rt['drawing_stem']({'id': 'D05a', 'ops': [{'type': 'drawing'}]}), 'D05a')
 
     def test_the_n_family_is_scripted_except_the_lock_recipe(self):
         n_rows = {rid: row for rid, row in self.cap.items() if rid[0] == 'N'}

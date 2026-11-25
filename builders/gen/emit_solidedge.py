@@ -3966,13 +3966,9 @@ __DRAFT_VB__
                     End If
                     If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" OrElse (CStr(row("status")) = "not_scripted" AndAlso CBool(design("scripted"))) Then
                         ' Close first: Windows may lock a partially saved document.
-                        ' A drawing companion's files carry its own stem (F04a-drawing), not the recipe id.
-                        Dim cleanStem As String = id
-                        If design.ContainsKey("draft") AndAlso DHas(DDict(design("draft")), "file") Then cleanStem = CStr(DDict(design("draft"))("file"))
                         For Each suffix As String In New String() {nativeSuffix, ".step", ".pdf", ".dxf", ".zip"}
                             Try
                                 File.Delete(Path.Combine(RunFolder, id & suffix))
-                                If cleanStem <> id Then File.Delete(Path.Combine(RunFolder, cleanStem & suffix))
                             Catch ex As Exception
                                 Dim errorText As String = id & ": cleanup: line " & CStr(Erl()) & ": " & SafeError(ex)
                                 File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
