@@ -13,7 +13,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.11.24.2"
+    Public Const BuilderVersion As String = "2026.11.25.1"
     Public RunFolder As String
     Private currentRecipe As String
     Private currentStep As String
