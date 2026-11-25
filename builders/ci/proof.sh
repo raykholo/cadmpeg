@@ -19,6 +19,11 @@ import re
 (out/'close.bas').write_text(re.sub(r'\bcloseFlag\b', 'close', sw))
 # Independent malformed VBA control exercises the grammar, beyond the name rule.
 (out/'syntax.bas').write_text(sw + '\nPublic Sub Broken(\nEnd Sub\n')
+# The optional drawings macro gets the same two controls: a reserved word as a declared name, and a malformed procedure.
+dr = Path('builders/dist/solidworks/FixtureDrawings.bas').read_text()
+assert 'wasResolved As Boolean' in dr
+(out/'drawings-close.bas').write_text(re.sub(r'\bwasResolved\b', 'close', dr))
+(out/'drawings-syntax.bas').write_text(dr + '\nPublic Sub Broken(\nEnd Sub\n')
 # Put an error at EOF to prove Roslyn consumes all of the rule body.
 vb = Path('builders/dist/inventor/build_inventor.vb').read_text()
 (out/'broken.vb').write_text(vb + '\nSub Broken(\nEnd Sub\n')
@@ -48,6 +53,12 @@ expect_failure 'LibreOffice Dim close' bash builders/ci/libreoffice.sh "$work/cl
 grep -q 'Basic compilation/probe failed' "$work/failure.log"
 expect_failure 'VBA malformed procedure' bash builders/ci/grammar.sh "$work/syntax.bas"
 expect_failure 'LibreOffice malformed procedure' bash builders/ci/libreoffice.sh "$work/syntax.bas"
+expect_failure 'Drawings VBA Dim close' bash builders/ci/grammar.sh "$work/drawings-close.bas"
+grep -q 'reserved declaration identifier: close' "$work/failure.log"
+expect_failure 'Drawings LibreOffice Dim close' bash builders/ci/libreoffice.sh "$work/drawings-close.bas"
+grep -q 'Basic compilation/probe failed' "$work/failure.log"
+expect_failure 'Drawings VBA malformed procedure' bash builders/ci/grammar.sh "$work/drawings-syntax.bas"
+expect_failure 'Drawings LibreOffice malformed procedure' bash builders/ci/libreoffice.sh "$work/drawings-syntax.bas"
 expect_failure 'Roslyn malformed procedure' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas "$work/broken.vb"
 grep -q 'error BC' "$work/failure.log"
 expect_failure 'Solid Edge malformed procedure' bash builders/ci/grammar.sh builders/dist/solidworks/FixtureBuilder.bas builders/dist/inventor/build_inventor.vb "$work/se-broken.ps1"

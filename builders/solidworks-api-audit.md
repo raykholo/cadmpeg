@@ -1186,3 +1186,33 @@ Signatures read from the 32.1.0 interop dump (`IReferenceCurve`, `IHelixFeatureD
 Unverified on hardware: that the vertex taken from `IEdge.GetStartVertex` selects the true start; that the edge segments or the by-name path make the
 sweep follow the whole helix; the layout of `HelixPointValue` (assumed revolution, pitch, height, diameter); that a variable-pitch helix can be made by
 editing a constant helix through `IHelixFeatureData`. The read-back (PitchCount, VariablePitch) and the volume check decide.
+
+## The drawings package (FixtureDrawings, builder 2026.11.25.2)
+
+Signatures read from the `SolidWorks.Interop.sldworks` 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) assemblies (member lists and return types by
+metadata; every member below exists in both, with the same arguments and return type) and from swconst 32.1.0 for the enums. The package reuses D05a's
+calls unchanged (`CreateDrawViewFromModelView3`, `CreateUnfoldedViewAt3`, `SelectByID2`, `ActivateView`, `GetVisibleEntities2`, `AddDimension2`,
+`GetFirstDisplayDimension5`, `SaveAs`); these are the calls it adds.
+
+| API | Signature | Used for |
+|---|---|---|
+| `IDrawingDoc.CreateSectionViewAt5` | `(X, Y, Z As Double, SectionLabel As String, Options As Long, ExcludedComponents As Object, SectionDepth As Double) As IView` | the section view from the line selected in the active view; Options 0, no excluded components, depth 0 |
+| `ISketchManager.CreateLine` / `ISketchSegment.Select4` | `(X1, Y1, Z1, X2, Y2, Z2) As ISketchSegment` / `(Append, Data) As Boolean` | the section line in the activated base view (sheet metres); `Select4` only when the new line is not left selected (`drawing-section-line-reselect`) |
+| `IModelDocExtension.DeleteSelection2` | `(DeleteOptions As Long) As Boolean`; `swDelete_Absorbed = 2` | deleting a projected view on the wrong axis before it is placed on the opposite side (`drawing-projection-opposite-side`) |
+| `IView.GetSection` / `IDrSection.GetLabel` | `() As IDrSection` / `() As String` | the section view's label read back (the letter of `A-A`) |
+| `ISheet.GetProperties2` | `() As Variant` (double array: PaperSz, Templ, Scale1, Scale2, FirstAngle, Width, Height, SameCustomPropAsSheetInDocProp) | the sheet's size, scale and projection read back; its width and height place the views |
+| `ISheet.SetProperties2` | `(PaperSz, Templ As Long, Scale1, Scale2 As Double, FirstAngle As Boolean, Width, Height As Double, SameCustomPropAsSheetInDocProp As Boolean)`, **returns nothing (void)** | the sheet size when the template's differs (`drawing-sheet-size-set`); never checked for a result, read back instead |
+| `IModelDocExtension.GetUserPreferenceInteger` / `SetUserPreferenceInteger` | `(UserPref, UserPrefOption As Long) As Long` / `(UserPref, UserPrefOption, Value As Long) As Boolean` | the drawing's standard (`swDetailingDimensionStandard` 13: ANSI 1, ISO 2, DIN 3, JIS 4, BS 5, GOST 6, GB 7) and linear units (`swUnitsLinear` 47: `swLengthUnit_e` mm 0, cm 1, m 2, inches 3), option `swDetailingNoOptionSpecified` 0 |
+| `ICustomPropertyManager.Get5` | `(FieldName As String, UseCached As Boolean, ByRef ValOut As String, ByRef ResolvedValOut As String, ByRef WasResolved As Boolean) As Long`; `swCustomInfoGetResult_e` cached 0, not present 1, resolved 2 | the title block text read back from the drawing's custom properties (`Get6` is not in the 25.5.0 interop, so `Get5`, which both have) |
+| `ISheet.TitleBlock` (property), `ITitleBlock.GetNotes`, `INote.GetText` | `As ITitleBlock`, `() As Variant` (INote array), `() As String` | whether the template's title block notes show the text (`title-block-property-only` when they do not, or when there is no title block) |
+| `ISldWorks.OpenDoc6` option `swOpenDocOptions_ReadOnly` | `swOpenDocOptions_e`: Silent 1, ReadOnly 2 (added) | the part is opened read-only and never saved, so nothing is written to the builder's run folder |
+| `IModelDocExtension.SaveAs` with a `.pdf` path | as for `.slddrw` and `.dxf` | the PDF; the file is checked to exist and to be non-empty |
+
+Views: `CreateDrawViewFromModelView3` is also given `*Isometric` (its transform must not be a signed axis permutation), and the booklet's Front, Top, Right,
+Back, Bottom and Left map to the SolidWorks views that look along the same model axis (`*Top`, `*Front`, `*Right`, `*Bottom`, `*Back`, `*Left`).
+
+Unverified on hardware: that `ModelToViewTransform` maps model metres to sheet metres (translation = the view's place, scale in slot 12; the round 8
+field note says the translation is the sheet position, and the package refuses to draw a section line when the model box does not land inside the view's
+`GetOutline`); that `CreateLine` in an activated view takes sheet coordinates and leaves the line selected; that `CreateSectionViewAt5` takes the
+letter alone (`A`, not `A-A`) and returns a view whose transform looks along the cut normal; the answer of `ISheet.TitleBlock` on a template without a
+title block (the package treats an error or Nothing alike); what `INote.GetText` returns for a note that links a property (the link text, probably).

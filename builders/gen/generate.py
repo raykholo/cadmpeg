@@ -42,6 +42,8 @@ def generate(output_dir=None, coverage_only=False):
         if app == 'solidworks':
             launcher = core.load_emitter('solidworks_launcher')
             outputs = {**outputs, **launcher.emit(outputs['builders/dist/solidworks/FixtureBuilder.bas'], emitter.BUILDER_VERSION)}
+            # The optional drawings package (FixtureDrawings.bas and its Python twin) carries the same version.
+            outputs = {**outputs, **core.load_emitter('solidworks_drawings').emit(spec)}
         for relative, content in outputs.items():
             path = Path(relative)
             # Existing emitters return repo-relative paths; also accept dist-relative.

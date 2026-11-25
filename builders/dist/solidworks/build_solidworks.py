@@ -944,8 +944,12 @@ def reveal_file(path):
 
 def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
+DRAWINGS_PACKAGE_IDS = frozenset(('D%da' % n for n in range(10, 20)))
+DRAWINGS_PACKAGE_REASON = 'made by the drawings package (FixtureDrawings.bas)'
 
 def preflight(design):
+    if design.get('id') in DRAWINGS_PACKAGE_IDS:
+        raise NotScripted(DRAWINGS_PACKAGE_REASON)
     if not design['scripted']:
         raise NotScripted(design['why_not'] or 'recipe marked not scripted')
     for position, op in enumerate(design['ops']):

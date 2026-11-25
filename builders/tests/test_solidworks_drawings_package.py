@@ -1,0 +1,835 @@
+"""The optional drawings package (FixtureDrawings.bas and build_solidworks_drawings.py).
+
+Run with TMPDIR set to this lane's scratch directory; no CAD or pywin32 needed. The recording mock (builders/mock/solidworks_com.py, "the drawings
+package") checks dispatch signatures, enums and call order; with app.sheet_space_views its views carry sheet-space transforms and outlines. Where a
+test needs SolidWorks to misbehave it injects exactly that (a knob on the application), one knob per ladder rung.
+
+THE INTERIM D04a ENTRY (builders/spec/drawing_package.json), derived from D05a and D04a's geometry:
+  D04a is the L of recipes D04: on XZ the profile (0,0) (40,0) (40,5) (5,5) (5,30) (0,30), extruded 30 along Y, with a hole of diameter 6 at (25, 15) through
+  the base (z 0..5); expect.json bbox [[0,0,0],[40,30,30]]. D05a shows the L with SolidWorks' *Top (it looks along model Y), so the booklet name of that
+  view is Front (recipe world, Z up: Front looks along Y; SolidWorks' Top plane is the recipe's XZ plane): base orientation "Front", scale 1:1.
+  Its horizontal model axis is X and its vertical one Z. The section line goes through the hole's centre, x = 25 (inside the box 0..40, and 25 - 25 < the
+  hole radius 3), and is vertical in that view (a vertical line sits at an X coordinate), which is the D03a convention: its `x` is the model X in
+  millimetres and the cut plane is x = const (emit_freecad's add_section_view: SectionNormal (1,0,0), SectionOrigin x = line.x; emit_solidedge's draft
+  macro: the cutting line is drawn at base view origin + line.x). The section view therefore looks along X. The four dimensions are D05a's, unchanged.
+"""
+import contextlib
+import copy
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+from builders.gen import emit_solidworks as builder_emitter
+from builders.gen import emit_solidworks_drawings as drawings
+from builders.gen import swdrawings_subset as subset
+from builders.mock import solidworks_com as sw
+from builders.mock.solidworks_signatures import validate_call
+from builders.tests.test_solidworks import lint_vba, source_spec
+from builders.tests.test_solidworks_api import RECEIVERS, validate_vba_dispatch
+from builders.tests.test_solidworks_vba_lint import bare_references, undeclared, undeclared_reads
+
+RECEIVERS.update({'sectionData': ('IDrSection',), 'titleBlock': ('ITitleBlock',), 'noteItem': ('INote',), 'packageSheetObject': ('ISheet',)})
+ROOT = Path(__file__).resolve().parents[2]
+DIST = ROOT / 'builders' / 'dist' / 'solidworks'
+BAS = 'builders/dist/solidworks/FixtureDrawings.bas'
+TWIN = 'builders/dist/solidworks/build_solidworks_drawings.py'
+RUN_NAME = 'FixtureBuilder-SolidWorks-2026.11.25.2'
+OUT_NAME = 'FixtureDrawings-SolidWorks-2026.11.25.2'
+D11A_FILES = ['D11a.slddrw', 'D11a.pdf', 'D11a.dxf']
+SPEC = source_spec()
+DESIGNS = builder_emitter._designs(SPEC)
+D04Z = dict(copy.deepcopy(next(d for d in DESIGNS if d['id'] == 'D04a')), id='D04z')   # a second drawable part, for error isolation
+ALL_DESIGNS = DESIGNS + [D04Z]
+
+
+def entry(**changes):
+    """The interim D04a entry with changes (a key set to None is removed)."""
+    op = copy.deepcopy(drawings.drawing_package_steps(SPEC)['D11a'])
+    for key, value in changes.items():
+        if value is None:
+            op.pop(key, None)
+        else:
+            op[key] = value
+    return op
+
+
+def tree(folder):
+    return {str(p.relative_to(folder)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(Path(folder).rglob('*')) if p.is_file()}
+
+
+class PackageBase(unittest.TestCase):
+    cache = {}
+
+    def setUp(self):
+        self.assertTrue(os.environ.get('TMPDIR'), 'set lane TMPDIR before tests')
+        self.temp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.temp.cleanup)
+        modules = patch.dict(sys.modules, sw.install_pywin32())
+        modules.start()
+        self.addCleanup(modules.stop)
+
+    @classmethod
+    def emitted(cls, steps=None):
+        key = json.dumps(steps, sort_keys=True)
+        if key not in cls.cache:
+            cls.cache[key] = drawings.emit_files(SPEC, steps, ALL_DESIGNS)
+        return cls.cache[key]
+
+    def twin(self, steps=None):
+        text = self.emitted(steps)[TWIN]
+        scope = {'__name__': 'drawings_twin'}
+        exec(compile(text, '<generated SolidWorks drawings Python>', 'exec'), scope)
+        return scope
+
+    def run_package(self, steps=None, parts=('D04a',), revision='26.5.0', before=None, patches=(), **flags):
+        """Run the twin on a fresh Fixture Builder run folder holding the given part files. Returns (rows, app, out folder, log entries, run folder)."""
+        scope = self.twin(steps)
+        self.runs = getattr(self, 'runs', 0) + 1
+        base = Path(self.temp.name) / ('run%d' % self.runs)
+        base.mkdir()
+        run = base / RUN_NAME
+        run.mkdir()
+        for part in parts:
+            (run / (part + '.sldprt')).write_text('part')
+        (run / 'results.json').write_text('[]')
+        app = sw.Application(revision)
+        app.sheet_space_views = True
+        for name, value in flags.items():
+            if not hasattr(app, name):
+                raise AssertionError('no such mock knob: ' + name)
+            setattr(app, name, value)
+        sw.prepare_drawing_models(app, ALL_DESIGNS, [d['id'] for d in ALL_DESIGNS if d['id'] in ('D04a', 'D04z')])
+        if before:
+            before(app)
+        self.before = tree(run)
+        with contextlib.ExitStack() as stack:
+            for target, name, value in patches:
+                stack.enter_context(patch.object(target, name, value))
+            rows = scope['run'](app, run)
+        self.scope, self.finish = scope, scope['LAST_FINISH'][0]
+        out = base / OUT_NAME
+        entries = [json.loads(line) for line in (out / 'FixtureDrawings.log').read_text().splitlines()]
+        return rows, app, out, entries, run
+
+    @staticmethod
+    def calls(app, name):
+        return [c for c in app.calls if c[0] == name]
+
+
+class StepSourceTests(unittest.TestCase):
+    def test_all_step_reading_is_in_one_function(self):
+        steps = drawings.drawing_package_steps(SPEC)
+        self.assertEqual(list(steps), ['D11a'])
+        text = Path(drawings.__file__).read_text(encoding='utf-8')
+        # The interim file is named once where it is defined and once where it is read: the one function.
+        self.assertEqual(text.count('INTERIM_STEPS'), 2)
+        data = json.loads((ROOT / 'builders/spec/drawing_package.json').read_text())
+        self.assertIn('INTERIM', data['note'])
+        self.assertEqual(sorted(data), ['note', 'steps'])
+
+    def test_the_interim_d04a_entry_matches_d05a_and_the_geometry(self):
+        op = drawings.drawing_package_steps(SPEC)['D11a']
+        d05 = next(d for d in DESIGNS if d['id'] == 'D05a')['ops'][0]
+        d04 = next(d for d in DESIGNS if d['id'] == 'D04a')
+        self.assertEqual(op['dimensions'], d05['dimensions'])
+        self.assertEqual(op['model'], 'D04a')
+        self.assertEqual((op['standard'], op['units'], op['sheet'], op['orientation'], op['title_block']), ('ISO', 'mm', 'A4', 'landscape', 'default'))
+        box = d04['expect']['bbox']
+        self.assertEqual(box, [[0, 0, 0], [40, 30, 30]])
+        self.assertEqual([v['type'] for v in op['views']], ['base', 'projected', 'projected', 'iso', 'section'])
+        self.assertEqual([v.get('orientation') for v in op['views'][1:3]], ['Right', 'Top'])
+        self.assertEqual(op['views'][3]['scale'], '1:2')
+        self.assertEqual(op['views'][0], {'type': 'base', 'orientation': 'Front', 'scale': '1:1'})
+        # The base view is the one D05a shows the L with (*Top), which looks along Y.
+        self.assertEqual(drawings.RECIPE_VIEWS['Front'], '*Top')
+        self.assertEqual(drawings.SW_VIEW_AXES['*Top'][0], 1)
+        hole = next(o for o in d04['ops'] if o['kind'] == 'hole')
+        section = op['views'][4]
+        self.assertEqual(section['line'], {'x': hole['at'][0], 'direction': 'vertical'})
+        self.assertTrue(box[0][0] <= section['line']['x'] <= box[1][0])
+        self.assertEqual(section['label'], 'A-A')
+        self.assertEqual(op['export'], {'format': 'DXF'})
+
+    def test_the_table_says_what_each_entry_becomes(self):
+        steps = {'D10a': entry(model='F04a'), 'D11a': entry(), 'D12a': entry(model='D06a'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'}),
+                 'D13a': entry(model='D04z', views=[{'type': 'base', 'orientation': 'Front', 'scale': '1:1'}, {'type': 'detail'}])}
+        table = drawings.package_table(SPEC, steps, ALL_DESIGNS)
+        self.assertEqual([(p, e['state'], e['model']) for p, e in table.items()],
+                         [('D10a', 'not_scripted', 'F04a'), ('D11a', 'plan', 'D04a'), ('D12a', 'not_scripted', 'D06a'), ('D19a', 'not_scripted', 'F10a'),
+                          ('D13a', 'not_scripted', 'D04z')])
+        self.assertEqual(table['D10a']['reason'], 'drawing: the model F04a is not a SolidWorks builder recipe')
+        self.assertEqual(table['D19a']['reason'], 'drawing: the model F10a is not a SolidWorks builder recipe, and the drawing needs a parts list, which is not scripted yet')
+        self.assertIn('detail views are not scripted yet', table['D13a']['reason'])
+
+
+class PlanTests(unittest.TestCase):
+    def plan(self, **changes):
+        return drawings.package_plan('D11a', entry(**changes), [[0, 0, 0], [40, 30, 30]])
+
+    def refused(self, text, **changes):
+        with self.assertRaisesRegex(drawings.NotScripted, text):
+            self.plan(**changes)
+
+    def test_the_d04a_plan_is_the_whole_entry(self):
+        plan = self.plan()
+        self.assertEqual([step[0] for step in plan['build']], ['Sheet', 'Base', 'Projected', 'Projected', 'Iso', 'Dimension', 'Dimension', 'Dimension', 'Dimension', 'Section'])
+        sheet, base, beside, vertical, iso = plan['build'][:5]
+        # standard ISO 2, units mm 0, paper A4 landscape 6 (0.297 x 0.21 m), scale 1:1.
+        self.assertEqual(sheet, ('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0))
+        self.assertEqual(base[:3], ('Base', '*Top', 1))
+        # The base view looks along Y with X across and Z up: the vertical projection looks along Z, the one beside along X.
+        self.assertEqual((vertical[:3], beside[:3]), (('Projected', 'vertical', 2), ('Projected', 'beside', 0)))
+        self.assertEqual(iso[:3], ('Iso', 1.0, 2.0))
+        section = plan['build'][-1]
+        self.assertEqual(section[:6], ('Section', 'A', 0, 2, True, 25.0))
+        self.assertEqual(plan['title'], [])
+
+    def test_precise_reasons_when_the_entry_asks_for_something_else(self):
+        base = {'type': 'base', 'orientation': 'Front', 'scale': '1:1'}
+        section = lambda **line: {'type': 'section', 'label': 'A-A', 'line': dict(line), 'placement': 'beside'}
+        self.refused('detail views are not scripted yet', views=[base, {'type': 'detail'}])
+        self.refused('parts lists are not scripted yet', parts_list={'placement': 'top_right'})
+        self.refused('several sheets are not scripted yet', sheets=[{}])
+        self.refused('gives no `between` points', dimensions=[{'type': 'linear', 'value': 40}])
+        self.refused('only linear dimensions', dimensions=[{'type': 'angle', 'value': 40, 'between': [[0, 0, 0], [40, 0, 0]]}])
+        self.refused('is outside the model box', dimensions=[{'type': 'linear', 'value': 40, 'between': [[0, 0, 0], [99, 0, 0]]}])
+        self.refused('asks for dimensions and lists none', dimensions=[])
+        self.refused('dims is not set', dims=False)
+        self.refused('names no model', model=None)
+        self.refused('the standard must be one of', standard='NOPE')
+        self.refused('the units must be one of', units='furlong')
+        self.refused('has no A3 portrait sheet', sheet='A3', orientation='portrait')
+        self.refused('an orientation needs a sheet size', sheet=None, orientation='portrait')
+        self.refused('the first view must be the base view', views=[{'type': 'iso'}])
+        self.refused('base view orientation must be one of', views=[{'type': 'base', 'orientation': 'Isometric', 'scale': '1:1'}])
+        self.refused('scale must be written n:m', views=[{'type': 'base', 'orientation': 'Front', 'scale': '1:0'}])
+        self.refused('with a scale of its own is not scripted yet', views=[base, {'type': 'projected', 'direction': 'vertical', 'scale': '1:2'}])
+        self.refused('needs the direction vertical or beside', views=[base, {'type': 'projected', 'orientation': 'Front'}])
+        self.refused('two vertical projected views', views=[base, {'type': 'projected', 'direction': 'vertical'}, {'type': 'projected', 'direction': 'vertical'}])
+        self.refused('the view type', views=[base, {'type': 'balloon'}])
+        self.refused('in the Front view a vertical line is at a x coordinate', views=[base, section(y=5, direction='vertical')])
+        self.refused('needs one of x, y or z', views=[base, section(x=5, y=5, direction='vertical')])
+        self.refused('is outside the model box', views=[base, section(x=99, direction='vertical')])
+        self.refused('label must start with one capital letter', views=[base, dict(section(x=25, direction='vertical'), label='a-a')])
+        self.refused('placement must be beside or below', views=[base, dict(section(x=25, direction='vertical'), placement='above')])
+        self.refused('title_block must be', title_block={'title': ''})
+        self.refused('title_block must be', title_block='custom')
+        self.refused('only the default drawing template', template='custom')
+        with self.assertRaisesRegex(drawings.NotScripted, 'no complete bounding box'):
+            drawings.package_plan('D11a', entry(), [[0, 0, 0], [40, None, 30]])
+
+    def test_a_horizontal_section_line_is_at_the_views_vertical_coordinate(self):
+        base = {'type': 'base', 'orientation': 'Front', 'scale': '1:1'}
+        plan = self.plan(views=[base, {'type': 'section', 'label': 'B-B', 'line': {'z': 3, 'direction': 'horizontal'}, 'placement': 'below'}])
+        step = plan['build'][-1]
+        # cut normal Z (2), the line runs along X (0), not vertical, at z = 3, placed in the 'below' slot.
+        self.assertEqual(step[:6], ('Section', 'B', 2, 0, False, 3.0))
+        self.assertEqual(step[6:], drawings.SLOTS['section-below'])
+
+    def test_title_block_fields_become_custom_properties(self):
+        plan = self.plan(title_block={'title': 'D04A', 'designer': 'VOL', 'revision': 'A'})
+        self.assertEqual(plan['title'], [('Title', 'D04A'), ('DrawnBy', 'VOL'), ('Revision', 'A')])
+
+    def test_views_follow_the_booklet_names_through_the_mapping(self):
+        for name, sw_view in (('Front', '*Top'), ('Top', '*Front'), ('Right', '*Right'), ('Back', '*Bottom'), ('Bottom', '*Back'), ('Left', '*Left')):
+            plan = self.plan(views=[{'type': 'base', 'orientation': name, 'scale': '2:1'}], dims=False, dimensions=None)
+            self.assertEqual(plan['build'][1][:2], ('Base', sw_view))
+            self.assertEqual(plan['build'][0][6:], (2.0, 1.0))
+
+
+class HappyPathTests(PackageBase):
+    def test_d04a_is_drawn_with_everything_read_back(self):
+        rows, app, out, entries, run = self.run_package()
+        self.assertEqual(len(rows), 1)
+        row = rows[0]
+        self.assertEqual(row['status'], 'ok', row)
+        self.assertEqual(list(row), ['id', 'status', 'error', 'files', 'app', 'version', 'build', 'seconds', 'mitigations'])
+        self.assertEqual((row['id'], row['error'], row['app'], row['version'], row['build']), ('D11a', '', 'SolidWorks', '2018', '5-0'))
+        self.assertEqual(row['files'], D11A_FILES)
+        self.assertEqual(row['mitigations'], {})
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(D11A_FILES + ['FixtureDrawings.log', 'results.json']))
+        self.assertEqual(json.loads((out / 'results.json').read_text()), rows)
+        for name in D11A_FILES:
+            self.assertGreater((out / name).stat().st_size, 0, name)
+        log = [e['Err.Description'] for e in entries if e['step'] == 'option']
+        self.assertIn('drawing read-back: Drawing View1 40 mm, Drawing View1 30 mm, Drawing View1 5 mm, Drawing View3 25 mm', log)
+        self.assertIn('drawing: sheet 0.297x0.21 m, scale 1:1, first angle False', log)
+        self.assertIn('drawing: base view Drawing View1 *Top looks along Y', log)
+        self.assertIn('drawing: vertical view Drawing View3 looks along Z', log)
+        self.assertIn('drawing: beside view Drawing View2 looks along X', log)
+        self.assertIn('drawing: isometric view Drawing View4 is not axis-aligned', log)
+        self.assertIn('drawing: the iso view has its own scale 1:2, set on the view and read back', log)
+        self.assertTrue(any(l.startswith('drawing: section view Drawing View5, label A, looks along X') for l in log), log)
+        self.assertTrue(any(l.startswith('drawing PDF: D11a.pdf') for l in log))
+        self.assertTrue(any(l.startswith('drawing DXF: D11a.dxf') and 'DXF version R2000 (3)' in l for l in log))
+        self.assertEqual({e['builder'] for e in entries}, {'2026.11.25.2'})
+
+    def test_the_call_sequence_and_the_dispatch_contract(self):
+        rows, app, out, entries, run = self.run_package()
+        names = [c[0] for c in app.calls]
+        order = ('OpenDoc6', 'NewDocument', 'GetUserPreferenceInteger', 'GetProperties2', 'SetScale', 'GetProperties2', 'CreateDrawViewFromModelView3',
+                 'SelectByID2', 'CreateUnfoldedViewAt3', 'SelectByID2', 'CreateUnfoldedViewAt3', 'CreateDrawViewFromModelView3', 'GetVisibleEntities2',
+                 'ActivateView', 'AddDimension2', 'ActivateView', 'CreateLine', 'CreateSectionViewAt5', 'GetSection', 'GetLabel', 'SummaryInfo', 'SaveAs')
+        position = names.index('OpenDoc6')
+        for member in order:
+            position = names.index(member, position) + 1
+        # The part is opened silent and read-only (1 + 2); the sheet is set to 1:1 before any view; every dimension is added before the section line.
+        self.assertEqual(self.calls(app, 'OpenDoc6')[0][1:], ('D04a.sldprt', 1, 3, ''))
+        self.assertEqual(self.calls(app, 'SetScale'), [('SetScale', 1.0, 1.0, False, False)])
+        self.assertLess(names.index('SetScale'), names.index('CreateDrawViewFromModelView3'))
+        self.assertLess(len(names) - 1 - names[::-1].index('AddDimension2'), names.index('CreateLine'))
+        self.assertEqual(self.calls(app, 'CreateDrawViewFromModelView3')[0][1:], ('D04a.sldprt', '*Top', 0.34 * 0.297, 0.6 * 0.21, 0.0))
+        self.assertEqual(self.calls(app, 'CreateDrawViewFromModelView3')[1][2], '*Isometric')
+        self.assertEqual([c[1:] for c in self.calls(app, 'GetUserPreferenceInteger')], [(13, 0), (47, 0)])
+        self.assertEqual(self.calls(app, 'SetUserPreferenceInteger'), [])
+        saves = [c[1] for c in app.calls if c[0] == 'SaveAs']
+        self.assertEqual(saves, D11A_FILES)
+        self.assertEqual(len(self.calls(app, 'CloseDoc')), 2)
+        for owner, member, args, access in app.dispatch_calls:
+            if access == 'method':
+                validate_call(owner, member, args)
+        # Every new member is one the mock's signature table documents.
+        used = {(o, m) for o, m, _, a in app.dispatch_calls if a == 'method'}
+        for pair in (('IDrawingDoc', 'CreateSectionViewAt5'), ('ISheet', 'GetProperties2'), ('IView', 'GetSection'), ('IDrSection', 'GetLabel'),
+                     ('IModelDocExtension', 'GetUserPreferenceInteger')):
+            self.assertIn(pair, used)
+
+    def test_the_section_line_is_drawn_where_the_model_points_land_on_the_sheet(self):
+        rows, app, out, entries, run = self.run_package()
+        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+        line = self.calls(app, 'CreateLine')[0]
+        # The base view is placed at (0.34, 0.60) of the 0.297 x 0.21 m sheet with the model box centre (x 20 mm) there; the L is 40 mm wide at 1:1, so the
+        # line x = 25 mm lands 5 mm right of the view's centre, and it runs 10 mm beyond the view's outline (30 mm tall) top and bottom.
+        centre_x, centre_y = 0.34 * 0.297, 0.6 * 0.21
+        self.assertAlmostEqual(line[1], centre_x + 0.005, places=9)
+        self.assertAlmostEqual(line[4], centre_x + 0.005, places=9)
+        self.assertAlmostEqual(line[2], centre_y - 0.015 - 0.01, places=9)
+        self.assertAlmostEqual(line[5], centre_y + 0.015 + 0.01, places=9)
+        self.assertEqual((line[3], line[6]), (0.0, 0.0))
+        section = self.calls(app, 'CreateSectionViewAt5')[0]
+        self.assertAlmostEqual(section[1], 0.83 * 0.297, places=9)
+        self.assertAlmostEqual(section[2], 0.69 * 0.21, places=9)
+        self.assertEqual(section[3:], (0.0, 'A', 0, None, 0.0))
+
+    def test_a_two_to_one_base_scale_sets_the_sheet_and_every_view(self):
+        steps = {'D11a': entry(views=[{'type': 'base', 'orientation': 'Front', 'scale': '2:1'}, {'type': 'projected', 'direction': 'vertical'},
+                                      {'type': 'section', 'label': 'A-A', 'line': {'x': 25, 'direction': 'vertical'}, 'placement': 'beside'}])}
+        rows, app, out, entries, run = self.run_package(steps)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+        self.assertEqual(self.calls(app, 'SetScale'), [('SetScale', 2.0, 1.0, False, False)])
+        line = self.calls(app, 'CreateLine')[0]
+        self.assertAlmostEqual(line[1], 0.34 * 0.297 + 0.005 * 2, places=9)
+        self.assertEqual(rows[0]['mitigations'], {})
+
+    def test_a_title_block_text_is_set_after_the_privacy_blanking_and_read_back(self):
+        steps = {'D11a': entry(title_block={'title': 'D04A', 'designer': 'VOL'})}
+        rows, app, out, entries, run = self.run_package(steps)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+        adds = [c for c in app.calls if c[0] == 'Add3']
+        blanking = [i for i, c in enumerate(adds) if c[4] == '']
+        values = [i for i, c in enumerate(adds) if c[4] in ('D04A', 'VOL')]
+        self.assertEqual([adds[i][2] for i in blanking][:4], ['Author', 'Company', 'DrawnBy', 'CheckedBy'])
+        self.assertEqual([adds[i][2:5] for i in values], [('Title', 30, 'D04A'), ('DrawnBy', 30, 'VOL')])
+        # Add3(name, swCustomInfoText, text, swCustomPropertyReplaceValue).
+        self.assertEqual([adds[i][5] for i in values], [2, 2])
+        # The non-personal value survives the blanking: it is added after DrawnBy was blanked, and replaces it.
+        self.assertGreater(min(values), max(blanking))
+        self.assertEqual(len(self.calls(app, 'Get5')), 2)
+        self.assertEqual(rows[0]['mitigations'], {})
+        log = [e['Err.Description'] for e in entries]
+        self.assertIn('title block: the properties Title, DrawnBy are set, read back, and shown in the title block notes', log)
+
+    def test_the_log_the_zip_and_the_finish_message(self):
+        rows, app, out, entries, run = self.run_package()
+        self.assertEqual(entries[0]['Err.Description'], 'SolidWorks revision 26.5.0; run folder %s; output folder %s' % (RUN_NAME, OUT_NAME))
+        archive = out.parent / (OUT_NAME + '.zip')
+        self.assertTrue(archive.is_file())
+        with zipfile.ZipFile(archive) as bundle:
+            names = sorted(bundle.namelist())
+            self.assertEqual(names, sorted(OUT_NAME + '/' + n for n in D11A_FILES + ['FixtureDrawings.log', 'results.json']))
+            self.assertEqual(json.loads(bundle.read(OUT_NAME + '/results.json')), rows)
+        finish = self.finish
+        self.assertEqual(finish.splitlines()[0], '1 drawing: 1 made, 0 failed, 0 not scripted, 0 skipped (details in FixtureDrawings.log).')
+        self.assertIn('post this zip in your builder thread, or send it to Dutchy in a Discord direct message:', finish)
+        self.assertTrue(finish.endswith(str(archive)))
+        self.assertNotIn('licen', finish.lower())
+        # Nothing private: no drive path, no user name, anywhere in what is zipped.
+        text = (out / 'FixtureDrawings.log').read_text()
+        self.assertNotIn(self.temp.name, text)
+        self.assertNotIn('FixtureBuilder.log', text)
+
+    def test_the_output_folder_is_new_and_the_run_folder_is_never_touched(self):
+        rows, app, out, entries, run = self.run_package()
+        self.assertEqual(out.parent, run.parent)
+        self.assertEqual(tree(run), self.before)
+        # A second run on the same folder takes -2: nothing is reused or deleted.
+        scope = self.twin()
+        app2 = sw.Application('26.5.0')
+        app2.sheet_space_views = True
+        sw.prepare_drawing_models(app2, ALL_DESIGNS, ['D04a'])
+        scope['run'](app2, run)
+        self.assertTrue((run.parent / (OUT_NAME + '-2')).is_dir())
+        self.assertTrue((run.parent / (OUT_NAME + '-2.zip')).is_file())
+        self.assertTrue((run.parent / OUT_NAME).is_dir())
+        self.assertEqual(tree(run), self.before)
+        # A taken zip name counts as taken too.
+        (run.parent / (OUT_NAME + '-3.zip')).write_text('x')
+        app3 = sw.Application('26.5.0')
+        app3.sheet_space_views = True
+        sw.prepare_drawing_models(app3, ALL_DESIGNS, ['D04a'])
+        scope['run'](app3, run)
+        self.assertTrue((run.parent / (OUT_NAME + '-4')).is_dir())
+
+    def test_the_run_is_quiet_about_licences(self):
+        for text in self.emitted().values():
+            self.assertNotIn('licensed copy', text.lower())
+            self.assertNotIn('please use a licensed', text.lower())
+
+
+class SkipAndIsolationTests(PackageBase):
+    def test_a_missing_part_file_is_skipped_never_failed(self):
+        rows, app, out, entries, run = self.run_package(parts=())
+        self.assertEqual([(r['id'], r['status'], r['error'], r['files']) for r in rows], [('D11a', 'skipped', 'the part file is not in this folder', [])])
+        self.assertEqual(self.calls(app, 'OpenDoc6'), [])
+        self.assertEqual(self.calls(app, 'NewDocument'), [])
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ['FixtureDrawings.log', 'results.json'])
+        self.assertEqual(self.finish.splitlines()[0], '1 drawing: 0 made, 0 failed, 0 not scripted, 1 skipped (details in FixtureDrawings.log).')
+
+    def test_a_model_the_builder_does_not_make_is_not_scripted_with_that_reason(self):
+        steps = {'D10a': entry(model='F04a'), 'D11a': entry(), 'D12a': entry(model='D06a'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'})}
+        rows, app, out, entries, run = self.run_package(steps)
+        self.assertEqual([(r['id'], r['status'], r['error']) for r in rows],
+                         [('D10a', 'not_scripted', 'drawing: the model F04a is not a SolidWorks builder recipe'), ('D11a', 'ok', ''),
+                          ('D12a', 'not_scripted', 'drawing: the model D06a is not a SolidWorks builder recipe'),
+                          ('D19a', 'not_scripted', 'drawing: the model F10a is not a SolidWorks builder recipe, and the drawing needs a parts list, which is not scripted yet')])
+        self.assertEqual(len(self.calls(app, 'NewDocument')), 1)
+        self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(D11A_FILES + ['FixtureDrawings.log', 'results.json']))
+
+    def test_a_step_that_cannot_be_scripted_says_why_and_draws_nothing(self):
+        steps = {'D11a': entry(parts_list={'placement': 'top_right'})}
+        rows, app, out, entries, run = self.run_package(steps)
+        self.assertEqual([(r['status'], r['error'], r['files']) for r in rows], [('not_scripted', 'drawing: parts lists are not scripted yet', [])])
+        self.assertEqual(self.calls(app, 'OpenDoc6'), [])
+        self.assertEqual(sorted(p.name for p in out.iterdir()), ['FixtureDrawings.log', 'results.json'])
+
+    def test_a_failing_step_is_isolated_and_names_the_step_and_the_call_inputs(self):
+        steps = {'D11a': entry(), 'D13a': entry(model='D04z')}
+        original = sw.Application.OpenDoc6
+
+        def open_doc(app, path, typ, options, config, errors, warnings):
+            if Path(path).name == 'D04a.sldprt':
+                errors.value = 2
+                return None
+            return original(app, path, typ, options, config, errors, warnings)
+        rows, app, out, entries, run = self.run_package(steps, parts=('D04a', 'D04z'), patches=[(sw.Application, 'OpenDoc6', open_doc)])
+        self.assertEqual([(r['id'], r['status']) for r in rows], [('D11a', 'failed'), ('D13a', 'ok')])
+        self.assertIn('D11a: run_quiet OpenDoc6', rows[0]['error'])
+        self.assertIn('SolidWorks OpenDoc6 error 2 opening the drawing model', rows[0]['error'])
+        self.assertEqual(rows[0]['files'], [])
+        self.assertEqual(rows[1]['files'], ['D13a.slddrw', 'D13a.pdf', 'D13a.dxf'])
+        self.assertFalse((out / 'D11a.pdf').exists())
+        self.assertTrue((out / 'D13a.pdf').is_file())
+        self.assertEqual(self.finish.splitlines()[0], '2 drawings: 1 made, 1 failed, 0 not scripted, 0 skipped (details in FixtureDrawings.log).')
+
+
+class KnobTests(PackageBase):
+    """One knob per ladder rung: the mitigation that answers it, or the precise failure that names the step and the call inputs."""
+
+    def ok(self, steps=None, **flags):
+        rows, app, out, entries, run = self.run_package(steps, **flags)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0])
+        self.assertEqual(tree(run), self.before)
+        return rows[0], app, out, entries
+
+    def failed(self, text, steps=None, **flags):
+        rows, app, out, entries, run = self.run_package(steps, **flags)
+        row = rows[0]
+        self.assertEqual(row['status'], 'failed', row)
+        self.assertRegex(row['error'], re.compile(text, re.I))
+        self.assertEqual(row['files'], [])
+        # A failed drawing leaves none of its files behind, and the run folder is as it was.
+        self.assertEqual([p.name for p in out.iterdir() if p.name.startswith('D11a')], [])
+        self.assertEqual(tree(run), self.before)
+        self.assertEqual(len(app.file_docs) + len(app.open_docs), 0, 'every document is closed')
+        return row, app, out, entries
+
+    def test_a_projected_view_on_the_wrong_axis_is_deleted_and_placed_on_the_opposite_side(self):
+        row, app, out, entries = self.ok(projection_wrong_side=True)
+        self.assertEqual(row['mitigations'], {'drawing-projection-opposite-side': {'count': 2, 'primary_failed': 2, 'fallback_ok': 2}})
+        self.assertEqual(len(self.calls(app, 'CreateUnfoldedViewAt3')), 4)
+        self.assertEqual(len(self.calls(app, 'DeleteSelection2')), 2)
+        positions = [c[1:3] for c in self.calls(app, 'CreateUnfoldedViewAt3')]
+        w, h = 0.297, 0.21
+        self.assertEqual(positions, [(0.57 * w, 0.6 * h), (0.10 * w, 0.6 * h), (0.34 * w, 0.29 * h), (0.34 * w, 0.91 * h)])
+        log = ' '.join(e['Err.Description'] for e in entries)
+        self.assertIn('deleting it and projecting on the opposite side', log)
+
+    def test_a_projected_view_that_is_wrong_on_both_sides_fails(self):
+        self.failed(r'The beside view looks along Z, not X, on either side of the base view: projected from Drawing View1 at\(m\)=0\.0297,0\.126',
+                    projection_both_wrong=True)
+
+    def test_a_first_angle_template_is_a_correct_projection_on_the_same_axes(self):
+        row, app, out, entries = self.ok(first_angle=True)
+        self.assertEqual(row['mitigations'], {})
+        self.assertIn('first angle True', ' '.join(e['Err.Description'] for e in entries))
+
+    def test_the_view_that_cannot_be_deleted_fails_the_opposite_side_rung(self):
+        self.failed(r'the view could not be deleted: delete Drawing View2', projection_wrong_side=True, delete_selection_fails=True)
+
+    def test_an_isometric_view_that_is_flat_fails(self):
+        self.failed(r'The isometric view is an axis-aligned view \(it looks along Z\): model=D04a\.sldprt view=\*Isometric', iso_axis_aligned=True)
+
+    def test_every_section_failure_names_the_inputs(self):
+        inputs = r'section A line\(m\)=0\.10598,0\.101 to 0\.10598,0\.151 in Drawing View1, cut normal X, view at\(m\)=0\.24651,0\.1449'
+        self.failed(r'CreateSectionViewAt5 returned no view: ' + inputs, section_returns_nothing=True)
+        self.failed(r'The section view Drawing View5 looks along Y, not along the cut normal X: ' + inputs, section_wrong_axis=True)
+        self.failed(r"The section view reads back the label 'B', not 'A': " + inputs, section_label_wrong=True)
+        self.failed(r'IView\.GetSection returned no section data for the new view: ' + inputs, section_no_data=True)
+
+    def test_a_section_line_that_is_not_left_selected_is_selected_again(self):
+        row, app, out, entries = self.ok(section_line_unselected=True)
+        self.assertEqual(row['mitigations'], {'drawing-section-line-reselect': {'count': 1, 'primary_failed': 1, 'fallback_ok': 1}})
+
+    def test_a_section_line_that_cannot_be_selected_fails(self):
+        def refuse(app):
+            def select(feature, append, data):
+                app.record('Select4', feature.kind, append, 0)
+                return False
+            patcher = patch.object(sw.Feature, 'Select4', select)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.failed(r'The section line could not be selected: section A', section_line_unselected=True, before=refuse)
+
+    def test_the_title_block_that_does_not_show_the_text_is_logged_as_property_only(self):
+        steps = {'D11a': entry(title_block={'designer': 'VOL'})}
+        for mode in ('unlinked', 'absent'):
+            with self.subTest(title_block=mode):
+                row, app, out, entries = self.ok(steps, title_block=mode)
+                self.assertEqual(row['mitigations'], {'title-block-property-only': {'count': 1, 'primary_failed': 1, 'fallback_ok': 1}})
+                log = ' '.join(e['Err.Description'] for e in entries)
+                self.assertIn('so it is not claimed as shown', log)
+                self.assertNotIn('shown in the title block notes', log)
+                # The property is there all the same, read back.
+                self.assertEqual(len(self.calls(app, 'Get5')), 1)
+
+    def test_a_title_property_that_reads_back_wrong_fails(self):
+        self.failed(r'The title block property reads back .*: property=DrawnBy', {'D11a': entry(title_block={'designer': 'VOL'})}, title_property_unreadable=True)
+
+    def test_a_property_that_cannot_be_set_fails_at_the_blanking_first(self):
+        self.failed(r'custom property blanking failed: Author', {'D11a': entry(title_block={'designer': 'VOL'})}, property_error=1)
+
+    def test_the_pdf_and_the_dxf_must_hold_data(self):
+        self.failed(r'D11a: PDF file check: the PDF export wrote no data to D11a\.pdf', pdf_missing=True)
+        self.failed(r'D11a: PDF file check: the PDF export wrote no data to D11a\.pdf', pdf_empty=True)
+        self.failed(r'D11a: DXF file check: the DXF export wrote no data to D11a\.dxf', dxf_missing=True)
+        self.failed(r'D11a: DXF file check: the DXF export wrote no data to D11a\.dxf', dxf_empty=True)
+
+    def test_a_dimension_that_measures_differently_or_is_extra_fails_like_d05a(self):
+        self.failed(r'measured 22\.000000 mm, not 25 mm: dimension 4 view=Drawing View3 edges=\[.line., .circle.\]', circle_tangent=True)
+        self.failed(r"the drawing holds the dimensions \[5\.0, 25\.0, 30\.0, 40\.0, 123\.0\] mm, not the recipe's \[5\.0, 25\.0, 30\.0, 40\.0\] mm", extra_drawing_dimension=True)
+        self.failed(r'AddDimension2 returned no dimension: dimension 1 view=Drawing View1', dimension_returns_nothing=True)
+
+    def test_when_select4_fails_the_view_selects_the_entity(self):
+        row, app, out, entries = self.ok(select4_fails_for_views=True)
+        self.assertEqual(row['mitigations']['drawing-select-entity-via-view'], {'count': 5, 'primary_failed': 5, 'fallback_ok': 5})
+        self.assertEqual(len(self.calls(app, 'SelectEntity')), 5)
+
+    def test_a_view_that_is_not_at_the_sheet_scale_is_set_explicitly(self):
+        row, app, out, entries = self.ok(view_scale_wrong=True)
+        self.assertEqual(row['mitigations'], {'drawing-view-scale-explicit': {'count': 4, 'primary_failed': 4, 'fallback_ok': 4}})
+        self.failed(r'The base view scale is 0\.5, not 1, after setting it: model=D04a\.sldprt view=\*Top', view_scale_wrong=True, view_scale_stuck=True)
+
+    def test_the_template_standard_units_and_sheet_are_set_when_they_differ_and_read_back(self):
+        row, app, out, entries = self.ok(template_standard=1, template_units=3, template_paper=(8, 0.42, 0.297))
+        self.assertEqual(row['mitigations'], {'drawing-standard-set': {'count': 1, 'primary_failed': 1, 'fallback_ok': 1},
+                                              'drawing-units-set': {'count': 1, 'primary_failed': 1, 'fallback_ok': 1},
+                                              'drawing-sheet-size-set': {'count': 1, 'primary_failed': 1, 'fallback_ok': 1}})
+        self.assertEqual([c[1:] for c in self.calls(app, 'SetUserPreferenceInteger')], [(13, 0, 2), (47, 0, 0)])
+        self.assertEqual(self.calls(app, 'SetProperties2'), [('SetProperties2', 6, 0, 1.0, 2.0, False, 0.297, 0.21, False)])
+        self.failed(r'The drawing standard stays 1, not 2, after setting it: preference=13 wanted=2', template_standard=1, preference_set_ignored=True)
+        self.failed(r'The sheet size stays 8, not 6, after setting it: PaperSz=6 Width=0\.297 Height=0\.21', template_paper=(8, 0.42, 0.297), paper_set_ignored=True)
+
+    def test_a_sheet_that_does_not_keep_its_scale_fails_and_an_unreadable_one_is_checked_through_the_views(self):
+        self.failed(r'The sheet scale reads back 1:2, not 1:1: Numerator=1 Denominator=1', sheet_scale_ignored=True)
+        self.failed(r'ISheet\.GetProperties2 returned no sheet properties: PaperSz=6', sheet_properties_unreadable=True)
+        steps = {'D11a': entry(sheet=None, orientation=None, standard=None, units=None)}
+        row, app, out, entries = self.ok(steps, sheet_properties_unreadable=True)
+        self.assertEqual(row['mitigations'], {'drawing-sheet-scale-from-views': {'count': 1, 'primary_failed': 1, 'fallback_ok': 1}})
+
+    def test_an_old_solidworks_is_not_scripted_and_a_part_that_will_not_open_fails(self):
+        rows, app, out, entries, run = self.run_package(revision='25.5.0')
+        self.assertEqual([(r['status'], r['error']) for r in rows], [('not_scripted', 'needs SolidWorks 2018+')])
+
+    def test_the_failure_row_is_in_results_json_and_the_zip_and_the_log(self):
+        rows, app, out, entries, run = self.run_package(section_returns_nothing=True)
+        stored = json.loads((out / 'results.json').read_text())
+        self.assertEqual(stored, rows)
+        self.assertEqual(stored[0]['status'], 'failed')
+        failure = next(e for e in entries if e['recipe'] == 'D11a' and 'CreateSectionViewAt5 returned no view' in e['Err.Description'])
+        self.assertIn('step_section', failure['step'])
+        with zipfile.ZipFile(out.parent / (OUT_NAME + '.zip')) as bundle:
+            self.assertNotIn(OUT_NAME + '/D11a.pdf', bundle.namelist())
+
+
+class ReuseTests(unittest.TestCase):
+    def test_the_package_reuses_the_builders_drawing_code_by_name(self):
+        text = drawings.emit_files(SPEC, None, ALL_DESIGNS)
+        vb = text[BAS]
+        builder = (DIST / 'FixtureBuilder.bas').read_text()
+
+        def procedure(source, name):
+            match = re.search(r'^(?:Public |Private )?(Sub|Function) %s\b.*?^End \1' % name, source, re.M | re.S)
+            self.assertIsNotNone(match, name)
+            body = re.sub(r'^\d+ ', '', match.group(0), flags=re.M)
+            return '\n'.join(l for l in body.splitlines() if not l.strip().startswith('stepLabel = currentIdentity'))
+        for name in ('DrawingEdges', 'DimensionPlan', 'PlanSingle', 'PlanReference', 'AddDrawingDimension', 'DrawingReadBack', 'ExportDrawing', 'ViewDrop',
+                     'ViewToModel', 'FlatPoint', 'MatrixPoint', 'MatrixUsable', 'ResolveTemplate', 'BlankProperties', 'SaveFile', 'MakeZip', 'Pick', 'Quote',
+                     'RecordMitigation', 'MitigationJson', 'CleanError', 'WriteUtf8', 'ZipPowerShell', 'ZipWithShell'):
+            with self.subTest(procedure=name):
+                self.assertEqual(procedure(vb, name), procedure(builder, name))
+        # The builder's own drawing recipe is not in the package, and the builder's log name is not either.
+        for name in ('BuildDrawing', 'DrawingView', 'RunDesign', 'AttemptDesign', 'BuildDesign'):
+            self.assertNotRegex(vb, r'(?m)^(?:Public |Private )?(?:Sub|Function) %s\b' % name)
+        self.assertNotIn('FixtureBuilder.log', vb)
+        self.assertNotIn('FixtureBuilder.log', text[TWIN].replace('FixtureBuilder-SolidWorks-', ''))
+
+    def test_the_python_twin_has_the_builders_functions_unchanged(self):
+        twin = drawings.emit_files(SPEC, None, ALL_DESIGNS)[TWIN]
+        builder = (DIST / 'build_solidworks.py').read_text()
+        import ast
+
+        def source(text, name):
+            for node in ast.parse(text).body:
+                if isinstance(node, ast.FunctionDef) and node.name == name:
+                    return ast.dump(node)
+        for name in ('drawing_edges', 'dimension_plan', 'drawing_dimension_values', 'drawing_axis', 'view_to_model', 'matrix_point', 'matrix_usable',
+                     'resolve_template', 'privacy', 'save', 'property_manager', 'safe_error', 'select', 'check', 'record_mitigation'):
+            with self.subTest(function=name):
+                self.assertEqual(source(twin, name), source(builder, name))
+        # The two methods copied by name from the builder's class.
+        self.assertIn('def drawing_dimension(self, view, plan, position, expected, label):', twin)
+        self.assertIn('def export_drawing(self, path):', twin)
+
+    def test_the_subset_refuses_a_builder_that_changed_under_it(self):
+        text = 'Option Explicit\nPrivate Sub A()\n    x = 1\nEnd Sub\n'
+        with self.assertRaisesRegex(ValueError, 'the builder changed'):
+            subset.vba_subset(text, ['A'], replace=[('A', 'y = 2', 'z')])
+        declarations, copied, seen = subset.vba_subset(text, ['A'], replace=[('A', 'x = 1', 'x = 2')])
+        self.assertEqual(copied, {'A': 'Private Sub A()\n    x = 2\nEnd Sub'})
+
+
+class TwinTests(PackageBase):
+    def test_the_vba_calls_are_the_plan_the_python_twin_runs(self):
+        table = drawings.package_table(SPEC, None, ALL_DESIGNS)
+        vb = self.emitted()[BAS]
+        plan = table['D11a']['plan']
+        text = re.sub(r'^\d+ ', '', vb, flags=re.M)
+        body = re.search(r'Private Sub BuildPackage0\(\)\n(.*?)\nEnd Sub', text, re.S).group(1)
+        lines = [l.strip() for l in body.splitlines() if l.strip() and not l.strip().startswith('stepLabel')]
+        self.assertEqual(lines, [drawings._vba_call(step[0], step[1:]).strip() for step in [('Start', 'D04a', *plan['box'])] + plan['build']])
+        scope = self.twin()
+        self.assertEqual(json.loads(json.dumps(scope['PACKAGE']['D11a']['plan']['build'])), json.loads(json.dumps(plan['build'])))
+        self.assertEqual({p: e['state'] for p, e in scope['PACKAGE'].items()}, {'D11a': 'plan'})
+
+    def test_both_front_ends_make_the_same_api_calls_in_each_step(self):
+        vb = re.sub(r'^\d+ ', '', self.emitted()[BAS], flags=re.M)
+        twin = self.emitted()[TWIN]
+        pairs = (('step_sheet', 'PackageSheet'), ('preference', 'PackageSetting'), ('model_view', 'PackageModelView'), ('projected_view', 'PackageProjectedView'),
+                 ('delete_view', 'PackageDeleteView'), ('step_base', 'PackageBase'), ('step_projected', 'PackageProjected'), ('step_iso', 'PackageIso'),
+                 ('step_dimension', 'PackageDimension'), ('step_section', 'PackageSection'), ('finish', 'PackageFinish'),
+                 ('title_properties', 'PackageProperty'), ('check_scale', 'PackageCheckScale'))
+        def vba_members(text):
+            lines = [re.sub(r"'.*$", '', re.sub(r'"(?:[^"]|"")*"', '""', line)) for line in text.splitlines()]
+            return set(re.findall(r'\.([A-Z]\w+)', '\n'.join(lines)))
+
+        def py_members(text):
+            lines = [re.sub(r'#.*$', '', re.sub(r"'(?:[^'\\]|\\.)*'", "''", line)) for line in text.splitlines()]
+            return set(re.findall(r'\.([A-Z]\w+)', '\n'.join(lines)))
+        for python_name, vba_name in pairs:
+            py = re.search(r'    def %s\(.*?(?=\n    def |\n\ndef |\Z)' % python_name, twin, re.S).group(0)
+            va = re.search(r'Private (?:Sub|Function) %s\(.*?\nEnd (?:Sub|Function)' % vba_name, vb, re.S).group(0)
+            if vba_name == 'PackageProperty':
+                va += re.search(r'Private Sub PackageTitleCheck\(.*?\nEnd Sub', vb, re.S).group(0)
+            with self.subTest(step=python_name):
+                common = {'GetProperties2', 'SetProperties2', 'SetScale', 'GetCurrentSheet', 'GetUserPreferenceInteger', 'SetUserPreferenceInteger', 'ClearSelection2',
+                          'CreateDrawViewFromModelView3', 'SelectByID2', 'CreateUnfoldedViewAt3', 'DeleteSelection2', 'GetName2', 'ScaleDecimal', 'UseSheetScale',
+                          'ModelToViewTransform', 'ArrayData', 'GetOutline', 'ActivateView', 'CreateLine', 'GetSelectedObjectCount2', 'CreateSelectData', 'Select4',
+                          'CreateSectionViewAt5', 'GetSection', 'GetLabel', 'Add3', 'Get5', 'TitleBlock', 'GetNotes', 'GetText', 'SketchManager',
+                          'SelectionManager'}
+                # (doc.Extension is left out: the twin reaches the custom property manager through the builder's property_manager helper.)
+                self.assertEqual(py_members(py) & common, vba_members(va) & common)
+
+    def test_both_front_ends_name_the_same_mitigations_and_messages(self):
+        vb = self.emitted()[BAS]
+        twin = self.emitted()[TWIN]
+        pattern = r'["\'](drawing-[a-z-]+|title-block-property-only)["\']'
+        py_names = set(re.findall(pattern, twin))
+        vb_names = set(re.findall(pattern, vb))
+        # The builder's own D05a rungs come with its code; the package adds these and uses them in both.
+        self.assertEqual(py_names, vb_names)
+        for name in ('drawing-projection-opposite-side', 'title-block-property-only', 'drawing-view-scale-explicit', 'drawing-select-entity-via-view',
+                     'drawing-section-line-reselect', 'drawing-sheet-size-set', 'drawing-sheet-scale-from-views'):
+            self.assertIn(name, py_names)
+        for phrase in ('looks along', 'on either side of the base view', 'is an axis-aligned view', 'not along the cut normal', 'reads back the label',
+                       'returned no section data', 'could not be deleted', 'is not vertical in the base view', 'is not horizontal in the base view',
+                       'outside the view outline', 'the sheet scale reads back', 'stays', 'after setting it', 'reads back', 'file check',
+                       'not claimed as shown', 'so it is not claimed as shown', 'are set and read back'):
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase.lower(), vb.lower())
+                self.assertIn(phrase.lower(), twin.lower())
+
+    def test_the_vba_data_matches_the_table_for_every_kind_of_entry(self):
+        steps = {'D10a': entry(model='F04a'), 'D11a': entry(), 'D13a': entry(model='D04z', parts_list={'placement': 'top_right'})}
+        vb = re.sub(r'^\d+ ', '', self.emitted(steps)[BAS], flags=re.M)
+        self.assertIn('PackageCount = 3', vb)
+        self.assertIn('Case 0: PackageId = "D10a"', vb)
+        self.assertIn('Case 1: PackageModel = "D04a"', vb)
+        self.assertIn('Case 0: PackageState = 1', vb)
+        self.assertIn('Case 1: PackageState = 0', vb)
+        self.assertIn('Case 0: PackageReason = "drawing: the model F04a is not a SolidWorks builder recipe"', vb)
+        self.assertIn('Case 1: BuildPackage1', vb)
+        self.assertNotIn('BuildPackage0()', vb)
+        self.assertIn('message = "the part file is not in this folder"', vb)
+        scope = self.twin(steps)
+        self.assertEqual({p: e['state'] for p, e in scope['PACKAGE'].items()}, {'D10a': 'not_scripted', 'D11a': 'plan', 'D13a': 'not_scripted'})
+        self.assertEqual(scope['NO_PART'], 'the part file is not in this folder')
+
+
+class MacroLintTests(PackageBase):
+    def macro(self):
+        return self.emitted()[BAS]
+
+    def test_the_macro_passes_the_builders_lints(self):
+        vb = self.macro()
+        lint_vba(vb)
+        self.assertEqual(undeclared(vb), [])
+        self.assertEqual(undeclared_reads(vb), [])
+        self.assertEqual(bare_references(vb), [])
+        self.assertIn('Option Explicit', vb)
+        self.assertNotRegex(vb, r'ReDim \w+\(0 To -1\)')
+        self.assertTrue(vb.startswith('Attribute VB_Name = "FixtureDrawings"\nOption Explicit\n'))
+
+    def test_every_api_call_in_the_macro_is_a_documented_one_with_the_right_arity(self):
+        checked = validate_vba_dispatch(self.macro())
+        for pair in (('IDrawingDoc', 'CreateSectionViewAt5'), ('ISheet', 'SetProperties2'), ('IView', 'GetSection'), ('IDrSection', 'GetLabel'),
+                     ('ITitleBlock', 'GetNotes'), ('INote', 'GetText'), ('ICustomPropertyManager', 'Get5'), ('IModelDocExtension', 'DeleteSelection2'),
+                     ('IModelDocExtension', 'GetUserPreferenceInteger'), ('IModelDocExtension', 'SetUserPreferenceInteger'), ('ISketchSegment', 'Select4')):
+            with self.subTest(pair=pair):
+                self.assertIn(pair, checked)
+        with self.assertRaises(AssertionError):
+            validate_vba_dispatch(self.macro().replace('drawingInterface.CreateSectionViewAt5(placeX, placeY, 0#, letter, 0, Nothing, 0#)',
+                                                       'drawingInterface.CreateSectionViewAt5(placeX, placeY, 0#, letter, 0, Nothing)'))
+
+    def test_the_macro_never_writes_into_the_run_folder_and_opens_parts_read_only(self):
+        vb = re.sub(r'^\d+ ', '', self.macro(), flags=re.M)
+        self.assertIn('swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly', vb)
+        self.assertIn('Private Const swOpenDocOptions_ReadOnly As Long = 2', vb)
+        # Every file it saves, exports, deletes or logs goes to `folder` (the new one), never to packageFolder (the run's).
+        for line in vb.splitlines():
+            if re.search(r'SaveFile|ExportDrawing|WriteUtf8|DeleteFile|Open .* For Append', line) and 'Sub ' not in line and 'Function ' not in line:
+                self.assertNotIn('packageFolder', line, line)
+        self.assertEqual(len(re.findall(r'packageFolder', vb)), len(re.findall(r'packageFolder', vb)))
+        self.assertIn('parentFolder = fs.GetParentFolderName(runFolder)', vb)
+
+    def test_the_macro_asks_for_the_folder_and_defaults_to_the_newest_run_under_the_builders_output_root(self):
+        vb = re.sub(r'^\d+ ', '', self.macro(), flags=re.M)
+        self.assertIn('InputBox("Folder of an earlier Fixture Builder run', vb)
+        self.assertIn('PackageNewestRun(PackageOutputRoot())', vb)
+        self.assertIn('GetSetting("DutchmanFixtures", "SolidWorksBuilder", "OutputRoot", "")', vb)
+        self.assertIn('"FixtureBuilder-SolidWorks-"', vb)
+        self.assertIn('"FixtureDrawings-SolidWorks-" & BUILDER_VERSION', vb)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.25.2"', vb)
+        self.assertIn('Open folder & "\\FixtureDrawings.log" For Append', vb)
+
+    def test_the_python_twin_asks_the_same_questions(self):
+        twin = self.emitted()[TWIN]
+        self.assertIn("RUN_PREFIX = 'FixtureBuilder-SolidWorks-'", twin)
+        self.assertIn("OUTPUT_PREFIX = 'FixtureDrawings-SolidWorks-'", twin)
+        self.assertIn('Software\\\\VB and VBA Program Settings\\\\DutchmanFixtures\\\\SolidWorksBuilder', twin)
+        self.assertIn("BUILDER_VERSION = '2026.11.25.2'", twin)
+        compile(twin, '<twin>', 'exec')
+        self.assertEqual(drawings._undefined_names(twin), [])
+
+    def test_the_committed_dist_is_what_the_generator_writes(self):
+        text = drawings.emit(SPEC)
+        for path, content in text.items():
+            with self.subTest(path=path):
+                self.assertEqual((ROOT / path).read_text(encoding='utf-8'), content)
+
+    def test_the_builder_files_are_unchanged_but_for_the_version(self):
+        committed = (DIST / 'FixtureBuilder.bas').read_text()
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.25.2"', committed)
+        self.assertEqual(builder_emitter.BUILDER_VERSION, '2026.11.25.2')
+        latest = json.loads((DIST / 'latest.json').read_text())
+        self.assertEqual(latest['version'], '2026.11.25.2')
+        self.assertEqual(latest['sha256'], hashlib.sha256(committed.encode('utf-8')).hexdigest())
+
+
+class BuilderExclusionTests(unittest.TestCase):
+    def test_the_builder_never_tries_the_companion_drawings(self):
+        # D10a to D19a, once they are in solidworks.json, are listed by the builder as not scripted with this reason and are never built by it.
+        reason = 'made by the drawings package (FixtureDrawings.bas)'
+        spec = copy.deepcopy(SPEC)
+        d05 = next(r for r in spec['recipes'] if r['id'] == 'D05')
+        companions = []
+        for number, model in ((10, 'F04a'), (11, 'D04a'), (12, 'D06a'), (13, 'P03a'), (14, 'P03b'), (15, 'P07a'), (16, 'P08a'), (17, 'P06a'), (18, 'P06b'), (19, 'F10a')):
+            recipe = copy.deepcopy(d05)
+            recipe.update(id='D%d' % number, scripted=True)
+            recipe['variants']['a']['ops'] = [{'type': 'drawing', 'model': model}]
+            companions.append(recipe)
+        spec['recipes'] = [r for r in spec['recipes'] if r['id'] != 'D05'] + [d05] + companions
+        artifacts = builder_emitter.emit(spec)
+        macro = artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        twin = {'__name__': 'twin'}
+        with patch.dict(sys.modules, sw.install_pywin32()):
+            exec(compile(artifacts['builders/dist/solidworks/build_solidworks.py'], '<twin>', 'exec'), twin)
+            designs = twin['DESIGNS']
+            self.assertEqual(twin['DRAWINGS_PACKAGE_IDS'], frozenset('D%da' % n for n in range(10, 20)))
+            self.assertEqual(twin['DRAWINGS_PACKAGE_REASON'], reason)
+            ids = ['D%da' % n for n in range(10, 20)]
+            self.assertTrue(all(any(d['id'] == i for d in designs) for i in ids))
+            for design in designs:
+                if design['id'] in ids:
+                    with self.assertRaisesRegex(twin['NotScripted'], re.escape(reason)):
+                        twin['preflight'](design)
+                    self.assertIn('Case %d: Unsupported = "%s"' % (designs.index(design), reason), macro)
+            # And a run builds none of them: not_scripted, no document made for them.
+            twin['DESIGNS'] = [d for d in designs if d['id'] in ids]
+            app = sw.Application('26.5.0')
+            sw.prepare_topology(twin, app)
+            with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+                rows = twin['run'](app, output)
+            self.assertEqual([(r['id'], r['status'], r['error'], r['files']) for r in rows], [(i, 'not_scripted', reason, []) for i in ids])
+            self.assertEqual([c for c in app.calls if c[0] in ('NewDocument', 'OpenDoc6')], [])
+        # The package builds only these ids, and the builder's own D05a is still built by the builder.
+        self.assertEqual(set(drawings.drawing_package_steps(SPEC)) - twin['DRAWINGS_PACKAGE_IDS'], set())
+        self.assertNotIn('D05a', twin['DRAWINGS_PACKAGE_IDS'])
+
+
+class DocsTests(unittest.TestCase):
+    def test_the_guide_has_the_drawings_package_section_and_the_dist_readme_matches(self):
+        docs = (ROOT / 'builders' / 'docs' / 'solidworks.md').read_text(encoding='utf-8')
+        self.assertIn('## Drawings package (optional)', docs)
+        section = docs[docs.index('## Drawings package (optional)'):]
+        section = section[:section.index('\n## ', 5)] if '\n## ' in section[5:] else section
+        for text in ('FixtureDrawings.bas', 'main', 'FixtureDrawings-SolidWorks-', 'never changes', 'drawing-projection-opposite-side', 'title-block-property-only',
+                     'drawing-view-scale-explicit', 'drawing-select-entity-via-view', 'drawing-section-line-reselect', 'drawing-sheet-size-set', 'drawing-standard-set',
+                     'drawing-units-set', 'drawing-sheet-scale-from-views', 'D11a'):
+            with self.subTest(text=text):
+                self.assertIn(text, section)
+        self.assertRegex(section, r'(?m)^1\. ')
+        self.assertRegex(section, r'(?m)^5\. ')
+        self.assertIn('2026.11.25.2', docs)
+        self.assertNotIn('licensed copy', section.lower())
+        self.assertEqual((DIST / 'README.md').read_text(encoding='utf-8'), docs)
+
+
+if __name__ == '__main__':
+    unittest.main()

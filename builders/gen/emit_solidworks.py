@@ -1365,7 +1365,15 @@ def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
 
 
+# D10a to D19a are the companion drawings: FixtureDrawings.bas (the optional drawings package) makes them from the parts of a builder run.
+# The builder lists them as not scripted with this reason and never tries them.
+DRAWINGS_PACKAGE_IDS = frozenset('D%da' % n for n in range(10, 20))
+DRAWINGS_PACKAGE_REASON = 'made by the drawings package (FixtureDrawings.bas)'
+
+
 def preflight(design):
+    if design.get('id') in DRAWINGS_PACKAGE_IDS:
+        raise NotScripted(DRAWINGS_PACKAGE_REASON)
     if not design['scripted']:
         raise NotScripted(design['why_not'] or 'recipe marked not scripted')
     for position, op in enumerate(design['ops']):
