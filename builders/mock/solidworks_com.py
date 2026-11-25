@@ -1172,8 +1172,11 @@ class SketchManager:
         self.open_3d = False
 
     def Insert3DSketch(self, update):
+        # Round 23: a 3D sketch is ONE feature, as in SolidWorks: the first call opens it (the feature is in the tree), the second closes it.
         self.app.record('Insert3DSketch', update)
-        self.app.currentdoc.latest = Feature(self.app, 'Sketch')
+        if not self.open_3d:
+            self.app.currentdoc.latest = Feature(self.app, 'Sketch')
+        self.open_3d = not self.open_3d
 
     def InsertSketch(self, update):
         self.app.record('InsertSketch', update)

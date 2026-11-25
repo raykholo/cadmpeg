@@ -132,8 +132,8 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         lines = [c for c in app.calls if c[0] == 'CreateLine' and tuple(c[1:4]) != (0, 0, 0)]      # (not the axes through the origin of other recipes)
         self.assertEqual([[round(v * 1000, 6) for v in c[1:4]] for c in lines], [[56.0, 0.0, 10.0], [56.0, 0.0, 10.0], [-6.0, 0.0, 10.0]])
         self.assertEqual(len([c for c in app.calls if c[0] == 'InsertAxis2']), len([c for c in app.calls if c[0] == 'CreateLine']))
-        # per run: the mate, the axis and the mock's two sketch features (it makes one per Insert3DSketch call)
-        self.assertEqual(len([c for c in app.calls if c[0] == 'DeleteSelection2']), 4 * 3)
+        # per run: the mate, the axis and the one 3D sketch (the mock makes one feature per 3D sketch, as SolidWorks does)
+        self.assertEqual(len([c for c in app.calls if c[0] == 'DeleteSelection2']), 3 * 3)
         for owner, member, args, access in app.dispatch_calls:
             if access == 'method':
                 validate_call(owner, member, args)
@@ -281,6 +281,13 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         self.assertEqual(seen[0]['sketch_open'], False)
         self.assertEqual(seen[0]['before'], seen[0]['after'])
         self.assertEqual(len([c for c in app.calls if c[0] == 'Insert3DSketch']) % 2, 0)       # every open has its close
+
+    def test_the_mock_makes_a_3d_sketch_one_feature(self):
+        app = sw.Application(revision='26.1.0')
+        doc = app.NewDocument('assembly', 0, 0.0, 0.0)
+        doc.SketchManager.Insert3DSketch(True)
+        doc.SketchManager.Insert3DSketch(True)
+        self.assertEqual([f.kind for f in doc.tree], ['Sketch'])
 
     def test_the_mock_moves_a_child_by_a_top_level_concentric_mate_and_keeps_it_where_the_delete_leaves_it(self):
         app = sw.Application(revision='26.1.0')
