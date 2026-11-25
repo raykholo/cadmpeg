@@ -415,7 +415,7 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.81");
+        assert_eq!(b.version, "1.82");
         // The skip marks in the tool tables, per recipe twin.
         let skipped = |id: &str, letter: char| {
             b.recipe(id)
@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(base("A24"), ["fusion", "freecad", "alibre"]);
         assert!(base("A11").is_empty());
         assert!(a_skipped("A11", 'a').is_empty());
-        assert_eq!(b.date, "2026-11-24");
+        assert_eq!(b.date, "2026-11-25");
         let (intro, table) = b.mapping(crate::steps::Kind::Catia).unwrap();
         assert!(intro.contains("3DEXPERIENCE") && intro.contains("V5-6R2024"));
         assert!(table.contains("Part Design") && table.contains("Wall On Edge"));
