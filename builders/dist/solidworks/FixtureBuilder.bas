@@ -1,8 +1,8 @@
 Attribute VB_Name = "FixtureBuilder"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
-' Fixture Builder version 2026.11.25.3 (sheet metal, expect.json checks, round 5).
-Private Const BUILDER_VERSION As String = "2026.11.25.3"
+' Fixture Builder version 2026.11.25.2 (sheet metal, expect.json checks, round 5).
+Private Const BUILDER_VERSION As String = "2026.11.25.2"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""

@@ -595,7 +595,7 @@ The mock changed to behave like this (so the earlier code fails against it): pos
 
 The mock models these (so the builder as it was fails them): `child_transform2_world`, `flexible_solve_ignored`, `drag_operator_available` (and `_ignored`, `_collision`), `mirror_empty_variant_one_based`, `edge_coincident_align1_error`. The default mock has no drag operator, so the earlier tests still run the earlier rungs. Tests: `builders/tests/test_solidworks_round22.py`.
 
-## 21. Field run 2026.11.25.1 on SolidWorks 2026 (f15sim; builder 2026.11.25.3 answers it)
+## 21. Field run 2026.11.25.1 on SolidWorks 2026 (f15sim; builder 2026.11.25.2 answers it)
 
 143 recipes ok, 5 failed (A20a, A20b, A20c, A24a, A24b). Evidence is from the run's `FixtureBuilder.log`; no file names or people.
 

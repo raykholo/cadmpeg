@@ -86,7 +86,7 @@ A SolidWorks 2023 run of 2026.11.24.6 made 142 recipes and failed six (A05a, A20
 - **`locate ... it should read (50,0,10) mm` (A24).** Where the pin must be is the instance's position carried onto the pin's own position in its subassembly. The 2023 run added the instance's position twice (100 mm) and called every handle wrong.
 - **`mate-align-retry: AddMate5 with Align N answered error E` (A05a).** On 2023 the edge coincident mate was refused with error 5 for the anti-aligned form. On error 3, 4 or 5 the builder asks again with Align closest, then aligned, selecting both edges again each time, and counts `mate-align-retry`.
 
-### New log lines in 2026.11.25.3
+### New log lines in 2026.11.25.2
 
 A SolidWorks 2026 run of 2026.11.25.1 made 143 recipes and failed five (A20a, b, c, A24a, b). What the builder says and does about each now:
 
