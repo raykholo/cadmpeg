@@ -73,6 +73,8 @@ tag=$(jq -r '.tag_name // ""' "$work/latest.json")
 if [[ $(jq -r '.draft or .prerelease' "$work/latest.json") != false || ! $tag =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
 	say "skipped ${tag:-a release without a tag}: not a plain release"
 	done_with_release
+	# Following the VM, a different version is still installed: fail so the unit alerts.
+	[[ -n $target ]] && { say "kept ${cur:-none}: v$target is not a plain release, cannot follow the VM"; exit 1; }
 	exit 0
 fi
 ver=${BASH_REMATCH[1]}
@@ -92,6 +94,7 @@ if [[ $(cat "$STATE/rejected" 2>/dev/null || true) == "$key" ]]; then
 	# Say the refusal again so a passing API error can't leave cli-watch without it.
 	why=$(cat "$STATE/rejected-why" 2>/dev/null || true)
 	[[ -n $why ]] && say "$why"
+	[[ -n $target ]] && { say "kept ${cur:-none}: $tag was rejected by the reference check, cannot follow the VM"; exit 1; }
 	exit 0
 fi
 
@@ -102,6 +105,7 @@ sums=$(asset SHA256SUMS.txt)
 if [[ -z $url || -z $sums ]]; then
 	say "skipped $ver: the release has no $tarball or SHA256SUMS.txt"
 	done_with_release
+	[[ -n $target ]] && { say "kept ${cur:-none}: the release for $ver has no $tarball or SHA256SUMS.txt, cannot follow the VM"; exit 1; }
 	exit 0
 fi
 curl -fsSL -m 600 -o "$work/$tarball" "$url"

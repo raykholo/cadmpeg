@@ -20,10 +20,19 @@ dry=0
 what=${1:-}
 [[ $# == 1 && ( $what == cli || $what == cadmpeg ) ]] || { echo 'usage: large-follow-vm.sh [--dry-run] cli|cadmpeg' >&2; exit 2; }
 
+# Swap only while no check is running: take the check's own lock (the one fixtures-once holds) and
+# keep it on fd 8 across the exec. A held lock means a check is running; the next timer run retries.
+take_lock() {
+	local lock=${FOLLOW_LOCK:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/fixtures-large-check/lock}
+	mkdir -p -- "$(dirname -- "$lock")"
+	exec 8>>"$lock"
+	flock -n 8 || { echo 'follow: large check running; will follow after it'; exit 0; }
+}
 if [[ -n ${FOLLOW_LIST_JSON:-} ]]; then
 	list=$(cat "$FOLLOW_LIST_JSON")
 else
 	: "${FIXTURE_CHECK_URL:?FIXTURE_CHECK_URL is not set}" "${FIXTURE_LARGE_CHECK_TOKEN_FILE:?FIXTURE_LARGE_CHECK_TOKEN_FILE is not set}"
+	[[ -r $FIXTURE_LARGE_CHECK_TOKEN_FILE ]] || { echo 'follow: the token file is missing or unreadable' >&2; exit 1; }
 	# The token goes through a header file descriptor, never argv.
 	list=$(curl -fsS -m 60 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$FIXTURE_LARGE_CHECK_TOKEN_FILE")") \
 		"$FIXTURE_CHECK_URL/api/check/pairs?status=large") || { echo 'follow: the portal list API did not answer' >&2; exit 1; }
@@ -42,6 +51,7 @@ if [[ $what == cli ]]; then
 		else echo "dry-run: would download release v$ver and install it (local is $cur)"; fi
 		exit 0
 	fi
+	take_lock
 	exec /bin/bash "$HERE/solidcraft-cli-update.sh" --version "$ver"
 fi
 
@@ -67,4 +77,5 @@ if [[ -z $cand ]]; then
 	exit 1
 fi
 if ((dry)); then echo "dry-run: would run cadmpeg-update.sh $cand"; exit 0; fi
+take_lock
 exec /bin/bash "$HERE/cadmpeg-update.sh" "$cand"
