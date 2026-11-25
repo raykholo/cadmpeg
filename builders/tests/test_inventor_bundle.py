@@ -209,9 +209,9 @@ class FilesInTheRepoTests(unittest.TestCase):
         self.assertLess(check, self.bat.index('"%PYEXE%" -B'))
         self.assertIn('pause', self.bat)
 
-    def test_run_bat_runs_the_bundled_python_with_results_next_to_it(self):
+    def test_run_bat_runs_the_bundled_python_with_results_in_the_public_folder(self):
         self.assertIn(r'set "PYEXE=%HERE%python\python.exe"', self.bat)
-        self.assertIn(r'set "OUT=%HERE%results"', self.bat)
+        self.assertIn(r'set "OUT=%PUBLIC%\FixtureOut"', self.bat)   # outside the user profile: the builder refuses a folder with the user's name in it
         self.assertIn('"%PYEXE%" -B -X utf8 "%SCRIPT%" "%OUT%"', self.bat)
         self.assertIn('pushd "%~dp0"', self.bat)  # works on a UNC path too
         self.assertNotIn('cd /d', self.bat)

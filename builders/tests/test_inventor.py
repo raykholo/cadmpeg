@@ -336,14 +336,19 @@ class InventorContractTests(unittest.TestCase):
                      'Unknown recipe identifier(s): ', '"skipped_built"', '{"built_in", Path.GetFileName(root)}',
                      'Function MergeResults(', 'Function IsBuilt(', 'FileMode.Create, FileMode.CreateNew'):
             self.assertIn(text, vb)
-        self.assertNotIn('File.Delete', vb)
+        self.assertOnlyPrivacyDeletes(vb)
+
+    def assertOnlyPrivacyDeletes(self, vb):
+        # the only file the rule ever deletes is one of a row whose kept file carried the profile path or user name (PrivacyCheckRow)
+        body = vb.split('Sub PrivacyCheckRow(', 1)[1].split('End Sub', 1)[0]
+        self.assertEqual(vb.count('File.Delete'), body.count('File.Delete'))
+        self.assertEqual(body.count('File.Delete'), 1)
         self.assertNotIn('Directory.Delete', vb)
 
-    def test_ilogic_rule_uses_new_folders_and_deletes_nothing(self):
+    def test_ilogic_rule_uses_new_folders_and_deletes_only_a_leaking_rows_files(self):
         vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
         self.assertIn('NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)', vb)
-        self.assertNotIn('File.Delete', vb)
-        self.assertNotIn('Directory.Delete', vb)
+        self.assertOnlyPrivacyDeletes(vb)
         self.assertIn('Const ScriptName As String = "build_inventor"', vb)
         self.assertIn('File.WriteAllText(logPath, root & vbCrLf', vb)
 
