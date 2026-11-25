@@ -1252,3 +1252,60 @@ the arguments from `hole_arguments` (shared by the Python twin and the macro, so
   To a face) is `not_scripted` with `hole: only blind and through-all end conditions are implemented`.
 - **Checks.** Volume (relative 1e-4) and the six extreme points against expect.json: F04a 5803.65 and D06a 21214.6 mm3, boxes as in the answer key.
   `builders/tests/test_solidworks_f04_d06.py` runs both through the mock and the twin and compares the macro's feature calls with the twin's.
+
+## Round 23 (SolidWorks 2021, revision 29.5.1: the base flange and its K-factor, S01a and S02a; builder 2026.11.25.1)
+
+Field: every sheet-metal recipe failed at one point. `InsertSheetMetalBaseFlange2` returned no feature in both forms; `IBaseFlangeFeatureData.Initialize`,
+`SetCustomBendAllowance` and `GetCustomBendAllowance` on the data raised Err 438; the base flange built without `Initialize` read back `Type=2 KFactor=0.5`
+and no way of putting 0.44 on it took (the Sheet-Metal members, the allowance object, the base flange's own definition: `ModifyDefinition` True each time).
+
+Method: the 2021 Help pages are script-rendered (a plain fetch returns only the navigation), so the facts below come from Markdown copies of the Help in
+public repositories (`streetartist/solidworks-automation`, `docs/sldworksapi/`, which is the 2022-era Help), from search excerpts of the Help itself, and from
+two public records of API runs. What was read and where is named per fact; nothing was run on SolidWorks.
+
+### What the Help says
+
+| Fact | Source | Confidence |
+|---|---|---|
+| `IBaseFlangeFeatureData.Initialize` is "Availability: SOLIDWORKS 2022 FCS, Revision Number 30". Revision 29 (SolidWorks 2021) has no such member, so Err 438 is the Help's answer and not a binding fault: `CreateDefinition(swFmBaseFlange)` does return the base flange data (its `Thickness`, `BendRadius`, `ReverseThickness`, `UseGaugeTable` set without error and `CreateFeature` built the flange). | [Initialize, 2025 Help](https://help.solidworks.com/2025/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData~Initialize.html) (availability line, from a search excerpt) | high |
+| `IBaseFlangeFeatureData` has `GetCustomBendAllowance` (valid only when `UseDefaultBendAllowance` is False; the Help says to change the allowance through the parent Sheet-Metal feature) and has **no `SetCustomBendAllowance`** at all (that pair is on `ISheetMetalFeatureData`, `IEdgeFlangeFeatureData`, `IBendsFeatureData`). The Err 438 of `SetCustomBendAllowance` on the base flange data is therefore expected on every release. | [IBaseFlangeFeatureData members](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData_members.html), [GetCustomBendAllowance](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData~GetCustomBendAllowance.html) | high (member list read) |
+| Before 2022 the base flange's K-factor is a member of the base flange data itself: `OverrideKFactor` ("override the K-factor value specified in the gauge table"), `KFactor`, `TableKFactor`, with `OverrideRadius`, `OverrideThickness`, `GaugeTablePath`, `UseGaugeTable`. The 2017 member list has `OverrideKFactor`, `KFactor`-family and `ReverseThickness`. | [2017 member list](https://help.solidworks.com/2017/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData_members.html) (search excerpt), [KFactor](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData~KFactor.html); the example named for them is [Create Base-Flange Feature Using Gauge Table](https://help.solidworks.com/2021/English/api/sldworksapi/Create_Base-Flange_Feature_Using_Gauge_Table_Example_VB.htm) (the 2021 page; its code could not be read) | medium: the member names are certain, that they take on 2021 is not |
+| `ISheetMetalFeatureData.KFactor`, `BendAllowanceType`, `BendAllowance`, `BendTableFile` are **obsolete**, "superseded by `GetCustomBendAllowance` and `SetCustomBendAllowance`". The gauge table is a method pair, `GetUseGaugeTable(ByRef UseGaugeTable, ByRef GaugeTableFile) As swSheetMetalModifierError_e` and `SetUseGaugeTable(UseGaugeTable, GaugeTableFile)`, not a property. `UseMaterialSheetMetalParameters` is a property ("whether to use the properties of the material applied when creating this sheet metal feature"). | [ISheetMetalFeatureData members](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheetMetalFeatureData_members.html), [GetUseGaugeTable](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.ISheetMetalFeatureData~GetUseGaugeTable.html) | high (member list read) |
+| The Help example for `IBaseFlangeFeatureData` (2022) makes the data, reads `GetCustomBendAllowance` BEFORE `Initialize` and sets `Type`/`BendAllowance` on that object, calls `Initialize(..., cba, ...)`, `CreateFeature`, then changes the parent Sheet-Metal feature (`SHFeat.GetParents`, `GetDefinition`, `GetCustomBendAllowance`, `SetOverrideDefaultParameter2`, `ModifyDefinition(smFeatData, swModel, Nothing)`). | [IBaseFlangeFeatureData, 2022](https://help.solidworks.com/2022/English/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IBaseFlangeFeatureData.html) | high for 2022; none of it exists on 2021 |
+| `InsertSheetMetalBaseFlange2`: 19 arguments (Thickness, ThickenDir, Radius, ExtrudeDist1, ExtrudeDist2, FlipExtruDir, EndCondition1, EndCondition2, DirToUse, PCBA, UseDefaultRelief, ReliefType, ReliefWidth, ReliefDepth, ReliefRatio, UseReliefRatio, Merge, UseFeatScope, UseAutoSelect); "when UseAutoSelect is false and bodies are selected ..., use selection mark 8 for the bodies". `InsertSheetMetalBaseFlange` (obsolete) is the same list without the last three (16). | [InsertSheetMetalBaseFlange2](https://help.solidworks.com/2024/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertSheetMetalBaseFlange2.html), [InsertSheetMetalBaseFlange](https://help.solidworks.com/2013/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IFeatureManager~InsertSheetMetalBaseFlange.html) | high |
+| The Help's own example (VBA, 2016) calls it with `(0.002, False, 0.004, 0.02, 0.01, False, 0, 0, 1, customBendAllowanceData, False, 2, 0.0001, 0.0001, 0.5, True, False, True, True)`: a real `ICustomBendAllowance` as PCBA, DirToUse 1, UseDefaultRelief False with relief type Tear (2) and 0.0001 / 0.0001, Merge False, UseFeatScope True, UseAutoSelect True. The builder's corrected call and doc-example shape had the opposite flags (UseDefaultRelief True, Merge True, UseFeatScope False, UseAutoSelect False). | [Insert Sheet Metal Base Flange Example (VBA), 2016](https://help.solidworks.com/2016/english/api/sldworksapi/Insert_Sheet_Metal_Base_Flange_Example_VB.htm) (the call as quoted by a search excerpt; the page itself is script-rendered) | medium-high |
+
+### What public records of API runs add
+
+- `soheil-mp/solidworks-mcp`, `docs/solidworks-api-notes.md`, "Sheet metal, Base flange (VERIFIED, exact volume)": a closed, selected sketch and
+  `InsertSheetMetalBaseFlange2(t, False, r, 0.02, 0.01, False, 0, 0, 1, null, False, 0, 0.0001, 0.0001, 0.5, True, False, True, True)` made `Base-Flange1`; for
+  a closed profile `ThickenDir` changes nothing and `IBaseFlangeFeatureData.ReverseDirection` through `ModifyDefinition` moves the plate.
+- `luigidoria/CADapter`, `solidworks/docs/SHEET_METAL.md`: "`InsertSheetMetalBaseFlange2` (19 args) is a silent no-op. The v1 (16 args) builds",
+  and "`ModifyDefinition` returns True and changes nothing on `ISheetMetalFeatureData` ... The K-factor does not move globally in any of 8 combinations; it
+  changes per flange."
+
+### What the builder does about it (rungs, in order; revisions before 30 only where said)
+
+1. corrected call (unchanged), then on revisions before 30: `baseflange-insert-verified-form` (the Help example's form, a K-factor allowance as PCBA),
+   `baseflange-insert-verified-form-no-allowance` (PCBA Nothing, the K-factor set afterwards), `baseflange-insert-v1` (the older 16-argument method, same form).
+   Each success reads the K-factor back and runs the K-factor rungs only when it is wrong.
+2. the existing doc-example shape and the feature-data route (`Initialize` is tried and its 438 logged); without `Initialize`, `OverrideKFactor` and `KFactor`
+   are set on the data before `CreateFeature` (inside `baseflange-kfactor-on-data`).
+3. K-factor rungs after a base flange built without it: the Sheet-Metal members, the allowance object (`sheetmetal-kfactor-allowance-object`), the base flange's
+   definition with an allowance (`baseflange-kfactor-modify`), then `sheetmetal-kfactor-gauge-off` (logs `GetUseGaugeTable`, `UseMaterialSheetMetalParameters`,
+   `BendRadius`, `Thickness`; then `SetUseGaugeTable(False, "")`, `UseMaterialSheetMetalParameters = False` and the allowance object in ONE `ModifyDefinition`)
+   and `baseflange-kfactor-members-modify` (`UseGaugeTable = False`, `OverrideKFactor = True`, `KFactor = k` on the built flange's definition).
+4. `kfactor-continue-diagnostic`: when none takes, the recipe is carried on to its end so that one field run reports the next problem (edge flanges, hems), nothing
+   is saved, and the row stays `failed` with the K-factor error first and the later outcome appended.
+5. Wrong side: a flange built by the insert call that is on the wrong side goes to the `ModifyDefinition` toggle (`baseflange-modify-reverse`) instead of being
+   refused (the verified call thickens toward -normal whatever `ThickenDir` is).
+
+### Cause, and what stays unverified
+
+Most likely cause (medium-high): the two insert forms were not the form the Help example and the working calls use (UseDefaultRelief, Merge, UseFeatScope,
+UseAutoSelect inverted), and 2021 has no `Initialize`, so the only K-factor route left was the Sheet-Metal feature, where something in force kept 0.5. What
+that something is (a gauge table, the material's sheet-metal parameters, or a base flange K-factor of its own) is not known; the log of the next run says
+(`Sheet-Metal feature state: UseGaugeTable=... UseMaterialSheetMetalParameters=...`). Unverified on hardware: that either verified form builds on 2021 (the Help
+example is from 2016, the verified record is not dated); that the older 16-argument method builds there; that `OverrideKFactor` and `KFactor` exist and take on 2021
+(2017 member list, name only); that `GetUseGaugeTable` accepts late-bound typed ByRef variables; that `UseMaterialSheetMetalParameters` can be set on a base flange's
+Sheet-Metal feature; that the 2021 Help (which could not be read) does not differ from the 2022 copies used here.

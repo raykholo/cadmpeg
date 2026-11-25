@@ -104,6 +104,16 @@ The builder makes F04a (the 20 x 30 x 10 block of F01a with a simple hole of 5 m
 
 By hand, the same two parts: draw the sketch, extrude 10, then use the Hole Wizard (not an extruded cut): type Hole, end condition Through All, and place its point on the top face at (0, 0) for F04a or (20, 20) for D06a.
 
+### SolidWorks 2021: the sheet-metal base flange and its K-factor
+
+On SolidWorks 2021 (revision 29) every sheet-metal recipe stopped at the base flange's K-factor. The Help explains the 438 errors: `IBaseFlangeFeatureData.Initialize` exists from SolidWorks 2022 (revision 30), and `SetCustomBendAllowance` is not a member of the base flange data at all. What the builder does on a revision before 30 now, and what it logs:
+
+- **The base flange is inserted in the form the Help example uses** (`baseflange-insert-verified-form`, with a K-factor allowance; `baseflange-insert-verified-form-no-allowance`; then the older 16-argument `InsertSheetMetalBaseFlange`, `baseflange-insert-v1`). The earlier two forms had the opposite relief, merge and body-selection flags. A base flange that fails on these revisions reports `seven ways`.
+- **The K-factor is put on the base flange the way releases before 2022 do it**: `OverrideKFactor` and `KFactor` on the base flange data (inside `baseflange-kfactor-on-data`), and, after the existing steps, on the built flange (`baseflange-kfactor-members-modify`).
+- **`Sheet-Metal feature state: UseGaugeTable=... GaugeTableFile=... UseMaterialSheetMetalParameters=... BendRadius=... Thickness=...` (`k-factor`).** A gauge table or the material's sheet-metal parameters in force would keep a K-factor of 0.5. When the earlier steps leave it at 0.5 the state is logged, and `sheetmetal-kfactor-gauge-off` switches both off and sets the K-factor in one `ModifyDefinition`.
+- **`kfactor-continue-diagnostic`.** If no step takes, the recipe is built to its end instead of stopping, so one run also shows the next problem (edge flanges, hems). The part is NOT saved and the row stays `failed`; its error starts with the K-factor failure and ends with what the later features did (`the later features then built without error; nothing was saved`, or the step that failed).
+- A base flange made by the insert call that comes out on the wrong side is now flipped with `ModifyDefinition` (`baseflange-modify-reverse`) instead of being refused.
+
 ## Making S04d and S04e by hand
 
 The builder can't script these two hems, because the SolidWorks API has no way to create a Teardrop or Rolled hem with its default values. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)
