@@ -1084,7 +1084,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated,refiled,parent_pair_id,expanded FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated,refiled,parent_pair_id,expanded,privacy_hit FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| { let mut v = json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -1099,6 +1099,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         v["refiled"] = json!(r.get::<_,Option<String>>(46)?);
         v["parent_pair_id"] = json!(r.get::<_,Option<i64>>(47)?);
         v["expanded"] = json!(r.get::<_,Option<i64>>(48)?);
+        v["privacy_hit"] = json!(r.get::<_, i64>(49)? != 0);
         v["report_id"] = json!(r.get::<_,Option<String>>(41)?);
         v["report_group"] = json!(r.get::<_,Option<i64>>(42)?);
         // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
@@ -1391,6 +1392,33 @@ async fn save_checked_input(
             }
         }
     }
+    // The privacy scan: every file received for this pair (the design, its STEP, drawing sheets and models, the PDF
+    // and the companions), inflate-aware and bounded. A hit is accepted but kept private and never released.
+    let scan = {
+        let mut files: Vec<std::path::PathBuf> = Vec::new();
+        if existing.is_none() {
+            files.push(input.native.path.clone());
+        }
+        files.extend(input.step.iter().map(|f| f.path.clone()));
+        files.extend(
+            input
+                .models
+                .iter()
+                .chain(&input.sheets)
+                .chain(&input.pdf)
+                .chain(&input.companions)
+                .map(|f| f.path.clone()),
+        );
+        tokio::task::spawn_blocking(move || {
+            crate::privacy_scan::scan_files(
+                files.iter().map(|p| p.as_path()),
+                crate::privacy_scan::Limits::INTAKE,
+            )
+        })
+        .await
+        .map_err(|_| bad("Try again later."))?
+    };
+    let consent: &str = if scan.hold() { "private" } else { &input.consent };
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1408,6 +1436,11 @@ async fn save_checked_input(
             input.discord_username.as_deref(),
             input.discord_display_name.as_deref(),
         )?;
+        // A file added to an existing pair that holds a path makes the pair private too.
+        if scan.hold() {
+            db::set_privacy(&tx, "pairs", p["id"].as_i64().ok_or_else(missing)?, true, scan.state())
+                .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        }
         let p = &row(&tx, p["id"].as_i64().ok_or_else(missing)?)?;
         if let Some(link) = link {
             links::receipt(
@@ -1491,8 +1524,10 @@ async fn save_checked_input(
         matches!(native.ext.as_str(), "sldasm" | "asm" | "catproduct")
             .then_some("assembly, format not verified")
     };
-    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name,report_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17,?18)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name),link.and_then(|l| l.report_id.as_deref()).or(input.report_id.as_deref())]).map_err(sql)?;
+    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name,report_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17,?18)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name),link.and_then(|l| l.report_id.as_deref()).or(input.report_id.as_deref())]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    db::set_privacy(&tx, "pairs", id, scan.hold(), scan.state())
+        .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     tx.execute(
         "UPDATE pairs SET source_program=?1 WHERE id=?2",
         params![input.source_program, id],
@@ -1510,7 +1545,7 @@ async fn save_checked_input(
             params![link.id, id],
         )
         .map_err(sql)?;
-        links::receipt(&tx, link, &native.name, size, "file", &input.consent)?;
+        links::receipt(&tx, link, &native.name, size, "file", consent)?;
     }
     let dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
     std::fs::create_dir_all(st.data_dir.join("pairs"))?;
@@ -2311,6 +2346,7 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
                     "version",
                     "is_test",
                     "consent",
+                    "privacy_hit",
                     "native_ext",
                     "native_sha256",
                     "native_size",
@@ -2485,7 +2521,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
             db::set_setting(&c, "checker_solidcraft_cli", renderer)?;
         }
     }
-    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=CASE WHEN ?8 THEN status ELSE NULL END,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (NOT ?8 OR status IN ('large','public'))",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large,u.stopped_step,u.stopped_why]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=CASE WHEN ?8 THEN status ELSE NULL END,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (NOT ?8 OR status IN ('large','public')) AND NOT (?1='public' AND privacy_hit=1)",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large,u.stopped_step,u.stopped_why]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }
@@ -2731,6 +2767,7 @@ mod bundle_tests {
                 program: None,
                 progress_token: None,
                 reason: None,
+                held: 0,
             },
             Received {
                 name: "Housing.sldprt".into(),
@@ -2742,6 +2779,7 @@ mod bundle_tests {
                 program: None,
                 progress_token: None,
                 reason: None,
+                held: 0,
             },
             Received {
                 name: "<Bracket & base>.FCStd".into(),
@@ -2753,8 +2791,26 @@ mod bundle_tests {
                 program: None,
                 progress_token: None,
                 reason: None,
+                held: 0,
+            },
+            Received {
+                name: "Held.ipt".into(),
+                size: 1_000,
+                created: db::now() - 7200,
+                consent: "cc0".into(),
+                status: "checked".into(),
+                left_out: 0,
+                program: None,
+                progress_token: None,
+                reason: None,
+                held: 1,
             },
         ];
+        // A file the privacy scan held back shows as private, with the neutral note and nothing it found.
+        let page = send_page::render("/me/files", "/me/files/bundle", true, &items[3..], None, "");
+        assert!(page.contains(crate::privacy_scan::PATH_NOTE));
+        assert!(page.contains("data-consent=\"private\""));
+        assert!(!page.contains("data-consent=\"cc0\""));
         for (name, volunteer, received) in [
             ("upload-empty.html", false, &[][..]),
             ("upload-received.html", false, &items[..]),

@@ -13,6 +13,7 @@ aes-gcm = "0.10"
 base64 = "0.22"
 cfb = "0.10"
 png = "0.17"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 futures-util = { version = "0.3", default-features = false }
 hkdf = "0.12"
 p256 = { version = "0.13", features = ["ecdh", "ecdsa"] }

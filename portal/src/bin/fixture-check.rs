@@ -1395,6 +1395,9 @@ struct Pair {
     is_test: bool,
     #[serde(default)]
     consent: String,
+    /// The portal's privacy scan found a folder path in the file: never handed to the public runner.
+    #[serde(default)]
+    privacy_hit: bool,
 }
 // Intake accepts formats beyond the readers registered in the shared catalogue.
 /// A known format with no reader yet: kept for the team, not checked automatically.
@@ -1403,7 +1406,7 @@ const NO_CHECK: &str = "no automatic check for this format yet";
 const PUBLIC_REASON: &str = "waiting for the public runner";
 /// A CC0 pair that is not a test pair is checked by the public worker.
 fn hands_to_public(pair: &Pair) -> bool {
-    pair.consent == "cc0" && !pair.is_test
+    pair.consent == "cc0" && !pair.is_test && !pair.privacy_hit
 }
 fn no_reader(ext: &str) -> bool {
     !formats::has_reader(ext)

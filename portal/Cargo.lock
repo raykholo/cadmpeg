@@ -475,6 +475,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "cfb",
+ "flate2",
  "futures-util",
  "hkdf",
  "libc",

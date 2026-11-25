@@ -658,8 +658,73 @@ pub fn open(path: &Path) -> Res<Connection> {
         )
         .map_err(e)?;
     }
+    migrate_privacy(&c)?;
     crate::reports::migrate(&c)?;
     Ok(c)
+}
+
+/// The tables that hold a received CAD file and a CC0 choice for it.
+pub const PRIVACY_TABLES: [&str; 2] = ["uploads", "pairs"];
+
+/// The privacy scan's columns and the triggers that make a flagged file impossible to release.
+///
+/// `privacy_hit` is 1 when the inflate-aware scan found a folder path from the sender's computer in the file (or
+/// could not finish scanning it: a very large or hostile file is held private too). `privacy_scan` is NULL until
+/// the file was scanned (the backfill takes the NULL rows), 1 when the scan finished, 2 when it stopped at its cap.
+///
+/// The triggers are the backstop under every code path that sets a CC0 choice: a row with `privacy_hit=1` can
+/// never hold `consent='cc0'`, whoever writes it (an insert, an update, the backfill, the `consent` command, a
+/// future code path). A pair that was already handed to the public runner goes back to the ordinary checker.
+fn migrate_privacy(c: &Connection) -> Res<()> {
+    for table in PRIVACY_TABLES {
+        for (col, def) in [
+            ("privacy_hit", "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))"),
+            ("privacy_scan", "INTEGER"),
+        ] {
+            let has: bool = c
+                .prepare(&format!(
+                    "SELECT 1 FROM pragma_table_info('{table}') WHERE name='{col}'"
+                ))
+                .and_then(|mut s| s.exists([]))
+                .map_err(e)?;
+            if !has {
+                c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))
+                    .map_err(e)?;
+            }
+        }
+        let release = match table {
+            "uploads" => "consent='private',consent_note=NULL,consent_at=NULL",
+            "pairs" => "consent='private',status=CASE WHEN status='public' THEN 'new' ELSE status END,checked_on=CASE WHEN status='public' THEN NULL ELSE checked_on END,large_claimed_until=NULL,large_claims=NULL",
+            _ => "consent='private'",
+        };
+        let or_public = if table == "pairs" { " OR NEW.status='public'" } else { "" };
+        c.execute_batch(&format!(
+            "DROP TRIGGER IF EXISTS privacy_{table}_insert;
+             DROP TRIGGER IF EXISTS privacy_{table}_update;
+             CREATE TRIGGER privacy_{table}_insert AFTER INSERT ON {table}
+               WHEN NEW.privacy_hit=1 AND (NEW.consent='cc0'{or_public})
+               BEGIN UPDATE {table} SET {release} WHERE id=NEW.id; END;
+             CREATE TRIGGER privacy_{table}_update AFTER UPDATE OF consent,privacy_hit ON {table}
+               WHEN NEW.privacy_hit=1 AND (NEW.consent='cc0'{or_public})
+               BEGIN UPDATE {table} SET {release} WHERE id=NEW.id; END;"
+        ))
+        .map_err(e)?;
+    }
+    Ok(())
+}
+
+/// Records a finished privacy scan for one row. A hit (or an unfinished scan) also takes any CC0 choice back, by
+/// the trigger. `table` is one of `PRIVACY_TABLES`.
+pub fn set_privacy(c: &Connection, table: &str, id: i64, hit: bool, state: i64) -> Res<()> {
+    if !PRIVACY_TABLES.contains(&table) {
+        return Err("not a table with a privacy scan".into());
+    }
+    c.execute(
+        &format!("UPDATE {table} SET privacy_hit=?2, privacy_scan=?3 WHERE id=?1"),
+        params![id, hit as i64, state],
+    )
+    .map_err(e)?;
+    Ok(())
 }
 
 /// A database row; not every column is shown everywhere.
@@ -1051,10 +1116,14 @@ pub struct Upload {
     pub consent: String,
     pub consent_note: Option<String>,
     pub consent_at: Option<i64>,
+    /// The scan found a folder path from the sender's computer (or could not finish): never released as CC0.
+    pub privacy_hit: bool,
+    /// 1 when the privacy scan finished, 2 when it stopped at its cap, None before it ran.
+    pub privacy_scan: Option<i64>,
 }
 
 const UP_COLS: &str =
-    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version, rev, consent, consent_note, consent_at";
+    "id, volunteer_id, step, original_name, stored_path, sha256, size, created, verdict, outcome, note, kept, booklet, app_version, rev, consent, consent_note, consent_at, privacy_hit, privacy_scan";
 
 fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
     Ok(Upload {
@@ -1076,6 +1145,8 @@ fn up_row(r: &rusqlite::Row) -> rusqlite::Result<Upload> {
         consent: r.get(15)?,
         consent_note: r.get(16)?,
         consent_at: r.get(17)?,
+        privacy_hit: r.get::<_, i64>(18)? != 0,
+        privacy_scan: r.get(19)?,
     })
 }
 
