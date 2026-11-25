@@ -48,7 +48,10 @@ class DrawingState:
     Switches for tests: `fail_item` {messageName: errorDescription} makes the first item of that message come back Failed;
     `active_polls` answers a modify status or a translation status ACTIVE that many times first; `bare_views` leaves the
     logical id, orientation and matrix out of the views list (the DRAWING_JSON export still names them);
-    `error_state` is the errorState value the exported view of that name carries.
+    `error_state` is the errorState value the exported view of that name carries; `throttle_poll` N answers the Nth status poll
+    (modify or translation) with 429 and a Retry-After of 82800; `throttle_delete` answers every element DELETE that way;
+    `delete_status` {element id: status} answers a DELETE of that element with that status (a 200 removes it); `deleted`
+    lists the elements deleted. A 429 is handed to `Application.on_throttle` when a test sets it, as the real client raises.
     """
 
     def __init__(self, app):
@@ -57,6 +60,11 @@ class DrawingState:
         self.active_polls = 0
         self.bare_views = False
         self.error_state = {}
+        self.throttle_poll = None
+        self.throttle_delete = False
+        self.delete_status = {}
+        self.deleted = []
+        self.status_polls = 0
         self.formats = ["PDF", "DXF", "DRAWING_JSON", "STEP"]
         self.drawings = {}  # element id -> {"views": [...], "dims": [...], "properties": {...}}
         self.created = []  # bodies of the create calls
@@ -145,9 +153,18 @@ class DrawingState:
             deid = self.app.next_id("DR")
             self.drawings[deid] = {"views": [], "dims": [], "model": body["elementId"], "name": body["drawingName"]}
             return 200, {"id": deid}
+        match = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)", path)
+        if method == "DELETE" and match:
+            if self.throttle_delete:
+                return 429, {"Retry-After": "82800"}
+            status = self.delete_status.get(match[1], 200)
+            if status == 200:
+                self.deleted.append(match[1])
+                self.drawings.pop(match[1], None)
+            return status, {}
         match = re.fullmatch(r"/drawings/modify/status/(\w+)", path)
         if method == "GET" and match:
-            return self.modify_status(match[1])
+            return (429, {"Retry-After": "82800"}) if self.throttled_poll() else self.modify_status(match[1])
         match = re.fullmatch(r"/drawings/d/\w+/w/\w+/e/(\w+)/(modify|views|translationformats|translations)", path)
         if match and match[1] in self.drawings:
             deid, what = match[1], match[2]
@@ -172,6 +189,8 @@ class DrawingState:
             return 200, {"properties": body["properties"]}
         match = re.fullmatch(r"/translations/(\w+)", path)
         if match and method == "GET" and match[1] in self.translations:
+            if self.throttled_poll():
+                return 429, {"Retry-After": "82800"}
             if self.polls.get(match[1], 0) < self.active_polls:
                 self.polls[match[1]] = self.polls.get(match[1], 0) + 1
                 return 200, {"id": match[1], "requestState": "ACTIVE", "resultExternalDataIds": []}
@@ -181,6 +200,11 @@ class DrawingState:
             assert raw, "a file download is a raw call"
             return 200, self.translations[match[1]][1]
         return None
+
+    def throttled_poll(self):
+        """Count one status poll; true when it is the one `throttle_poll` names."""
+        self.status_polls += 1
+        return self.throttle_poll is not None and self.status_polls == self.throttle_poll
 
     # ----- modify -----
     def modify(self, deid, body):
@@ -291,6 +315,7 @@ class Application:
         self.ids = 0
         self.holes = [op for op in self.model.get("ops", []) if op.get("type") == "hole"]
         self.drawing = DrawingState(self)
+        self.on_throttle = None  # called (method, path, status, retry_after) on a 429; the real client raises there
         # Normals of the planes a selector or feature named: the Top and Front ids the runtime hard-codes, then
         # whatever a plane selector or a construction plane returned.
         self.plane_normals = {"JDC": (0.0, 0.0, 1.0), "JCC": (0.0, -1.0, 0.0)}
@@ -312,6 +337,8 @@ class Application:
         self.log.append((method, path))
         answer = self.drawing.call(method, path, query, body, raw)
         if answer is not None:
+            if answer[0] == 429 and self.on_throttle:
+                self.on_throttle(method, path, 429, answer[1].get("Retry-After"))
             return answer
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}

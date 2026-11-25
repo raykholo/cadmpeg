@@ -42,8 +42,33 @@ PLANE_SIZE = "100 mm"  # edge of the square a construction plane is drawn with
 DRAWING_CREATE = {"views": "zero", "standard": "ISO", "units": "MILLIMETER", "size": "A4", "projection": "FIRST_ANGLE",
                   "titleblock": True, "border": True}
 MODIFY_FORMAT = "2021-01-01"
-POLL_SECONDS = 1.0  # a modify or a translation is polled once a second
-MAX_POLLS = 60
+# A modify or a translation is polled at once, then after 1 s, 2 s, 4 s, ... at most 15 s apart, for at most POLL_WAIT_SECONDS.
+POLL_FIRST_SECONDS = 1.0
+POLL_MAX_SECONDS = 15.0
+POLL_WAIT_SECONDS = 180.0
+
+
+def poll_delays():
+    """The sleeps between two polls: 1, 2, 4, 8, 15, 15, ... until their sum reaches POLL_WAIT_SECONDS."""
+    delays, waited, delay = [], 0.0, POLL_FIRST_SECONDS
+    while waited < POLL_WAIT_SECONDS:
+        step = min(delay, POLL_MAX_SECONDS, POLL_WAIT_SECONDS - waited)
+        delays.append(step)
+        waited += step
+        delay *= 2
+    return tuple(delays)
+
+
+POLL_DELAYS = poll_delays()
+MAX_POLLS = len(POLL_DELAYS) + 1  # the poll at once and one after each sleep
+# The most API calls one drawing design can spend, the budget it needs before it starts: the largest fixed call count of
+# D13a to D18a in the mock when the views list does not name the views (D15a and D16a: 40 calls, with the extra DRAWING_JSON
+# export that reads them; 37 without), each of its 8 polled requests (4 modifies, 4 exports) polled MAX_POLLS - 1 = 15 more
+# times, plus the 2 calls that delete the drawing and its Part Studio when it fails at the last step:
+# 40 + 8 * 15 + 2 = 162. A test recomputes this from the mock.
+DRAWING_CALL_RESERVE = 162
+LEFTOVERS_NAME = "leftovers.json"  # beside the run folders: elements a stopped run could not delete
+SLEEP = time.sleep  # replaced by a test
 # Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
 # the Top view below it. They hold a part up to 60 mm at 1:1 without touching: the title block sits below y = 1.6 on the right.
 SHEET_INCHES = (11.69, 8.27)
@@ -59,12 +84,45 @@ DIM_TEXT_OFFSET_M = 0.012  # the dimension text stands this far (view metres) fr
 ERROR_STATE_FAIL = 3  # errorState value of a view or an annotation that is in error
 
 
+CREATE_CONFIRM = ("views", "standard", "units", "size", "projection")  # create fields the first sitting confirms
+MODIFY_CONFIRM = {  # modify fields the first sitting confirms, named in a refusal
+    "Add views": "views viewType orientation scale reference parentView position logicalId",
+    "Add section": "sectionType attachmentPoints parentViewId position",
+    "Label section": "labelDefinition",
+    "Add dimensions": "pointToPointDimension point1 point2 formatting textPosition"}
+
+
+def poll_until_done(fetch, what):
+    """Call fetch (a status dict) at once, then after each of POLL_DELAYS, until requestState is not ACTIVE."""
+    for index in range(MAX_POLLS):
+        status = fetch()
+        if status.get("requestState") != "ACTIVE":
+            return status
+        if index < len(POLL_DELAYS):
+            SLEEP(POLL_DELAYS[index])
+    raise RuntimeError("timed out waiting for %s: still active after %d polls over %d s" % (what, MAX_POLLS, POLL_WAIT_SECONDS))
+
+
 class NotScripted(Exception):
     pass
 
 
 class BudgetExceeded(Exception):
     pass
+
+
+class Throttled(Exception):
+    """Onshape answered 429 (or sent Retry-After): the whole run stops; it is never slept through or retried."""
+
+
+class Skipped(Exception):
+    pass
+
+
+def throttle_error(method, path, status, retry_after):
+    # results.json leaves the machine: the document, element and request ids in the path are written as <id>
+    path = re.sub(r"[0-9A-Za-z]{20,}", "<id>", path.split("?", 1)[0])
+    return Throttled("Onshape throttled %s %s (status %s, Retry-After %s); stopping this run" % (method, path, status, retry_after))
 
 
 # ---------- transport ----------
@@ -96,6 +154,9 @@ class OnshapeClient:
             resp = conn.getresponse()
             payload = resp.read()
             self.calls += 1
+            retry_after = resp.getheader("Retry-After")
+            if resp.status == 429 or retry_after:
+                raise throttle_error(method, path, resp.status, retry_after)
             if resp.status in (301, 302, 307, 308):
                 loc = urllib.parse.urlparse(resp.getheader("Location"))
                 host, full, q = loc.netloc, loc.path, loc.query
@@ -1551,10 +1612,12 @@ def dimension_text(a, b, lo, hi, view_id, views):
 class Drawing:
     """One drawing companion: the drawing element, its views, section, dimensions, title block and exports."""
 
-    def __init__(self, client, did, wid, part_eid, design, op, root, log):
+    def __init__(self, client, did, wid, part_eid, design, op, root, log, elements=None):
         self.client, self.did, self.wid, self.part_eid = client, did, wid, part_eid
         self.design, self.op, self.root, self.log = design, op, root, log
+        self.elements = elements  # the Elements of this design, told about the drawing element as soon as it exists
         self.deid = None
+        self.json_raw = None  # the DRAWING_JSON export of the drawing as it is now; a modify clears it
         self.positions = {}  # logicalId -> (x, y) sheet inches, as posted
         self.scales = {}  # logicalId -> scale as a number
         self.section_id = None
@@ -1569,52 +1632,53 @@ class Drawing:
             raise RuntimeError("%s failed (%s): %s" % (what, status, str(out)[:300]))
         return out
 
-    def post(self, path, body, what):
+    def post(self, path, body, what, sent=None):
+        """A POST that must answer 200. `sent` names the fields to confirm on a live sitting; a refusal says them."""
         status, out = self.client.call("POST", path, body=body)
         if status != 200:
-            raise RuntimeError("%s failed (%s): %s" % (what, status, str(out)[:300]))
+            raise RuntimeError("%s %s (%s): %s%s" % (what, "refused" if sent else "failed", status, str(out)[:300],
+                                                       "; sent " + sent if sent else ""))
         return out
 
     def create(self):
         body = dict(DRAWING_CREATE, drawingName=self.design["id"], elementId=self.part_eid)
-        out = self.post("/drawings/d/%s/w/%s/create" % (self.did, self.wid), body, "creating the drawing")
+        sent = " ".join("%s=%s" % (key, DRAWING_CREATE[key]) for key in CREATE_CONFIRM)
+        out = self.post("/drawings/d/%s/w/%s/create" % (self.did, self.wid), body, "create", sent)
         if not isinstance(out, dict) or not out.get("id"):
-            raise RuntimeError("creating the drawing returned no element id: %s" % str(out)[:300])
+            raise RuntimeError("create returned no element id: %s; sent %s" % (str(out)[:300], sent))
         self.deid = out["id"]
+        if self.elements is not None:
+            self.elements.add(self.deid, "drawing")
         return self.deid
 
     def modify(self, requests, what, expected):
         """One modify request, polled to its end, with every item of its result checked. Returns the results."""
         body = {"description": what, "jsonRequests": requests}
-        out = self.post(self.base + "/modify", body, "modify (%s)" % what)
+        sent = "; sent " + MODIFY_CONFIRM[what]  # the fields of this request that a live sitting confirms
+        self.json_raw = None
+        out = self.post(self.base + "/modify", body, "modify (%s)" % what, MODIFY_CONFIRM[what])
         rid = out.get("id") if isinstance(out, dict) else None
         if not rid:
-            raise RuntimeError("modify (%s) returned no request id: %s" % (what, str(out)[:300]))
-        state = None
-        for poll in range(MAX_POLLS):
-            status = self.get("/drawings/modify/status/" + rid, "modify status (%s)" % what)
-            state = status.get("requestState")
-            if state != "ACTIVE":
-                break
-            time.sleep(POLL_SECONDS)
-        if state == "ACTIVE":
-            raise RuntimeError("modify (%s) still active after %d polls" % (what, MAX_POLLS))
+            raise RuntimeError("modify (%s) returned no request id: %s%s" % (what, str(out)[:300], sent))
+        status = poll_until_done(lambda: self.get("/drawings/modify/status/" + rid, "modify status (%s)" % what), "modify (%s)" % what)
+        state = status.get("requestState")
         if state != "DONE":
-            raise RuntimeError("modify (%s) ended as %s: %s" % (what, state, str(status.get("output") or status)[:300]))
+            raise RuntimeError("modify (%s) ended as %s: %s%s" % (what, state, str(status.get("output") or status)[:300], sent))
         output = status.get("output")
         if isinstance(output, str):
             try:
                 output = json.loads(output)
             except ValueError:
-                raise RuntimeError("modify (%s) output is not JSON: %s" % (what, output[:300]))
+                raise RuntimeError("modify (%s) output is not JSON: %s%s" % (what, output[:300], sent))
         if not isinstance(output, dict):
-            raise RuntimeError("modify (%s) has no output" % what)
+            raise RuntimeError("modify (%s) has no output%s" % (what, sent))
         results = output.get("results") or []
         if len(results) != expected:
-            raise RuntimeError("modify (%s): %d results for %d items (%s)" % (what, len(results), expected, output.get("errorDescription") or output.get("status")))
+            raise RuntimeError("modify (%s): %d results for %d items (%s)%s" % (what, len(results), expected,
+                                                                                   output.get("errorDescription") or output.get("status"), sent))
         for index, item in enumerate(results):
             if item.get("status") != "OK":
-                raise RuntimeError("modify (%s): item %d is %s: %s" % (what, index + 1, item.get("status"), item.get("errorDescription")))
+                raise RuntimeError("modify (%s): item %d is %s: %s%s" % (what, index + 1, item.get("status"), item.get("errorDescription"), sent))
         return results
 
     def part_id(self):
@@ -1778,7 +1842,7 @@ class Drawing:
             if prop is None or not prop.get("propertyId"):
                 raise RuntimeError("the drawing has no property named %s or %s (it has %s)" % (wanted, fallback, sorted(map(str, by_name))))
             updates.append({"propertyId": prop["propertyId"], "value": value})
-        self.post(path, {"properties": updates}, "setting the title block")
+        self.post(path, {"properties": updates}, "setting the title block", "properties Title (or Description) and Drawn by (or Designer)")
 
     def translate(self, name, body_extra=None):
         """Export the drawing in one format to external data (never into the document): returns the file's bytes."""
@@ -1788,13 +1852,8 @@ class Drawing:
         tid = out.get("id") if isinstance(out, dict) else None
         if not tid:
             raise RuntimeError("exporting %s returned no id: %s" % (name, str(out)[:300]))
-        state = None
-        for poll in range(MAX_POLLS):
-            status = self.get("/translations/" + tid, "export status (%s)" % name)
-            state = status.get("requestState")
-            if state != "ACTIVE":
-                break
-            time.sleep(POLL_SECONDS)
+        status = poll_until_done(lambda: self.get("/translations/" + tid, "export status (%s)" % name), "export " + name)
+        state = status.get("requestState")
         if state != "DONE":
             raise RuntimeError("export %s ended as %s: %s" % (name, state, status.get("failureReason") or ""))
         ids = status.get("resultExternalDataIds") or []
@@ -1805,15 +1864,21 @@ class Drawing:
             raise RuntimeError("downloading the %s export failed (%s)" % (name, code))
         return bytes(data)
 
+    def json_export(self):
+        """The DRAWING_JSON export as bytes, taken once per state of the drawing: the view table fallback and the check share
+        it unless a modify came between them (the export would be stale)."""
+        if self.json_raw is None:
+            self.json_raw = self.translate("DRAWING_JSON")
+        return self.json_raw
+
     def export_json(self):
-        data = self.translate("DRAWING_JSON")
         try:
-            return json.loads(data.decode("utf-8"))
+            return json.loads(self.json_export().decode("utf-8"))
         except ValueError:
             raise RuntimeError("the DRAWING_JSON export is not JSON")
 
     def check_json(self, expect_views):
-        raw = self.translate("DRAWING_JSON")
+        raw = self.json_export()
         try:
             data = json.loads(raw.decode("utf-8"))
         except ValueError:
@@ -1873,7 +1938,7 @@ def bad_state(value):
     return ""
 
 
-def build_drawing(client, did, wid, design, root, trace):
+def build_drawing(client, did, wid, design, root, trace, elements=None):
     """A drawing companion: its model in a new Part Studio, then the drawing, its views, section, dimensions, title block and exports."""
     model = design["model"]
     op = design["ops"][0]
@@ -1881,6 +1946,8 @@ def build_drawing(client, did, wid, design, root, trace):
     if st != 200:
         raise RuntimeError("creating the Part Studio failed (%s): %s" % (st, str(ps)[:300]))
     part_eid = ps["id"]
+    if elements is not None:
+        elements.add(part_eid, "Part Studio")
     builder = Builder(client, did, wid, part_eid, trace)
     ops = model["ops"]
     for i, step in enumerate(ops):
@@ -1889,7 +1956,7 @@ def build_drawing(client, did, wid, design, root, trace):
     measured, library = builder.measure()
     check_expect(model.get("expect"), measured)
     bbox = [list(measured["min"]), list(measured["max"])]
-    drawing = Drawing(client, did, wid, part_eid, design, op, root, trace)
+    drawing = Drawing(client, did, wid, part_eid, design, op, root, trace, elements)
     drawing.create()
     made = drawing.create_views()
     views = drawing.view_table()
@@ -1903,6 +1970,100 @@ def build_drawing(client, did, wid, design, root, trace):
     (root / names[1]).write_bytes(files["DXF"])
     (root / names[2]).write_bytes(raw_json)
     return dict(version="FeatureScript " + library, build=library, measured=measured, element=drawing.deid, files=names)
+
+
+ELEMENT_ID = re.compile(r"\w+")
+
+
+def read_leftovers(path):
+    try:
+        rows = json.loads(Path(path).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return []
+    except ValueError:
+        rows = None
+    if not isinstance(rows, list):
+        raise RuntimeError("%s is not a list of elements; fix or remove it before this run" % LEFTOVERS_NAME)
+    return rows
+
+
+def update_leftovers(path, change):
+    """Read the file again, apply `change` to its rows and write it atomically (a copy, then a rename)."""
+    path = Path(path)
+    rows = change(read_leftovers(path))
+    scratch = path.with_name(path.name + ".%d.tmp" % os.getpid())
+    scratch.write_text(json.dumps(rows, indent=1), encoding="utf-8")
+    os.replace(scratch, path)
+
+
+def delete_element(client, did, wid, eid):
+    status, out = client.call("DELETE", "/elements/d/%s/w/%s/e/%s" % (did, wid, eid))
+    if status not in (200, 204, 404):  # 404: already gone
+        raise RuntimeError("deleting the element failed (%s): %s" % (status, str(out)[:100]))
+
+
+class Elements:
+    """The elements one drawing design made in the document, in the order made. Each is also recorded in leftovers.json, in the
+    folder that holds the run folders, until the design succeeds or the element is deleted."""
+
+    def __init__(self, path, did, wid, design_id):
+        self.path, self.did, self.wid, self.design_id = path, did, wid, design_id
+        self.made = []  # (element id, kind)
+
+    def row(self, eid):
+        return {"document": self.did, "workspace": self.wid, "element": eid, "design": self.design_id}
+
+    def add(self, eid, kind):
+        self.made.append((eid, kind))
+        update_leftovers(self.path, lambda rows: rows + [self.row(eid)])
+
+    def done(self, eid):
+        self.made = [m for m in self.made if m[0] != eid]
+        gone = self.row(eid)
+        update_leftovers(self.path, lambda rows: [r for r in rows if r != gone])
+
+    def release(self):
+        for eid, _kind in list(self.made):
+            self.done(eid)
+
+    def ids(self):
+        return [eid for eid, _kind in self.made]
+
+    def cleanup(self, client):
+        """Delete what this design made, the drawing first. Returns (errors, stopped): a failed delete is an error and the next
+        one is still tried; a throttle or the call budget stops it, and the rest stays in leftovers.json."""
+        errors = []
+        for eid, kind in reversed(list(self.made)):
+            try:
+                delete_element(client, self.did, self.wid, eid)
+            except (Throttled, BudgetExceeded) as exc:
+                return errors + [str(exc)], True
+            except Exception as exc:
+                errors.append("%s: %s" % (kind, exc))
+            else:
+                self.done(eid)
+        return errors, False
+
+
+def sweep_leftovers(client, path, document, log):
+    """Delete the elements an earlier run left behind: those of `document`, or every one when this run makes a new document.
+    The ids come from the file only. A throttle or the budget stops the run; the rest stays in the file."""
+    for row in read_leftovers(path):
+        if document is not None and row.get("document") != document:
+            continue
+        ids = [row.get(key) for key in ("document", "workspace", "element")]
+        if not all(isinstance(i, str) and ELEMENT_ID.fullmatch(i) for i in ids):
+            log("leftover entry skipped, not an element: %s" % json.dumps(row)[:200])
+            continue
+        try:
+            delete_element(client, *ids)
+        except (Throttled, BudgetExceeded):
+            raise
+        except Exception as exc:
+            log("leftover element %s of %s not deleted: %s" % (ids[2], row.get("design"), exc))
+        else:
+            log("leftover element %s of %s deleted" % (ids[2], row.get("design")))
+            update_leftovers(path, lambda rows, row=row: [r for r in rows if r != row])
 
 
 def new_output_folder(parent, base):
@@ -1950,36 +2111,57 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
     root = new_output_folder(output, SCRIPT_NAME + "-Onshape-" + BUILDER_VERSION)
     log_path = root / "run.log"
     log_path.write_text(str(root) + "\n", encoding="utf-8")
+    leftovers = Path(output) / LEFTOVERS_NAME
+
+    def log(text):
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(text + "\n")
     designs = DESIGNS if designs is None else designs
-    if document:
-        status, doc = client.call("GET", "/documents/" + document)
-        if status != 200 or not isinstance(doc, dict):
-            raise RuntimeError("reading the document failed (%s): %s" % (status, str(doc)[:300]))
-        if doc.get("public") is not False:
-            raise RuntimeError("document %s is public (public=%r); not adding to it" % (document, doc.get("public")))
-        first = None
-    else:
-        status, doc = client.call("POST", "/documents", body={
-            "name": document_name or ("Fixture Builder " + BUILDER_VERSION), "isPublic": False})
-        if status != 200 or not isinstance(doc, dict):
-            raise RuntimeError("creating the document failed (%s): %s" % (status, str(doc)[:300]))
-        if doc.get("public") is not False:
-            raise RuntimeError("Onshape made the new document public (public=%r); stopping before any feature is added"
-                               % doc.get("public"))
-        first = doc.get("defaultElementId")
-    did, wid = doc["id"], doc["defaultWorkspace"]["id"]
-    with log_path.open("a", encoding="utf-8") as log:
-        log.write("document %s workspace %s\n" % (did, wid))
-    results, trace = [], []
+    results, trace, stopped = [], [], None
+    first = did = wid = None
+    try:
+        sweep_leftovers(client, leftovers, document, log)  # before any other call
+        if document:
+            status, doc = client.call("GET", "/documents/" + document)
+            if status != 200 or not isinstance(doc, dict):
+                raise RuntimeError("reading the document failed (%s): %s" % (status, str(doc)[:300]))
+            if doc.get("public") is not False:
+                raise RuntimeError("document %s is public (public=%r); not adding to it" % (document, doc.get("public")))
+        else:
+            status, doc = client.call("POST", "/documents", body={
+                "name": document_name or ("Fixture Builder " + BUILDER_VERSION), "isPublic": False})
+            if status != 200 or not isinstance(doc, dict):
+                raise RuntimeError("creating the document failed (%s): %s" % (status, str(doc)[:300]))
+            if doc.get("public") is not False:
+                raise RuntimeError("Onshape made the new document public (public=%r); stopping before any feature is added"
+                                   % doc.get("public"))
+            first = doc.get("defaultElementId")
+        did, wid = doc["id"], doc["defaultWorkspace"]["id"]
+        log("document %s workspace %s" % (did, wid))
+    except (Throttled, BudgetExceeded) as exc:
+        stopped = str(exc)
+        log("stopped before the first design: %s" % stopped)
+        if designs:
+            # one row carries the stop, so the results are never empty and the throttle text reaches whoever reads them
+            results.append(dict(id=designs[0]["id"], app="Onshape", version="", build="", status="failed", error=stopped,
+                                files=[], output=root.name, build_calls=client.calls, seconds=0.0))
+        designs = []
     for index, design in enumerate(designs):
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        elements = None
         try:
             check(design)
             if design.get("model"):
                 # a drawing companion: its model in a Part Studio of its own, then the drawing (never fetched by Dutchman)
-                row.update(build_drawing(client, did, wid, design, root, trace))
+                left = getattr(client, "max_calls", None)
+                left = None if left is None else left - client.calls
+                if left is not None and left < DRAWING_CALL_RESERVE:
+                    raise Skipped("call budget left %d is below the drawing reserve %d" % (left, DRAWING_CALL_RESERVE))
+                elements = Elements(leftovers, did, wid, design["id"])
+                row.update(build_drawing(client, did, wid, design, root, trace, elements))
+                elements.release()  # they stay in the document: the bundle and the exports come from them
                 row["status"] = "ok"
             else:
                 if index == 0 and first:
@@ -2004,27 +2186,40 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
                 row["status"] = "ok"
         except NotScripted as exc:
             row.update(status="not_scripted", error=str(exc))
-        except BudgetExceeded as exc:
+        except Skipped as exc:
+            # the portal's results rows know ok, failed, not_scripted and skipped_built: a drawing the budget cannot cover
+            # is not scripted in this run, and its error says how to run it
+            row.update(status="not_scripted", error="%s; run it with --max-calls %d or more" % (exc, DRAWING_CALL_RESERVE + 8))
+        except (BudgetExceeded, Throttled) as exc:
+            # stop the whole run: no later design and no cleanup call; what the design made stays in leftovers.json
             row.update(status="failed", error=str(exc))
-            results.append(row)
-            break
+            stopped = str(exc)
+            if elements is not None and elements.made:
+                log("%s left in the document: %s (also in %s)" % (design["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
         except Exception as exc:
             row.update(status="failed", error="%s: %s" % (type(exc).__name__, exc))
+            if elements is not None and elements.made:
+                errors, halted = elements.cleanup(client)
+                if errors:
+                    row["error"] += "; cleanup: " + "; ".join(errors)
+                if halted:
+                    stopped = errors[-1]
+                    log("%s left in the document: %s (also in %s)" % (design["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
         row["build_calls"] = client.calls - calls_before
         row["seconds"] = round(time.monotonic() - started, 4)
         results.append(row)
-        with log_path.open("a", encoding="utf-8") as log:
-            log.write("%s %s calls=%d%s\n" % (row["id"], row["status"], row["build_calls"],
-                                              ": " + row["error"] if row["error"] else ""))
+        log("%s %s calls=%d%s" % (row["id"], row["status"], row["build_calls"], ": " + row["error"] if row["error"] else ""))
+        if stopped:
+            break
     (root / "results.json").write_text(json.dumps(results, indent=2), encoding="utf-8")
     (root / "trace.json").write_text(json.dumps(trace, indent=1), encoding="utf-8")
-    with log_path.open("a", encoding="utf-8") as log:
-        log.write("API calls: %d\nFixture Builder output folder: %s\n" % (client.calls, root))
+    log("API calls: %d\nFixture Builder output folder: %s" % (client.calls, root))
     print("API calls: %d" % client.calls)
     print("Fixture Builder output folder: " + str(root))
     message = finish_message(results, root / "results.json")
-    with log_path.open("a", encoding="utf-8") as log:
-        log.write(message + "\n")
+    if stopped:
+        message = "Stopped: %s\n%s" % (stopped, message)
+    log(message)
     print(message)  # a console script: no dialog and no Explorer/Finder window
     return results
 

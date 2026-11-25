@@ -3,6 +3,7 @@ import contextlib
 import copy
 import importlib.util
 import io
+import re
 import shutil
 import json
 import sys
@@ -56,6 +57,35 @@ def run(client, d):
     return row, Path(folder) / row['output']
 
 
+SLEEPS = []
+runtime.SLEEP = SLEEPS.append  # no test sleeps; the delays asked for are recorded
+
+
+def run_many(client, designs, folder=None, **kw):
+    """runtime.run of several designs in one output folder (a fresh one unless given); returns (rows, output parent)."""
+    if folder is None:
+        folder = tempfile.mkdtemp(prefix='onshape-drawing-')
+        FOLDERS.append(folder)
+    with contextlib.redirect_stdout(io.StringIO()):
+        rows = runtime.run(client, folder, designs=designs, **kw)
+    return rows, Path(folder)
+
+
+def throttling(design, **switches):
+    client = Recorder(design)
+
+    def raise_throttled(method, path, status, retry_after):
+        raise runtime.throttle_error(method, path, status, retry_after)
+    client.on_throttle = raise_throttled
+    for name, value in switches.items():
+        setattr(client.drawing, name, value)
+    return client
+
+
+def leftovers(folder):
+    return json.loads((folder / 'leftovers.json').read_text())
+
+
 def tearDownModule():
     for folder in FOLDERS:
         shutil.rmtree(folder, ignore_errors=True)
@@ -74,9 +104,8 @@ def modifies(client):
 
 
 class DrawingCompanionTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        runtime.POLL_SECONDS = 0.0
+    def setUp(self):
+        del SLEEPS[:]
 
     def test_every_companion_is_scripted_and_carries_its_model(self):
         for rid, model in COMPANIONS.items():
@@ -254,15 +283,20 @@ class DrawingCompanionTest(unittest.TestCase):
             self.assertIn('item 1 is Failed: view cannot be placed', row['error'], message)
             self.assertEqual(row['files'], [])
 
-    def test_a_modify_that_stays_active_fails_after_sixty_polls(self):
+    def test_a_modify_that_stays_active_times_out_after_the_bounded_backoff(self):
         row, client, _ = build(design('D13a'), lambda c: setattr(c.drawing, 'active_polls', 10 ** 6))
         self.assertEqual(row['status'], 'failed')
-        self.assertIn('still active after 60 polls', row['error'])
-        self.assertEqual(len([1 for m, p, b in client.sent if p.startswith('/drawings/modify/status/')]), 60)
+        self.assertIn('timed out waiting for modify (Add views)', row['error'])
+        self.assertEqual(len([1 for m, p, b in client.sent if p.startswith('/drawings/modify/status/')]), runtime.MAX_POLLS)
+        self.assertEqual(runtime.MAX_POLLS, 16)
+        # the first poll is at once; then 1, 2, 4, 8, then 15 s apart, 180 s in all
+        self.assertEqual(SLEEPS[:6], [1, 2, 4, 8, 15, 15])
+        self.assertEqual((len(SLEEPS), max(SLEEPS), sum(SLEEPS)), (15, 15, 180))
 
     def test_a_modify_that_is_active_a_while_is_polled_until_done(self):
         row, client, _ = build(design('D13a'), lambda c: setattr(c.drawing, 'active_polls', 2))
         self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(SLEEPS[:2], [1, 2])
 
     def test_a_model_absent_from_the_spec_is_not_scripted_with_the_exact_reason(self):
         spec = copy.deepcopy(SPEC)
@@ -345,6 +379,7 @@ class DrawingCompanionTest(unittest.TestCase):
             payload = json.dumps({'sheets': [{'views': [], 'annotations': [{'type': 'Onshape::Dimension::PointToPoint',
                                                                            'pointToPointDimension': {'measurement': measurement}}]}]}).encode()
             drawing.translate = lambda name, extra=None, payload=payload: payload
+            drawing.json_raw = None
             if ok:
                 drawing.check_json(0)
             else:
@@ -374,6 +409,280 @@ class DrawingCompanionTest(unittest.TestCase):
         self.assertEqual(runtime.project('front', [10, -15, 4]), (0.01, 0.004))
         self.assertEqual(runtime.project('top', [10, -15, 4]), (0.01, -0.015))
         self.assertEqual(runtime.project('right', [10, -15, 4]), (-0.015, 0.004))
+
+
+class ThrottleTest(unittest.TestCase):
+    def setUp(self):
+        del SLEEPS[:]
+
+    def test_a_429_during_a_drawing_poll_stops_the_whole_run(self):
+        first, second = design('D13a'), design('D14a')
+        client = throttling(first, throttle_poll=2)
+        rows, folder = run_many(client, [first, second])
+        [row] = rows  # the second design is not attempted
+        self.assertEqual(row['status'], 'failed')
+        self.assertRegex(row['error'], r'^Onshape throttled GET /drawings/modify/status/')
+        self.assertIn('(status 429, Retry-After 82800); stopping this run', row['error'])
+        self.assertEqual(int(re.search(r'Onshape throttled .*?Retry-After (\d+)?', row['error'])[1]), 82800)
+        self.assertEqual([p for m, p, b in client.sent if m == 'DELETE'], [])
+        self.assertEqual(len([1 for m, p, b in client.sent if m == 'POST' and re.fullmatch(r'/partstudios/d/\w+/w/\w+', p)]), 1)
+        self.assertEqual(SLEEPS, [])  # never slept through
+        out = folder / row['output']
+        self.assertEqual([r['id'] for r in json.loads((out / 'results.json').read_text())], ['D13a'])
+        self.assertTrue((out / 'trace.json').is_file())
+        log = (out / 'run.log').read_text()
+        self.assertIn('Stopped', (out / 'run.log').read_text())
+        pending = leftovers(folder)
+        self.assertEqual([e['design'] for e in pending], ['D13a', 'D13a'])
+        for entry in pending:  # the ids reach run.log and leftovers.json, never results.json
+            self.assertIn(entry['element'], log)
+            self.assertNotIn(entry['element'], (out / 'results.json').read_text())
+
+    def test_the_next_run_deletes_exactly_the_leftovers_first(self):
+        first = design('D13a')
+        _, folder = run_many(throttling(first, throttle_poll=2), [first])
+        pending = leftovers(folder)
+        second = Recorder(design('D14a'))
+        rows, _ = run_many(second, [design('D14a')], folder)
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertEqual([(m, p) for m, p, b in second.sent[:2]],
+                         [('DELETE', '/elements/d/%s/w/%s/e/%s' % (e['document'], e['workspace'], e['element'])) for e in pending])
+        self.assertEqual([m for m, p, b in second.sent if m == 'DELETE'], ['DELETE', 'DELETE'])
+        self.assertEqual(leftovers(folder), [])
+
+    def test_a_run_into_a_document_deletes_only_that_documents_leftovers(self):
+        folder = Path(tempfile.mkdtemp(prefix='onshape-drawing-'))
+        FOLDERS.append(str(folder))
+        mine, other = 'd' * 24, 'a' * 24
+        rows = [{'document': doc, 'workspace': 'w' * 24, 'element': 'X' + doc[0], 'design': 'D13a'} for doc in (mine, other)]
+        (folder / 'leftovers.json').write_text(json.dumps(rows))
+        client = Recorder(design('D14a'))
+        run_many(client, [design('D14a')], folder, document=mine)
+        self.assertEqual([p for m, p, b in client.sent if m == 'DELETE'], ['/elements/d/%s/w/%s/e/Xd' % (mine, 'w' * 24)])
+        self.assertEqual(leftovers(folder), [rows[1]])
+
+    def test_a_404_counts_as_gone_and_a_throttle_while_deleting_stops_the_run(self):
+        folder = Path(tempfile.mkdtemp(prefix='onshape-drawing-'))
+        FOLDERS.append(str(folder))
+        rows = [{'document': 'd' * 24, 'workspace': 'w' * 24, 'element': 'X%d' % i, 'design': 'D13a'} for i in range(2)]
+        (folder / 'leftovers.json').write_text(json.dumps(rows))
+        client = Recorder(design('D14a'))
+        client.drawing.delete_status = {'X0': 404}
+        client.drawing.throttle_delete = False
+        original = client.call
+
+        def second_throttles(method, path, query=None, body=None, raw=False):
+            if method == 'DELETE' and path.endswith('/X1'):
+                raise runtime.throttle_error(method, path, 429, '82800')
+            return original(method, path, query, body, raw)
+        client.call = second_throttles
+        out, _ = run_many(client, [design('D14a')], folder)
+        # no design was attempted and no document was made; one failed row carries the throttle, so the results are not empty
+        self.assertEqual([(r['id'], r['status']) for r in out], [('D14a', 'failed')])
+        self.assertRegex(out[0]['error'], r'Onshape throttled DELETE .*Retry-After 82800')
+        self.assertEqual(leftovers(folder), [rows[1]])
+        self.assertEqual([p for m, p, b in client.sent if not p.startswith('/elements/')], [])
+
+    def test_a_success_leaves_the_leftovers_file_empty(self):
+        d = design('D13a')
+        rows, folder = run_many(Recorder(d), [d])
+        self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        self.assertEqual(leftovers(folder), [])
+
+    def test_the_real_client_raises_on_429_or_a_retry_after_and_counts_the_call(self):
+        class Response:
+            def __init__(self, status, headers):
+                self.status, self.headers = status, headers
+
+            def read(self):
+                return b'{}'
+
+            def getheader(self, name):
+                return self.headers.get(name)
+
+        class Connection:
+            answers = []
+
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def request(self, *args, **kwargs):
+                pass
+
+            def getresponse(self):
+                return Connection.answers.pop(0)
+        original = runtime.http.client.HTTPSConnection
+        runtime.http.client.HTTPSConnection = Connection
+        try:
+            for status, headers in ((429, {'Retry-After': '82800'}), (429, {}), (503, {'Retry-After': '5'})):
+                Connection.answers = [Response(status, headers)]
+                client = runtime.OnshapeClient('a' * 20, 'b' * 20, 10)
+                with self.assertRaises(runtime.Throttled) as caught:
+                    client.call('GET', '/documents/dd')
+                self.assertEqual(str(caught.exception), 'Onshape throttled GET /documents/dd (status %s, Retry-After %s); stopping this run'
+                                 % (status, headers.get('Retry-After')))
+                self.assertEqual(client.calls, 1)
+            Connection.answers = [Response(200, {})]
+            self.assertEqual(runtime.OnshapeClient('a' * 20, 'b' * 20, 10).call('GET', '/x'), (200, {}))
+        finally:
+            runtime.http.client.HTTPSConnection = original
+
+
+class ReserveTest(unittest.TestCase):
+    def test_a_budget_below_the_reserve_skips_the_drawing_with_no_call_for_it(self):
+        d = design('D13a')
+        client = Recorder(d)
+        client.max_calls = runtime.DRAWING_CALL_RESERVE  # the document call has used one
+        row, folder = run(client, d)
+        # the portal's rows know ok, failed, not_scripted and skipped_built, so the skip is a not_scripted row
+        self.assertEqual(row['status'], 'not_scripted')
+        self.assertEqual(row['error'], 'call budget left %d is below the drawing reserve %d; run it with --max-calls %d or more'
+                         % (runtime.DRAWING_CALL_RESERVE - 1, runtime.DRAWING_CALL_RESERVE, runtime.DRAWING_CALL_RESERVE + 8))
+        self.assertEqual(row['build_calls'], 0)
+        self.assertEqual([m for m, p, b in client.sent], ['POST'])  # only the document
+        self.assertEqual(json.loads((folder / 'results.json').read_text())[0]['status'], 'not_scripted')
+
+    def test_a_budget_at_the_reserve_builds_it(self):
+        d = design('D13a')
+        client = Recorder(d)
+        client.max_calls = runtime.DRAWING_CALL_RESERVE + 1
+        row, _ = run(client, d)
+        self.assertEqual(row['status'], 'ok', row['error'])
+
+    def test_a_throttle_error_carries_no_onshape_ids(self):
+        exc = runtime.throttle_error('GET', '/drawings/modify/status/%s?x=1' % ('a1' * 12), 429, '54000')
+        self.assertEqual(str(exc), 'Onshape throttled GET /drawings/modify/status/<id> (status 429, Retry-After 54000); stopping this run')
+        self.assertRegex(str(exc), r'Onshape throttled .*?Retry-After (\d+)?')
+
+    def test_the_reserve_is_the_worst_drawing_at_every_poll_bound_and_its_cleanup(self):
+        worst = 0
+        for rid in COMPANIONS:
+            row, client, _ = build(design(rid), lambda c: setattr(c.drawing, 'bare_views', True))
+            polled = len([1 for m, p, b in client.sent if m == 'POST' and (p.endswith('/modify') or p.endswith('/translations'))])
+            worst = max(worst, row['build_calls'] + polled * (runtime.MAX_POLLS - 1) + 2)
+        self.assertEqual(runtime.DRAWING_CALL_RESERVE, worst)
+
+
+class CleanupTest(unittest.TestCase):
+    def setUp(self):
+        del SLEEPS[:]
+
+    def test_a_failing_modify_item_deletes_the_drawing_then_the_studio(self):
+        d = design('D13a')
+        client = Recorder(d)
+        client.drawing.fail_item['onshapeCreateAnnotations'] = 'dimension refused'
+        rows, folder = run_many(client, [d])
+        [row] = rows
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('item 1 is Failed: dimension refused', row['error'])
+        self.assertNotIn('cleanup', row['error'])
+        deletes = [p for m, p, b in client.sent if m == 'DELETE']
+        self.assertEqual([p.rsplit('/', 1)[1][:2] for p in deletes], ['DR', 'E1'])
+        self.assertTrue(all(re.fullmatch(r'/elements/d/\w+/w/\w+/e/\w+', p) for p in deletes))
+        self.assertEqual(client.drawing.deleted, [p.rsplit('/', 1)[1] for p in deletes])
+        self.assertEqual(leftovers(folder), [])
+
+    def test_a_failing_delete_keeps_the_first_error_and_appends_its_own(self):
+        class DrawingsFail(dict):
+            def get(self, key, default=None):
+                return 500 if key.startswith('DR') else default
+        d = design('D13a')
+        client = Recorder(d)
+        client.drawing.fail_item['onshapeCreateAnnotations'] = 'dimension refused'
+        client.drawing.delete_status = DrawingsFail()
+        rows, folder = run_many(client, [d])
+        [row] = rows
+        self.assertIn('item 1 is Failed: dimension refused; sent pointToPointDimension point1 point2 formatting textPosition; cleanup: drawing: deleting the element failed (500)', row['error'])
+        self.assertTrue(row['error'].index('dimension refused') < row['error'].index('cleanup'))
+        self.assertEqual(len(client.drawing.deleted), 1)  # the studio still went
+        self.assertEqual([e['element'][:2] for e in leftovers(folder)], ['DR'])
+
+    def test_a_failure_before_the_drawing_deletes_only_the_studio(self):
+        d = design('D13a')
+        client = Recorder(d)
+        client.status = lambda feat: 'ERROR'  # the first feature of the model does not regenerate
+        rows, folder = run_many(client, [d])
+        self.assertEqual(rows[0]['status'], 'failed')
+        self.assertEqual(len(client.drawing.deleted), 1)
+        self.assertEqual(leftovers(folder), [])
+
+    def test_a_part_design_keeps_its_part_studio_on_failure(self):
+        d = design('P03a')
+        client = Recorder(d)
+        client.status = lambda feat: 'ERROR'
+        rows, folder = run_many(client, [d])
+        self.assertEqual(rows[0]['status'], 'failed')
+        self.assertEqual([m for m, p, b in client.sent if m == 'DELETE'], [])
+
+    def test_a_success_keeps_the_studio_and_the_drawing(self):
+        row, client, _ = build(design('D13a'))
+        self.assertEqual(row['status'], 'ok')
+        self.assertEqual(client.drawing.deleted, [])
+
+
+class RefusalTest(unittest.TestCase):
+    def setUp(self):
+        del SLEEPS[:]
+
+    def test_a_refused_create_names_the_fields_sent(self):
+        class Refuses(Recorder):
+            def call(self, method, path, query=None, body=None, raw=False):
+                if method == 'POST' and path.endswith('/create'):
+                    self.sent.append((method, path, body))
+                    return 400, {'message': 'bad field'}
+                return super().call(method, path, query, body, raw)
+        d = design('D13a')
+        row, _ = run(Refuses(d), d)
+        self.assertIn('create refused (400)', row['error'])
+        self.assertIn('sent views=zero standard=ISO units=MILLIMETER size=A4 projection=FIRST_ANGLE', row['error'])
+
+    def test_a_refused_modify_names_its_fields(self):
+        for message, fields in (('onshapeCreateViews', 'viewType'), ('onshapeEditViews', 'labelDefinition'),
+                                ('onshapeCreateAnnotations', 'pointToPointDimension')):
+            row, _, _ = build(design('D13a'), lambda c, m=message: c.drawing.fail_item.update({m: 'no'}))
+            self.assertRegex(row['error'], r'; sent .*\b%s\b' % fields, message)
+
+    def test_a_missing_property_names_what_was_looked_for_and_found(self):
+        class NoTitle(Recorder):
+            def call(self, method, path, query=None, body=None, raw=False):
+                status, out = super().call(method, path, query, body, raw)
+                if method == 'GET' and path.startswith('/metadata/'):
+                    out = {'properties': [p for p in out['properties'] if p['name'] not in ('Title', 'Description')]}
+                return status, out
+        d = design('D13a')
+        row, _ = run(NoTitle(d), d)
+        self.assertIn('no property named Title or Description (it has [', row['error'])
+        self.assertIn('Drawn by', row['error'])
+
+
+class ExportCacheTest(unittest.TestCase):
+    def setUp(self):
+        del SLEEPS[:]
+
+    def exports(self, client):
+        return [b['formatName'] for m, p, b in client.sent if m == 'POST' and p.endswith('/translations')]
+
+    def test_one_drawing_json_export_per_drawing(self):
+        for rid in COMPANIONS:
+            row, client, _ = build(design(rid))
+            self.assertEqual(self.exports(client).count('DRAWING_JSON'), 1, rid)
+
+    def test_the_view_table_fallback_and_the_check_share_an_export_when_nothing_changed_between(self):
+        d = Application(design('D13a'))
+        drawing = runtime.Drawing(d, 'd', 'w', 'e', {'id': 'D13a'}, {}, Path('.'), [])
+        calls = []
+        drawing.translate = lambda name, extra=None: calls.append(name) or b'{"sheets": []}'
+        drawing.export_json()
+        drawing.json_export()
+        self.assertEqual(calls, ['DRAWING_JSON'])
+        drawing.json_raw = None  # what a modify does
+        drawing.json_export()
+        self.assertEqual(calls, ['DRAWING_JSON'] * 2)
+
+    def test_a_modify_between_the_fallback_and_the_check_exports_again(self):
+        row, client, _ = build(design('D13a'), lambda c: setattr(c.drawing, 'bare_views', True))
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(self.exports(client), ['DRAWING_JSON', 'DRAWING_JSON', 'PDF', 'DXF'])
 
 
 def math_dist(a, b):
