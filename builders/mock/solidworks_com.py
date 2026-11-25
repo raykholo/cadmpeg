@@ -2433,8 +2433,10 @@ class DragOperator:
 
     def AddComponent(self, component, rigid):
         self.app.record('DragOperatorAddComponent', component.name, rigid)
-        # The operator takes the component itself, whichever handle it was given (a handle of the subassembly document's own tree is the same part).
-        self.components.append(getattr(component, 'real', component))
+        # A handle of the subassembly DOCUMENT's own tree (LocalChildHandle) is not a part of the top assembly: the operator refuses it (False) and drags nothing.
+        if isinstance(component, LocalChildHandle):
+            return False
+        self.components.append(component)
         return True
 
     def BeginDrag(self):
@@ -2447,6 +2449,8 @@ class DragOperator:
         self.app.record('DragOperatorDrag', values[9:12])
         if not self.dragging or self.app.drag_operator_collision:
             return False
+        if any(c.parent is not None and c.parent._solving != 1 for c in self.components):
+            return False        # a part of a RIGID subassembly is not moved (as SetTransformAndSolve2 answers False for it)
         if self.TransformType == 0 and not self.app.drag_operator_ignored:
             for component in self.components:
                 total = list(component.total())

@@ -104,6 +104,58 @@ class FlexibleDrag2023(Round19bBase):
         kept = [t for t in self.options(entries, 'A24a') if t.startswith('kept handle of pair2/pin after')]
         self.assertIn('GetTotalTransform (0,0,10), box centre (0,0,20)', kept[0])        # the kept handle reads the old pose
 
+    def test_a_handle_of_the_subassembly_documents_own_tree_given_to_the_operator_drags_nothing(self):
+        # Review: the operator was given the route's handle, which can be the subassembly document's own. It must get the part found through the top assembly.
+        original = self.scope['CHILD_ROUTES']
+        with patch.object(self.scope['Builder'], 'fresh_child', lambda builder, path: builder.locate(path)):
+            with patch.dict(self.scope, {'CHILD_ROUTES': original[:1]}):
+                rows, app, entries = self.build_asm(('A24a',), revision='31.1.0', subassembly_child_handles=True, **FIELD)
+        first = self.moves(entries)[0]
+        self.assertIn('IDragOperator: AddComponent returned False, CollisionDetectionEnabled = False, BeginDrag returned False', first)
+        self.assertEqual([c for c in app.calls if c[0] == 'DragOperatorDrag'], [])
+        # given the part found through the top assembly (the builder as it is now), the same run moves it
+        with patch.dict(self.scope, {'CHILD_ROUTES': original[:1]}):
+            rows, app, entries = self.build_asm(('A24a',), revision='31.1.0', subassembly_child_handles=True, **FIELD)
+        self.assertIn('AddComponent returned True', self.moves(entries)[0])
+        self.assertTrue(self.moves(entries)[0].endswith('the box says moved'))
+
+    def test_a_rigid_subassembly_is_not_moved_by_the_operator_and_the_error_still_asks_if_it_is_flexible(self):
+        with patch.object(self.scope['Builder'], 'set_solving', lambda builder, component, flexible: None):
+            rows, app, entries = self.build_asm(('A24a',), revision='31.1.0', **FIELD)
+        self.assertEqual(rows['A24a']['status'], 'failed')
+        self.assertIn('is its subassembly flexible?', rows['A24a']['error'])
+        self.assertIn('Drag returned False', self.moves(entries)[0])
+        self.assertTrue(self.moves(entries)[0].endswith('the box says not moved'))
+
+    def test_the_inserted_poses_are_all_or_nothing_along_a_path(self):
+        seen = {}
+        original = self.scope['Builder'].check_placements
+        def spy(builder, expected):
+            path = [i['path'] for i in expected['instances'] if i['path'].count('/') == 2][0]
+            seen['path'] = path
+            seen['all'] = builder.inserted_poses(path)
+            file = builder.files[path.split('/')[0]]
+            label = path.split('/')[1]
+            saved = builder.trees[file][label]
+            builder.trees[file][label] = (saved[0], saved[1], None)         # one level has no recorded pose
+            seen['one_missing'] = builder.inserted_poses(path)
+            builder.trees[file][label] = (saved[0], None, saved[2])         # one level has no subassembly file
+            seen['no_file'] = builder.inserted_poses(path)
+            builder.trees[file][label] = saved
+            return original(builder, expected)
+        with patch.object(self.scope['Builder'], 'check_placements', spy):
+            rows, app, entries = self.build_asm(('A13a',), revision='31.1.0')
+        self.assertEqual(rows['A13a']['status'], 'ok', rows['A13a'])
+        self.assertEqual(len(seen['all']), 2, seen)
+        self.assertIsNone(seen['one_missing'])
+        self.assertIsNone(seen['no_file'])
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        check = vba_body(macro, 'Function ChildCheck(')
+        for text in ('useInserted = True', 'If Len(scanFile) = 0 Then', 'ElseIf Not poses.Exists(key) Then', 'If useInserted Then'):
+            self.assertIn(text, check)
+        self.assertLess(check.index('useInserted = False'), check.index('If useInserted Then'))
+        self.assertNotIn('If poses.Exists(key) Then', check)
+
     def test_the_ladder_without_the_drag_operator_fails_on_this_part_as_in_the_field(self):
         with patch.object(self.scope['Builder'], 'drag_operator_move', lambda builder, child, translation: 'GetDragOperator returned Nothing'):
             rows, app, entries = self.build_asm(('A24a',), revision='31.1.0', **FIELD)
@@ -152,8 +204,8 @@ class FlexibleDrag2023(Round19bBase):
     def test_the_macro_has_the_same_first_rung_the_same_expected_pose_and_judges_from_a_fresh_part(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         drag = vba_body(macro, 'Sub DragComponent(')
-        self.assertLess(drag.index('RecordMitigation "flexible-move-drag-operator"'), drag.index('DragOperatorMove(component, shiftX, shiftY, shiftZ)'))
-        self.assertLess(drag.index('DragOperatorMove(component'), drag.index('RecordMitigation "flexible-move-world-transform"'))
+        self.assertLess(drag.index('RecordMitigation "flexible-move-drag-operator"'), drag.index('DragOperatorMove(start, shiftX, shiftY, shiftZ)'))
+        self.assertLess(drag.index('DragOperatorMove(start'), drag.index('RecordMitigation "flexible-move-world-transform"'))
         self.assertIn('& dragText & "; SetTransformAndSolve2 returned "', drag)
         operator = vba_body(macro, 'Function DragOperatorMove(')
         order = ['AssemblyDocument(doc).GetDragOperator()', 'dragOperator.AddComponent(component, False)', 'dragOperator.CollisionDetectionEnabled = False',
@@ -201,6 +253,24 @@ class Mirror2023(Round19bBase):
         self.assertEqual((array[1], array[2]), ('a', 'b'))
         with self.assertRaises(IndexError):
             array[0]
+
+    def test_a_one_based_cylinder_and_transform_answer_does_not_end_the_fillet_axis_read(self):
+        # Review: FilletAxis counted with ArrayItems but still read params(0..5) and total(0..12), so a 1-based array raised Err 9 in the macro.
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        fillet = vba_body(macro, 'Function FilletAxis(')
+        self.assertNotRegex(fillet, r'params\(\d\)')
+        self.assertNotRegex(fillet, r'total\((?!total)')
+        for text in ('params(paramLower + 5)', 'total(totalLower + 12)', 'total(totalLower + 9 + j)', 'total(totalLower + 6 + j)'):
+            self.assertIn(text, fillet)
+        # The twin reads the arrays by iteration: a 1-based answer from both calls makes the same mirror.
+        real_init = sw.Surface.__init__
+        def one_based(surface, *args, **kwargs):
+            real_init(surface, *args, **kwargs)
+            if getattr(surface, 'CylinderParams', None):
+                object.__setattr__(surface, 'CylinderParams', sw.OneBasedArray(surface.CylinderParams))
+        with patch.object(sw.Surface, '__init__', one_based):
+            rows, app, entries = self.build_asm(('A20a',), revision='31.1.0')
+        self.assertEqual(rows['A20a']['status'], 'ok', rows['A20a'])
 
     def test_the_label_of_a_failing_step_names_the_procedure_so_a_subscript_error_has_a_place(self):
         # The field: "A20a: Name2 Err 9 Subscript out of range", and a dozen procedures set the label Name2.

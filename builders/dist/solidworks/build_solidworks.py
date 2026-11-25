@@ -4835,7 +4835,7 @@ class Builder:
                 self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return (total, by_total if by_box is None else by_box)
         record_mitigation('flexible-move-drag-operator')
-        dragged = self.drag_operator_move(child, moved_by([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]))
+        dragged = self.drag_operator_move(start, moved_by([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]))
         now, ok = read(dragged)
         if ok:
             return self.locate(path)
@@ -4870,7 +4870,7 @@ class Builder:
 
     def drag_operator_move(self, child, translation):
         """The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off,
-        DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the handle the route found (`child`). The text says what every call answered (it goes
+        DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (`start`: a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes
         into the log and the error); a failure of any call is not raised, the next rung is tried."""
         steps, began, operator = ([], False, None)
         try:

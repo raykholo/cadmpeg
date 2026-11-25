@@ -519,7 +519,7 @@ class FlexibleDragField(Round19bBase):
     def test_the_macro_has_the_same_ladder_and_the_box_read(self):
         # Round 21: the ladder is DragComponent (MoveComponent chooses the route and calls it).
         move = re.search(r'Private Sub DragComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
-        self.assertLess(move.index('DragOperatorMove(component'), move.index('SetTransformAndSolve2(worldTransform)'))     # round 22: the drag operator is the first rung
+        self.assertLess(move.index('DragOperatorMove(start'), move.index('SetTransformAndSolve2(worldTransform)'))     # round 22: the drag operator is the first rung
         self.assertLess(move.index('SetTransformAndSolve2(worldTransform)'), move.index('SetTransformAndSolve2(localTransform)'))
         self.assertLess(move.index('SetTransformAndSolve2(localTransform)'), move.index('Set component.Transform2 = localTransform'))
         self.assertIn('MovedTransform(startValues, shiftX, shiftY, shiftZ)', move)        # round 22: from the part found through the top assembly

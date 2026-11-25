@@ -5090,7 +5090,7 @@ class Builder:
                 self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return total, (by_total if by_box is None else by_box)
         record_mitigation('flexible-move-drag-operator')
-        dragged = self.drag_operator_move(child, moved_by([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]))
+        dragged = self.drag_operator_move(start, moved_by([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]))
         now, ok = read(dragged)
         if ok:
             return self.locate(path)
@@ -5123,7 +5123,7 @@ class Builder:
 
     def drag_operator_move(self, child, translation):
         """The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off,
-        DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the handle the route found (`child`). The text says what every call answered (it goes
+        DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (`start`: a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes
         into the log and the error); a failure of any call is not raised, the next rung is tried."""
         steps, began, operator = [], False, None
         try:
@@ -8097,6 +8097,7 @@ Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal r
     ' (Transform2 of the handle only where none is known). The box centre is NOT required to sit over the origin (a part whose origin is at a corner): it is logged as evidence only.
     Dim totalValues As Variant, localValues As Variant, parentValues As Variant, centre As Variant, expected(2) As Double, total(2) As Double
     Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String, file As String, topLabel As String, key As String
+    Dim useInserted As Boolean, scanFile As String
     Dim labels As Variant, stepComponent As Object, stepValues As Variant, rotation(8) As Double, turned(8) As Double, moved(2) As Double
     totalValues = child.GetTotalTransform(True).ArrayData
     localValues = child.Transform2.ArrayData
@@ -8112,9 +8113,22 @@ Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal r
             rotation(3 * i + j) = CDbl(parentValues(3 * j + i))
         Next j
     Next i
+    ' All or nothing, as the twin: the inserted poses are used only when every level of the path has one (and a subassembly file); otherwise the Transform2 of the
+    ' handle of every level is, as before round 22.
+    useInserted = True
+    scanFile = file
+    For depth = 2 To UBound(labels) + 1
+        key = scanFile & "|" & CStr(labels(depth - 1))
+        If Len(scanFile) = 0 Then
+            useInserted = False
+        ElseIf Not poses.Exists(key) Then
+            useInserted = False
+        End If
+        If fileOfLabel.Exists(key) Then scanFile = fileOfLabel(key) Else scanFile = ""
+    Next depth
     For depth = 2 To UBound(labels) + 1
         key = file & "|" & CStr(labels(depth - 1))
-        If poses.Exists(key) Then
+        If useInserted Then
             stepValues = poses(key)
         Else
             If depth = UBound(labels) + 1 Then
@@ -8297,7 +8311,7 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     Set worldTransform = MovedTransform(startValues, shiftX, shiftY, shiftZ)
     Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
     RecordMitigation "flexible-move-drag-operator"
-    dragText = DragOperatorMove(component, shiftX, shiftY, shiftZ)
+    dragText = DragOperatorMove(start, shiftX, shiftY, shiftZ)
     If MoveRead(path, dragText, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
     RecordMitigation "flexible-move-world-transform"
     solvedWorld = component.SetTransformAndSolve2(worldTransform)
@@ -8333,7 +8347,7 @@ End Function
 
 Private Function DragOperatorMove(ByVal component As Object, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double) As String
     ' The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off, DragMode minimum move,
-    ' TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the handle the route found. The text says what every call answered (it goes into the log
+    ' TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes into the log
     ' and the error); a failure of any call is not raised, the next rung is tried.
     Dim dragOperator As Object, translation As Object, steps As String, began As Boolean, answer As Boolean
     On Error GoTo Failed
@@ -8858,8 +8872,8 @@ Private Function FilletAxis(ByVal component As Object, ByRef direction As Varian
                         If Not ArrayItems(total, totalLower, totalUpper) Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered no array"
                         If totalUpper - totalLower < 12 Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered " & CStr(totalUpper - totalLower + 1) & " numbers, not 16"
                         For j = 0 To 2
-                            point(j) = (CDbl(params(0)) * CDbl(total(j)) + CDbl(params(1)) * CDbl(total(3 + j)) + CDbl(params(2)) * CDbl(total(6 + j))) * CDbl(total(12)) + CDbl(total(9 + j))
-                            axisDirection(j) = CDbl(params(3)) * CDbl(total(j)) + CDbl(params(4)) * CDbl(total(3 + j)) + CDbl(params(5)) * CDbl(total(6 + j))
+                            point(j) = (CDbl(params(paramLower)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 1)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 2)) * CDbl(total(totalLower + 6 + j))) * CDbl(total(totalLower + 12)) + CDbl(total(totalLower + 9 + j))
+                            axisDirection(j) = CDbl(params(paramLower + 3)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 4)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 5)) * CDbl(total(totalLower + 6 + j))
                         Next j
                         direction = Array(axisDirection(0), axisDirection(1), axisDirection(2))
                         FilletAxis = Array(point(0), point(1), point(2))
