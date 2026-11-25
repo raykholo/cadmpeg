@@ -19,6 +19,18 @@ check() { # path, expected status(es, separated by |), optional text the body mu
 	fi
 	rm -f "$body"
 }
+# A big download: status and size from the headers, and the zip magic from the first bytes (no need to pull it all through).
+check_zip() { # path, minimum Content-Length in bytes
+	local path=$1 min=$2 head code size magic
+	head=$(curl -s -I --max-time 30 "$base$path") || head=""
+	code=$(printf '%s' "$head" | awk 'NR==1 {print $2}')
+	size=$(printf '%s' "$head" | tr -d '\r' | awk 'tolower($1)=="content-length:" {print $2}')
+	magic=$(curl -s --max-time 60 "$base$path" | head -c 2)
+	if [[ $code != 200 ]]; then echo "smoke: $path returned ${code:-000}, expected 200"; fail=1
+	elif [[ ${size:-0} -lt $min ]]; then echo "smoke: $path is ${size:-0} bytes, expected at least $min"; fail=1
+	elif [[ $magic != PK ]]; then echo "smoke: $path is not a zip"; fail=1
+	else echo "smoke: $path $code ($size bytes)"; fi
+}
 check / 200
 check /booklet.pdf 200 "%PDF"
 check /agents.txt 200 "cam-recipes.json"
@@ -33,6 +45,8 @@ check /builders/ 200 "SolidWorks"
 check /builders/solidworks/ 200 "Download"
 check /builders/inventor/README.md 301
 check /builders/solidworks/FixtureBuilder.bas 200 "Sub "
+# The Inventor one-zip builder (assembled on the deploy host, not stored in git): served, a real zip, big enough to hold Python.
+check_zip /builders/inventor/Inventor-builder-latest.zip 10000000
 check /builders/solidedge/repro/ 200 "Please use a licensed copy."
 check /builders/solidedge/repro/build_repro.ps1 200 "param("
 exit $fail

@@ -246,6 +246,8 @@ class SpecTests(unittest.TestCase):
             for url in urls:
                 with self.subTest(source=source, url=url):
                     relative = url.removeprefix('https://fixtures.dutchmancad.xyz/builders/')
+                    if relative == 'inventor/Inventor-builder-latest.zip':
+                        continue  # assembled at deploy time by builders/package/inventor_bundle.py, never stored in git
                     self.assertRegex(relative, r'\A(?:inventor|solidworks|fusion|solidedge|onshape|alibre|freecad|creo)/[A-Za-z0-9_-]+\.(?:vb|bas|py|ps1|md|txt|json|zip|html|creojs)\Z')
                     self.assertTrue((core.BUILDERS/'dist'/relative).is_file(), url)
 
