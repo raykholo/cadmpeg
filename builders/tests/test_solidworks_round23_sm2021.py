@@ -358,7 +358,8 @@ class ReviewFixes(Base2021):
             for design_id in ids:
                 with self.subTest(revision=revision, recipe=design_id):
                     rows, app, entries = self.build((design_id,), revision)
-                    calls = hashlib.sha256(repr(list(app.calls)).encode()).hexdigest()[:16]
+                    # the mock's own file is the template path of NewDocument: it names the checkout, so it is not part of the sequence
+                    calls = hashlib.sha256(repr(list(app.calls)).replace(sw.__file__, '<mock>').encode()).hexdigest()[:16]
                     mitigations = hashlib.sha256(json.dumps(rows[design_id]['mitigations'], sort_keys=True).encode()).hexdigest()[:16]
                     self.assertEqual({'status': rows[design_id]['status'], 'calls': calls, 'n': len(app.calls), 'mitigations': mitigations}, recipes[design_id])
         self.assertTrue(all(i in by_id for i in ids))
