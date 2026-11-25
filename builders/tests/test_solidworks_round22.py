@@ -106,10 +106,12 @@ class FlexibleDrag2023(Round19bBase):
 
     def test_a_handle_of_the_subassembly_documents_own_tree_given_to_the_operator_drags_nothing(self):
         # Review: the operator was given the route's handle, which can be the subassembly document's own. It must get the part found through the top assembly.
+        # Round 23: it is now given the component the selection manager answers for the pin selected by its path (a part of the top assembly whatever handle
+        # the route found), so the refusal of the document's own handle shows only where that selection fails too (component_select_by_path_fails).
         original = self.scope['CHILD_ROUTES']
         with patch.object(self.scope['Builder'], 'fresh_child', lambda builder, path: builder.locate(path)):
             with patch.dict(self.scope, {'CHILD_ROUTES': original[:1]}):
-                rows, app, entries = self.build_asm(('A24a',), revision='31.1.0', subassembly_child_handles=True, **FIELD)
+                rows, app, entries = self.build_asm(('A24a',), revision='31.1.0', subassembly_child_handles=True, component_select_by_path_fails=True, **FIELD)
         first = self.moves(entries)[0]
         self.assertIn('IDragOperator: AddComponent returned False, CollisionDetectionEnabled = False, BeginDrag returned False', first)
         self.assertEqual([c for c in app.calls if c[0] == 'DragOperatorDrag'], [])
@@ -160,9 +162,9 @@ class FlexibleDrag2023(Round19bBase):
         with patch.object(self.scope['Builder'], 'drag_operator_move', lambda builder, child, translation: 'GetDragOperator returned Nothing'):
             rows, app, entries = self.build_asm(('A24a',), revision='31.1.0', **FIELD)
         self.assertEqual(rows['A24a']['status'], 'failed')
-        self.assertIn('did not move by [6, 0, 0] mm: GetDragOperator returned Nothing; SetTransformAndSolve2 returned True with the world transform and True with the local transform',
+        self.assertIn('did not move by [6, 0, 0] mm: GetDragOperator returned Nothing; the temporary Concentric mate left the part at (50,0,10); SetTransformAndSolve2 returned True with the world transform and True with the local transform',
                       rows['A24a']['error'])
-        self.assertEqual(len(self.moves(entries)), 16)           # four routes, four rungs each (round 21's three plus the operator)
+        self.assertEqual(len(self.moves(entries)), 20)           # four routes, five rungs each (round 21's three, the operator, and round 23's temporary Concentric mate that moves nothing here)
 
     def test_a_drag_that_moves_nothing_or_answers_false_falls_through_to_the_earlier_rungs(self):
         for flag in ('drag_operator_ignored', 'drag_operator_collision'):
@@ -171,9 +173,10 @@ class FlexibleDrag2023(Round19bBase):
                 self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
                 self.assertEqual(rows['A24a']['mitigations']['flexible-move-drag-operator'], {'count': 1})
                 self.assertEqual(rows['A24a']['mitigations']['flexible-move-world-transform'], {'count': 1})
-                first, second = self.moves(entries)[:2]
+                first, mate, second = self.moves(entries)[:3]          # round 23: the temporary Concentric mate rung is between the operator and the transforms
                 self.assertIn('IDragOperator: AddComponent returned True', first)
                 self.assertTrue(first.endswith('the box says not moved'), first)
+                self.assertIn('temporary Concentric mate to the axis', mate)
                 self.assertIn('with the world transform returned True', second)
 
     def test_a_drag_operator_that_raises_is_logged_and_the_next_rung_runs(self):
@@ -199,7 +202,7 @@ class FlexibleDrag2023(Round19bBase):
         rows, app, entries = self.build_asm(('A24a',), revision='31.1.0')
         self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
         self.assertIn('move pair2/pin by [6, 0, 0] mm, GetDragOperator returned Nothing: ', self.moves(entries)[0])
-        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-world-transform': {'count': 1}})
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-temporary-mate': {'count': 1, 'primary_failed': 1, 'fallback_ok': 0}, 'flexible-move-world-transform': {'count': 1}})
 
     def test_the_macro_has_the_same_first_rung_the_same_expected_pose_and_judges_from_a_fresh_part(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']

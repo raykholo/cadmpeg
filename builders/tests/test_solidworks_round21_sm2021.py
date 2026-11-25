@@ -331,9 +331,9 @@ class FlexibleChild2021(Round19bBase):
         with patch.dict(self.scope, {'CHILD_ROUTES': original[:1]}):
             rows, app, entries = self.build_asm(('A24a',), subassembly_child_handles=True)
         self.assertEqual(rows['A24a']['status'], 'failed')
-        self.assertIn('did not move by [6, 0, 0] mm: GetDragOperator returned Nothing; SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
+        self.assertIn('did not move by [6, 0, 0] mm: GetDragOperator returned Nothing; the temporary Concentric mate left the part at (50,0,10); SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
         moves = [t for t in self.options(entries, 'A24a') if t.startswith('move ')]
-        self.assertEqual(len(moves), 4)
+        self.assertEqual(len(moves), 5)         # round 23: the temporary Concentric mate rung (it moves nothing in this mock) is one more try
         for text in moves:
             self.assertIn('wanted (56,0,10); the box says not moved', text)
 

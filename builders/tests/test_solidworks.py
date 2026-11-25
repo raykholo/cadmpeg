@@ -182,6 +182,13 @@ class SolidWorksTests(unittest.TestCase):
                             expected += ['AddComponent5' if 'insert' in o else 'AddMate5' for o in sub_ops]
                             feature_ops += sub_ops
                             continue
+                        elif 'move' in op:
+                            # Round 23: the default mock has no drag operator (GetDragOperator answers Nothing), so each move of a part of a flexible
+                            # subassembly goes on to the temporary Concentric mate (flexible-move-temporary-mate): one AddMate5 per move, before any
+                            # SetTransformAndSolve2.
+                            expected.append('AddMate5')
+                            feature_ops.append(op)
+                            continue
                         elif 'insert' not in op:
                             continue
                     feature_ops.append(op)
@@ -229,17 +236,17 @@ class SolidWorksTests(unittest.TestCase):
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
-        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.25.1.zip')
+        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.25.2.zip')
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
             for row in rows:
                 self.assertEqual(row['version'], '2018')
                 self.assertEqual(row['build'], '5-0')
                 for name in row['files']:
-                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.1/'+name,names)
-            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.25.1/results.json'))
+                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.2/'+name,names)
+            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.25.2/results.json'))
             self.assertEqual(stored, rows)
-            self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.1/FixtureBuilder.log', names)
+            self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.2/FixtureBuilder.log', names)
             # A subassembly file (A12-sub.sldasm) is listed by every recipe that builds it and zipped once.
             self.assertEqual(len(names),2+len({name for r in rows for name in r['files']}))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))

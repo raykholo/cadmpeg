@@ -240,7 +240,7 @@ class FlexibleSubassembly(Round19bBase):
         # Transform2 is the local 6 mm, GetTotalTransform 50 + 6, the box centre X 56 (the pin's own box is 5 mm across, its centre on the axis).
         self.assertTrue(any('move pair2/pin by [6, 0, 0] mm, SetTransformAndSolve2 with the world transform returned True: Transform2 (6,0,10), '
                             'GetTotalTransform (56,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved' in t for t in self.options(entries, 'A24a')), self.options(entries, 'A24a'))
-        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-world-transform': {'count': 1}})
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-temporary-mate': {'count': 1, 'primary_failed': 1, 'fallback_ok': 0}, 'flexible-move-world-transform': {'count': 1}})
 
     def test_a_pin_that_does_not_move_is_put_on_transform2_and_counted(self):
         rows, app, entries = self.build_asm(('A24a', 'A24b'), set_transform_ignored=True)
@@ -256,7 +256,7 @@ class FlexibleSubassembly(Round19bBase):
         with patch.object(sw.Component, 'Transform2', property(lambda self: self.transform, lambda self, value: None)):
             rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
         self.assertEqual(rows['A24a']['status'], 'failed')
-        self.assertIn('did not move by [6, 0, 0] mm: GetDragOperator returned Nothing; SetTransformAndSolve2 returned True with the world transform and True with the local transform, it stayed at (0,0,10) and after Transform2 it is at (0,0,10), wanted (6,0,10)', rows['A24a']['error'])
+        self.assertIn('did not move by [6, 0, 0] mm: GetDragOperator returned Nothing; the temporary Concentric mate left the part at (0,0,10); SetTransformAndSolve2 returned True with the world transform and True with the local transform, it stayed at (0,0,10) and after Transform2 it is at (0,0,10), wanted (6,0,10)', rows['A24a']['error'])
         self.assertIn('is its subassembly flexible?', rows['A24a']['error'])
 
     def test_a_solving_option_that_does_not_stick_is_asked_of_the_selected_component(self):
@@ -295,8 +295,10 @@ class MirroredComponent(Round19bBase):
         mirrors = self.calls(app, 'MirrorComponents3')
         # (plane, instances, orientations, orient about the centre of mass, to mirror, derived configurations, file names, name modifier type = Suffix, ...)
         self.assertEqual([c[1:9] for c in mirrors], [('plane', 1, 1, True, 0, False, 0, 1)] * 2)
-        self.assertEqual(self.options(entries, 'A20a')[3], 'mirror orientation 0 puts the rounded corner at (30,15,5) mm')
-        self.assertEqual(self.options(entries, 'A20b')[3], 'mirror orientation 3 puts the rounded corner at (10,65,5) mm')
+        # Round 23: the offset plane's own line comes first (the newest RefPlane, never the Mates folder), so the corner line is the 5th.
+        self.assertRegex(self.options(entries, 'A20a')[0], r'^reference plane 20 mm from YZ: RefPlane\d+ \(RefPlane\)$')
+        self.assertEqual(self.options(entries, 'A20a')[4], 'mirror orientation 0 puts the rounded corner at (30,15,5) mm')
+        self.assertEqual(self.options(entries, 'A20b')[4], 'mirror orientation 3 puts the rounded corner at (10,65,5) mm')
 
     def test_a_mirrored_part_is_a_new_file_beside_the_top_file_named_by_the_recipe(self):
         rows, app, entries = self.build_asm(('A20c',))
