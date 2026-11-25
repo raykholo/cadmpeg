@@ -269,51 +269,51 @@
  },
  "D01a": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D01b": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D01c": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D01d": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D01e": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D01f": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D01g": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D01h": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build's Views has only add(base view), so the projected, isometric and detail twins have no call either."
  },
  "D02a": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
  },
  "D03a": {
   "scripted": false,
-  "why_not": "Fusion's API has no section-view call"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no section-view call (Views has only add(base view)) and no centerline call."
  },
  "D03b": {
   "scripted": false,
-  "why_not": "Fusion's API has no section-view call"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no section-view call (Views has only add(base view)) and no centerline call."
  },
  "D03c": {
   "scripted": false,
-  "why_not": "Fusion's API has no section-view call"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no section-view call (Views has only add(base view)) and no centerline call."
  },
  "D04a": {
   "scripted": true,
@@ -333,23 +333,23 @@
  },
  "D08a": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no parts-list or balloon call."
  },
  "D08b": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no parts-list or balloon call."
  },
  "D09a": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
  },
  "D09b": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing."
  },
  "D10a": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no projected, isometric or section view call, no title-block text call that sets the title and designer, and Sheet has only autoDimension, no dimension between two chosen points."
  },
  "D11a": {
   "scripted": false,
@@ -385,7 +385,7 @@
  },
  "D19a": {
   "scripted": false,
-  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+  "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no projected or isometric view call, no parts-list call and no dimension between two chosen points."
  },
  "E01a": {
   "scripted": true,

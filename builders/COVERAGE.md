@@ -382,24 +382,24 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F39b | — | — | scripted | — | — | — |
 | F40a | — | — | scripted | — | — | — |
 | F41a | — | — | scripted | — | — | — |
-| D01a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01c | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01d | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01e | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01f | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D01h | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D02a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D03a | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
-| D03b | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
-| D03c | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
-| D08a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
-| D10a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
-| D19a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0]: no bounding box is known for an assembly, so this builder ca… | — | — |
+| D01a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D01b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D01c | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D01d | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D01e | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D01f | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D01g | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D01h | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D02a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D03a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D03b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D03c | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D08a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D08b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D09a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D09b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
+| D10a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
+| D19a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0]: no bounding box is known for an assembly, so this builder ca… | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |
 | M01c | — | — | scripted | — | — | — |

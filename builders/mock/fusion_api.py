@@ -1907,6 +1907,25 @@ def make_cam_api(log, state):
         NCProgramPostProcessOptions=NS(create=lambda: NS()))
 
 
+def make_drawing_api(log):
+    # adsk.drawing as read live on Fusion 2706.1.17 (mini 512, 2026-11-25): a preview API. DrawingManager.createDrawingInput
+    # takes (design: DataFile, creationMode), so an unsaved local design (dataFile None) cannot start a drawing; Views has
+    # only add(BaseViewInput) and createBaseViewInput (no projected, section or detail call). Every call is logged so a
+    # test can prove the builder never makes one.
+    class DrawingManager:
+        def createDrawingInput(self, design, creationMode):
+            log.append(('drawing_call', 'createDrawingInput'))
+            if design is None or not hasattr(design, 'isCloudDataFile'):
+                raise TypeError("in method 'DrawingManager_createDrawingInput', argument 2 of type 'adsk::core::Ptr< adsk::core::DataFile > const &'")
+            return NS(creationMode=creationMode)
+        def createDrawing(self, drawing_input):
+            log.append(('drawing_call', 'createDrawing'))
+            return None
+    manager = DrawingManager()
+    return NS(DrawingManager=NS(get=lambda: manager),
+              DrawingCreationModes=NS(AutomaticDrawingCreationMode=0, ManualDrawingCreationMode=1))
+
+
 def make_api():
     log = []
     root = make_root(log)
@@ -1980,4 +1999,4 @@ def make_api():
     for group in ENUMS:
         setattr(core if group in ('DocumentTypes', 'SurfaceTypes', 'Curve3DTypes') else fusion,
                 group, enum_namespace(group))
-    return NS(core=core, fusion=fusion, cam=make_cam_api(log, state), doEvents=lambda: None, SETTLE_SECONDS=0), app, design, log
+    return NS(core=core, fusion=fusion, drawing=make_drawing_api(log), cam=make_cam_api(log, state), doEvents=lambda: None, SETTLE_SECONDS=0), app, design, log
