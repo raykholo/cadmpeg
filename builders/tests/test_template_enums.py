@@ -42,6 +42,8 @@ class TemplateTests(unittest.TestCase):
                   'swBendAllowanceKFactor': ('swBendAllowanceTypes_e', 'swBendAllowanceKFactor'),
                   'swSheetMetalReliefRectangular': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefRectangular'),
                   'swSheetMetalReliefObround': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefObround'),
+                  # Round 23: the relief type of the Help example's base flange call (swSheetMetalReliefTypes_e Tear 2).
+                  'swSheetMetalReliefTear': ('swSheetMetalReliefTypes_e', 'swSheetMetalReliefTear'),
                   'swReliefTearTypeRip': ('swReliefTearTypes_e', 'swReliefTearTypeRip'),
                   'swFlangePositionTypeMaterialInside': ('swFlangePositionTypes_e', 'swFlangePositionTypeMaterialInside'),
                   'swFlangePositionTypeMaterialOutside': ('swFlangePositionTypes_e', 'swFlangePositionTypeMaterialOutside'),

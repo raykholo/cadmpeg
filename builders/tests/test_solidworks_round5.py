@@ -105,7 +105,7 @@ class BaseFlangeChainTests(Round4Base):
         for text in ('RecordMitigation "baseflange-doc-example", True, True', 'RecordMitigation "baseflange-featuredata", True, True',
                      'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, True',
                      'swEndCondBlind, swEndCondBlind, 0, Nothing, True', 'CreateDefinition(swFmBaseFlange)',
-                     'sheet.ModifyDefinition(sheetData, doc, Nothing)', 'Base flange failed four ways'):
+                     'sheet.ModifyDefinition(sheetData, doc, Nothing)', 'Base flange failed " & ways & " ways: "'):
             self.assertIn(text, body)
 
 
