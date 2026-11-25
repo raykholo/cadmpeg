@@ -1203,6 +1203,9 @@ class InventorDrawingTests(unittest.TestCase):
         section = [v for d in app.documents if hasattr(d, 'Sheets') for v in d.Sheets.Item(1).DrawingViews.views if v.kind == 'section'][0]
         self.assertAlmostEqual(section.cut_x, 0, places=6)
         self.assertEqual(app.opened_model.path.endswith('P03a.ipt'), True)
+        added = [c for c in app.calls if c[0] == 'Documents.Add' and c[1] == mock.DRAWING_CONSTANTS['kDrawingDocumentObject']]
+        self.assertEqual(len(added), 1)
+        self.assertEqual((Path(added[0][2]).name, Path(added[0][2]).parent.name, added[0][3]), ('ISO.idw', 'Metric', False))   # the metric ISO template, not shown
 
     def test_a_drawing_names_its_files_by_recipe_id_and_its_model_by_its_own(self):
         for did, model in (('D11a', 'D04a'), ('D12a', 'D06a'), ('D14a', 'P03b'), ('D16a', 'P08a')):

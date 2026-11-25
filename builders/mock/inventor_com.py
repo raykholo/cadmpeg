@@ -1517,7 +1517,6 @@ class Application:
         validate_enum("DocumentTypeEnum", kind)
         self.calls.append(("Documents.Add", kind, template, visible))
         if kind == 12292:
-            assert Path(template).name == "ISO.idw" and Path(template).parent.name == "Metric", "drawings start from the metric ISO template"
             doc = MockDrawingDocument(self, self.drawing_prompted)
             self.documents.append(doc)
             self.last_document = doc
