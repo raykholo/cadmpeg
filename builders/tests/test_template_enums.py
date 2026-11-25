@@ -97,6 +97,8 @@ class TemplateTests(unittest.TestCase):
                   'swMateCOINCIDENT': ('swMateType_e', 'swMateCOINCIDENT'), 'swMateANGLE': ('swMateType_e', 'swMateANGLE'),
                   'swMateAlignCLOSEST': ('swMateAlign_e', 'swMateAlignCLOSEST'),
                   'swSuppressFeature': ('swFeatureSuppressionAction_e', 'swSuppressFeature'),
+                  # Round 23: the temporary Concentric mate of A24 (swMateType_e Concentric 1)
+                  'swMateCONCENTRIC': ('swMateType_e', 'swMateCONCENTRIC'),
                   # Round 10
                   'swRefPlaneReferenceConstraint_OptionOriginOnCurve': ('swRefPlaneReferenceConstraints_e', 'swRefPlaneReferenceConstraint_OptionOriginOnCurve'),
                   # Round 19b
@@ -186,7 +188,7 @@ class TemplateTests(unittest.TestCase):
         message = 'Part template unavailable. Paths tried: ' + '; '.join(expected)
         self.assertTrue(row['error'].endswith(message), row['error'])
         self.assertTrue(row['error'].startswith('T: '))
-        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.25.1' / 'results.json').read_text())
+        saved = json.loads((self.root / 'output' / 'FixtureBuilder-SolidWorks-2026.11.25.3' / 'results.json').read_text())
         self.assertEqual(saved, rows)
         self.assertFalse(any(c[0] == 'NewDocument' for c in self.app.calls))
 
