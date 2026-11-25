@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.82 — 2026-11-25
+- New drawing companion recipes D10 to D19, in the Drawings table after D09: a standard drawing of one part each, so a drawings converter gets a test file per part. D10 F04a, D11 D04a, D12 D06a, D13 P03a, D14 P03b, D15 P07a, D16 P08a, D17 P06a, D18 P06b, D19 F10a (with a parts list). Each is one A4 landscape ISO sheet in millimetres: a Front base view at 1:1, Right and Top views projected from it, an isometric view at 1:2, a section A-A through the hole or pocket centre when the part has one, 4 to 6 linear dimensions, the title block title "<part> drawing" with designer "Fixture Builder", and a PDF and a DXF of the sheet. D10 and D19 are marked for Fusion, FreeCAD and Solid Edge; D12 for Inventor, FreeCAD and Solid Edge; the others for Inventor, SolidWorks, FreeCAD and Solid Edge.
+- The spec mirrors (`builders/spec/recipes`), the schema notes (`builders/spec/schema.md`: the new `iso` view type and the companion rules), the FreeCAD and Solid Edge builders and the generated files follow. The PDF of this version is not rebuilt yet (no Chrome on the machine that made the change).
+
 ## v1.81 — 2026-11-24
 - Alibre's assembly rows for A11 to A26 follow the Alibre builder 2026.11.24.1 (#389): A19c and A20a to c are now built, so they leave Alibre's skips. A19c is made at its pose with no cone limit stored, A15c is built but its 0 to 180 degree limit is not stored (an Alibre angle limit spans at most 180 degrees on a plane pair); both say "no limit stored" on the card. A20a and A20b are made as rotated copies, A20c as a newly built mirrored part.
 - Alibre's skips for A11 to A26 are now A21a to c, A22a/b (no component pattern call in Alibre's API), A23b (every component is its own part file) and A24a/b (no API call moves a Mated child inside a flexible instance). A24 still names Alibre Design in its "only" mark, and its How line now says Alibre skips it.
