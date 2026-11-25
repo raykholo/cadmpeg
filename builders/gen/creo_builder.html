@@ -23,6 +23,16 @@ var KIT = __KIT__;
 // Parameters Creo templates may carry that can hold a person's name; blanked before every save.
 var PERSONAL_PARAMS = ['MODELED_BY', 'AUTHOR', 'CREATED_BY', 'DRAWN_BY', 'CHECKED_BY', 'APPROVED_BY', 'DESIGNER', 'ENGINEER', 'COMPANY', 'DEPARTMENT'];
 
+// Creo writes the folder it saves in into every file. A working directory inside a user folder, OneDrive or a
+// network share would put a person's name in every fixture, so the builder does not start there.
+function personalFolder(path) {
+  return /OneDrive/i.test(path) || /^[A-Za-z]:[\\\/]+Users[\\\/]+(?!Public([\\\/]|$))/i.test(path) || /^[\\\/]{2}/.test(path) ||
+         /^\/(home|Users)\//.test(path);
+}
+var PERSONAL_FOLDER = 'Not started: Creo\'s working directory is inside your user folder, OneDrive or a network share, and Creo writes ' +
+  'that path into every file it saves.\nNext: make the folder C:\\Users\\Public\\FixtureOut\\creo-1 (or any new folder outside your ' +
+  'user folder), put your hand-made files in it, select it in File, Manage Session, Select Working Directory, and click Run again.';
+
 function NotScripted(reason) { this.reason = reason; }
 
 function errorText(e) {
@@ -241,6 +251,9 @@ function runBuilder(optionsText) {
   var opts = JSON.parse(optionsText || '{}');
   if (opts.useExisting === undefined) opts.useExisting = true;
   var session = pfcGetCurrentSession();
+  var here = '';
+  try { here = String(session.GetCurrentDirectory() || ''); } catch (e) { }
+  if (personalFolder(here)) return JSON.stringify({ finish: PERSONAL_FOLDER, saved: false, results: '[]', log: '' });
   var lines = [];
   var log = function (id, step) { lines.push(new Date().toISOString() + ' builder=' + BUILDER_VERSION + ' recipe=' + id + ' step=' + step); };
   var only = (opts.only || '').split(/[\s,]+/).filter(Boolean);

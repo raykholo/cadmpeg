@@ -158,6 +158,65 @@ class CreoKitTest(unittest.TestCase):
         self.assertIn('no PTC sample code', kit)
 
 
+class CreoPrivacyTest(unittest.TestCase):
+    """The shared privacy block (creo_privacy.ps1) in the probe and the pack script. No PowerShell runs here, so its
+    patterns are checked with Python's re (same syntax for what they use) and its wiring is checked as text."""
+    BLOCK = (ROOT / 'gen' / 'creo_privacy.ps1').read_text(encoding='utf-8')
+
+    def pattern(self):
+        return re.compile(re.search(r"^\$PersonalPattern = '([^']+)'", self.BLOCK, re.M).group(1), re.I)
+
+    def test_both_scripts_carry_the_same_block_once(self):
+        for name in ('probe_creo.ps1', 'pack_creo.ps1'):
+            text = (DIST / name).read_text(encoding='utf-8')
+            self.assertEqual(text.count(self.BLOCK.strip()), 1, name)
+            self.assertNotIn('@@CREO_PRIVACY@@', text)
+            for fn in ('function Personal(', 'function Scrub(', 'function Leaks(', 'function Inflate(', 'DeflateStream'):
+                self.assertIn(fn, text)
+
+    def test_the_path_pattern_finds_a_person_and_spares_public(self):
+        p = self.pattern()
+        for hit in ('C:\\Users\\alice\\Documents', 'C:\\\\Users\\\\alice\\\\x', 'D:\\OneDrive - Acme\\x', '/home/alice/x', '/Users/alice/x', 'C:/Users/alice/x'):
+            self.assertTrue(p.search(hit), hit)
+        for miss in ('C:\\Users\\Public\\FixtureOut\\creo-1', 'C:\\\\Users\\\\Public\\\\FixtureOut', 'D:\\fixtures\\creo-1', 'p01a.prt'):
+            self.assertFalse(p.search(miss), miss)
+
+    def test_compressed_streams_are_inflated(self):
+        # zlib, gzip and zip entries: the three headers StreamStart knows, and the inflated text is scanned.
+        self.assertIn('0x78', self.BLOCK)
+        self.assertIn('0x1F -and $b1 -eq 0x8B', self.BLOCK)
+        self.assertIn('$bytes[$i + 2] -eq 3 -and $bytes[$i + 3] -eq 4', self.BLOCK)
+        self.assertIn('if ($null -ne $inner -and (HitBytes $inner)) { return $true }', self.BLOCK)
+        self.assertIn('Unicode.GetString($bytes, 1,', self.BLOCK)
+
+    def test_output_folders_are_public_and_a_personal_one_is_refused(self):
+        probe = (DIST / 'probe_creo.ps1').read_text(encoding='utf-8')
+        self.assertIn("'FixtureOut', 'CreoProbe'", probe)
+        self.assertNotIn('MyDocuments', probe)
+        self.assertLess(probe.index('function Personal('), probe.index('if (Personal $OutputFolder)'))
+        self.assertLess(probe.index('if (Personal $OutputFolder)'), probe.index('New-Item -ItemType Directory'))
+        pack = (DIST / 'pack_creo.ps1').read_text(encoding='utf-8')
+        self.assertIn('if (Personal $Folder)', pack)
+        # A leaking design is failed in the zipped results.json; results.json and the log go in scrubbed.
+        self.assertIn("$row.status = 'failed'", pack)
+        self.assertIn("$clean = Scrub $texts[$name]", pack)
+        page = (DIST / 'probe_creo.html').read_text(encoding='utf-8')
+        self.assertIn('working_folder_public', page)
+
+    def test_probe_page_scrub_handles_escaped_paths(self):
+        if not NODE:
+            self.skipTest('node not installed')
+        page = (DIST / 'probe_creo.html').read_text(encoding='utf-8')
+        line = re.search(r'const scrub = \(text\) => String\(text\)[\s\S]*?;\n', page).group(0)
+        js = line + "console.log(JSON.stringify([scrub(JSON.stringify('C:\\\\Users\\\\alice\\\\x')), scrub('C:\\\\Users\\\\Public\\\\F'), scrub('D:\\\\OneDrive - Acme\\\\y')]));"
+        done = subprocess.run([NODE, '-e', js], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        escaped, public, onedrive = json.loads(done.stdout)
+        self.assertNotIn('alice', escaped)
+        self.assertEqual(public, 'C:\\Users\\Public\\F')
+        self.assertNotIn('Acme', onedrive)
+
+
 @unittest.skipUnless(NODE, 'node not installed')
 class CreoBuilderLogicTest(unittest.TestCase):
     """build_creo.html's parent under Node, with a recording stand-in for Creo.JS (builders/mock/creo_js.js)."""
@@ -226,6 +285,18 @@ class CreoBuilderLogicTest(unittest.TestCase):
         self.assertEqual(row['status'], 'not_scripted')
         self.assertIn('expected exactly one dimension of 10 to change to 12, found 2', row['error'])
 
+
+    def test_a_working_directory_that_names_the_person_is_refused(self):
+        for cwd in ('C:\\Users\\alice\\Documents\\creo\\', 'D:\\OneDrive - Acme\\fixtures\\', '\\\\server\\share\\x\\'):
+            out = self.run_builder({'cwd': cwd, 'options': {'only': 'P01a'}, 'hand': {'p01a.prt': {'dims': [20, 30, 10]}}})
+            self.assertTrue(out['result']['finish'].startswith('Not started: '), cwd)
+            self.assertIn('C:\\Users\\Public\\FixtureOut\\creo-1', out['result']['finish'])
+            self.assertNotIn('alice', json.dumps(out['result']))
+            self.assertEqual([c for c in out['calls'] if c[0] in ('RetrieveModel', 'Save')], [])
+            self.assertEqual(out['files'], {})
+        for cwd in ('C:\\Users\\Public\\FixtureOut\\creo-1\\', 'D:\\fixtures\\creo-1\\'):
+            out = self.run_builder({'cwd': cwd, 'options': {'only': 'P01a'}, 'hand': {'p01a.prt': {'dims': [20, 30, 10]}}})
+            self.assertEqual(out['rows']['P01a']['status'], 'ok', cwd)
 
     BLOCK = {'model': 'p01a.prt', 'dims': [20, 30, 10]}
     RING = {'model': 'p02a.prt', 'dims': [60, 60, 40]}

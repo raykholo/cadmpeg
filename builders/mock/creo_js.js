@@ -1,6 +1,6 @@
 // A recording stand-in for the Creo.JS calls build_creo.html makes, so its parent logic runs under Node.
 // Usage: node creo_js.js <build_creo.html> <scenario.json>   prints {"result": ..., "calls": [...], "files": {...}}
-// Scenario: {"options": {...runBuilder options}, "hand": {"p01a.prt": {"dims": [20, 30, 10]}}, "recipes": "<js source>"}
+// Scenario: {"cwd": Creo's working directory (default C:\Users\Public\FixtureOut\creo-1\), "options": {...runBuilder options}, "hand": {"p01a.prt": {"dims": [20, 30, 10]}}, "recipes": "<js source>"}
 // A model is a block centred on X and Y, standing on z = 0: its first three dimension values are x, y and z.
 // An assembly is {"components": [{"model": "p01a.prt", "dims": [20, 30, 10], "t": [x, y, z], "R": 3x3 (default
 // identity), "suppressed": false} or {"model": "sub.asm", "t": ..., "R": ..., "components": [...]}]}.
@@ -100,6 +100,7 @@ const session = {
   },
   GetModelFromDescr(descr) { return makeModel(descr.InstanceName.toLowerCase() + '.asm', [], null, descr.spec); },
   RunMacro(text) { calls.push(['RunMacro', text]); },
+  GetCurrentDirectory() { return scenario.cwd || 'C:\\Users\\Public\\FixtureOut\\creo-1\\'; },
 };
 
 const context = {

@@ -7,13 +7,17 @@
 # file. Nothing personal is written: your user name, PC name and home folder are replaced before anything is saved,
 # and a file that still contains one of them is left out of the zip.
 param(
-    [string]$OutputFolder = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CreoProbe'),
+    [string]$OutputFolder = [IO.Path]::Combine($(if ($env:PUBLIC) { $env:PUBLIC } else { 'C:\Users\Public' }), 'FixtureOut', 'CreoProbe'),
     [string]$CreoExe = '',
     [switch]$NoStart
 )
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1 (powershell.exe), not PowerShell 7 (pwsh).' }
 
+# @@CREO_PRIVACY@@
+# Creo writes the folder it saves in into each file, so the probe never works inside your user folder or OneDrive.
+if (Personal $OutputFolder) { throw ('The output folder is inside your user folder or OneDrive, and Creo writes that path into every file it saves. ' +
+    'Run again without -OutputFolder (it uses C:\Users\Public\FixtureOut\CreoProbe), or give a folder outside your user folder.') }
 $Run = $null
 $n = 1
 while ($true) {
@@ -25,22 +29,6 @@ while ($true) {
 New-Item -ItemType Directory -Path $Run -Force | Out-Null
 $RunLog = Join-Path $Run 'run.log'
 Set-Content -LiteralPath $RunLog -Value $Run -Encoding UTF8
-
-# Privacy: the user name, PC name and home folder never reach a saved file.
-$Secrets = @()
-foreach ($value in @($env:USERPROFILE, $env:USERNAME, $env:COMPUTERNAME, $env:USERDOMAIN)) {
-    if ($value -and $value.Length -ge 2) { $Secrets += $value }
-}
-$Secrets = $Secrets | Sort-Object Length -Descending
-function Scrub([object]$text) {
-    if ($null -eq $text) { return $null }
-    $s = [string]$text
-    foreach ($secret in $Secrets) {
-        $label = if ($secret -eq $env:USERPROFILE) { '%USERPROFILE%' } elseif ($secret -eq $env:COMPUTERNAME) { '%COMPUTERNAME%' } else { '%USERNAME%' }
-        $s = [regex]::Replace($s, [regex]::Escape($secret), $label, 'IgnoreCase')
-    }
-    return $s
-}
 
 $Log = Join-Path $Run 'probe.log'
 function Say([string]$line) {
@@ -307,14 +295,8 @@ $ZipPath = Join-Path $Run ("CreoProbe-$label.zip")
 $zip = [IO.Compression.ZipFile]::Open($ZipPath, 'Create')
 try {
     foreach ($file in (Get-ChildItem -LiteralPath $Run -File | Where-Object { $_.Name -ne 'run.log' -and $_.FullName -ne $ZipPath })) {
-        $bytes = [IO.File]::ReadAllBytes($file.FullName)
-        $ascii = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
-        $wide = [Text.Encoding]::Unicode.GetString($bytes)
-        $leak = $false
-        foreach ($secret in $Secrets) {
-            if ($ascii.IndexOf($secret, [StringComparison]::OrdinalIgnoreCase) -ge 0 -or $wide.IndexOf($secret, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $leak = $true }
-        }
-        if ($leak) { Say ("left out of the zip (it contains your user or PC name): " + $file.Name); continue }
+        # Raw and inflated: Creo may keep the save folder inside a compressed stream.
+        if (Leaks $file.FullName) { Say ("left out of the zip (it contains your user folder, user or PC name): " + $file.Name); continue }
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, "CreoProbe-$label/" + $file.Name)
     }
 } finally { $zip.Dispose() }
