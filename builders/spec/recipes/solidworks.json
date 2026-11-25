@@ -6663,6 +6663,163 @@
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "hole",
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 5,
+              "through_all": true
+            }
+          ],
+          "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "hole_type": "counterbore",
+                "cb_dia": 9,
+                "cb_depth": 3
+              }
+            }
+          ],
+          "source_text": "counterbore Ø9 depth 3"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "through_all": false,
+                "depth": 6,
+                "tip": "flat"
+              }
+            }
+          ],
+          "source_text": "Extents Distance, depth 6, Drill Point Flat (a blind hole)"
+        },
+        "e": {
+          "from": "c",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "tip": "angle",
+                "tip_angle": 118
+              }
+            }
+          ],
+          "source_text": "from c: Drill Point Angle, 118° (Fusion's default tip), depth still 6"
+        }
+      },
+      "id": "F04",
+      "rev": 2,
+      "app": "solidworks",
+      "title": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10).",
+      "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All.",
+      "expect": {
+        "a": {
+          "volume": 5803.65,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 5671.7,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "c": {
+          "volume": 5882.19,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 5803.65,
+              "text": "The hole goes all the way through. Set Extents to Distance, depth 6."
+            }
+          ]
+        },
+        "e": {
+          "volume": 5872.36,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 5901.85,
+              "text": "The 6 mm reached the drill tip rather than where the tip starts. Note on the card how Fusion measured it; we check this one by hand."
+            },
+            {
+              "volume": 5882.19,
+              "text": "The hole has a flat bottom. Set Drill Point to Angle, 118°."
+            }
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
       "base": null,
       "variants": {
         "a": {
@@ -7175,163 +7332,6 @@
             ]
           ],
           "manual": "If the pitch changes steadily between the two regions, the helix is 26 mm tall (top at y 26.99 with the tube) and the volume is about 793.9 mm³ (tube area π times a 252.69 mm curve). If SolidWorks changes it in steps or differently, the height and volume differ (constant pitch 5 gives 792.06 mm³ and a height of 20; constant 8 gives 795.94 mm³ and 32), so we compare it by hand and use the Height you wrote down."
-        }
-      },
-      "scripted": true,
-      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
-    },
-    {
-      "base": "P01a",
-      "variants": {
-        "a": {
-          "ops": [
-            {
-              "type": "hole",
-              "at": [
-                0,
-                0,
-                10
-              ],
-              "on_face": {
-                "face": {
-                  "contains": [
-                    0,
-                    0,
-                    10
-                  ],
-                  "normal": "+Z"
-                }
-              },
-              "hole_type": "simple",
-              "dia": 5,
-              "through_all": true
-            }
-          ],
-          "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All."
-        },
-        "b": {
-          "from": "a",
-          "edit": [
-            {
-              "index": 2,
-              "set": {
-                "hole_type": "counterbore",
-                "cb_dia": 9,
-                "cb_depth": 3
-              }
-            }
-          ],
-          "source_text": "counterbore Ø9 depth 3"
-        },
-        "c": {
-          "from": "a",
-          "edit": [
-            {
-              "index": 2,
-              "set": {
-                "through_all": false,
-                "depth": 6,
-                "tip": "flat"
-              }
-            }
-          ],
-          "source_text": "Extents Distance, depth 6, Drill Point Flat (a blind hole)"
-        },
-        "e": {
-          "from": "c",
-          "edit": [
-            {
-              "index": 2,
-              "set": {
-                "tip": "angle",
-                "tip_angle": 118
-              }
-            }
-          ],
-          "source_text": "from c: Drill Point Angle, 118° (Fusion's default tip), depth still 6"
-        }
-      },
-      "id": "F04",
-      "rev": 2,
-      "app": "solidworks",
-      "title": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10).",
-      "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All.",
-      "expect": {
-        "a": {
-          "volume": 5803.65,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ]
-        },
-        "b": {
-          "volume": 5671.7,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ]
-        },
-        "c": {
-          "volume": 5882.19,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ],
-          "hints": [
-            {
-              "volume": 5803.65,
-              "text": "The hole goes all the way through. Set Extents to Distance, depth 6."
-            }
-          ]
-        },
-        "e": {
-          "volume": 5872.36,
-          "bbox": [
-            [
-              -10,
-              -15,
-              0
-            ],
-            [
-              10,
-              15,
-              10
-            ]
-          ],
-          "hints": [
-            {
-              "volume": 5901.85,
-              "text": "The 6 mm reached the drill tip rather than where the tip starts. Note on the card how Fusion measured it; we check this one by hand."
-            },
-            {
-              "volume": 5882.19,
-              "text": "The hole has a flat bottom. Set Drill Point to Angle, 118°."
-            }
-          ]
         }
       },
       "scripted": true,
