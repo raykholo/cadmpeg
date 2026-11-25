@@ -454,7 +454,7 @@ class Feature:
             target = self.sheet_feature.definition
             target.allowance = data.allowance
             target._members = [data.allowance.Type, data.allowance.KFactor]
-        if self.kind == 'SMBaseFlange' and kfactor_route(self.app) == 'baseflange_members' and getattr(data, 'k_members', {}).get('OverrideKFactor'):
+        if self.kind == 'SMBaseFlange' and kfactor_route(self.app) in ('baseflange_members', 'baseflange_members_modify') and getattr(data, 'k_members', {}).get('OverrideKFactor'):
             target = self.sheet_feature.definition
             target.allowance = CustomBendAllowance(self.app)
             target.allowance.Type, target.allowance.KFactor = 2, data.k_members['KFactor']
@@ -534,7 +534,8 @@ def kfactor_route(app):
     returns True and the Sheet-Metal feature keeps the default 0.5) and app.kfactor_takes names the one place that works:
     'allowance_object' (the default: ISheetMetalFeatureData.SetCustomBendAllowance), 'data' (IBaseFlangeFeatureData.SetCustomBendAllowance
     before CreateFeature), 'baseflange_modify' (the base flange feature's own definition and ModifyDefinition), 'baseflange_members' (round 23: the pre-2022 members
-    OverrideKFactor and KFactor of IBaseFlangeFeatureData, put on the data before CreateFeature or on the built flange before its ModifyDefinition) or
+    OverrideKFactor and KFactor of IBaseFlangeFeatureData, put on the data before CreateFeature or on the built flange before its ModifyDefinition),
+    'baseflange_members_modify' (the same members, taken only on the built flange's ModifyDefinition) or
     'none'. Round 23 adds app.sw2021_gauge_table (the Sheet-Metal feature has a gauge table in force: every K-factor change reaches ModifyDefinition and is
     dropped, unless the same ModifyDefinition also has the gauge table off with SetUseGaugeTable(False)) and app.sw2021_insert_form ('verified': the
     insert answers Nothing unless it is called in the form the Help examples and the field-verified calls use; None: it never builds)."""
@@ -1688,7 +1689,10 @@ class FeatureManager:
         if kfactor_route(self.app) is not None:
             # Round 21: IFeature.GetDefinition of the base flange feature answers its feature data; on route 'baseflange_modify' that definition is
             # where the allowance can be put (ModifyDefinition).
-            feature.definition = data if data is not None else BaseFlangeFeatureData(self.app)
+            # Round 23: on route 'baseflange_members_modify' IFeature.GetDefinition answers a fresh definition (the members put on the data before
+            # CreateFeature are not in it).
+            fresh = data is None or kfactor_route(self.app) == 'baseflange_members_modify'
+            feature.definition = BaseFlangeFeatureData(self.app) if fresh else data
             feature.sheet_feature = sheet
         flat = Feature(self.app, 'FlatPattern')
         flat.suppressed = True

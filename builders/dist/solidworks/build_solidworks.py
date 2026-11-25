@@ -20,6 +20,7 @@ swBendAllowanceKFactor = 2
 swSheetMetalReliefRectangular = 1
 swSheetMetalReliefObround = 3
 swReliefTearTypeRip = 1
+swSheetMetalReliefTear = 2
 swFlangePositionTypeMaterialInside = 1
 swFlangePositionTypeMaterialOutside = 2
 swFlangeDimTypeOuterVirtualSharp = 1
@@ -106,6 +107,7 @@ LAST_FINISH = []
 LAST_FOLDER = []
 BUILDER_VERSION = '2026.11.25.2'
 sw_major = 26
+BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
 call_inputs = ''
 mitigations = {}
@@ -209,7 +211,13 @@ def create_entity(sm, method, *args):
         sm.AddToDB = previous
         step = saved_step
 
+class KFactorFailed(Exception):
+    """Round 23, kfactor-continue-diagnostic: the K-factor could not be set, the recipe was carried on to the end (nothing saved); the text starts with
+    the K-factor error and ends with what the later features did."""
+
 def diagnostic_error(exc):
+    if isinstance(exc, KFactorFailed):
+        return safe_error(exc)
     return step + ': ' + safe_error(exc)
 
 class NotScripted(Exception):
@@ -1846,6 +1854,7 @@ class Builder:
         self.matrix_logged = False
         self.profile_plane = None
         self.sheet = None
+        self.k_failure = None
         self.flange_axis = None
         self.probe_note = ''
         self.parameters = {}
@@ -3009,6 +3018,88 @@ class Builder:
         tried.append('%s: SetCustomBendAllowance %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if put_ok else 'refused', modified, text))
         return ok
 
+    def gauge_state(self, data):
+        """The gauge table and the sheet-metal parameters in force on the Sheet-Metal feature, read through their own guards and logged: (UseGaugeTable
+        or None when it could not be read). ISheetMetalFeatureData.GetUseGaugeTable(ByRef, ByRef) is a method pair (Help), not a property."""
+        import pythoncom
+        from win32com.client import VARIANT
+        use = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
+        name = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, '')
+        parts, gauge = ([], None)
+        try:
+            set_step('GetUseGaugeTable', 'gauge_state')
+            answer = data.GetUseGaugeTable(use, name)
+            gauge = bool(use.value)
+            parts.append('UseGaugeTable=%s GaugeTableFile=%s (GetUseGaugeTable returned %s)' % (gauge, name.value or 'none', answer))
+        except Exception as exc:
+            parts.append('GetUseGaugeTable raised %s: %s' % (type(exc).__name__, exc))
+        for member in ('UseMaterialSheetMetalParameters', 'BendRadius', 'Thickness'):
+            try:
+                parts.append('%s=%s' % (member, getattr(data, member)))
+            except Exception as exc:
+                parts.append('%s raised %s: %s' % (member, type(exc).__name__, exc))
+        self.k_note('Sheet-Metal feature state: ' + ' '.join(parts))
+        return gauge
+
+    def modify_sheet_gauge_off(self, tried, label, k):
+        """Round 23 (sheetmetal-kfactor-gauge-off): a gauge table, or the material's sheet-metal parameters, in force on the Sheet-Metal feature would
+        keep the K-factor the table gives (0.5 read back on SolidWorks 2021 after every ModifyDefinition). The state is read and logged, then in ONE
+        ModifyDefinition: SetUseGaugeTable(False), UseMaterialSheetMetalParameters False and the K-factor allowance object put back (the Help's
+        ISheetMetalFeatureData.GetCustomBendAllowance / SetCustomBendAllowance; the KFactor and BendAllowanceType members are obsolete)."""
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature')
+        set_step('GetDefinition', 'modify_sheet_gauge_off')
+        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+        set_step('AccessSelections', 'modify_sheet_gauge_off')
+        accessed = check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            self.gauge_state(data)
+            set_step('SetUseGaugeTable', 'modify_sheet_gauge_off')
+            self.guarded(tried, label + ': SetUseGaugeTable(False)', lambda: data.SetUseGaugeTable(False, ''))
+            self.guarded(tried, label + ': UseMaterialSheetMetalParameters=False', lambda: setattr(data, 'UseMaterialSheetMetalParameters', False))
+            set_step('GetCustomBendAllowance', 'modify_sheet_gauge_off')
+            allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
+            set_step('Type', 'modify_sheet_gauge_off')
+            allowance.Type = swBendAllowanceKFactor
+            set_step('KFactor', 'modify_sheet_gauge_off')
+            allowance.KFactor = k
+            set_step('Type', 'modify_sheet_gauge_off')
+            self.k_note('%s: allowance object set to Type=%s KFactor=%.6g' % (label, allowance.Type, float(allowance.KFactor)))
+            set_step('SetCustomBendAllowance', 'modify_sheet_gauge_off')
+            data.SetCustomBendAllowance(allowance)
+            set_step('ModifyDefinition', 'modify_sheet_gauge_off')
+            modified = sheet.ModifyDefinition(data, self.doc, None)
+        finally:
+            set_step('ReleaseSelectionAccess', 'modify_sheet_gauge_off')
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: ModifyDefinition returned %s, read back %s' % (label, modified, text))
+        return ok
+
+    def modify_flange_members(self, tried, label, k):
+        """Round 23 (baseflange-kfactor-members-modify): the base flange's own K-factor members of the releases before 2022 (IBaseFlangeFeatureData
+        OverrideKFactor and KFactor, with its UseGaugeTable off), set on the built flange and put back with IFeature.ModifyDefinition."""
+        flange = check(find_feature(self.doc, 'SMBaseFlange'), 'no base flange feature')
+        set_step('GetDefinition', 'modify_flange_members')
+        data = check(flange.GetDefinition(), 'base flange feature data unavailable')
+        set_step('AccessSelections', 'modify_flange_members')
+        accessed = check(data.AccessSelections(self.doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            put = [self.guarded(tried, label + ': UseGaugeTable=False', lambda: setattr(data, 'UseGaugeTable', False))[0], self.guarded(tried, label + ': OverrideKFactor=True', lambda: setattr(data, 'OverrideKFactor', True))[0], self.guarded(tried, label + ': KFactor=%.6g' % k, lambda: setattr(data, 'KFactor', k))[0]]
+            set_step('ModifyDefinition', 'modify_flange_members')
+            modified = flange.ModifyDefinition(data, self.doc, None)
+        finally:
+            set_step('ReleaseSelectionAccess', 'modify_flange_members')
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: members %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if all(put) else 'refused', modified, text))
+        return ok
+
     def set_sheet_k_factor(self, k, what):
         """The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the
         Sheet-Metal feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on
@@ -3021,7 +3112,7 @@ class Builder:
         if ok:
             return
         tried = []
-        steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)), ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)), ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)))
+        steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)), ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)), ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)), ('sheetmetal-kfactor-gauge-off', 'sheetmetal-kfactor-gauge-off', lambda label: self.modify_sheet_gauge_off(tried, label, k)), ('baseflange-kfactor-members-modify', 'baseflange-kfactor-members-modify', lambda label: self.modify_flange_members(tried, label, k)))
         for label, mitigation, run in steps:
             if mitigation:
                 record_mitigation(mitigation, primary_failed=True, always=True)
@@ -3035,7 +3126,9 @@ class Builder:
                 if mitigation:
                     mitigations[mitigation]['fallback_ok'] += 1
                 return
-        raise RuntimeError('the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs))
+        record_mitigation('kfactor-continue-diagnostic', primary_failed=True, always=True)
+        self.k_failure = 'the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs)
+        self.k_note('kfactor-continue-diagnostic: ' + self.k_failure + '; the recipe goes on to its later features and is not saved')
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -3081,6 +3174,21 @@ class Builder:
             self.base_route = 'insert'
             return feature
         self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        ways = 4
+        if sw_major < BASEFLANGE_INITIALIZE_FROM:
+            ways = 6
+            for name, with_allowance in (('baseflange-insert-verified-form', True), ('baseflange-insert-verified-form-no-allowance', False)):
+                record_mitigation(name, primary_failed=True, always=True)
+                allowance = prepare(with_allowance)
+                call_inputs = base + ' verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 PCBA=%s UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True' % ('K-factor allowance' if with_allowance else 'Nothing')
+                set_step('InsertSheetMetalBaseFlange2', 'base_flange_feature')
+                feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+                if feature is not None:
+                    mitigations[name]['fallback_ok'] += 1
+                    self.set_sheet_k_factor(k, name + ' base flange')
+                    self.base_route = 'insert'
+                    return feature
+                self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) returned no feature: ' % name + call_inputs + selection_summary(doc) + self.profile_note(profile))
         record_mitigation('baseflange-doc-example', primary_failed=True, always=True)
         prepare(False)
         call_inputs = base + ' doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True'
@@ -3128,6 +3236,9 @@ class Builder:
                 on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
                 set_step('Type', 'base_flange_feature')
                 self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance', lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
+                override_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.OverrideKFactor', lambda: setattr(data, 'OverrideKFactor', True))
+                factor_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.KFactor', lambda: setattr(data, 'KFactor', k))
+                on_data_ok = on_data_ok or (override_ok and factor_ok)
             set_step('ReverseThickness', 'base_flange_feature')
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
             set_step('CreateFeature', 'base_flange_feature')
@@ -3167,7 +3278,7 @@ class Builder:
             return feature
         if not failures[-1].startswith('SelectByID2 route failed'):
             self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
-        raise RuntimeError('base flange failed four ways: ' + '; '.join(failures))
+        raise RuntimeError('base flange failed %s ways: ' % {4: 'four', 6: 'six'}[ways] + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
@@ -3226,18 +3337,19 @@ class Builder:
             verdict, near, far = judge()
             if verdict == 'ok':
                 mitigations['baseflange-thicken-reverse']['fallback_ok'] += 1
-            elif verdict == 'other' or self.base_route != 'featuredata':
+            elif verdict == 'other':
                 refuse(near, far)
             else:
-                record_mitigation('baseflange-reverse-direction', primary_failed=True, always=True)
-                undo()
-                feature = self.base_flange_feature(profile, t, r, k, True, 'ReverseDirection')
-                verdict, near, far = judge()
-                if verdict == 'ok':
-                    mitigations['baseflange-reverse-direction']['fallback_ok'] += 1
-                elif verdict == 'other':
-                    refuse(near, far)
-                else:
+                if self.base_route == 'featuredata':
+                    record_mitigation('baseflange-reverse-direction', primary_failed=True, always=True)
+                    undo()
+                    feature = self.base_flange_feature(profile, t, r, k, True, 'ReverseDirection')
+                    verdict, near, far = judge()
+                    if verdict == 'ok':
+                        mitigations['baseflange-reverse-direction']['fallback_ok'] += 1
+                    elif verdict == 'other':
+                        refuse(near, far)
+                if verdict == 'wrong':
                     record_mitigation('baseflange-modify-reverse', primary_failed=True, always=True)
                     undo()
                     feature = self.base_flange_feature(profile, t, r, k, False)
@@ -6514,10 +6626,25 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         builder.wanted_mates = {o['mate'] for o in design['ops'] if o['kind'] == 'assembly' and 'mate' in o}
                         builder.expected, builder.final_mates = (expected_poses(design), final_mates(design['ops']))
                         for op in design['ops']:
-                            builder.apply(op)
-                        if not is_drawing:
-                            set_step('EditRebuild3', 'run_quiet')
-                            check(doc.EditRebuild3(), 'rebuild failed')
+                            try:
+                                builder.apply(op)
+                            except NotScripted:
+                                raise
+                            except Exception as exc:
+                                if builder.k_failure is None:
+                                    raise
+                                log_error(folder, exc)
+                                raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                        try:
+                            if not is_drawing:
+                                set_step('EditRebuild3', 'run_quiet')
+                                check(doc.EditRebuild3(), 'rebuild failed')
+                        except Exception as exc:
+                            if builder.k_failure is None:
+                                raise
+                            raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                        if builder.k_failure is not None:
+                            raise KFactorFailed(builder.k_failure + '; the later features then built without error; nothing was saved')
                         builder.verify_equations()
                         if design.get('placements'):
                             set_step('placement check')

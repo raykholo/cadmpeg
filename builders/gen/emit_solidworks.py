@@ -33,6 +33,8 @@ SW_CONSTANTS = {
     # Names and meanings: https://help.solidworks.com/2024/english/api/swconst/ (enum pages).
     'swSolidBody': 0, 'swFmEdgeFlange': 37, 'swBendAllowanceKFactor': 2,
     'swSheetMetalReliefRectangular': 1, 'swSheetMetalReliefObround': 3, 'swReliefTearTypeRip': 1,
+    # Round 23: swSheetMetalReliefTypes_e Tear 2 (the relief type of the Help's "Insert Sheet Metal Base Flange" example call).
+    'swSheetMetalReliefTear': 2,
     'swFlangePositionTypeMaterialInside': 1, 'swFlangePositionTypeMaterialOutside': 2,
     'swFlangeDimTypeOuterVirtualSharp': 1, 'swFlangeDimTypeInnerVirtualSharp': 2,
     'swFlangeOffsetBlind': 1, 'swHemTypeOpen': 0, 'swHemTypeClosed': 1,
@@ -412,6 +414,9 @@ LAST_FINISH = []
 LAST_FOLDER = []
 BUILDER_VERSION = '@@BUILDER_VERSION@@'
 sw_major = 26
+# Round 23: IBaseFlangeFeatureData.Initialize, GetCustomBendAllowance and the D1/D2 end conditions are in the Help from SOLIDWORKS 2022 FCS (revision
+# 30). On an older revision (the field's 29.5.1 is SolidWorks 2021) the base flange data has the earlier members (KFactor, OverrideKFactor, ...).
+BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
 call_inputs = ''
 mitigations = {}
@@ -611,7 +616,14 @@ def create_entity(sm, method, *args):
         step = saved_step
 
 
+class KFactorFailed(Exception):
+    """Round 23, kfactor-continue-diagnostic: the K-factor could not be set, the recipe was carried on to the end (nothing saved); the text starts with
+    the K-factor error and ends with what the later features did."""
+
+
 def diagnostic_error(exc):
+    if isinstance(exc, KFactorFailed):
+        return safe_error(exc)
     return step + ': ' + safe_error(exc)
 
 
@@ -2382,6 +2394,7 @@ class Builder:
         self.matrix_logged = False
         self.profile_plane = None
         self.sheet = None
+        self.k_failure = None
         self.flange_axis = None
         self.probe_note = ''
         self.parameters = {}
@@ -3407,6 +3420,75 @@ class Builder:
         tried.append('%s: SetCustomBendAllowance %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if put_ok else 'refused', modified, text))
         return ok
 
+    def gauge_state(self, data):
+        """The gauge table and the sheet-metal parameters in force on the Sheet-Metal feature, read through their own guards and logged: (UseGaugeTable
+        or None when it could not be read). ISheetMetalFeatureData.GetUseGaugeTable(ByRef, ByRef) is a method pair (Help), not a property."""
+        import pythoncom
+        from win32com.client import VARIANT
+        use = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
+        name = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, '')
+        parts, gauge = [], None
+        try:
+            answer = data.GetUseGaugeTable(use, name)
+            gauge = bool(use.value)
+            parts.append('UseGaugeTable=%s GaugeTableFile=%s (GetUseGaugeTable returned %s)' % (gauge, name.value or 'none', answer))
+        except Exception as exc:
+            parts.append('GetUseGaugeTable raised %s: %s' % (type(exc).__name__, exc))
+        for member in ('UseMaterialSheetMetalParameters', 'BendRadius', 'Thickness'):
+            try:
+                parts.append('%s=%s' % (member, getattr(data, member)))
+            except Exception as exc:
+                parts.append('%s raised %s: %s' % (member, type(exc).__name__, exc))
+        self.k_note('Sheet-Metal feature state: ' + ' '.join(parts))
+        return gauge
+
+    def modify_sheet_gauge_off(self, tried, label, k):
+        """Round 23 (sheetmetal-kfactor-gauge-off): a gauge table, or the material's sheet-metal parameters, in force on the Sheet-Metal feature would
+        keep the K-factor the table gives (0.5 read back on SolidWorks 2021 after every ModifyDefinition). The state is read and logged, then in ONE
+        ModifyDefinition: SetUseGaugeTable(False), UseMaterialSheetMetalParameters False and the K-factor allowance object put back (the Help's
+        ISheetMetalFeatureData.GetCustomBendAllowance / SetCustomBendAllowance; the KFactor and BendAllowanceType members are obsolete)."""
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature')
+        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+        accessed = check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            self.gauge_state(data)
+            self.guarded(tried, label + ': SetUseGaugeTable(False)', lambda: data.SetUseGaugeTable(False, ''))
+            self.guarded(tried, label + ': UseMaterialSheetMetalParameters=False', lambda: setattr(data, 'UseMaterialSheetMetalParameters', False))
+            allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
+            allowance.Type = swBendAllowanceKFactor
+            allowance.KFactor = k
+            self.k_note('%s: allowance object set to Type=%s KFactor=%.6g' % (label, allowance.Type, float(allowance.KFactor)))
+            data.SetCustomBendAllowance(allowance)
+            modified = sheet.ModifyDefinition(data, self.doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: ModifyDefinition returned %s, read back %s' % (label, modified, text))
+        return ok
+
+    def modify_flange_members(self, tried, label, k):
+        """Round 23 (baseflange-kfactor-members-modify): the base flange's own K-factor members of the releases before 2022 (IBaseFlangeFeatureData
+        OverrideKFactor and KFactor, with its UseGaugeTable off), set on the built flange and put back with IFeature.ModifyDefinition."""
+        flange = check(find_feature(self.doc, 'SMBaseFlange'), 'no base flange feature')
+        data = check(flange.GetDefinition(), 'base flange feature data unavailable')
+        accessed = check(data.AccessSelections(self.doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            put = [self.guarded(tried, label + ': UseGaugeTable=False', lambda: setattr(data, 'UseGaugeTable', False))[0],
+                   self.guarded(tried, label + ': OverrideKFactor=True', lambda: setattr(data, 'OverrideKFactor', True))[0],
+                   self.guarded(tried, label + ': KFactor=%.6g' % k, lambda: setattr(data, 'KFactor', k))[0]]
+            modified = flange.ModifyDefinition(data, self.doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: members %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if all(put) else 'refused', modified, text))
+        return ok
+
     def set_sheet_k_factor(self, k, what):
         """The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the
         Sheet-Metal feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on
@@ -3421,7 +3503,9 @@ class Builder:
         tried = []
         steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)),
                  ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)),
-                 ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)))
+                 ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)),
+                 ('sheetmetal-kfactor-gauge-off', 'sheetmetal-kfactor-gauge-off', lambda label: self.modify_sheet_gauge_off(tried, label, k)),
+                 ('baseflange-kfactor-members-modify', 'baseflange-kfactor-members-modify', lambda label: self.modify_flange_members(tried, label, k)))
         for label, mitigation, run in steps:
             if mitigation:
                 record_mitigation(mitigation, primary_failed=True, always=True)
@@ -3435,7 +3519,11 @@ class Builder:
                 if mitigation:
                     mitigations[mitigation]['fallback_ok'] += 1
                 return
-        raise RuntimeError('the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs))
+        # Round 23, kfactor-continue-diagnostic: the recipe is carried on so that one field run reports the next problem too (edge flanges, hems).
+        # The part is never saved and the row stays failed: run_quiet raises KFactorFailed with this text first and the later outcome after it.
+        record_mitigation('kfactor-continue-diagnostic', primary_failed=True, always=True)
+        self.k_failure = 'the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs)
+        self.k_note('kfactor-continue-diagnostic: ' + self.k_failure + '; the recipe goes on to its later features and is not saved')
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -3480,6 +3568,29 @@ class Builder:
             self.base_route = 'insert'
             return feature
         self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        ways = 4
+        if sw_major < BASEFLANGE_INITIALIZE_FROM:
+            # Round 23. SolidWorks 2021 (revision 29): the corrected call and the doc-example shape both returned Nothing. Every call of this method
+            # that is known to build (the Help's "Insert Sheet Metal Base Flange" example, 2016 and later, and calls verified in the wild) has the
+            # opposite flags: UseDefaultRelief False with explicit relief values (type Tear, 0.0001 and 0.0001, ratio 0.5), Merge False,
+            # UseFeatScope True and UseAutoSelect True, DirToUse 1, ExtrudeDist1 0.02 and ExtrudeDist2 0.01. The Help example passes a real
+            # ICustomBendAllowance as PCBA, so a K-factor allowance goes in first (baseflange-insert-verified-form); then PCBA Nothing, the K-factor
+            # set on the Sheet-Metal feature afterwards (baseflange-insert-verified-form-no-allowance).
+            ways = 6
+            for name, with_allowance in (('baseflange-insert-verified-form', True), ('baseflange-insert-verified-form-no-allowance', False)):
+                record_mitigation(name, primary_failed=True, always=True)
+                allowance = prepare(with_allowance)
+                call_inputs = (base + ' verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 PCBA=%s UseDefaultRelief=False ReliefType=Tear '
+                               'ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True'
+                               % ('K-factor allowance' if with_allowance else 'Nothing'))
+                feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance,
+                    False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+                if feature is not None:
+                    mitigations[name]['fallback_ok'] += 1
+                    self.set_sheet_k_factor(k, name + ' base flange')  # reads the K-factor back; the K-factor rungs run only when it is wrong
+                    self.base_route = 'insert'
+                    return feature
+                self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) returned no feature: ' % name + call_inputs + selection_summary(doc) + self.profile_note(profile))
         # Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
         # (default bend allowance, default relief, ratio 0.5, DirToUse 0). The
         # help pages were not retrievable while this was written (script-rendered);
@@ -3531,6 +3642,11 @@ class Builder:
                 on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
                 self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance',
                              lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
+                # Round 23: before 2022 the K-factor is a member of the base flange data itself (Help, 2017 member list: OverrideKFactor, KFactor);
+                # SetCustomBendAllowance is not in its member list at all (Err 438 is the Help's answer, not a binding fault).
+                override_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.OverrideKFactor', lambda: setattr(data, 'OverrideKFactor', True))
+                factor_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.KFactor', lambda: setattr(data, 'KFactor', k))
+                on_data_ok = on_data_ok or (override_ok and factor_ok)
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
             feature = fm.CreateFeature(data)
         except Exception as exc:
@@ -3571,7 +3687,7 @@ class Builder:
             return feature
         if not failures[-1].startswith('SelectByID2 route failed'):
             self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
-        raise RuntimeError('base flange failed four ways: ' + '; '.join(failures))
+        raise RuntimeError('base flange failed %s ways: ' % {4: 'four', 6: 'six'}[ways] + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
@@ -3629,20 +3745,24 @@ class Builder:
             verdict, near, far = judge()
             if verdict == 'ok':
                 mitigations['baseflange-thicken-reverse']['fallback_ok'] += 1
-            elif verdict == 'other' or self.base_route != 'featuredata':
+            elif verdict == 'other':
                 refuse(near, far)
             else:
-                # Round 7 field defect: on the feature-data route the flag set before CreateFeature had no effect.
-                # Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
-                record_mitigation('baseflange-reverse-direction', primary_failed=True, always=True)
-                undo()
-                feature = self.base_flange_feature(profile, t, r, k, True, 'ReverseDirection')
-                verdict, near, far = judge()
-                if verdict == 'ok':
-                    mitigations['baseflange-reverse-direction']['fallback_ok'] += 1
-                elif verdict == 'other':
-                    refuse(near, far)
-                else:
+                if self.base_route == 'featuredata':
+                    # Round 7 field defect: on the feature-data route the flag set before CreateFeature had no effect.
+                    # Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
+                    record_mitigation('baseflange-reverse-direction', primary_failed=True, always=True)
+                    undo()
+                    feature = self.base_flange_feature(profile, t, r, k, True, 'ReverseDirection')
+                    verdict, near, far = judge()
+                    if verdict == 'ok':
+                        mitigations['baseflange-reverse-direction']['fallback_ok'] += 1
+                    elif verdict == 'other':
+                        refuse(near, far)
+                # Round 23: the insert route has no ReverseDirection step (it is a feature-data member), but a flange built by the insert call is
+                # an IBaseFlangeFeatureData too (the Help: "ThickenDir changes nothing for a closed profile; ReverseDirection through
+                # ModifyDefinition moves the plate"), so it goes straight to step 3.
+                if verdict == 'wrong':
                     # Step 3: build it as the recipe says, then flip the BUILT feature: GetDefinition,
                     # AccessSelections, toggle the reverse member, ModifyDefinition, measure again.
                     record_mitigation('baseflange-modify-reverse', primary_failed=True, always=True)
@@ -6656,9 +6776,25 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         builder.wanted_mates = {o['mate'] for o in design['ops'] if o['kind'] == 'assembly' and 'mate' in o}
                         builder.expected, builder.final_mates = expected_poses(design), final_mates(design['ops'])
                         for op in design['ops']:
-                            builder.apply(op)
-                        if not is_drawing:
-                            check(doc.EditRebuild3(), 'rebuild failed')
+                            try:
+                                builder.apply(op)
+                            except NotScripted:
+                                raise
+                            except Exception as exc:
+                                if builder.k_failure is None:
+                                    raise
+                                # Round 23, kfactor-continue-diagnostic: the K-factor error first, then what the later feature did.
+                                log_error(folder, exc)
+                                raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                        try:
+                            if not is_drawing:
+                                check(doc.EditRebuild3(), 'rebuild failed')
+                        except Exception as exc:
+                            if builder.k_failure is None:
+                                raise
+                            raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                        if builder.k_failure is not None:
+                            raise KFactorFailed(builder.k_failure + '; the later features then built without error; nothing was saved')
                         builder.verify_equations()
                         if design.get('placements'):
                             set_step('placement check')
@@ -6810,6 +6946,8 @@ Private Const OUTPUT_FOLDER As String = ""
 Private Const SIDE_TOL As Double = 0.00005
 ' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
 Private Const PROBE_SECONDS As Long = 120
+' Round 23: IBaseFlangeFeatureData.Initialize, GetCustomBendAllowance and the D1/D2 end conditions are in the Help from SOLIDWORKS 2022 FCS (revision 30).
+Private Const BASEFLANGE_INITIALIZE_FROM As Long = 30
 SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
@@ -6819,6 +6957,7 @@ Private root As String
 Private currentFolder As String
 Private components As Object
 Private baseRoute As String
+Private kFailure As String
 Private stateChecks As Collection
 Private loadedDocs As Collection
 Private poses As Object
@@ -7240,7 +7379,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     matrixLogged = False
     drivenCount = 0
     Set widthDimension = Nothing
-    apiInputs = "": callInputs = ""
+    apiInputs = "": callInputs = "": kFailure = ""
     step = identity & ": preflight"
     status = "failed"
     files = "[]"
@@ -7278,6 +7417,7 @@ Failed:
     ClearMarker folder
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    If Len(kFailure) > 0 Then message = kFailure & "; " & message
     status = "failed"
     files = "[]"
     keepFiles = False
@@ -7609,10 +7749,14 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
     attemptOldErrors = doc.ShowFeatureErrorDialog
     attemptErrorsSaved = True
     doc.ShowFeatureErrorDialog = False
+    kFailure = ""
     BuildDesign index
     If Not IsDrawing(index) Then
         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
     End If
+    ' Round 23, kfactor-continue-diagnostic: the K-factor could not be set, the recipe was carried on to here and builds without a further error.
+    ' Nothing is saved; the error starts with the K-factor failure (the handlers put it in front).
+    If Len(kFailure) > 0 Then Err.Raise 5, , "the later features then built without error; nothing was saved"
     VerifyEquations
     If IsAssembly(index) Then PlacementChecks index
     If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
@@ -7652,6 +7796,7 @@ Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
     TryAttempt = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    If Len(kFailure) > 0 Then TryAttempt = kFailure & "; " & TryAttempt
 End Function
 
 Private Sub ReleaseAttempt(ByVal folder As String)
@@ -11635,6 +11780,147 @@ Failed:
     ModifyFlangeK = False
 End Function
 
+Private Function GaugeState(ByVal sheetData As Object) As String
+    ' Round 23: the gauge table and the sheet-metal parameters in force on the Sheet-Metal feature, each read under its own guard and logged.
+    ' ISheetMetalFeatureData.GetUseGaugeTable(ByRef UseGaugeTable, ByRef GaugeTableFile) is a method pair (Help), not a property.
+    Dim useGauge As Boolean, gaugeFile As String, answer As Long, text As String, memberValue As Variant
+    On Error Resume Next
+    answer = sheetData.GetUseGaugeTable(useGauge, gaugeFile)
+    If Err.Number <> 0 Then
+        text = "GetUseGaugeTable raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = "UseGaugeTable=" & CStr(useGauge) & " GaugeTableFile=" & IIf(Len(gaugeFile) = 0, "none", gaugeFile) & " (GetUseGaugeTable returned " & CStr(answer) & ")"
+    End If
+    Err.Clear
+    memberValue = sheetData.UseMaterialSheetMetalParameters
+    If Err.Number <> 0 Then
+        text = text & " UseMaterialSheetMetalParameters raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = text & " UseMaterialSheetMetalParameters=" & CStr(memberValue)
+    End If
+    Err.Clear
+    memberValue = sheetData.BendRadius
+    If Err.Number <> 0 Then
+        text = text & " BendRadius raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = text & " BendRadius=" & NumberList(Array(memberValue))
+    End If
+    Err.Clear
+    memberValue = sheetData.Thickness
+    If Err.Number <> 0 Then
+        text = text & " Thickness raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = text & " Thickness=" & NumberList(Array(memberValue))
+    End If
+    Err.Clear
+    On Error GoTo 0
+    GaugeState = text
+End Function
+
+Private Function ModifySheetGaugeOff(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
+    ' Round 23 (sheetmetal-kfactor-gauge-off): a gauge table, or the material's sheet-metal parameters, in force on the Sheet-Metal feature would keep the
+    ' K-factor the table gives (0.5 read back on SolidWorks 2021 after every ModifyDefinition). The state is read and logged, then in ONE ModifyDefinition:
+    ' SetUseGaugeTable(False), UseMaterialSheetMetalParameters False and the K-factor allowance object put back (the Help's
+    ' ISheetMetalFeatureData.GetCustomBendAllowance / SetCustomBendAllowance; the KFactor and BendAllowanceType members are obsolete).
+    Dim sheet As Object, sheetData As Object, allowance As Object, modified As Boolean, accessed As Boolean, text As String, answer As Long
+    On Error GoTo Failed
+    Set sheet = FindFeature("SheetMetal")
+    Require sheet, "No Sheet-Metal feature"
+    Set sheetData = sheet.GetDefinition()
+    Require sheetData, "Sheet-Metal feature data unavailable"
+    accessed = sheetData.AccessSelections(doc, Nothing)
+    KNote label & ": AccessSelections returned " & CStr(accessed)
+    If Not accessed Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+    KNote "Sheet-Metal feature state: " & GaugeState(sheetData)
+    On Error Resume Next
+    answer = sheetData.SetUseGaugeTable(False, "")
+    If Err.Number <> 0 Then
+        text = label & ": SetUseGaugeTable(False) raised Err " & CStr(Err.Number) & " " & Err.Description
+        NoteK tried, text
+    Else
+        text = label & ": SetUseGaugeTable(False) returned " & CStr(answer)
+    End If
+    KNote text
+    Err.Clear
+    sheetData.UseMaterialSheetMetalParameters = False
+    If Err.Number <> 0 Then
+        text = label & ": UseMaterialSheetMetalParameters=False raised Err " & CStr(Err.Number) & " " & Err.Description
+        NoteK tried, text
+    Else
+        text = label & ": UseMaterialSheetMetalParameters=False returned"
+    End If
+    KNote text
+    Err.Clear
+    On Error GoTo Failed
+    Set allowance = sheetData.GetCustomBendAllowance()
+    Require allowance, "GetCustomBendAllowance returned nothing"
+    allowance.Type = swBendAllowanceKFactor
+    allowance.KFactor = kFactor
+    KNote label & ": allowance object set to Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
+    sheetData.SetCustomBendAllowance allowance
+    modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+    sheetData.ReleaseSelectionAccess
+    KNote label & ": ModifyDefinition returned " & CStr(modified)
+    ModifySheetGaugeOff = ReadSheetK(kFactor, text)
+    KNote label & ": read back " & text
+    NoteK tried, label & ": ModifyDefinition returned " & CStr(modified) & ", read back " & text
+    Exit Function
+Failed:
+    text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error Resume Next
+    sheetData.ReleaseSelectionAccess
+    Err.Clear
+    On Error GoTo 0
+    NoteK tried, text
+    KNote text
+    ModifySheetGaugeOff = False
+End Function
+
+Private Function ModifyFlangeMembers(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
+    ' Round 23 (baseflange-kfactor-members-modify): the base flange's own K-factor members of the releases before 2022 (IBaseFlangeFeatureData
+    ' OverrideKFactor and KFactor, with its UseGaugeTable off), set on the built flange and put back with IFeature.ModifyDefinition.
+    Dim flange As Object, baseFlangeData As Object, modified As Boolean, accessed As Boolean, text As String, putText As String
+    On Error GoTo Failed
+    Set flange = FindFeature("SMBaseFlange")
+    Require flange, "No base flange feature"
+    Set baseFlangeData = flange.GetDefinition()
+    Require baseFlangeData, "Base flange feature data unavailable"
+    accessed = baseFlangeData.AccessSelections(doc, Nothing)
+    KNote label & ": AccessSelections returned " & CStr(accessed)
+    If Not accessed Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+    On Error Resume Next
+    baseFlangeData.UseGaugeTable = False
+    If Err.Number <> 0 Then putText = putText & " UseGaugeTable refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    baseFlangeData.OverrideKFactor = True
+    If Err.Number <> 0 Then putText = putText & " OverrideKFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    baseFlangeData.KFactor = kFactor
+    If Err.Number <> 0 Then putText = putText & " KFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    On Error GoTo Failed
+    If Len(putText) = 0 Then putText = "accepted"
+    KNote label & ": members " & Trim$(putText)
+    modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+    baseFlangeData.ReleaseSelectionAccess
+    KNote label & ": ModifyDefinition returned " & CStr(modified)
+    ModifyFlangeMembers = ReadSheetK(kFactor, text)
+    KNote label & ": read back " & text
+    NoteK tried, label & ": members " & Trim$(putText) & ", ModifyDefinition returned " & CStr(modified) & ", read back " & text
+    Exit Function
+Failed:
+    text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error Resume Next
+    baseFlangeData.ReleaseSelectionAccess
+    Err.Clear
+    On Error GoTo 0
+    NoteK tried, text
+    KNote text
+    ModifyFlangeMembers = False
+End Function
+
 Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
     ' The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the Sheet-Metal
     ' feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on the Sheet-Metal
@@ -11659,13 +11945,27 @@ Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
         fallbackSuccesses("baseflange-kfactor-modify") = fallbackSuccesses("baseflange-kfactor-modify") + 1
         Exit Sub
     End If
-    Err.Raise 5, , "The K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
+    RecordMitigation "sheetmetal-kfactor-gauge-off", True, True
+    If ModifySheetGaugeOff(tried, "sheetmetal-kfactor-gauge-off", kFactor) Then
+        fallbackSuccesses("sheetmetal-kfactor-gauge-off") = fallbackSuccesses("sheetmetal-kfactor-gauge-off") + 1
+        Exit Sub
+    End If
+    RecordMitigation "baseflange-kfactor-members-modify", True, True
+    If ModifyFlangeMembers(tried, "baseflange-kfactor-members-modify", kFactor) Then
+        fallbackSuccesses("baseflange-kfactor-members-modify") = fallbackSuccesses("baseflange-kfactor-members-modify") + 1
+        Exit Sub
+    End If
+    ' Round 23, kfactor-continue-diagnostic: the recipe is carried on so that one field run reports the next problem too (edge flanges, hems). The part
+    ' is never saved and the row stays failed: AttemptDesign raises after the later features, and the handlers put this text in front of that outcome.
+    RecordMitigation "kfactor-continue-diagnostic", True, True
+    kFailure = "the K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
+    KNote "kfactor-continue-diagnostic: " & kFailure & "; the recipe goes on to its later features and is not saved"
 End Sub
 
-Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Object) As Boolean
+Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Object, ByVal kFactor As Double) As Boolean
     ' Rung (a), baseflange-kfactor-on-data: without Initialize the allowance has no way in, so it is put on the feature data itself if the object has a
     ' custom bend allowance member (each call under its own guard; both answers are logged).
-    Dim readBack As Object
+    Dim readBack As Object, overrideOk As Boolean
     On Error Resume Next
     baseData.SetCustomBendAllowance allowance
     If Err.Number <> 0 Then
@@ -11682,6 +11982,25 @@ Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Obje
         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned nothing"
     Else
         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned Type=" & CStr(readBack.Type) & " KFactor=" & NumberList(Array(readBack.KFactor))
+    End If
+    Err.Clear
+    ' Round 23: before 2022 the K-factor is a member of the base flange data itself (Help, 2017 member list: OverrideKFactor, KFactor);
+    ' SetCustomBendAllowance is not in its member list at all (Err 438 is the Help's answer, not a binding fault).
+    baseData.OverrideKFactor = True
+    If Err.Number <> 0 Then
+        KNote "IBaseFlangeFeatureData.OverrideKFactor raised Err " & CStr(Err.Number) & " " & Err.Description
+        overrideOk = False
+    Else
+        KNote "IBaseFlangeFeatureData.OverrideKFactor returned"
+        overrideOk = True
+    End If
+    Err.Clear
+    baseData.KFactor = kFactor
+    If Err.Number <> 0 Then
+        KNote "IBaseFlangeFeatureData.KFactor raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        KNote "IBaseFlangeFeatureData.KFactor returned"
+        If overrideOk Then KFactorOnData = True
     End If
     Err.Clear
     On Error GoTo 0
@@ -11722,7 +12041,7 @@ Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thicknes
     baseData.UseGaugeTable = False
     If noInitialize Then
         RecordMitigation "baseflange-kfactor-on-data", True, True
-        onDataOk = KFactorOnData(baseData, allowance)
+        onDataOk = KFactorOnData(baseData, allowance, kFactor)
     End If
     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
     Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
@@ -11733,6 +12052,27 @@ Failed:
     Err.Clear
     NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
     Set BaseFlangeByData = Nothing
+End Function
+
+Private Function BaseFlangeVerifiedForm(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String, ByVal withAllowance As Boolean) As Object
+    ' Round 23 (SolidWorks 2021): the form of the Help example and of the calls verified in the wild; see BaseFlangeFeature. The K-factor is read back at
+    ' once and the K-factor rungs run only when it is wrong.
+    Dim allowance As Object, rungName As String
+    rungName = IIf(withAllowance, "baseflange-insert-verified-form", "baseflange-insert-verified-form-no-allowance")
+    RecordMitigation rungName, True, True
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, withAllowance)
+    callInputs = baseInputs & " verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 PCBA=" & IIf(withAllowance, "K-factor allowance", "Nothing") & " UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True"
+    If withAllowance Then
+        Set BaseFlangeVerifiedForm = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+    Else
+        Set BaseFlangeVerifiedForm = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, Nothing, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+    End If
+    If BaseFlangeVerifiedForm Is Nothing Then
+        NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Else
+        fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1
+        SetSheetKFactor kFactor, rungName & " base flange"
+    End If
 End Function
 
 Private Function BaseFlangeBySelectId(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
@@ -11757,7 +12097,7 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     ' logged as it happens: the corrected call, the API Help example's argument shape, the IBaseFlangeFeatureData route
     ' (CreateDefinition(swFmBaseFlange), without Initialize if that raises), and the corrected call with the profile selected by SelectByID2.
     ' InsertSheetMetalBaseFlange (the older, non-2 method) is not tried: its argument list is not documented in this repository.
-    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String
+    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String, ways As String
     baseRoute = ""
     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
@@ -11769,6 +12109,23 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
         Exit Function
     End If
     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    ways = "four"
+    If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+        ' Round 23. SolidWorks 2021 (revision 29): the corrected call and the doc-example shape both returned Nothing. Every call of this method that is
+        ' known to build (the Help's "Insert Sheet Metal Base Flange" example, 2016 and later, and calls verified in the wild) has the opposite flags:
+        ' UseDefaultRelief False with explicit relief values (type Tear, 0.0001 and 0.0001, ratio 0.5), Merge False, UseFeatScope True and UseAutoSelect
+        ' True, DirToUse 1, ExtrudeDist1 0.02 and ExtrudeDist2 0.01. The Help example passes a real ICustomBendAllowance as PCBA, so a K-factor allowance
+        ' goes in first (baseflange-insert-verified-form); then PCBA Nothing, the K-factor set on the Sheet-Metal feature afterwards
+        ' (baseflange-insert-verified-form-no-allowance).
+        ways = "six"
+        Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, True)
+        If feature Is Nothing Then Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, False)
+        If Not feature Is Nothing Then
+            baseRoute = "insert"
+            Set BaseFlangeFeature = feature
+            Exit Function
+        End If
+    End If
     ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
     ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
     ' pages were script-rendered and not retrievable; this shape is reconstructed.
@@ -11818,7 +12175,7 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
         Set BaseFlangeFeature = feature
         Exit Function
     End If
-    Err.Raise 5, , "Base flange failed four ways: " & failures
+    Err.Raise 5, , "Base flange failed " & ways & " ways: " & failures
 End Function
 
 Private Sub FlipBuiltBaseFlange(ByVal member As String, ByRef tried As String)
@@ -11886,19 +12243,24 @@ Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, B
         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
         If verdict = "ok" Then
             fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
-        ElseIf verdict = "other" Or baseRoute <> "featuredata" Then
+        ElseIf verdict = "other" Then
             BaseFlangeRefuse near, far, origin
         Else
-            ' Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
-            RecordMitigation "baseflange-reverse-direction", True, True
-            BaseFlangeUndo
-            Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
-            verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-            If verdict = "ok" Then
-                fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
-            ElseIf verdict = "other" Then
-                BaseFlangeRefuse near, far, origin
-            Else
+            If baseRoute = "featuredata" Then
+                ' Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
+                RecordMitigation "baseflange-reverse-direction", True, True
+                BaseFlangeUndo
+                Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
+                verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+                If verdict = "ok" Then
+                    fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
+                ElseIf verdict = "other" Then
+                    BaseFlangeRefuse near, far, origin
+                End If
+            End If
+            ' Round 23: the insert route has no ReverseDirection step (it is a feature-data member), but a flange built by the insert call is an
+            ' IBaseFlangeFeatureData too, so it goes straight to step 3.
+            If verdict = "wrong" Then
                 ' Step 3: build it as the recipe says, then flip the BUILT feature with ModifyDefinition.
                 RecordMitigation "baseflange-modify-reverse", True, True
                 BaseFlangeUndo
