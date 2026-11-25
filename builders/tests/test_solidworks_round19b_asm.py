@@ -295,8 +295,8 @@ class MirroredComponent(Round19bBase):
         mirrors = self.calls(app, 'MirrorComponents3')
         # (plane, instances, orientations, orient about the centre of mass, to mirror, derived configurations, file names, name modifier type = Suffix, ...)
         self.assertEqual([c[1:9] for c in mirrors], [('plane', 1, 1, True, 0, False, 0, 1)] * 2)
-        self.assertEqual(self.options(entries, 'A20a')[1], 'mirror orientation 0 puts the rounded corner at (30,15,5) mm')
-        self.assertEqual(self.options(entries, 'A20b')[1], 'mirror orientation 3 puts the rounded corner at (10,65,5) mm')
+        self.assertEqual(self.options(entries, 'A20a')[3], 'mirror orientation 0 puts the rounded corner at (30,15,5) mm')
+        self.assertEqual(self.options(entries, 'A20b')[3], 'mirror orientation 3 puts the rounded corner at (10,65,5) mm')
 
     def test_a_mirrored_part_is_a_new_file_beside_the_top_file_named_by_the_recipe(self):
         rows, app, entries = self.build_asm(('A20c',))

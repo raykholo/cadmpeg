@@ -179,5 +179,150 @@ class FlexibleDrag2023(Round19bBase):
         self.assertIn('def inserted_poses(self, path):', python)
 
 
+class Mirror2023(Round19bBase):
+    def log(self, entries, recipe):
+        return self.options(entries, recipe)
+
+    def test_a_mirror_whose_answer_is_an_empty_variant_array_and_whose_list_is_one_based_is_made_and_logged_from_its_first_step(self):
+        rows, app, entries = self.build_asm(('A20a', 'A20b', 'A20c'), revision='31.1.0', mirror_empty_variant_one_based=True)
+        for design_id in ('A20a', 'A20b', 'A20c'):
+            with self.subTest(design=design_id):
+                self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
+                texts = self.log(entries, design_id)
+                self.assertTrue(any(re.fullmatch(r'mirror \w+: \w+ about [XYZ] = \d+ mm, 1 top-level component\(s\) before, \d orientation\(s\) to try', t) for t in texts), texts)
+                self.assertTrue(any(re.fullmatch(r'MirrorComponents3 form 0 \(empty arrays, orientation \d\): calling', t) for t in texts), texts)
+                self.assertTrue(any(re.match(r'MirrorComponents3 form 0 \(empty arrays, orientation \d\) returned an array of 0 item\(s\), 0 object\(s\); made ', t) for t in texts), texts)
+        calls = [c for c in app.calls if c[0] == 'GetComponents' and c[1]]
+        self.assertTrue(calls)
+
+    def test_the_mock_array_is_one_based_for_an_index_and_not_for_iteration(self):
+        array = sw.OneBasedArray(('a', 'b'))
+        self.assertEqual(list(array), ['a', 'b'])
+        self.assertEqual((array[1], array[2]), ('a', 'b'))
+        with self.assertRaises(IndexError):
+            array[0]
+
+    def test_the_label_of_a_failing_step_names_the_procedure_so_a_subscript_error_has_a_place(self):
+        # The field: "A20a: Name2 Err 9 Subscript out of range", and a dozen procedures set the label Name2.
+        with patch.object(sw.Document, 'GetComponents', side_effect=IndexError('Subscript out of range')):
+            rows, app, entries = self.build_asm(('A20a',), revision='31.1.0')
+        self.assertEqual(rows['A20a']['status'], 'failed')
+        self.assertTrue(rows['A20a']['error'].startswith('A20a: component_names GetComponents: '), rows['A20a']['error'])
+        with patch.object(sw.Document, 'MirrorComponents3', side_effect=IndexError('Subscript out of range')):
+            rows, app, entries = self.build_asm(('A20a',), revision='31.1.0')
+        self.assertTrue(rows['A20a']['error'].startswith('A20a: mirror_call MirrorComponents3: '), rows['A20a']['error'])
+
+    def test_the_macro_has_no_zero_length_redim_and_reads_every_array_element_inside_a_guard(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        # ReDim x(0 To -1) raises Err 9 in VBA: it was in MirrorCall, the first statements after ComponentNames set the label Name2, before any log line.
+        self.assertFalse([l for l in macro.splitlines() if re.search(r'\bReDim\b.*\(0 To -1\)', l.split("'", 1)[0])])      # (comments may name it)
+        self.assertNotIn('ReDim emptyObjects', macro)
+        call = vba_body(macro, 'Function MirrorCall(')
+        for text in ('emptyObjects = TypedEmpty(0)', 'emptyLongs = TypedEmpty(1)', 'emptyStrings = TypedEmpty(2)', '"): calling"'):
+            self.assertIn(text, call)
+        empty = vba_body(macro, 'Function TypedEmpty(')
+        for text in ('On Error Resume Next', 'Split("")', 'TypedEmpty = Array()', 'could not be made'):
+            self.assertIn(text, empty)
+        item = vba_body(macro, 'Function ItemAt(')
+        for text in ('Set entry = list(index)', 'On Error Resume Next', 'Err.Clear'):
+            self.assertIn(text, item)
+        for name in ('Function ComponentNames()', 'Function NewComponents(', 'Function MirrorMade(', 'Function MirrorResultText('):
+            body = vba_body(macro, name)
+            self.assertIn('ItemAt(', body, name)
+            self.assertNotRegex(body, r'\bResult\(i\)|\ball\(i\)', name)
+        self.assertIn('ItemAt(fresh, lower, entry, nameText)', vba_body(macro, 'Function MirrorMade('))
+        mirror = vba_body(macro, 'Sub MirrorComponent(')
+        for text in ('ArrayItems(corner, cornerLower, cornerUpper)', 'ArrayItems(orientationList, orientLower, orientUpper)', 'CDbl(corner(cornerLower + c))',
+                     'CLng(orientationList(orientLower + number))', 'ArrayItems(values, valueLower, valueUpper)', 'top-level component(s) before'):
+            self.assertIn(text, mirror)
+        self.assertNotIn('UBound(orientationList)', mirror)
+        fillet = vba_body(macro, 'Function FilletAxis(')
+        for text in ('ArrayItems(params, paramLower, paramUpper)', 'ArrayItems(total, totalLower, totalUpper)'):
+            self.assertIn(text, fillet)
+        # every step line says which procedure it is in
+        self.assertIn('stepLabel = currentIdentity & ": ComponentNames GetComponents"', macro)
+        self.assertIn('stepLabel = currentIdentity & ": ReadName2 Name2"', macro)
+        self.assertIn('stepLabel = currentIdentity & ": MirrorCall MirrorComponents3"', macro)
+        self.assertNotRegex(macro, r'stepLabel = currentIdentity & ": (Name2|GetComponents|MirrorComponents3)"')
+
+
+class EdgeCoincident2023(Round19bBase):
+    IDS = ('P03a', 'P16a', 'A05a', 'A05b')
+
+    def test_the_refused_alignment_is_asked_again_as_closest_and_then_aligned_with_both_entities_selected_each_time(self):
+        rows, app, entries = self.build(self.IDS, revision='31.1.0', edge_coincident_align1_error=5)
+        self.assertEqual(rows['A05a']['status'], 'ok', rows['A05a'])
+        self.assertEqual(rows['A05a']['mitigations']['mate-align-retry'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+        self.assertEqual(app.edge_coincident_refusals, 1)
+        coincident = [c for c in self.calls(app, 'AddMate5') if c[1] == 0]
+        self.assertEqual([c[2] for c in coincident], [1, 2])           # Align 1 was refused (error 5), Closest (2) was taken
+        # Both entities are selected again before the retry: Select4 of two edges, the second appended, three times in all (the first try and the retry).
+        picks = [c for c in app.calls if c[0] == 'Select4' and c[1] == 'Edge']
+        self.assertTrue(len(picks) >= 4, picks)
+        texts = self.options(entries, 'A05a')
+        self.assertIn('mate-align-retry: AddMate5 with Align 2 answered error 1', texts)
+
+    def test_every_answer_is_logged_when_closest_is_refused_too_and_aligned_makes_the_mate(self):
+        original = sw.Document.AddMate5
+        def refuse_closest(document, typ, align, *rest):
+            if typ == 0 and align == 2:
+                rest[-1].value = 5
+                return None
+            return original(document, typ, align, *rest)
+        with patch.object(sw.Document, 'AddMate5', refuse_closest):
+            rows, app, entries = self.build(self.IDS, revision='31.1.0', edge_coincident_align1_error=5)
+        self.assertEqual(rows['A05a']['status'], 'ok', rows['A05a'])
+        texts = [t for t in self.options(entries, 'A05a') if t.startswith('mate-align-retry')]
+        self.assertEqual(texts, ['mate-align-retry: AddMate5 with Align 2 answered error 5', 'mate-align-retry: AddMate5 with Align 0 answered error 1'])
+        self.assertEqual(rows['A05a']['mitigations']['mate-align-retry'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+
+    def test_when_every_alignment_is_refused_the_error_says_what_each_answered(self):
+        original = sw.Document.AddMate5
+        def refuse(document, typ, align, *rest):
+            if typ == 0:
+                rest[-1].value = 5
+                return None
+            return original(document, typ, align, *rest)
+        with patch.object(sw.Document, 'AddMate5', refuse):
+            rows, app, entries = self.build(self.IDS, revision='31.1.0')
+        self.assertEqual(rows['A05a']['status'], 'failed')
+        self.assertIn('SolidWorks AddMate5 error 5', rows['A05a']['error'])
+        self.assertIn('; Align 2 answered error 5; Align 0 answered error 5', rows['A05a']['error'])
+        self.assertEqual(rows['A05a']['mitigations']['mate-align-retry'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
+
+    def test_without_the_ladder_the_field_error_ends_the_recipe(self):
+        # The code as it stood: the first answer is the verdict.
+        with patch.dict(self.scope, {'swMateCOINCIDENT': -1}):
+            rows, app, entries = self.build(self.IDS, revision='31.1.0', edge_coincident_align1_error=5)
+        self.assertEqual(rows['A05a']['status'], 'failed')
+        self.assertIn('SolidWorks AddMate5 error 5', rows['A05a']['error'])
+        self.assertNotIn('mate-align-retry', rows['A05a']['mitigations'])
+
+    def test_a_good_revision_and_other_mates_are_untouched(self):
+        rows, app, entries = self.build(self.IDS, revision='34.4.0')
+        self.assertEqual(rows['A05a']['status'], 'ok', rows['A05a'])
+        self.assertNotIn('mate-align-retry', rows['A05a']['mitigations'])
+        self.assertEqual(rows['A05b']['status'], 'ok', rows['A05b'])
+
+    def test_the_macro_has_the_same_ladder_and_remembers_the_picks_to_select_them_again(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        create = vba_body(macro, 'Function CreateMate(')
+        for text in ('kind = swMateCOINCIDENT And (errors = 3 Or errors = 4 Or errors = 5)', 'Array(swMateAlignCLOSEST, swMateAlignALIGNED)', 'If alignNow <> alignment Then',
+                     'RecordMitigation "mate-align-retry", True, True', 'If Not ReplayPicks() Then Exit For', 'mate-align-retry: AddMate5 with Align ',
+                     'fallbackSuccesses("mate-align-retry")', '"; Align " & CStr(alignNow) & " answered error " & CStr(errors)'):
+            self.assertIn(text, create)
+        self.assertLess(create.index('swMateCOINCIDENT And'), create.index('If errors <> swAddMateError_NoError Then Err.Raise'))
+        pick = vba_body(macro, 'Sub Pick(')
+        self.assertIn('If Not replayingPicks Then RememberPick entity, appendSelection, mark', pick)
+        replay = vba_body(macro, 'Function ReplayPicks(')
+        for text in ('doc.ClearSelection2 True', 'Pick pickEntities(i), pickAppends(i), pickMarks(i)', 'replayingPicks = False'):
+            self.assertIn(text, replay)
+        self.assertIn('pickCount = -1', vba_body(macro, 'Sub PickReference('))
+        self.assertIn('Private Const swMateAlignCLOSEST As Long = 2', macro)
+        self.assertIn('Private Const swMateAlignALIGNED As Long = 0', macro)
+        python = self.artifacts['builders/dist/solidworks/build_solidworks.py']
+        self.assertIn("record_mitigation('mate-align-retry', primary_failed=True, always=True)", python)
+
+
 if __name__ == '__main__':
     unittest.main()

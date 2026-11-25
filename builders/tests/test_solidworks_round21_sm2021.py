@@ -310,7 +310,8 @@ class Mirror2021(Round19bBase):
             self.assertIn('ArrayItems(', body, name)
         self.assertIn('ReadName2(', vba_body(macro, 'Function ComponentNames()'))
         self.assertIn('ReadName2(', vba_body(macro, 'Function NewComponents('))
-        self.assertIn('ReadName2(result(i), nameText)', vba_body(macro, 'Function MirrorMade('))
+        self.assertIn('ItemAt(result, i, entry, nameText)', vba_body(macro, 'Function MirrorMade('))      # round 22: the element is read inside a guard
+        self.assertIn('ReadName2(entry, nameText)', vba_body(macro, 'Function MirrorMade('))
         self.assertIn('ReadName2(component, text)', vba_body(macro, 'Function InstanceSuffix('))
         self.assertIn('MirrorComponents3 answered an item whose Name2 cannot be read: ', vba_body(macro, 'Function MirrorMade('))
         guard = vba_body(macro, 'Function ArrayItems(')

@@ -290,9 +290,10 @@ class MirrorLadder(Round19bBase):
         self.assertEqual(rows['A20a']['status'], 'ok', rows['A20a'])
         self.assertEqual(self.forms_of(app), [0, 1, 2])
         texts = self.options(entries, 'A20a')
-        self.assertEqual(texts[0], 'MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); no new component; last feature RefPlane')
-        self.assertTrue(texts[1].startswith('MirrorComponents3 form 1 (Nothing for the unused arrays, orientation 0) returned an array of 0 item(s)'), texts[1])
-        self.assertTrue(texts[2].startswith('MirrorComponents3 form 2 (Empty for the unused arrays, orientation 0) returned an array of 1 item(s), 1 object(s); made '), texts[2])
+        # Round 22: [0] is the line of where the mirror starts and each form logs 'calling' before its answer.
+        self.assertEqual(texts[2], 'MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); no new component; last feature RefPlane')
+        self.assertTrue(texts[4].startswith('MirrorComponents3 form 1 (Nothing for the unused arrays, orientation 0) returned an array of 0 item(s)'), texts[4])
+        self.assertTrue(texts[6].startswith('MirrorComponents3 form 2 (Empty for the unused arrays, orientation 0) returned an array of 1 item(s), 1 object(s); made '), texts[6])
 
     def test_the_ladder_works_end_to_end_for_a_b_and_c_when_only_form_2_makes_a_component(self):
         rows, app, entries = self.build_asm(('A20a', 'A20b', 'A20c'), mirror_only_form=2)
@@ -337,7 +338,7 @@ class MirrorLadder(Round19bBase):
             rows, app, entries = self.build_asm(('A20a',))
         self.assertEqual(rows['A20a']['status'], 'ok', rows['A20a'])
         self.assertEqual(rows['A20a']['mitigations'], {})
-        self.assertTrue(self.options(entries, 'A20a')[0].startswith('MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); made '))
+        self.assertTrue(self.options(entries, 'A20a')[2].startswith('MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); made '))        # [0] the mirror's start, [1] 'calling'
 
     def test_when_no_form_works_the_recipe_fails_with_what_every_form_returned(self):
         rows, app, entries = self.build_asm(('A20a',), mirror_only_form=9)
@@ -521,7 +522,7 @@ class FlexibleDragField(Round19bBase):
         self.assertLess(move.index('DragOperatorMove(component'), move.index('SetTransformAndSolve2(worldTransform)'))     # round 22: the drag operator is the first rung
         self.assertLess(move.index('SetTransformAndSolve2(worldTransform)'), move.index('SetTransformAndSolve2(localTransform)'))
         self.assertLess(move.index('SetTransformAndSolve2(localTransform)'), move.index('Set component.Transform2 = localTransform'))
-        self.assertIn('MovedTransform(component.GetTotalTransform(True).ArrayData', move)
+        self.assertIn('MovedTransform(startValues, shiftX, shiftY, shiftZ)', move)        # round 22: from the part found through the top assembly
         self.assertIn('MovedTransform(component.Transform2.ArrayData', move)
         read = re.search(r'Private Function MoveRead\(.*?\nEnd Function', MACRO, re.S).group(0)
         self.assertIn('Set fresh = FreshChild(path)', read)       # round 22: judged from a part found again through the top assembly

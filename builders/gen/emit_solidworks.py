@@ -4345,8 +4345,10 @@ class Builder:
             candidate = probe_candidate if (probe_candidate in MATE_CANDIDATES and not concentric and arguments[0] == swMateDISTANCE) else ''
             if candidate:
                 arguments = (arguments[0], 2 if 'align2' in candidate else 1, candidate.endswith('flip')) + arguments[3:]
+            entities = []
             for i, key in enumerate(('a', 'b')):
                 entity = self.component_face(constraint[key]) if candidate.startswith('face') else self.component_entity(constraint[key])
+                entities.append(entity)
                 select(self.doc, entity, i > 0, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             feature = assembly.AddMate5(*arguments, errors)
@@ -4367,6 +4369,26 @@ class Builder:
                 retried = '; the same call with DistUpper = DistLower = 0 was tried after error 0 for %s' % (', '.join(repr(v) for v in first_arguments),)
                 if errors.value == swAddMateError_NoError:
                     mitigations['distance-mate-no-limits']['fallback_ok'] += 1
+            if arguments[0] == swMateCOINCIDENT and errors.value in (3, 4, 5):
+                # Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): AddMate5 answered error 5 for an edge Coincident mate with Align 1 (the same call works on
+                # 2026). The other alignments are asked in turn, Closest (2) then Aligned (0), each with both entities selected again; every answer is logged.
+                first_alignment, tries = arguments[1], 0
+                for align in (swMateAlignCLOSEST, swMateAlignALIGNED):
+                    if align == first_alignment:
+                        continue
+                    if not tries:
+                        record_mitigation('mate-align-retry', primary_failed=True, always=True)
+                    tries += 1
+                    self.doc.ClearSelection2(True)
+                    for i, entity in enumerate(entities):
+                        select(self.doc, entity, i > 0, 1)
+                    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    feature = assembly.AddMate5(arguments[0], align, *arguments[2:], errors)
+                    self.note_option('mate-align-retry: AddMate5 with Align %d answered error %s' % (align, errors.value))
+                    retried += '; Align %d answered error %s' % (align, errors.value)
+                    if errors.value == swAddMateError_NoError:
+                        mitigations['mate-align-retry']['fallback_ok'] += 1
+                        break
             # swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown).
             if errors.value != swAddMateError_NoError:
                 raise RuntimeError('SolidWorks AddMate5 error %s (%s mate, concentric=%s; arguments (Type, Align, Flip, Dist, DistUpper, DistLower, '
@@ -5463,6 +5485,7 @@ class Builder:
             names = string_array([str(path)]) if new_part else unused('string')
             orientations = unused('int') if new_part else int_array([orientation])
             about_center, import_options = (False, 0) if form == 3 else (True, 1)
+            self.note_option('MirrorComponents3 form %d (%s, orientation %s): calling' % (form, text, orientation))
             self.doc.ClearSelection2(True)
             if form == 3:
                 plane.Select2(False, 0)
@@ -5518,6 +5541,9 @@ class Builder:
         wanted[axis_index] = 2 * offset - corner[axis_index]
         before, _ = self.component_names(assembly)
         tries = [1] if new_part else list(p['orientations'])
+        # Round 22: where the recipe is before the first MirrorComponents3 call is in the log (field 2026.11.24.6: nothing was, so the Err 9 had no place).
+        self.note_option('mirror %s: %s about %s = %s mm, %d top-level component(s) before, %d orientation(s) to try' % (
+            p['name'], p['component'], normal, mm_list([offset]), len(before), len(tries)))
         created, problem = None, ''
         for number, orientation in enumerate(tries):
             if number:
@@ -6532,6 +6558,13 @@ Private runBuild As String
 Private crashedUnits As Object
 Private runVersion As String
 Private pickView As Object
+' Round 22: the entities of the current selection (up to four), so a coincident mate refused with an alignment error can be made again with the same entities
+' selected again (mate-align-retry). pickCount is -1 once the selection holds something that cannot be selected again (a reference by name).
+Private pickEntities(3) As Object
+Private pickAppends(3) As Boolean
+Private pickMarks(3) As Long
+Private pickCount As Long
+Private replayingPicks As Boolean
 Private drawingInterface As Object
 Private dimensionValue As Object
 ' Round 9 probe mode: the candidate approach the feature functions use now ("" outside a candidate recipe, which means the first one),
@@ -7635,6 +7668,7 @@ End Function
 Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     Dim selected As Boolean, before As Long, afterSelect As Long
+    If Not replayingPicks Then RememberPick entity, append, mark
     callInputs = callInputs & " append=" & CStr(append) & " mark=" & CStr(mark)
     Set data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
@@ -7668,6 +7702,43 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
         End If
     End If
 End Sub
+
+Private Sub RememberPick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
+    ' Keep what Pick selected, for ReplayPicks. A selection that is not appended to starts a new list; more than four entities cannot be kept.
+    If Not append Then pickCount = 0
+    If pickCount < 0 Then Exit Sub
+    If pickCount > 3 Then
+        pickCount = -1
+        Exit Sub
+    End If
+    Set pickEntities(pickCount) = entity
+    pickAppends(pickCount) = append
+    pickMarks(pickCount) = mark
+    pickCount = pickCount + 1
+End Sub
+
+Private Function ReplayPicks() As Boolean
+    ' Select the entities of the last selection again (the failed AddMate5 may have changed the selection). False, logged, where that is not possible.
+    Dim i As Long, saved As String, reason As String
+    If pickCount < 2 Then Exit Function
+    saved = callInputs
+    On Error GoTo Failed
+    doc.ClearSelection2 True
+    replayingPicks = True
+    For i = 0 To pickCount - 1
+        Pick pickEntities(i), pickAppends(i), pickMarks(i)
+    Next i
+    replayingPicks = False
+    callInputs = saved
+    ReplayPicks = True
+    Exit Function
+Failed:
+    reason = Err.Description
+    Err.Clear
+    replayingPicks = False
+    callInputs = saved
+    NoteOption "mate-align-retry: selecting the " & CStr(pickCount) & " entities again failed: " & reason
+End Function
 
 Private Function Select4Grew(ByVal append As Boolean, ByVal before As Long, ByVal after As Long) As Boolean
     ' Did a Select4 that returned False select anyway? Appending: grew by one.
@@ -8639,6 +8710,45 @@ Private Function ArrayItems(ByVal value As Variant, ByRef lower As Long, ByRef u
     On Error GoTo 0
 End Function
 
+Private Function ItemAt(ByVal list As Variant, ByVal index As Long, ByRef entry As Object, ByRef reason As String) As Boolean
+    ' list(index) as an object, read inside a guard: an element that cannot be indexed or is not an object (Empty, Nothing, a number) answers False with the
+    ' reason, instead of ending the recipe with Err 9 "Subscript out of range" (SolidWorks 2023, field 2026.11.24.6: an A20 ended so, with nothing in the log).
+    On Error Resume Next
+    Set entry = Nothing
+    Set entry = list(index)
+    If Err.Number <> 0 Then
+        reason = "item " & CStr(index) & " cannot be read (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+        ItemAt = False
+    ElseIf entry Is Nothing Then
+        reason = "item " & CStr(index) & " is Nothing"
+        ItemAt = False
+    Else
+        ItemAt = True
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+Private Function TypedEmpty(ByVal kind As Long) As Variant
+    ' A zero-length array of one element type (0 Object, 1 Long, else String) for the "typed empty arrays" form of MirrorComponents3. Never made with
+    ' ReDim x(0 To -1): that raises Err 9 "Subscript out of range" in VBA (A20 of the field run 2026.11.24.6 ended there, before any log line). An unallocated
+    ' typed array is passed as it is (an unset array, as C# passes null); strings come from Split(""), which is documented to give an empty array. Where
+    ' even that raises, VBA's Array() is used and the log says so.
+    Dim emptyObjects() As Object, emptyLongs() As Long
+    On Error Resume Next
+    Select Case kind
+        Case 0: TypedEmpty = emptyObjects
+        Case 1: TypedEmpty = emptyLongs
+        Case Else: TypedEmpty = Split("")
+    End Select
+    If Err.Number <> 0 Then
+        NoteOption "an empty array of kind " & CStr(kind) & " could not be made (Err " & CStr(Err.Number) & " " & Err.Description & "); Array() is used"
+        Err.Clear
+        TypedEmpty = Array()
+    End If
+    On Error GoTo 0
+End Function
+
 Private Function ReadName2(ByVal item As Variant, ByRef nameText As String) As Boolean
     ' The instance name of a component; False, with the reason in nameText, when it cannot be read (SolidWorks 2021, field 2026.11.24.4: a Name2 read
     ' ended a mirror recipe with Err 9 "Subscript out of range" and nothing in the log said which component it was).
@@ -8657,12 +8767,15 @@ End Function
 Private Function ComponentNames() As Object
     ' The instance names of the top-level components. An empty or 1-based answer, or a handle whose Name2 cannot be read, does not stop it: the
     ' unreadable ones are counted and logged.
-    Dim names As Object, all As Variant, i As Long, lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String
+    Dim names As Object, all As Variant, i As Long, lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String, entry As Object
     Set names = CreateObject("Scripting.Dictionary")
     all = AssemblyDocument(doc).GetComponents(True)
     If ArrayItems(all, lower, upper) Then
         For i = lower To upper
-            If ReadName2(all(i), nameText) Then
+            If Not ItemAt(all, i, entry, nameText) Then
+                unreadable = unreadable + 1
+                reason = nameText
+            ElseIf ReadName2(entry, nameText) Then
                 names(nameText) = True
             Else
                 unreadable = unreadable + 1
@@ -8677,13 +8790,15 @@ End Function
 Private Function NewComponents(ByVal before As Object) As Variant
     ' The top-level components that were not there before, ordered by the number at the end of their instance name. Handles whose Name2 cannot be read
     ' are skipped (and logged); an empty answer gives an empty array.
-    Dim all As Variant, item As Variant, found() As Object, count As Long, i As Long, j As Long, holder As Object
+    Dim all As Variant, item As Object, found() As Object, count As Long, i As Long, j As Long, holder As Object
     Dim lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String
     all = AssemblyDocument(doc).GetComponents(True)
     If ArrayItems(all, lower, upper) Then
         For i = lower To upper
-            Set item = all(i)
-            If ReadName2(item, nameText) Then
+            If Not ItemAt(all, i, item, nameText) Then
+                unreadable = unreadable + 1
+                reason = nameText
+            ElseIf ReadName2(item, nameText) Then
                 If Not before.Exists(nameText) Then
                     ReDim Preserve found(count)
                     Set found(count) = item
@@ -8724,7 +8839,7 @@ Private Function FilletAxis(ByVal component As Object, ByRef direction As Varian
     ' body (IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius), carried by the component's world transform. Read from the part
     ' itself, so a part that was copied unmirrored shows it. The direction is returned in `direction`.
     Dim model As Object, bodies As Variant, body As Variant, faces As Variant, face As Variant, surface As Object, params As Variant, total As Variant, j As Long
-    Dim point(2) As Double, axisDirection(2) As Double
+    Dim point(2) As Double, axisDirection(2) As Double, paramLower As Long, paramUpper As Long, totalLower As Long, totalUpper As Long
     Set model = component.GetModelDoc2()
     Require model, "The mirrored part document is not loaded"
     bodies = PartDocument(model).GetBodies2(swSolidBody, True)
@@ -8737,7 +8852,11 @@ Private Function FilletAxis(ByVal component As Object, ByRef direction As Varian
                     Require surface, "A face of the part has no surface"
                     If surface.IsCylinder() Then
                         params = surface.CylinderParams
+                        If Not ArrayItems(params, paramLower, paramUpper) Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered no array"
+                        If paramUpper - paramLower < 5 Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered " & CStr(paramUpper - paramLower + 1) & " numbers, not 7"
                         total = component.GetTotalTransform(True).ArrayData
+                        If Not ArrayItems(total, totalLower, totalUpper) Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered no array"
+                        If totalUpper - totalLower < 12 Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered " & CStr(totalUpper - totalLower + 1) & " numbers, not 16"
                         For j = 0 To 2
                             point(j) = (CDbl(params(0)) * CDbl(total(j)) + CDbl(params(1)) * CDbl(total(3 + j)) + CDbl(params(2)) * CDbl(total(6 + j))) * CDbl(total(12)) + CDbl(total(9 + j))
                             axisDirection(j) = CDbl(params(3)) * CDbl(total(j)) + CDbl(params(4)) * CDbl(total(3 + j)) + CDbl(params(5)) * CDbl(total(6 + j))
@@ -8817,19 +8936,17 @@ End Function
 
 Private Function MirrorResultText(ByVal result As Variant) As String
     ' What MirrorComponents3 answered: its type, its bounds and how many of the items are objects with a readable Name2.
-    Dim lower As Long, upper As Long, objects As Long, i As Long, nameText As String
+    Dim lower As Long, upper As Long, objects As Long, i As Long, nameText As String, entry As Object
     If IsArray(result) Then
         If Not ArrayItems(result, lower, upper) Then
             MirrorResultText = "an array (UBound -1, 0 object(s))"
         Else
             For i = lower To upper
-                If IsObject(result(i)) Then
-                    If Not result(i) Is Nothing Then
-                        If ReadName2(result(i), nameText) Then objects = objects + 1
-                    End If
+                If ItemAt(result, i, entry, nameText) Then
+                    If ReadName2(entry, nameText) Then objects = objects + 1
                 End If
             Next i
-            MirrorResultText = "an array (UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
+            MirrorResultText = "an array (LBound " & CStr(lower) & ", UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
         End If
     ElseIf IsObject(result) Then
         If result Is Nothing Then MirrorResultText = "nothing" Else MirrorResultText = "an object"
@@ -8841,18 +8958,16 @@ End Function
 Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As Object
     ' The component a MirrorComponents3 answer yields: an object in it whose Name2 reads (the array may be empty, Empty, or 1-based), else a top-level
     ' component that is new after a rebuild.
-    Dim fresh As Variant, found As Object, i As Long, lower As Long, upper As Long, nameText As String
+    Dim fresh As Variant, found As Object, i As Long, lower As Long, upper As Long, nameText As String, entry As Object
     If IsArray(result) Then
         If ArrayItems(result, lower, upper) Then
             For i = lower To upper
                 If found Is Nothing Then
-                    If IsObject(result(i)) Then
-                        If Not result(i) Is Nothing Then
-                            If ReadName2(result(i), nameText) Then
-                                Set found = result(i)
-                            Else
-                                NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
-                            End If
+                    If ItemAt(result, i, entry, nameText) Then
+                        If ReadName2(entry, nameText) Then
+                            Set found = entry
+                        Else
+                            NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
                         End If
                     End If
                 End If
@@ -8870,7 +8985,9 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
     If found Is Nothing Then
         RebuildNoted doc, "MirrorComponents3"
         fresh = NewComponents(before)
-        If ArrayItems(fresh, lower, upper) Then Set found = fresh(lower)
+        If ArrayItems(fresh, lower, upper) Then
+            If ItemAt(fresh, lower, entry, nameText) Then Set found = entry
+        End If
     End If
     Set MirrorMade = found
 End Function
@@ -8881,10 +8998,11 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
     ' EMPTY array and made nothing, which was taken for success). Nothing is undone between forms.
     Dim form As Long, startForm As Long, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
     Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String, madeName As String
-    Dim emptyObjects() As Object, emptyLongs() As Long, emptyStrings() As String
-    ReDim emptyObjects(0 To -1)
-    ReDim emptyLongs(0 To -1)
-    ReDim emptyStrings(0 To -1)
+    Dim emptyObjects As Variant, emptyLongs As Variant, emptyStrings As Variant
+    ' No ReDim x(0 To -1) here: it raises Err 9 "Subscript out of range" in VBA (see TypedEmpty).
+    emptyObjects = TypedEmpty(0)
+    emptyLongs = TypedEmpty(1)
+    emptyStrings = TypedEmpty(2)
     startForm = mirrorFormStart
     For form = startForm To 4
         If form > startForm Then RecordMitigation MirrorFormName(form), True, True
@@ -8921,6 +9039,7 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
         aboutCenter = (form <> 3)
         importOptions = 1
         If form = 3 Then importOptions = 0
+        NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & "): calling"
         doc.ClearSelection2 True
         If form = 3 Then plane.Select2 False, 0
         Set planeArgument = plane
@@ -8965,30 +9084,39 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
     Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
     Dim values As Variant, point(2) As Double, wanted(2) As Double, axisIndex As Long, r As Long, c As Long, worst As Double, path As String, problem As String
+    Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long, valueLower As Long, valueUpper As Long
+    If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
+    If cornerUpper - cornerLower < 2 Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point has " & CStr(cornerUpper - cornerLower + 1) & " number(s), not 3"
+    If Not ArrayItems(orientationList, orientLower, orientUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe has no component orientation to try"
+    orientCount = orientUpper - orientLower + 1
+    If Not components.Exists(sourceLabel) Then Err.Raise 5, , "Mirror " & newLabel & ": the source component " & sourceLabel & " was not placed"
     Set sourceComponent = components(sourceLabel)
     axisIndex = InStr(1, "XYZ", normal, vbBinaryCompare) - 1
     Set plane = ReferencePlaneAt(IIf(normal = "X", "YZ", IIf(normal = "Y", "XZ", "XY")), offset)
     Require plane, "The mirror plane was not made"
     path = currentFolder & "\" & partFile & ".sldprt"
     For c = 0 To 2
-        wanted(c) = CDbl(corner(c))
+        wanted(c) = CDbl(corner(cornerLower + c))
     Next c
-    wanted(axisIndex) = 2# * offset * 1000# - CDbl(corner(axisIndex))
+    wanted(axisIndex) = 2# * offset * 1000# - CDbl(corner(cornerLower + axisIndex))
     Set before = ComponentNames()
-    For number = 0 To UBound(orientationList)
+    NoteOption "mirror " & newLabel & ": " & sourceLabel & " about " & normal & " = " & NoteList(Array(offset * 1000#)) & " mm, " & CStr(before.Count) & " top-level component(s) before, " & CStr(orientCount) & " orientation(s) to try"
+    For number = 0 To orientCount - 1
         If number > 0 Then
             RecordMitigation "mirror-orientation-next", True, True
             doc.EditUndo2 1
         End If
-        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(number)), before)
+        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before)
         ' The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own geometry)
         ' lands against the mirror image of the original's.
         problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
         values = madeComponent.GetTotalTransform(True).ArrayData
+        If Not ArrayItems(values, valueLower, valueUpper) Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered no array"
+        If valueUpper - valueLower < 12 Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered " & CStr(valueUpper - valueLower + 1) & " numbers, not 16"
         For r = 0 To 2
-            point(r) = CDbl(values(9 + r)) * 1000#
+            point(r) = CDbl(values(valueLower + 9 + r)) * 1000#
             For c = 0 To 2
-                point(r) = point(r) + CDbl(values(3 * c + r)) * CDbl(corner(c))
+                point(r) = point(r) + CDbl(values(valueLower + 3 * c + r)) * CDbl(corner(cornerLower + c))
             Next c
         Next r
         If Not newPart Then
@@ -8996,15 +9124,15 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
             For r = 0 To 2
                 If Abs(point(r) - wanted(r)) > worst Then worst = Abs(point(r) - wanted(r))
             Next r
-            NoteOption "mirror orientation " & CStr(orientationList(number)) & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
+            NoteOption "mirror orientation " & CStr(orientationList(orientLower + number)) & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
         End If
         If Len(problem) = 0 Then
             If number > 0 Then fallbackSuccesses("mirror-orientation-next") = fallbackSuccesses("mirror-orientation-next") + 1
-            NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(number))) & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
+            NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))) & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
             Exit For
         End If
-        NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(number))) & ": " & problem
-        If newPart Or number = UBound(orientationList) Then Err.Raise 5, , IIf(newPart, "The new mirrored part " & partFile & ".sldprt does not have", "No component orientation of MirrorComponents3 puts") & " the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
+        NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))) & ": " & problem
+        If newPart Or number = orientCount - 1 Then Err.Raise 5, , IIf(newPart, "The new mirrored part " & partFile & ".sldprt does not have", "No component orientation of MirrorComponents3 puts") & " the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
     Next number
     If newPart Then
         If Len(Dir$(path)) = 0 Then
@@ -9310,6 +9438,7 @@ Private Sub PickReference(ByVal componentName As String, ByVal which As String, 
     Dim model As Object, component As Object, feature As Object, planes(2) As String, origin As String, count As Long
     Dim baseName As String, kind As String, title As String, fullName As String, returned As Boolean
     Dim before As Long, after As Long, attempts As Long, i As Long
+    pickCount = -1
     If Len(componentName) > 0 Then
         Set component = components(componentName)
         Set model = component.GetModelDoc2()
@@ -9788,7 +9917,7 @@ Private Function ProbeMateFlip() As Boolean
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
-    Dim errors As Long, kept As Long, retried As String
+    Dim errors As Long, kept As Long, retried As String, alignOrder As Variant, alignNow As Long, retryNumber As Long, i As Long
     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
     If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
         ' Round 8 (field, 34.4.0, A05b): a distance mate with DistUpper = DistLower = the distance came back as
@@ -9802,6 +9931,26 @@ Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal f
         lower = 0#
         Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
         If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
+    End If
+    If kind = swMateCOINCIDENT And (errors = 3 Or errors = 4 Or errors = 5) Then
+        ' Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): AddMate5 answered error 5 for an edge Coincident mate with Align 1 (the same call works on 2026).
+        ' The other alignments are asked in turn, Closest (2) then Aligned (0), each with the same entities selected again; every answer is logged (mate-align-retry).
+        alignOrder = Array(swMateAlignCLOSEST, swMateAlignALIGNED)
+        For i = 0 To 1
+            alignNow = CLng(alignOrder(i))
+            If alignNow <> alignment Then
+                If retryNumber = 0 Then RecordMitigation "mate-align-retry", True, True
+                retryNumber = retryNumber + 1
+                If Not ReplayPicks() Then Exit For
+                Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignNow, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
+                NoteOption "mate-align-retry: AddMate5 with Align " & CStr(alignNow) & " answered error " & CStr(errors)
+                retried = retried & "; Align " & CStr(alignNow) & " answered error " & CStr(errors)
+                If errors = swAddMateError_NoError Then
+                    fallbackSuccesses("mate-align-retry") = fallbackSuccesses("mate-align-retry") + 1
+                    Exit For
+                End If
+            End If
+        Next i
     End If
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), width)) & "; " & callInputs & SelectionSummary() & retried & ")"

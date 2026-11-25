@@ -2406,6 +2406,17 @@ class Component:
         return status
 
 
+class OneBasedArray(tuple):
+    """Round 22 (SolidWorks 2023, A20): a COM array whose lower bound is 1. A VBA read of element 0 is Err 9 "Subscript out of range"; the
+    elements are items 1 to N (iteration is unaffected, as For Each is in VBA)."""
+    lower_bound = 1
+
+    def __getitem__(self, index):
+        if isinstance(index, int) and not 1 <= index <= len(self):
+            raise IndexError('Subscript out of range')
+        return tuple.__getitem__(self, index - 1) if isinstance(index, int) else tuple.__getitem__(self, index)
+
+
 class DragOperator:
     """Round 22: IDragOperator (A24 on SolidWorks 2023). AddComponent, BeginDrag, Drag(transform), EndDrag: the transform is a RELATIVE one (the
     drag's step); the parts added are moved by its translation in the top assembly, whatever the solve of their own SetTransformAndSolve2 does.
@@ -2638,6 +2649,8 @@ class Document:
                 model.part_bodies = [Body(faces=(Face(self.app, tuple(local), (0.0, 0.0, 1.0), cylinder=(tuple(local), (0.0, 0.0, 1.0), 0.002)),))]
             made.append(component)
         self.mirror_undo.append(made)
+        if getattr(self.app, 'mirror_empty_variant_one_based', False):
+            return ()           # Round 22: the components are made, the answer is an empty Variant array (the field's A20)
         if getattr(self.app, 'mirror_dangling_handles', False):
             # Round 21 (field 2026.11.24.4, SolidWorks 2021): a component handle whose Name2 raises Err 9 "Subscript out of range" came back in the
             # answer (and is in the top-level list); a Name2 read on it ended the recipe, with nothing in the log saying which component.
@@ -2689,6 +2702,8 @@ class Document:
         if top_level_only:
             if getattr(self.app, 'mirror_dangling_handles', False):
                 return (DanglingComponent(),) + tuple(self.state.components)
+            if getattr(self.app, 'mirror_empty_variant_one_based', False):
+                return OneBasedArray(self.state.components)
             return tuple(self.state.components)
         found = []
         def walk(component):
@@ -2712,6 +2727,12 @@ class Document:
     def AddMate5(self, typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width, errors):
         self.app.record('AddMate5', typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width)
         errors.value = self.app.mate_error
+        # Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): an edge Coincident mate with Align 1 (anti-aligned) is refused with this error (5 there) and
+        # makes no mate; the other alignments are accepted. The same call works on 2026 (the flag is off).
+        if self.app.edge_coincident_align1_error and typ == 0 and align == 1 and any(isinstance(e, Edge) for e, _ in getattr(self.app, 'selections', [])):
+            self.app.edge_coincident_refusals += 1
+            errors.value = self.app.edge_coincident_align1_error
+            return None
         # Round 8 field defect (34.4.0, A05b): a distance mate whose DistUpper/DistLower are not 0 came back as
         # swAddMateError_ErrorUknown (0) with no mate.
         if self.app.distance_mate_limits_error and typ == 5 and (self.app.distance_mate_limits_error == 'always' or upper or lower):
@@ -3672,6 +3693,11 @@ class Application:
         # answer False for a collision (drag_operator_collision).
         self.flexible_solve_ignored = self.child_transform2_world = False
         self.drag_operator_available = self.drag_operator_ignored = self.drag_operator_collision = False
+        # Round 22 (field 2026.11.24.6, SolidWorks 2023, A20): MirrorComponents3 makes the component and answers an empty Variant array, and
+        # GetComponents answers an array whose lower bound is 1 (OneBasedArray).
+        self.mirror_empty_variant_one_based = False
+        # Round 22 (A05a): the error an edge Coincident mate with Align 1 answers (0 for none) and how many it has answered.
+        self.edge_coincident_align1_error, self.edge_coincident_refusals = 0, 0
         # Round 20: A26: dimension handles go stale after a configuration switch (reads the last value written); a stale handle's write for this
         # configuration is lost; SetSystemValue3 for this configuration changes every configuration.
         self.stale_dimension_handles = self.stale_handle_writes_ignored = self.this_configuration_writes_all = False
