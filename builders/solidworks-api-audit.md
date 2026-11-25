@@ -1187,7 +1187,7 @@ Unverified on hardware: that the vertex taken from `IEdge.GetStartVertex` select
 sweep follow the whole helix; the layout of `HelixPointValue` (assumed revolution, pitch, height, diameter); that a variable-pitch helix can be made by
 editing a constant helix through `IHelixFeatureData`. The read-back (PitchCount, VariablePitch) and the volume check decide.
 
-## The drawings package (FixtureDrawings, builder 2026.11.25.2)
+## The drawings package (FixtureDrawings)
 
 Signatures read from the `SolidWorks.Interop.sldworks` 25.5.0 (SolidWorks 2017) and 32.1.0 (2024) assemblies (member lists and return types by
 metadata; every member below exists in both, with the same arguments and return type) and from swconst 32.1.0 for the enums. The package reuses D05a's
@@ -1206,6 +1206,9 @@ calls unchanged (`CreateDrawViewFromModelView3`, `CreateUnfoldedViewAt3`, `Selec
 | `ICustomPropertyManager.Get5` | `(FieldName As String, UseCached As Boolean, ByRef ValOut As String, ByRef ResolvedValOut As String, ByRef WasResolved As Boolean) As Long`; `swCustomInfoGetResult_e` cached 0, not present 1, resolved 2 | the title block text read back from the drawing's custom properties (`Get6` is not in the 25.5.0 interop, so `Get5`, which both have) |
 | `ISheet.TitleBlock` (property), `ITitleBlock.GetNotes`, `INote.GetText` | `As ITitleBlock`, `() As Variant` (INote array), `() As String` | whether the template's title block notes show the text (`title-block-property-only` when they do not, or when there is no title block) |
 | `ISldWorks.OpenDoc6` option `swOpenDocOptions_ReadOnly` | `swOpenDocOptions_e`: Silent 1, ReadOnly 2 (added) | the part is opened read-only and never saved, so nothing is written to the builder's run folder |
+| `ICurve.CircleParams` | `As Variant` (double array: centre X, Y, Z, axis X, Y, Z, radius) | the axis, to tell a circle edge seen face-on (the view looks along the axis) from one seen edge-on (it shows as a straight line) |
+| `IModelDoc2.AddDimension2` on one selected circle edge | `(X, Y, Z As Double) As IDisplayDimension` | a diameter dimension (the disc's 60 in D16a; `drawing-dimension-circle-diameter`); read back at 60, not 30 |
+| `IModelDoc2.AddDimension2` on two selected circle edges | as above | the distance between their centres: two holes (D15a, D16a), the disc and a hole, or the disc's two rims seen edge-on (its thickness 5; `drawing-dimension-edge-on-circles`) |
 | `IModelDocExtension.SaveAs` with a `.pdf` path | as for `.slddrw` and `.dxf` | the PDF; the file is checked to exist and to be non-empty |
 
 Views: `CreateDrawViewFromModelView3` is also given `*Isometric` (its transform must not be a signed axis permutation), and the booklet's Front, Top, Right,
@@ -1216,3 +1219,11 @@ field note says the translation is the sheet position, and the package refuses t
 `GetOutline`); that `CreateLine` in an activated view takes sheet coordinates and leaves the line selected; that `CreateSectionViewAt5` takes the
 letter alone (`A`, not `A-A`) and returns a view whose transform looks along the cut normal; the answer of `ISheet.TitleBlock` on a template without a
 title block (the package treats an error or Nothing alike); what `INote.GetText` returns for a note that links a property (the link text, probably).
+
+Companion recipes D11a and D13a to D18a (D10a, D12a and D19a are not in the SolidWorks spec): every dimension is made from the model edges a view lists
+(`GetVisibleEntities2` gives edges, never a cylinder's silhouette), by the same plan as D05a's: a line whose ends are the two points, an edge to a hole's
+centre, two circles centre to centre, two parallel edges (a wall's thickness), and the two forms above. Unverified on hardware: that a lone circle edge
+selected in a view makes `AddDimension2` add a diameter dimension (not a radius) in every drawing template; that two circle edges seen edge-on make a linear
+dimension between their centres; that `GetVisibleEntities2` lists a disc's outline circles when the view looks across their axis (and no seam edge on the
+cylinder); that a shell's inner floor and corner edges are listed in the Top view (open side) and not in the side views; that `ICurve.CircleParams` axis is a
+model-space axis in the view's own coordinates (the package undoes the rotation of the view's transform when the entity points are view coordinates).

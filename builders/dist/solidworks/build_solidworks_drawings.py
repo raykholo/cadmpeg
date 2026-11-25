@@ -468,7 +468,7 @@ def drawing_edges(view, bbox):
             if curve.IsCircle():
                 set_step('CircleParams', 'drawing_edges')
                 parameters = tuple(curve.CircleParams)
-                found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6]))
+                found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6])))
     if not found:
         raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
     low, high = ([c * MM for c in row] for row in bbox)
@@ -483,13 +483,23 @@ def drawing_edges(view, bbox):
         raise RuntimeError('%s: the visible edge points lie outside the model box %s mm as model coordinates and as view coordinates (first point %s, transform %s)' % (name, bbox, sample, matrix))
     for record in found:
         record['flat'] = [flat(convert(p), drop) for p in record['points']]
+        if record['kind'] == 'circle':
+            axis = record['axis']
+            if space == 'view':
+                axis = tuple((sum((axis[j] * matrix[3 * i + j] for j in range(3))) for i in range(3)))
+            record['face_on'] = abs(abs(axis[drop]) - 1) <= 1e-06
+            record['flat_axis'] = flat(axis, drop)
     return (found, drop, space)
 
 def dimension_plan(records, first, second):
     """The one or two edges whose selection makes SolidWorks measure the distance between two points
-    (flattened, metres): a line whose two ends are the points (its length), else two references, each a
-    circle centred on its point or a line through it that is perpendicular to the measuring direction.
-    None when the view cannot show it."""
+    (flattened, metres): a line whose two ends are the points (its length); a circle seen face-on whose
+    diameter the points are the ends of (a circle selected alone gets a diameter dimension, IModelDoc2.AddDimension2
+    in the SolidWorks API help); else two references, each a circle seen face-on and centred on its point (two
+    circles: centre to centre), a circle seen edge-on whose straight projection passes through its point
+    perpendicular to the measuring direction (SolidWorks dimensions two such circular edges between their
+    centres, which is the distance between the lines they show), or a line through the point that is
+    perpendicular to the measuring direction. None when the view cannot show it."""
     delta = (second[0] - first[0], second[1] - first[1])
     length = math.hypot(*delta)
     if length < 1e-09:
@@ -500,11 +510,22 @@ def dimension_plan(records, first, second):
         a, b = record['flat']
         if near(a, first) and near(b, second) or (near(a, second) and near(b, first)):
             return [record]
+    for record in records:
+        if record['kind'] == 'circle' and record.get('face_on') and (abs(2 * record['radius'] - length) <= 1e-06) and near(record['flat'][0], ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)):
+            return [record]
 
     def reference(point):
         for record in records:
-            if record['kind'] == 'circle' and near(record['flat'][0], point):
+            if record['kind'] == 'circle' and record.get('face_on', True) and near(record['flat'][0], point):
                 return record
+        for record in records:
+            if record['kind'] == 'circle' and (not record.get('face_on', True)):
+                centre = record['flat'][0]
+                run = (point[0] - centre[0], point[1] - centre[1])
+                axis = record['flat_axis']
+                direction = (-axis[1], axis[0])
+                if abs(direction[0] * unit[0] + direction[1] * unit[1]) <= 1e-06 and abs(run[0] * axis[0] + run[1] * axis[1]) <= 1e-06 and (abs(run[0] * direction[0] + run[1] * direction[1]) <= record['radius'] + 1e-09):
+                    return record
         for record in lines:
             a, b = record['flat']
             run = (b[0] - a[0], b[1] - a[1])
@@ -627,7 +648,7 @@ SHEET_FALLBACK = (0.297, 0.21)
 SECTION_MARGIN = 0.01
 SECTION_TOLERANCE = 0.005
 NO_PART = 'the part file is not in this folder'
-PACKAGE = {'D11a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D11a', 'model': 'D04a', 'box': [[0.0, 0.0, 0.0], [40.0, 30.0, 30.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 40.0, [0.0, 0.0, 0.0], [40.0, 0.0, 0.0]), ('Dimension', 30.0, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]), ('Dimension', 5.0, [40.0, 0.0, 0.0], [40.0, 0.0, 5.0]), ('Dimension', 25.0, [0.0, 15.0, 5.0], [25.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 25.0, 0.83, 0.65)], 'title': []}, 'model': 'D04a'}}
+PACKAGE = {'D11a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D11a', 'model': 'D04a', 'box': [[0.0, 0.0, 0.0], [40.0, 30.0, 30.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 40.0, [0.0, 0.0, 0.0], [40.0, 0.0, 0.0]), ('Dimension', 30.0, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]), ('Dimension', 5.0, [40.0, 0.0, 0.0], [40.0, 0.0, 5.0]), ('Dimension', 25.0, [0.0, 15.0, 5.0], [25.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 25.0, 0.83, 0.65)], 'title': [('Title', 'D04a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'D04a'}, 'D13a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D13a', 'model': 'P03a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P03a'}, 'D14a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D14a', 'model': 'P03b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03b drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P03b'}, 'D15a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D15a', 'model': 'P07a', 'box': [[0.0, 0.0, 0.0], [60.0, 40.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [0.0, 0.0, 5.0], [60.0, 0.0, 5.0]), ('Dimension', 40.0, [0.0, 0.0, 5.0], [0.0, 40.0, 5.0]), ('Dimension', 5.0, [60.0, 0.0, 0.0], [60.0, 0.0, 5.0]), ('Dimension', 5.0, [0.0, 5.0, 5.0], [5.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [15.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [5.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 5.0, 0.83, 0.65)], 'title': [('Title', 'P07a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P07a'}, 'D16a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D16a', 'model': 'P08a', 'box': [[-30.0, -30.0, 0.0], [30.0, 30.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [-30.0, 0.0, 5.0], [30.0, 0.0, 5.0]), ('Dimension', 5.0, [30.0, 0.0, 0.0], [30.0, 0.0, 5.0]), ('Dimension', 20.0, [0.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Dimension', 40.0, [-20.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Section', 'A', 0, 2, True, 20.0, 0.83, 0.65)], 'title': [('Title', 'P08a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P08a'}, 'D17a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D17a', 'model': 'P06a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 1.5, [-10.0, 0.0, 10.0], [-8.5, 0.0, 10.0]), ('Dimension', 1.5, [0.0, -15.0, 10.0], [0.0, -13.5, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P06a'}, 'D18a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D18a', 'model': 'P06b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 2.0, [-10.0, 0.0, 10.0], [-8.0, 0.0, 10.0]), ('Dimension', 2.0, [0.0, -15.0, 10.0], [0.0, -13.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06b drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P06b'}}
 
 def axis_text(index):
     return 'XYZ'[index] if 0 <= index < 3 else 'no model axis'
@@ -694,6 +715,16 @@ def sheet_properties(sheet):
     if len(values) < 7:
         return None
     return values[:7] + [values[7] if len(values) > 7 else False]
+
+def dimension_rung(plan):
+    """The mitigation name of a dimension made by one of the two selection forms D05a never needs, or '' for the ordinary ones (a line, or two
+    references). One circle seen face-on is selected alone: IModelDoc2.AddDimension2 then adds a diameter dimension. Two circles of which one is
+    seen edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centres."""
+    if len(plan) == 1 and plan[0]['kind'] == 'circle':
+        return 'drawing-dimension-circle-diameter'
+    if len(plan) == 2 and any((r['kind'] == 'circle' and (not r.get('face_on', True)) for r in plan)):
+        return 'drawing-dimension-edge-on-circles'
+    return ''
 
 class PackageBuilder:
 
@@ -982,7 +1013,12 @@ class PackageBuilder:
         set_step('GetOutline', 'step_dimension')
         outline = view.GetOutline()
         position = (max(outline[0], outline[2]) + PACKAGE_TEXT_STEP * (index + 1), max(outline[1], outline[3]) + PACKAGE_TEXT_STEP * (index + 1))
+        rung = dimension_rung(plan)
+        if rung:
+            record_mitigation(rung, primary_failed=True, always=True)
         measured = self.drawing_dimension(view, plan, position, float(value), 'dimension %d' % (index + 1))
+        if rung:
+            mitigations[rung]['fallback_ok'] += 1
         self.values.append(float(value))
         set_step('GetName2', 'step_dimension')
         self.log('drawing dimension %g: %s view %s, %s, entity coordinates were %s coordinates, measured %.6f mm' % (value, label, view.GetName2(), ' + '.join((r['kind'] for r in plan)), space, measured))

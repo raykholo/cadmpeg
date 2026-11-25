@@ -7,8 +7,8 @@ edge and dimension code, template lookup, selection ladders, zip, results, logs)
 name (swdrawings_subset.py); what is new here is the widened drawing recipe (views, section, iso, title block, sheet) and the
 macro around it.
 
-All reading of the step list is in drawing_package_steps(). Until the companion entries are in the spec it reads
-builders/spec/drawing_package.json (interim); only that function changes then.
+All reading of the step list is in drawing_package_steps(): the companion drawing recipes D10a..D19a of the SolidWorks spec
+(booklet v1.82).
 """
 import ast
 import builtins
@@ -23,7 +23,6 @@ except ImportError:
     import emit_solidworks as sw
     import swdrawings_subset as subset
 
-INTERIM_STEPS = pathlib.Path(__file__).resolve().parents[1] / 'spec' / 'drawing_package.json'
 DIST = 'builders/dist/solidworks/'
 
 # Constants the package adds to the builder's (swconst values, read from the 32.1.0 interop). EXTRA_CONSTANTS are two swUserPreferenceIntegerValue_e
@@ -67,19 +66,28 @@ SLOTS = {'base': (0.34, 0.45), 'vertical': (0.34, 0.80), 'vertical-opposite': (0
 TITLE_PROPERTIES = {'title': 'Title', 'part_number': 'PartNo', 'designer': 'DrawnBy', 'drawn_by': 'DrawnBy', 'checked_by': 'CheckedBy',
                     'company': 'Company', 'author': 'Author', 'description': 'Description', 'revision': 'Revision', 'material': 'Material'}
 NO_PART = 'the part file is not in this folder'
+# The companion drawing recipes (booklet v1.82); the builder's runtime lists the same ids as DRAWINGS_PACKAGE_IDS and never makes them.
+PACKAGE_IDS = frozenset('D%da' % n for n in range(10, 20))
 
 
 class NotScripted(Exception):
     pass
 
 
-def drawing_package_steps(spec=None):
-    """{recipe id: drawing op} for every companion drawing entry, in the order the macro runs them. THE ONE PLACE the steps are read.
-
-    Interim: builders/spec/drawing_package.json (its top-level `note` says so). When the companion entries are in the spec (recipe
-    `D10a`..`D19a`, each {type: drawing, model: <part>}), read them from `spec` here and nothing else in this module changes."""
-    data = json.loads(INTERIM_STEPS.read_text(encoding='utf-8'))
-    return {part: dict(op) for part, op in data['steps'].items()}
+def drawing_package_steps(spec):
+    """{recipe id: drawing op} for every companion drawing recipe (D10a..D19a, each one {type: drawing, model: <part>} op) in the
+    SolidWorks spec, in id order. THE ONE PLACE the steps are read (booklet v1.82, PR #411)."""
+    steps = {}
+    for recipe in sorted(spec['recipes'], key=lambda r: r['id']):
+        for variant, body in sorted((recipe.get('variants') or {}).items()):
+            recipe_id = recipe['id'] + variant
+            if recipe_id not in PACKAGE_IDS:
+                continue
+            ops = body.get('ops') or []
+            if len(ops) != 1 or ops[0].get('type') != 'drawing':
+                raise ValueError('%s: a companion drawing recipe is one drawing op, got %d ops' % (recipe_id, len(ops)))
+            steps[recipe_id] = dict(ops[0])
+    return steps
 
 
 def _ratio(text):
@@ -333,6 +341,17 @@ def sheet_properties(sheet):
     return values[:7] + [values[7] if len(values) > 7 else False]
 
 
+def dimension_rung(plan):
+    """The mitigation name of a dimension made by one of the two selection forms D05a never needs, or '' for the ordinary ones (a line, or two
+    references). One circle seen face-on is selected alone: IModelDoc2.AddDimension2 then adds a diameter dimension. Two circles of which one is
+    seen edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centres."""
+    if len(plan) == 1 and plan[0]['kind'] == 'circle':
+        return 'drawing-dimension-circle-diameter'
+    if len(plan) == 2 and any(r['kind'] == 'circle' and not r.get('face_on', True) for r in plan):
+        return 'drawing-dimension-edge-on-circles'
+    return ''
+
+
 class PackageBuilder:
     def __init__(self, app, doc, folder, part, box):
         self.app, self.doc, self.folder, self.part, self.box = app, doc, folder, str(part), box
@@ -541,7 +560,12 @@ class PackageBuilder:
         label, view, plan, space = chosen
         outline = view.GetOutline()
         position = (max(outline[0], outline[2]) + PACKAGE_TEXT_STEP * (index + 1), max(outline[1], outline[3]) + PACKAGE_TEXT_STEP * (index + 1))
+        rung = dimension_rung(plan)
+        if rung:
+            record_mitigation(rung, primary_failed=True, always=True)
         measured = self.drawing_dimension(view, plan, position, float(value), 'dimension %d' % (index + 1))
+        if rung:
+            mitigations[rung]['fallback_ok'] += 1
         self.values.append(float(value))
         self.log('drawing dimension %g: %s view %s, %s, entity coordinates were %s coordinates, measured %.6f mm'
                  % (value, label, view.GetName2(), ' + '.join(r['kind'] for r in plan), space, measured))
@@ -1477,9 +1501,23 @@ Private Function PackageTryPlan(ByVal records As Collection, ByVal first As Vari
     End If
 End Function
 
+Private Function PackageRung(ByVal plan As Collection) As String
+    ' The mitigation name of a dimension made by one of the two selection forms D05a never needs (see dimension_rung in the Python twin).
+    Dim k As Long
+    If plan.Count = 1 Then
+        If plan(1)("kind") = "circle" Then PackageRung = "drawing-dimension-circle-diameter"
+    ElseIf plan.Count = 2 Then
+        For k = 1 To 2
+            If plan(k)("kind") = "circle" Then
+                If Not plan(k)("faceOn") Then PackageRung = "drawing-dimension-edge-on-circles"
+            End If
+        Next k
+    End If
+End Function
+
 Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, ByVal secondMm As Variant)
     Dim first As Variant, second As Variant, labels As Variant, k As Long, key As String, plan As Collection, chosen As String
-    Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long
+    Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long, rung As String
     index = packageDimCount
     packageDimCount = packageDimCount + 1
     If index = 0 Then
@@ -1508,7 +1546,10 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
     If Len(chosen) = 0 Then Err.Raise 5, , "No view shows the edges for the " & NumberList(Array(valueMm)) & " dimension between " & NumberList(firstMm) & " and " & NumberList(secondMm) & " (mm)"
     Set activeView = packageViews(chosen)
     outline = activeView.GetOutline()
+    rung = PackageRung(plan)
+    If Len(rung) > 0 Then RecordMitigation rung, True, True
     measured = AddDrawingDimension(activeView, plan, IIf(outline(0) > outline(2), outline(0), outline(2)) + PACKAGE_TEXT_STEP * (index + 1), IIf(outline(1) > outline(3), outline(1), outline(3)) + PACKAGE_TEXT_STEP * (index + 1), valueMm, "dimension " & CStr(index + 1))
+    If Len(rung) > 0 Then fallbackSuccesses(rung) = fallbackSuccesses(rung) + 1
     For k = 0 To plan.Count - 1
         If k > 0 Then text = text & " + "
         text = text & plan(k + 1)("kind")

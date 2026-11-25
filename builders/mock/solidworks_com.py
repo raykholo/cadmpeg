@@ -3617,36 +3617,102 @@ VIEW_ORIGIN_OFFSET = (0.05, 0.07, 0.0)  # where a view's origin sits, when entit
 
 
 def wire_box(wire):
-    """The box of a part's wire model (metres): the low and the high corner."""
+    """The box of a part's wire model (metres): the low and the high corner. A circle reaches its radius from its centre across its axis."""
     points = [p for a, b in wire['segments'] for p in (a, b)] + [c for c, _, _ in wire['circles']]
-    return tuple(min(p[i] for p in points) for i in range(3)), tuple(max(p[i] for p in points) for i in range(3))
+    low = [min(p[i] for p in points) for i in range(3)]
+    high = [max(p[i] for p in points) for i in range(3)]
+    for centre, axis, radius in wire['circles']:
+        for i in range(3):
+            if abs(axis[i]) < 0.5:
+                low[i], high[i] = min(low[i], centre[i] - radius), max(high[i], centre[i] + radius)
+    return tuple(low), tuple(high)
 
 
 def part_wire(design):
-    """The edges of an extruded sketch with a through hole, from the recipe's own ops (metres)."""
+    """The MODEL EDGES of a part, from the recipe's own ops (metres): what IView.GetVisibleEntities2 returns, edges and not silhouettes.
+
+    Modelled: a sketch of lines (any plane; the D04a bracket), or on XY a rect_center, a rect_2pt or a circle, extruded along +Z; holes from the top
+    face through all (simple, or counterbore: the bore's rim, its floor ring and the hole circle on the floor), a rectangular pattern (pattern_rect) and a
+    circular pattern about Z (pattern_circ) of a named hole, and a shell with the top face removed (the opening's rim, the floor and the inner corners).
+    Not modelled: fillets, chamfers, draft, other planes for rect and circle sketches, a hole from a side face, several bodies, a pattern of anything but
+    a hole, a shell that removes another face. A cylinder's side is no edge (SolidWorks draws no seam on one), so the disc has two circle edges only.
+
+    wire: segments (a, b), circles (centre, axis, radius), rims (the circles that are on the outside of the body: an edge-on rim is visible as a
+    straight line, every other circle edge-on is inside the material and hidden) and inner (segments of a shell's inside: visible from the open side
+    only; its rim at the opening is visible from the open side and from the sides)."""
     plane_axis = {'XY': 2, 'XZ': 1, 'YZ': 0}
     sketch = next(o for o in design['ops'] if o['kind'] == 'sketch')
     extrude = next(o for o in design['ops'] if o['kind'] == 'extrude')
     vector = [0.0, 0.0, 0.0]
     vector[plane_axis[sketch['plane']]] = extrude['distance'] * 0.001
-    segments, circles = [], []
+    segments, circles, rims, inner, openings = [], [], [], [], []
     def metres(p):
         return tuple(float(c) * 0.001 for c in p)
+    far = lambda p: tuple(p[i] + vector[i] for i in range(3))
     corners = []
     for entity in sketch['entities']:
-        if entity.get('type', 'line') == 'line':
+        kind = entity.get('type', 'line')
+        if kind == 'line':
             a, b = metres(entity['a']), metres(entity['b'])
-            far = lambda p: tuple(p[i] + vector[i] for i in range(3))
             segments += [(a, b), (far(a), far(b)), (a, far(a))]
             corners.append(a)
-    for hole in (o for o in design['ops'] if o['kind'] == 'hole'):
-        centre = metres(hole['at'])
-        axis = 'XYZ'.index(hole['on_face']['face']['normal'][-1])
-        bottom = list(centre)
-        bottom[axis] = min(c[axis] for c in corners)
-        unit = tuple(1.0 if i == axis else 0.0 for i in range(3))
-        circles += [(centre, unit, hole['dia'] * 0.0005), (tuple(bottom), unit, hole['dia'] * 0.0005)]
-    return dict(segments=segments, circles=circles)
+        elif sketch['plane'] != 'XY':
+            raise ValueError('the mock models rect and circle sketches on XY only')
+        elif kind in ('rect_center', 'rect_2pt'):
+            if kind == 'rect_center':
+                (cx, cy, _), w, h = metres(entity['c']), entity['w'] * 0.001, entity['h'] * 0.001
+                x0, x1, y0, y1 = cx - w / 2, cx + w / 2, cy - h / 2, cy + h / 2
+            else:
+                (xa, ya, _), (xb, yb, _) = metres(entity['p1']), metres(entity['p2'])
+                x0, x1, y0, y1 = min(xa, xb), max(xa, xb), min(ya, yb), max(ya, yb)
+            ring = [(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)]
+            for i in range(4):
+                a, b = ring[i], ring[(i + 1) % 4]
+                segments += [(a, b), (far(a), far(b)), (a, far(a))]
+            corners += ring
+        elif kind == 'circle':
+            centre, radius = metres(entity['c']), entity['r'] * 0.001
+            for c in (centre, far(centre)):
+                circles.append((c, (0.0, 0.0, 1.0), radius))
+                rims.append(circles[-1])
+            corners.append(centre)
+        else:
+            raise ValueError('the mock does not model a %s sketch entity' % kind)
+    low_z, high_z = min(c[2] for c in corners), max(c[2] for c in corners) + vector[2]
+    holes = {}
+    for index, hole in enumerate(o for o in design['ops'] if o['kind'] == 'hole'):
+        x, y, z = metres(hole['at'])
+        radius = hole['dia'] * 0.0005
+        made = [((x, y, z), radius), ((x, y, low_z), radius)]
+        if hole.get('hole_type') == 'counterbore':
+            bore, floor = hole['cb_dia'] * 0.0005, z - hole['cb_depth'] * 0.001
+            made = [((x, y, z), bore), ((x, y, floor), bore), ((x, y, floor), radius), ((x, y, low_z), radius)]
+        holes[hole.get('name', 'hole%d' % index)] = made
+    for op in design['ops']:
+        if op['kind'] == 'pattern_rect':
+            made = holes[op['feature']]
+            offsets = [(i * op['dir1']['spacing'] * 0.001, j * op['dir2']['spacing'] * 0.001)
+                       for j in range(op['dir2']['count']) for i in range(op['dir1']['count'])]
+            holes[op['feature']] = [((c[0] + dx, c[1] + dy, c[2]), r) for dx, dy in offsets for c, r in made]
+        elif op['kind'] == 'pattern_circ':
+            made = holes[op['feature']]
+            step = op['angle'] / op['count'] if op['angle'] == 360 else op['angle'] / (op['count'] - 1)   # about Z through the origin
+            holes[op['feature']] = [((c[0] * math.cos(t) - c[1] * math.sin(t), c[0] * math.sin(t) + c[1] * math.cos(t), c[2]), r)
+                                    for t in (math.radians(step * k) for k in range(op['count'])) for c, r in made]
+    for made in holes.values():
+        circles += [(centre, (0.0, 0.0, 1.0), radius) for centre, radius in made]
+    for shell in (o for o in design['ops'] if o['kind'] == 'shell'):
+        t = shell['thickness'] * 0.001
+        xs, ys = [c[0] for c in corners], [c[1] for c in corners]
+        x0, x1, y0, y1 = min(xs) + t, max(xs) - t, min(ys) + t, max(ys) - t
+        floor = low_z + t
+        for z, group in ((high_z, openings), (floor, inner)):
+            ring = [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)]
+            group += [(ring[i], ring[(i + 1) % 4]) for i in range(4)]
+        ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        inner += [((x, y, floor), (x, y, high_z)) for x, y in ring]
+    segments += openings + inner
+    return dict(segments=segments, circles=circles, rims=rims, inner=inner, openings=openings)
 
 
 class ViewCurve(Curve):
@@ -3866,15 +3932,31 @@ class DrawingView:
             if not self.app.view_space_entities:
                 return tuple(p)
             return tuple(sum(p[i] * columns[j][i] for i in range(3)) + VIEW_ORIGIN_OFFSET[j] for j in range(3))
+        def direction(v):
+            return tuple(sum(v[i] * columns[j][i] for i in range(3)) for j in range(3)) if self.app.view_space_entities else tuple(v)
+        wire = self.wire
+        inner = set(wire.get('inner', ())) | set(wire.get('openings', ()))
+        openings = set(wire.get('openings', ()))
+        # The side of the part a shell is open on is +Z: from there (toward +Z) its inside is seen; from the sides only its rim at the opening is.
+        from_open_side = toward[2] > 0.5
+        from_side = abs(toward[2]) <= 0.5
         groups = {}
-        for a, b in self.wire['segments']:
+        for a, b in wire['segments']:
+            if (a, b) in openings and not (from_open_side or from_side):
+                continue
+            if (a, b) in inner and (a, b) not in openings and not from_open_side:
+                continue              # behind the wall
+            if flat(a) == flat(b):
+                continue              # an edge seen end-on is a point
             key = ('line',) + tuple(sorted((flat(a), flat(b))))
             groups.setdefault(key, []).append(((a, b), (dot(a, toward) + dot(b, toward)) / 2))
-        for centre, axis, radius in self.wire['circles']:
-            if abs(abs(dot(axis, toward)) - 1) > 1e-9:
-                continue  # seen edge-on: hidden behind the part, never a visible circle
+        rims = wire.get('rims', ())
+        for circle in wire['circles']:
+            centre, axis, radius = circle
+            if abs(abs(dot(axis, toward)) - 1) > 1e-9 and circle not in rims:
+                continue  # seen edge-on and inside the material: hidden behind it, never a visible circle
             key = ('circle', flat(centre), round(radius, 9))
-            groups.setdefault(key, []).append(((centre, axis, radius), dot(centre, toward)))
+            groups.setdefault(key, []).append((circle, dot(centre, toward)))
         edges = []
         for key, members in groups.items():
             shape, depth = max(members, key=lambda item: item[1])
@@ -3882,16 +3964,27 @@ class DrawingView:
                 edges.append(DrawingEdge(self.app, self, 'line', [reported(shape[0]), reported(shape[1])], [flat(shape[0]), flat(shape[1])], depth))
             else:
                 centre, axis, radius = shape
-                circle = tuple(reported(centre)) + tuple(axis) + (radius,)
+                # ICurve.CircleParams: centre, axis, radius. A circle seen edge-on is still a circle curve (the view only draws it as a line).
+                circle = tuple(reported(centre)) + direction(axis) + (radius,)
                 edges.append(DrawingEdge(self.app, self, 'circle', [reported(centre)], [flat(centre)], depth, circle))
         return edges
 
 
 def _measure(entities):
-    """The distance SolidWorks reports for the selected edges, in the view (metres)."""
+    """The distance SolidWorks reports for the selected edges, in the view (metres). One line: its length. One circle: its diameter (the
+    mock's single_circle_radius makes it the radius, as a template that defaults to radius dimensions would). Two circles: centre to centre
+    (circle_tangent: the gap between the rims). A line and a circle: the line to the circle's centre (circle_tangent: to its rim)."""
+    app = entities[0].app
     if len(entities) == 1 and entities[0].kind_of_edge == 'line':
         (ax, ay), (bx, by) = entities[0].flat_points
         return math.hypot(bx - ax, by - ay)
+    if len(entities) == 1:
+        radius = entities[0].circle[6]
+        return radius if app.single_circle_radius else 2 * radius
+    if all(e.kind_of_edge == 'circle' for e in entities):
+        (ax, ay), (bx, by) = entities[0].flat_points[0], entities[1].flat_points[0]
+        distance = math.hypot(bx - ax, by - ay)
+        return distance - entities[0].circle[6] - entities[1].circle[6] if app.circle_tangent else distance
     line = next(e for e in entities if e.kind_of_edge == 'line')
     other = next(e for e in entities if e is not line)
     (ax, ay), (bx, by) = line.flat_points
@@ -3899,7 +3992,7 @@ def _measure(entities):
     px, py = other.flat_points[0]
     distance = abs((px - ax) * (by - ay) - (py - ay) * (bx - ax)) / length
     if other.kind_of_edge == 'circle':
-        return distance - other.circle[6] if entities[0].app.circle_tangent else distance
+        return distance - other.circle[6] if app.circle_tangent else distance
     return distance
 
 
@@ -4082,7 +4175,7 @@ class Application:
         # is not the recipe's appears; select4_fails_for_views: Select4 returns False without selecting;
         # dxf_missing / dxf_empty: the DXF file is not written or has no data.
         self.first_angle = self.view_space_entities = self.view_scale_wrong = self.view_scale_stuck = False
-        self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
+        self.single_circle_radius = self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False
         self.dimension_value_offset = 0.0
         self.view_permuted_projection = False
