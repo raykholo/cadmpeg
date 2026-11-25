@@ -853,7 +853,7 @@ class Document:
     def SaveAs(self, path, copy):
         assert all(p.Value == "" for ps in self.PropertySets.values for p in ps.values)
         self.app.calls.append(("Document.SaveAs", Path(path).name, copy))
-        Path(path).write_text("recording fake native file", encoding="utf-8")
+        Path(path).write_bytes(b"recording fake native file" + getattr(self.app, "save_payload", b""))
     def Close(self, skip_save):
         self.app.calls.append(("Document.Close", skip_save))
 
@@ -1546,6 +1546,8 @@ class Application:
     def translator(self, guid):
         if guid == PDF_ADDIN:
             self.calls.append(("ApplicationAddIns.ItemById", guid))
+            if getattr(self, "pdf_translator_missing", False):
+                raise RuntimeError("DISP_E_MEMBERNOTFOUND: no add-in with that class id")
             return GenericAddIn(MockPdfTranslator(self))
         assert guid == "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
         self.calls.append(("ApplicationAddIns.ItemById", guid))
@@ -1691,6 +1693,14 @@ def drawing_shape(op):
 
 
 class MockDrawingCurve:
+    def reproject(self):
+        project = self.view.project
+        if self.circle is None:
+            first, second = project(self.model_start), project(self.model_end)
+            self.StartPoint, self.EndPoint = (second, first) if self.flipped else (first, second)
+        else:
+            self.CenterPoint = project(self.circle[0])
+
     flips = 0   # every third straight curve runs the other way round on the sheet than in the model, as on Inventor 2016
 
     def __init__(self, view, start, end, circle=None):
@@ -1700,7 +1710,8 @@ class MockDrawingCurve:
         if circle is None:
             self.CurveType = DRAWING_CONSTANTS["kLineSegmentCurve"]
             MockDrawingCurve.flips += 1
-            first, second = (project(end), project(start)) if MockDrawingCurve.flips % 3 == 0 else (project(start), project(end))
+            self.flipped = MockDrawingCurve.flips % 3 == 0
+            first, second = (project(end), project(start)) if self.flipped else (project(start), project(end))
             self.StartPoint, self.EndPoint = first, second
             self.ModelGeometry = NS(StartVertex=NS(Point=Point(*(v / 10 for v in start))), StopVertex=NS(Point=Point(*(v / 10 for v in end))))
         else:
@@ -1740,6 +1751,13 @@ class MockDrawingView:
             curves.append(MockDrawingCurve(self, centre, centre, (centre, radius)))   # round when looked at along its axis, a line when edge-on
         self.DrawingCurves = Collection(curves)
 
+    def __setattr__(self, name, value):
+        object.__setattr__(self, name, value)
+        if name == "Center" and hasattr(self, "DrawingCurves") and self.axes is not None:
+            # a moved view carries its curves along: project them again from the new centre
+            for curve in self.DrawingCurves.values:
+                curve.reproject()
+
     @property
     def Top(self):
         return self.Center.Y + self.Height / 2
@@ -1750,6 +1768,10 @@ class MockDrawingView:
 
     def add_sketch(self):
         sketch = NS(lines=[], editing=False)
+        centre = self.Center
+        # a sketch on a view has its own space, origin at the view's centre (measured on Inventor 2016): the builder must convert
+        sketch.SheetToSketchSpace = lambda point: Point(point.X - centre.X, point.Y - centre.Y)
+        sketch.SketchToSheetSpace = lambda point: Point(point.X + centre.X, point.Y + centre.Y)
         def edit():
             sketch.editing = True
         def exit_edit():
@@ -1793,7 +1815,7 @@ class MockDrawingViews:
         return self._record(view)
     def AddSectionView(self, parent, sketch, position, style, *optional):
         assert parent in self.views and sketch in parent.sketches and sketch.lines and not sketch.editing
-        (a, b) = sketch.lines[0]
+        a, b = (sketch.SketchToSheetSpace(point) for point in sketch.lines[0])
         assert abs(a.X - b.X) < 1e-9, "the section line is vertical"
         half = parent.Width / 2
         assert parent.Center.X - half <= a.X <= parent.Center.X + half, "the section line crosses the parent view"
@@ -1803,6 +1825,10 @@ class MockDrawingViews:
         view = MockDrawingView(self.sheet, section_model, position, parent.Scale, DRAWING_CONSTANTS["kRightViewOrientation"])
         view.kind = "section"
         view.cut_x = (a.X - parent.Center.X) / parent.Scale * 10 + parent.mid[0]
+        crosses = parent.Center.X - parent.Width / 2 <= a.X <= parent.Center.X + parent.Width / 2 and \
+            min(a.Y, b.Y) <= parent.Center.Y - parent.Height / 2 and max(a.Y, b.Y) >= parent.Center.Y + parent.Height / 2
+        if not crosses:   # a cut line beside the part cuts nothing: the section view holds no geometry, only its label
+            view.DrawingCurves = Collection()
         return self._record(view)
 
 
@@ -1823,11 +1849,16 @@ class MockIntent:
 
 
 class MockDimension:
-    def __init__(self, value_cm, deleted_log):
+    def __init__(self, value_cm, deleted_log, text=None, sheet=None):
         self.ModelValue = value_cm
-        self._log = deleted_log
+        self.text = text
+        self._log, self._sheet = deleted_log, sheet
+        if sheet is not None:
+            sheet.live_dimensions.append(self)
     def Delete(self):
         self._log.append(self.ModelValue)
+        if self._sheet is not None and self in self._sheet.live_dimensions:
+            self._sheet.live_dimensions.remove(self)
 
 
 class MockGeneralDimensions:
@@ -1859,19 +1890,27 @@ class MockGeneralDimensions:
                 dx, dy = b.X - a.X, b.Y - a.Y
                 length = abs((point.X - a.X) * dy - (point.Y - a.Y) * dx) / math.hypot(dx, dy)
         app.calls.append(("GeneralDimensions.AddLinear", length / scale))
-        return MockDimension(length / scale, app.deleted_dimensions)
+        return MockDimension(length / scale, app.deleted_dimensions, text, self.sheet)
     def AddRadius(self, text, intent, *rest):
         app = self.sheet.doc.app
         app.calls.append(("GeneralDimensions.AddRadius",))
-        return MockDimension(intent.curve.circle[1] / 10, app.deleted_dimensions)
+        return MockDimension(intent.curve.circle[1] / 10, app.deleted_dimensions, text, self.sheet)
+    def AddDiameter(self, text, intent, *rest):
+        app = self.sheet.doc.app
+        assert intent.curve.circle is not None and intent.point_kind is None, "a diameter dimension takes a circle"
+        app.calls.append(("GeneralDimensions.AddDiameter",))
+        return MockDimension(2 * intent.curve.circle[1] / 10, app.deleted_dimensions, text, self.sheet)
     def AddAngular(self, text, one, two, *rest):
         app = self.sheet.doc.app
         a1, b1 = one.curve.StartPoint, one.curve.EndPoint
         a2, b2 = two.curve.StartPoint, two.curve.EndPoint
         t1, t2 = math.atan2(b1.Y - a1.Y, b1.X - a1.X), math.atan2(b2.Y - a2.Y, b2.X - a2.X)
         angle = abs(t1 - t2) % math.pi
+        angle = min(angle, math.pi - angle)   # Inventor reads the acute angle of the quadrant the text sits in...
+        if len(rest) >= 4 and rest[3]:
+            angle = math.pi - angle           # ...and the other one when the opposite angle is asked for
         app.calls.append(("GeneralDimensions.AddAngular", angle))
-        return MockDimension(angle, app.deleted_dimensions)
+        return MockDimension(angle, app.deleted_dimensions, text, self.sheet)
 
 
 class MockTitleBlock:
@@ -1893,6 +1932,7 @@ class MockSheet:
     def __init__(self, doc, size, orientation, first=False):
         self.doc, self.Size, self.Orientation = doc, size, orientation
         self.Name = "Sheet:%d" % (len(doc.Sheets.values) + 1 if hasattr(doc, "Sheets") else 1)
+        self.live_dimensions = []
         self.DrawingViews = MockDrawingViews(self)
         self.DrawingDimensions = NS(GeneralDimensions=MockGeneralDimensions(self))
         # the template's first sheet carries the title block; a sheet added later has none until one is added
@@ -1951,10 +1991,12 @@ class MockDrawingDocument(Document):
                 assert prop.Value == "" or prop.Name in ("Title", "Designer"), "privacy properties are blank before the drawing is saved: " + prop.Name
         assert self.PropertySets.values[2].Item("Designer").Value in ("", "Fixture Builder")
         self.app.calls.append(("Document.SaveAs", Path(path).name, copy))
-        Path(path).write_text("recording fake drawing", encoding="utf-8")
+        model = getattr(self.app.opened_model, "path", "")
+        # a saved drawing carries its own absolute path and its model's, as UTF-16 text (measured on Inventor 2016's IDW)
+        Path(path).write_bytes(b"recording fake drawing" + str(path).encode("utf-16-le") + b"\x00\x00" + str(model).encode("utf-16-le") + b"!")
     def SaveAsInventorDWG(self, path, copy):
         self.app.calls.append(("DrawingDocument.SaveAsInventorDWG", Path(path).name, copy))
-        Path(path).write_text("recording fake DWG", encoding="utf-8")
+        Path(path).write_bytes(b"recording fake DWG\x00" + b"c:\\program files\\autodesk\\inventor\\fonts\\\x00" + str(path).encode("ascii", "ignore"))
 
 
 class MockPdfTranslator:

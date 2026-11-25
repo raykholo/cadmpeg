@@ -48,10 +48,16 @@ Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
     app = If(major < 22, ComProxy.Wrap(ThisApplication), ThisApplication)
     tg = app.TransientGeometry
-    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
+    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", PublicOutput)
     If output = "" Then
         Return
     End If
+    Try
+        RefuseOutput(output)
+    Catch ex As InvalidOperationException
+        MsgBox(ex.Message)
+        Return
+    End Try
     ' Run with Inventor's own dialogs switched off (SilentOperation) and put the old value back at the end, also on error.
     Dim previousSilent As Object = Nothing
     Dim silentChanged As Boolean = False
@@ -350,6 +356,7 @@ Sub RunRecipes(major As Integer, output As String)
                 End Try
             End If
         End Try
+        PrivacyCheckRow(root, row, archiveFiles)
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
         File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
@@ -370,6 +377,7 @@ Sub RunRecipes(major As Integer, output As String)
         Next
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
+    RedactProfile(Path.Combine(root, "results.json"))
     archiveFiles.Add("results.json")
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
@@ -402,6 +410,146 @@ Sub RunRecipes(major As Integer, output As String)
     End If
 End Sub
 
+' --- Privacy: nothing of this machine's user profile goes into the zip (same rules as the Python builder) ---
+' Default output C:\Users\Public\FixtureOut; a folder in the profile or OneDrive is refused; every file a recipe keeps is scanned (raw bytes,
+' ASCII and UTF-16, and zlib/gzip streams inside it): a hit fails the row and deletes its files. Counts only, the match is never shown.
+Const PublicOutput As String = "C:\Users\Public\FixtureOut"
+Function ProfilePaths() As List(Of String)
+    Dim found As New List(Of String)()
+    For Each key As String In New String() {"USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"}
+        Dim value As String = If(Environment.GetEnvironmentVariable(key), "").Trim().TrimEnd("\"c, "/"c)
+        If value.Length > 3 AndAlso Not found.Contains(value) Then
+            found.Add(value)
+        End If
+    Next
+    Return found
+End Function
+Function UserNames() As List(Of String)
+    Dim found As New List(Of String)()
+    Dim user As String = If(Environment.GetEnvironmentVariable("USERNAME"), "").Trim()
+    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator"}.Contains(user.ToLowerInvariant()) Then
+        found.Add(user)
+    End If
+    Return found
+End Function
+Sub RefuseOutput(output As String)
+    Dim text As String = output.Replace("/", "\").ToLowerInvariant()
+    Dim bad As Boolean = text.Contains("onedrive")
+    For Each profile As String In ProfilePaths()
+        Dim lowered As String = profile.Replace("/", "\").ToLowerInvariant()
+        If text = lowered OrElse text.StartsWith(lowered & "\") Then
+            bad = True
+        End If
+    Next
+    For Each name As String In UserNames()
+        If (text & "\").Contains("\" & name.ToLowerInvariant() & "\") Then
+            bad = True
+        End If
+    Next
+    If bad Then
+        Throw New InvalidOperationException("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. Use " & PublicOutput & " (or another folder outside your profile and OneDrive).")
+    End If
+End Sub
+Function PrivacyHitsInText(text As String, patterns As List(Of Regex)) As Integer
+    Dim count As Integer = 0
+    For Each pattern As Regex In patterns
+        count += pattern.Matches(text).Count
+    Next
+    Return count
+End Function
+Function PrivacyHitsInBytes(data As Byte(), patterns As List(Of Regex)) As Integer
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim best As Integer = PrivacyHitsInText(latin.GetString(data), patterns)
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(data), patterns))
+    If data.Length > 1 Then
+        Dim shifted(data.Length - 2) As Byte
+        Array.Copy(data, 1, shifted, 0, shifted.Length)
+        best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(shifted), patterns))
+    End If
+    Return best
+End Function
+Function PrivacyPatterns() As List(Of Regex)
+    Dim patterns As New List(Of Regex)()
+    Dim ci As RegexOptions = RegexOptions.IgnoreCase
+    patterns.Add(New Regex("[A-Za-z]:\\+Users\\+(?!public\\)[^\\\x00]", ci))
+    patterns.Add(New Regex("OneDrive", ci))
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
+            patterns.Add(New Regex(Regex.Escape(form), ci))
+        Next
+    Next
+    For Each name As String In UserNames()
+        patterns.Add(New Regex("[\\/]" & Regex.Escape(name) & "[\\/]", ci))
+    Next
+    Return patterns
+End Function
+Function PrivacyHits(path As String) As Integer
+    Dim patterns As List(Of Regex) = PrivacyPatterns()
+    Dim data As Byte() = File.ReadAllBytes(path)
+    Dim total As Integer = PrivacyHitsInBytes(data, patterns)
+    For position As Integer = 0 To data.Length - 3
+        Dim isZlib As Boolean = data(position) = &H78 AndAlso (data(position + 1) = &H1 OrElse data(position + 1) = &H5E OrElse data(position + 1) = &H9C OrElse data(position + 1) = &HDA)
+        Dim isGzip As Boolean = data(position) = &H1F AndAlso data(position + 1) = &H8B
+        If isZlib OrElse isGzip Then
+            Try
+                Using source As New MemoryStream(data, position + If(isZlib, 2, 0), data.Length - position - If(isZlib, 2, 0))
+                    Using inflater As Stream = If(isZlib, CType(New DeflateStream(source, CompressionMode.Decompress), Stream), CType(New GZipStream(source, CompressionMode.Decompress), Stream))
+                        Using inflated As New MemoryStream()
+                            Dim buffer(8191) As Byte
+                            Dim got As Integer = inflater.Read(buffer, 0, buffer.Length)
+                            While got > 0 AndAlso inflated.Length < 8388608
+                                inflated.Write(buffer, 0, got)
+                                got = inflater.Read(buffer, 0, buffer.Length)
+                            End While
+                            If inflated.Length >= 16 Then
+                                total += PrivacyHitsInBytes(inflated.ToArray(), patterns)
+                            End If
+                        End Using
+                    End Using
+                End Using
+            Catch ex As Exception
+            End Try
+        End If
+    Next
+    Return total
+End Function
+Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of String))
+    If CStr(row("status")) <> "ok" Then
+        Return
+    End If
+    For Each name As String In CType(row("files"), String())
+        Dim target As String = Path.Combine(root, name)
+        If Not File.Exists(target) Then
+            Continue For
+        End If
+        Dim hits As Integer = PrivacyHits(target)
+        If hits > 0 Then
+            For Each kept As String In CType(row("files"), String())
+                Try
+                    File.Delete(Path.Combine(root, kept))
+                Catch ex As Exception
+                End Try
+                archiveFiles.Remove(kept)
+            Next
+            row("status") = "failed"
+            row("files") = New String() {}
+            row("error") = name & " carries the profile path or user name of this machine (" & hits & " hits): its files were deleted, not shipped"
+            Return
+        End If
+    Next
+End Sub
+Sub RedactProfile(path As String)
+    Dim text As String = File.ReadAllText(path)
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("\", "\\")}
+            text = Regex.Replace(text, Regex.Escape(form), "%USERPROFILE%", RegexOptions.IgnoreCase)
+        Next
+    Next
+    For Each name As String In UserNames()
+        text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
+    Next
+    File.WriteAllText(path, text, New System.Text.UTF8Encoding(False))
+End Sub
 Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
     Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
 End Function

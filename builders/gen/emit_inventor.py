@@ -440,6 +440,7 @@ import sys
 import time
 import datetime
 import zipfile
+import zlib
 
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
@@ -1922,7 +1923,7 @@ class Builder:
             except NotScripted:
                 raise
             except Exception:
-                # 2016-2021 refuse to extrude a polyline outline that has a dimension on every line (E_FAIL, measured on 2016 for D04a
+                # 2016-2017 refuse to extrude a polyline outline that has a dimension on every line (E_FAIL, measured on 2016 for D04a
                 # and D06a): take the dimensions off and extrude it again.
                 outline = self.profile
                 try:
@@ -2012,6 +2013,7 @@ class Builder:
                 if d2:
                     # Inventor 2016's two-direction call builds the first direction only (measured on P07a: 3 holes, not 3 x 2, with
                     # every argument form and with the directions swapped): pattern the row, then pattern the feature and the row.
+                    # This path runs for every major below 22 (2016 and 2017); 2017 is not measured.
                     args = [self.objects([self.ref(op.get("feature")), result]), self.axis(d2["axis"]), not d2.get("flip", False), d2["count"], d2["spacing"]/10]
                     result = f.RectangularPatternFeatures.Add(*args)
             else:
@@ -2284,7 +2286,9 @@ def set_option(options, name, value):
 def drawing_template(app):
     """The metric ISO drawing template of the active project's templates folder. FileManager.GetTemplateFile cannot say it: on Inventor
     2016 it answers Standard.dwg for a drawing and an empty name when asked for the metric system of measure (measured)."""
-    root = Path(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath))
+    root = Path(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath or ""))
+    if not str(root).strip() or str(root) == "." or not root.is_dir():
+        raise RuntimeError("the active project has no templates folder; install the metric drawing templates")
     found = sorted(root.rglob("ISO.idw"), key=lambda path: (path.parent.name.lower() != "metric", str(path)))
     if not found:
         raise RuntimeError("drawing template ISO.idw is not in the templates folder; install the metric drawing templates")
@@ -2314,6 +2318,9 @@ class DrawingBuilder:
         self.app, self.root, self.design_id = app, Path(root), design_id
         self.notes, self.files = [], []
         self.readback = []
+        self.section_curves = []
+        self.keepouts = []   # sheet rectangles (x0, y0, x1, y1) no dimension text goes in: the section line, its arrows and letters
+        self.texts, self.pending_text, self.sheet_extent = [], None, (29.7, 21.0)   # where dimension texts already are on this sheet
         self.properties = {}   # drawing properties the title block reads, set again after the privacy blanking
         self.model_doc = None
         self.doc = None
@@ -2491,20 +2498,30 @@ class DrawingBuilder:
         axis = next((a for a, v in fit.items() if v[0] == 0), None)
         if axis != 0:
             raise RuntimeError("the cut line is at a model x: the base view must show the model's x across the sheet")
-        x = fit[0][1] * (float(view["line"]["x"]) / 10) + fit[0][2]
-        top, bottom = float(base.Top) + 1.0, float(base.Top) - float(base.Height) - 1.0
+        x = fit[0][1] * (float(view["line"]["x"]) / 10) + fit[0][2]   # sheet cm of the model x
+        top, bottom = float(base.Center.Y) + float(base.Height) / 2 + 1.0, float(base.Center.Y) - float(base.Height) / 2 - 1.0
+        self.keepouts.append((x - 0.9, bottom - 0.4, x + 2.2, top + 0.4))
         sketch = base.Sketches.Add()
         sketch.Edit()
         try:
-            sketch.SketchLines.AddByTwoPoints(cm_point(self.app, x, top), cm_point(self.app, x, bottom))
+            # A sketch on a view has its own coordinate space (its origin is not the sheet's: measured, a line given in sheet cm came out
+            # shifted by the view's centre). DrawingSketch.SheetToSketchSpace takes a sheet point to the sketch's own.
+            start = sketch.SheetToSketchSpace(cm_point(self.app, x, top))
+            end = sketch.SheetToSketchSpace(cm_point(self.app, x, bottom))
+            sketch.SketchLines.AddByTwoPoints(start, end)
         finally:
             sketch.ExitEdit()
         label = str(view.get("label", "A-A"))
         made = sheet.DrawingViews.AddSectionView(base, sketch, position, api_const("kHiddenLineRemovedDrawingViewStyle"))
+        curves = int(made.DrawingCurves.Count)
+        if curves == 0:
+            raise RuntimeError("section view " + label + " has no drawing curves: the cut line at model x = " + str(view["line"]["x"]) + " does not cross the part")
+        self.section_curves.append(label + " has " + str(curves) + " curves")
         return made
 
     def layout(self, sheet, spec):
         views = spec["views"]
+        self.keepouts = []
         width, height = float(sheet.Width), float(sheet.Height)
         gap = 1.5
         base_spec = views[0]
@@ -2513,8 +2530,14 @@ class DrawingBuilder:
         self.apply_label(base, base_spec)
         made = [(base_spec, base)]
         bw, bh = self.view_size(base)
+        # Keep the view and the room under it (dimension texts, the section line's end) above the title block, which fills the bottom
+        # right of the sheet up to 4.6 cm.
+        low = 4.6 + 3.5 + bh / 2
+        if float(base.Center.Y) < low:
+            base.Center = cm_point(self.app, float(base.Center.X), low)
         bx, by = float(base.Center.X), float(base.Center.Y)
         beside, above, last_beside = 0, 0, base
+        iso_specs = []
         for view in views[1:]:
             kind = view["type"]
             if kind == "projected":
@@ -2532,11 +2555,36 @@ class DrawingBuilder:
                 if not vertical:
                     last_beside = child
             elif kind == "iso":
-                made.append((view, self.add_iso(sheet, view, cm_point(self.app, width * 0.72, height * 0.7))))
+                iso_specs.append(view)   # placed last, in whatever free spot the other views leave
             elif kind == "section":
                 x = float(last_beside.Center.X) + float(last_beside.Width) / 2 + gap + bw / 2 if last_beside is not base else bx + bw + 2 * gap + bw / 2
                 made.append((view, self.add_section(sheet, base, view, cm_point(self.app, x, by))))
+        for view in iso_specs:
+            iso = self.add_iso(sheet, view, cm_point(self.app, width * 0.72, height * 0.7))
+            made.append((view, iso))
+            self.place_free(iso, [v for spec_view, v in made if v is not iso], width, height)
         return made
+
+    def place_free(self, view, others, width, height):
+        """Move a view to the first free spot, top right first: not over another view (a section view's label sits above it: 1.2 cm more),
+        inside the frame, clear of the title block."""
+        w, h = float(view.Width), float(view.Height)
+        boxes = []
+        for other in others:
+            ow, oh, cx, cy = float(other.Width), float(other.Height), float(other.Center.X), float(other.Center.Y)
+            boxes.append((cx - ow / 2 - 0.5, cy - oh / 2 - 0.5, cx + ow / 2 + 0.5, cy + oh / 2 + 0.5 + 1.2))
+        y = height - 2.0 - h / 2
+        while y >= 2.0 + h / 2:
+            x = width - 2.0 - w / 2
+            while x >= 2.0 + w / 2:
+                x0, y0, x1, y1 = x - w / 2, y - h / 2, x + w / 2, y + h / 2
+                in_title_block = x1 > width - 18.5 and y0 < 4.6
+                if not in_title_block and all(x1 <= a or x0 >= c or y1 <= b or y0 >= d for a, b, c, d in boxes):
+                    view.Center = cm_point(self.app, x, y)
+                    return
+                x -= 1.0
+            y -= 1.0
+        raise RuntimeError("no free place on the sheet for the isometric view")
 
     def apply_label(self, view, spec):
         if spec.get("labels"):
@@ -2616,14 +2664,51 @@ class DrawingBuilder:
                 found.append((curve, sheet.CreateGeometryIntent(curve)))
         return found
 
-    def text_point(self, curve):
-        """Where the dimension text goes: beside the middle of a straight curve, beside the centre of a circle or arc."""
-        try:
-            a, b = curve.StartPoint, curve.EndPoint
-            return cm_point(self.app, (a.X + b.X) / 2 + 0.8, (a.Y + b.Y) / 2 + 0.8)
-        except AttributeError:
-            c = curve.CenterPoint
-            return cm_point(self.app, c.X + 0.8, c.Y + 0.8)
+    TEXT_OFFSETS = ((0, 1), (0, -1), (-1, 0), (1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1))
+    TEXT_APART = 1.5   # cm between two dimension texts (a text such as 60,00 is about 1 cm wide)
+
+    def text_fits(self, x, y):
+        width, height = self.sheet_extent
+        in_title_block = x > width - 18.5 and y < 4.6   # the ISO title block sits in the bottom right corner (measured on the A4 sheet)
+        in_keepout = any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in self.keepouts)
+        return 1.5 <= x <= width - 1.5 and 1.5 <= y <= height - 1.5 and not in_title_block and not in_keepout and \
+            all(math.hypot(x - u, y - v) >= self.TEXT_APART for u, v in self.texts)
+
+    def text_point(self, curve, anchor=None, vector=None, view=None):
+        """Where a dimension's text goes. Beside the view, on the side the measured length runs along (a horizontal length: under or over
+        the view, a vertical one: left or right of it), stepped out until it is TEXT_APART from every text already on the sheet and
+        inside the frame and clear of the title block; failing that, stepped out from the anchor in every direction.
+        keep_text() books the place once the dimension is made."""
+        if anchor is None:
+            try:
+                a, b = curve.StartPoint, curve.EndPoint
+                anchor, vector = ((a.X + b.X) / 2, (a.Y + b.Y) / 2), (b.X - a.X, b.Y - a.Y)
+            except AttributeError:
+                c = curve.CenterPoint
+                anchor = (c.X, c.Y)
+        candidates = []
+        if view is not None and vector is not None:
+            half_w, half_h = float(view.Width) / 2, float(view.Height) / 2
+            cx, cy = float(view.Center.X), float(view.Center.Y)
+            for ring in (1.0, 2.0, 3.0, 4.0):
+                for along in (0.0, 1.5, -1.5, 3.0, -3.0):
+                    if abs(vector[0]) >= abs(vector[1]):
+                        candidates += [(anchor[0] + along, cy - half_h - ring), (anchor[0] + along, cy + half_h + ring)]
+                    else:
+                        candidates += [(cx - half_w - ring, anchor[1] + along), (cx + half_w + ring, anchor[1] + along)]
+        for ring in (1.0, 2.0, 3.0, 4.0):
+            candidates += [(anchor[0] + dx * ring, anchor[1] + dy * ring) for dx, dy in self.TEXT_OFFSETS]
+        for x, y in candidates:
+            if self.text_fits(x, y):
+                self.pending_text = (x, y)
+                return cm_point(self.app, x, y)
+        self.pending_text = (anchor[0] + 0.8, anchor[1] + 0.8)
+        return cm_point(self.app, *self.pending_text)
+
+    def keep_text(self):
+        if self.pending_text is not None:
+            self.texts.append(self.pending_text)
+            self.pending_text = None
 
     def dimension_value_mm(self, dimension):
         return float(dimension.ModelValue) * 10
@@ -2634,22 +2719,32 @@ class DrawingBuilder:
         errors = []
         for shown in shown_views:
             attempts = []
+            pp, qq = shown.project(p), shown.project(q)
+            middle = ((pp[0] + qq[0]) / 2, (pp[1] + qq[1]) / 2)
             for curve, start, end in shown.lines:   # both points are the two ends of one straight edge: dimension the edge
                 a, b = curve.StartPoint, curve.EndPoint
                 ends = ((a.X, a.Y), (b.X, b.Y))
-                pp, qq = shown.project(p), shown.project(q)
                 if (self.same_place(pp, ends[0]) and self.same_place(qq, ends[1])) or (self.same_place(pp, ends[1]) and self.same_place(qq, ends[0])):
-                    attempts.append((curve, [sheet.CreateGeometryIntent(curve)]))
+                    attempts.append((curve, [sheet.CreateGeometryIntent(curve)], middle, (qq[0] - pp[0], qq[1] - pp[1])))
+            for curve, centre, radius in shown.circles:   # the two ends of a diameter: a diameter dimension on the circle
+                centre_on_sheet = shown.project(centre)
+                reach = radius / 10 * float(shown.view.Scale)
+                if self.same_place(middle, centre_on_sheet) and abs(math.dist(pp, qq) - 2 * reach) <= 1e-4 and abs(math.dist(pp, centre_on_sheet) - reach) <= 1e-4:
+                    attempts.append((curve, None, centre_on_sheet, (qq[0] - pp[0], qq[1] - pp[1])))
             first, second = self.intents_for(sheet, shown, p), self.intents_for(sheet, shown, q)
             circles = [c for c, centre, radius in shown.circles]
             for curve_p, intent_p in first:
                 for curve_q, intent_q in second:
                     if curve_q is not curve_p or any(curve_p is c for c in circles):   # the two ends of a diameter are on one circle
-                        attempts.append((curve_p, [intent_p, intent_q]))
-            for curve, intents in attempts:
+                        attempts.append((curve_p, [intent_p, intent_q], middle, (qq[0] - pp[0], qq[1] - pp[1])))
+            for curve, intents, anchor, vector in attempts:
                 dimension = None
                 try:
-                    dimension = sheet.DrawingDimensions.GeneralDimensions.AddLinear(self.text_point(curve), *intents)
+                    gen = sheet.DrawingDimensions.GeneralDimensions
+                    if intents is None:
+                        dimension = gen.AddDiameter(self.text_point(curve, anchor, vector, shown.view), sheet.CreateGeometryIntent(curve))
+                    else:
+                        dimension = gen.AddLinear(self.text_point(curve, anchor, vector, shown.view), *intents)
                     read = self.dimension_value_mm(dimension)
                     if abs(read - want) <= 0.01:
                         return dimension, read
@@ -2688,13 +2783,16 @@ class DrawingBuilder:
                 if found is None:
                     raise RuntimeError("no edge of the first view runs between %s and %s" % (a, b))
                 lines.append(found)
-            dimension = gen.AddAngular(self.text_point(lines[0]), sheet.CreateGeometryIntent(lines[0]), sheet.CreateGeometryIntent(lines[1]))
-            read = math.degrees(float(dimension.ModelValue))
             (a1, b1), (a2, b2) = dim["edges"]
-            turn = abs(math.degrees(math.atan2(b1[1] - a1[1], b1[0] - a1[0]) - math.atan2(b2[1] - a2[1], b2[0] - a2[0]))) % 180
-            if min(abs(read - turn), abs(read - (180 - turn))) > 0.01:
-                raise RuntimeError("angle dimension reads %.4f degrees, the two edges make %.4f" % (read, turn))
-            return dimension, read if "value" in dim else None
+            expected = float(dim["value"]) if "value" in dim else self.angle_between(a1, b1, a2, b2)
+            for opposite in (False, True):
+                dimension = gen.AddAngular(self.text_point(lines[0]), sheet.CreateGeometryIntent(lines[0]), sheet.CreateGeometryIntent(lines[1]),
+                                           COM_MISSING, COM_MISSING, COM_MISSING, opposite)
+                read = math.degrees(float(dimension.ModelValue))
+                if abs(read - expected) <= 0.01:
+                    return dimension, read
+                dimension.Delete()   # the other angle of the same two lines: ask for the opposite one
+            raise RuntimeError("angle dimension reads %.4f or its supplement, the recipe's two edges make %.4f degrees" % (read, expected))
         for curve, start, end in shown.lines:
             if abs(math.dist(start, end) - value) > 0.01:
                 continue
@@ -2705,9 +2803,20 @@ class DrawingBuilder:
                 kind = api_const("kVerticalDimensionType")
             else:
                 kind = api_const("kAlignedDimensionType")
-            dimension = gen.AddLinear(self.text_point(curve), sheet.CreateGeometryIntent(curve), COM_MISSING, kind)
+            dimension = gen.AddLinear(self.text_point(curve, view=shown.view), sheet.CreateGeometryIntent(curve), COM_MISSING, kind)
             return dimension, self.dimension_value_mm(dimension)
         raise RuntimeError("no straight edge of %s mm in the first view" % value)
+
+    @staticmethod
+    def angle_between(a1, b1, a2, b2):
+        """The angle the two edges make where they meet (degrees); the acute angle between their lines when they share no end."""
+        for first, far1 in ((a1, b1), (b1, a1)):
+            for second, far2 in ((a2, b2), (b2, a2)):
+                if abs(first[0] - second[0]) < 1e-6 and abs(first[1] - second[1]) < 1e-6:
+                    v1, v2 = (far1[0] - first[0], far1[1] - first[1]), (far2[0] - first[0], far2[1] - first[1])
+                    return math.degrees(math.acos((v1[0] * v2[0] + v1[1] * v2[1]) / (math.hypot(*v1) * math.hypot(*v2))))
+        turn = abs(math.degrees(math.atan2(b1[1] - a1[1], b1[0] - a1[0]) - math.atan2(b2[1] - a2[1], b2[0] - a2[0]))) % 180
+        return min(turn, 180 - turn)
 
     @staticmethod
     def near2(model_point, xy, tolerance=0.01):
@@ -2716,11 +2825,13 @@ class DrawingBuilder:
 
     def dimensions(self, sheet, made, spec):
         shown_views = self.shown_views([view for view_spec, view in made if view_spec["type"] in ("base", "projected")])
+        self.texts, self.sheet_extent = [], (float(sheet.Width), float(sheet.Height))
         for dim in spec["dimensions"]:
             if "between" in dim:
                 dimension, read = self.between_dimension(sheet, shown_views, dim)
             else:
                 dimension, read = self.free_dimension(sheet, shown_views, dim)
+            self.keep_text()
             if "value" in dim and read is not None and abs(read - float(dim["value"])) > 0.01:
                 raise RuntimeError("dimension reads %.4f, the recipe says %s" % (read, dim["value"]))
             self.readback.append("%g deg" % round(math.degrees(float(dimension.ModelValue)), 4) if dim["type"] == "angle" else "%g" % round(read, 4))
@@ -2806,7 +2917,13 @@ class DrawingBuilder:
 
     # ---- files ----
     def export_pdf(self, target):
-        translator = typed_object(self.app.ApplicationAddIns.ItemById(PDF_TRANSLATOR_ID), "TranslatorAddIn")
+        try:
+            addin = self.app.ApplicationAddIns.ItemById(PDF_TRANSLATOR_ID)
+            translator = typed_object(addin, "TranslatorAddIn") if addin is not None else None
+        except Exception:
+            translator = None
+        if translator is None:
+            raise RuntimeError("PDF translator add-in not available")
         context = self.app.TransientObjects.CreateTranslationContext()
         context.Type = api_const("kFileBrowseIOMechanism")
         options = self.app.TransientObjects.CreateNameValueMap()
@@ -2837,6 +2954,49 @@ class DrawingBuilder:
         return names
 
 
+def path_forms(root):
+    """[(byte string, wide)]: the output folder as a saved file could carry it, ASCII and UTF-16, with either slash."""
+    texts = {str(root), str(Path(root).resolve())}
+    found = []
+    for form in {variant for text in texts for variant in (text, text.replace("\\", "/"), text.replace("/", "\\"))}:
+        if len(form) <= 3:
+            continue
+        for wide, encoding in ((False, "ascii"), (True, "utf-16-le")):
+            try:
+                found.append((form.encode(encoding), wide))
+            except UnicodeEncodeError:
+                continue
+    return found
+
+
+def blank_saved_paths(path, root):
+    """A saved drawing stores the absolute path of its model and of itself (UTF-16, in the document's streams). The output folder is
+    the volunteer's own (C:\\Users\\<name>\\...), and the file goes to Dutchy. Each occurrence is overwritten with a neutral path
+    of the same length, so no length field or stream offset changes; the model is found again next to the drawing by its file name."""
+    data = path.read_bytes()
+    changed = data
+    for needle, wide in path_forms(root):
+        count = len(needle) // 2 if wide else len(needle)
+        replacement = ("C:\\" + "_" * (count - 3)).encode("utf-16-le" if wide else "ascii")
+        changed = re.sub(re.escape(needle), lambda match: replacement, changed, flags=re.IGNORECASE)
+    if changed != data:
+        path.write_bytes(changed)
+
+
+def saved_path_leaks(path, root):
+    """What of this machine's paths a saved file still holds: the output folder, or a profile folder other than Public; '' when clean."""
+    data = path.read_bytes()
+    for needle, wide in path_forms(root):
+        if re.search(re.escape(needle), data, flags=re.IGNORECASE):
+            return "the output folder"
+    for wide, encoding in ((False, "ascii"), (True, "utf-16-le")):
+        for match in re.finditer(re.escape(":\\Users\\".encode(encoding)), data, flags=re.IGNORECASE):
+            name = data[match.end():match.end() + 24].decode(encoding, "ignore").lower()
+            if not name.startswith("public"):
+                return "a user profile folder"
+    return ""
+
+
 def build_drawing(app, design, root):
     """Build the drawing recipe: returns (files, notes). The model recipe's file must already be in the folder."""
     op = next(o for o in design["ops"] if o["type"] == "drawing")
@@ -2848,9 +3008,130 @@ def build_drawing(app, design, root):
         names = builder.save(Path(root))
     finally:
         builder.close()
+    for name in names:
+        if name.endswith((".idw", ".dwg")):
+            blank_saved_paths(Path(root) / name, root)
+            leaked = saved_path_leaks(Path(root) / name, root)
+            if leaked:
+                raise RuntimeError(name + " carries a path from this machine (" + leaked + "): not shipped")
+    builder.notes += ["section " + text for text in builder.section_curves]
     if builder.readback:
         builder.notes.append("dimensions read back (mm): " + ", ".join(builder.readback))
     return names, builder.notes
+
+
+# --- Privacy: nothing of this machine's user profile goes into the zip ---
+# The files go to Dutchy. A CAD file can carry the absolute path of the folder it was saved in (C:\\Users\\<name>\\...), sometimes
+# inside a compressed stream. The default output folder is C:\\Users\\Public\\FixtureOut, a folder in the profile or OneDrive is refused,
+# and every file a recipe keeps is scanned (raw bytes and zlib/gzip streams inside it, ASCII and UTF-16) before the row counts: a hit
+# fails the row and its files are deleted. Counts only: the matched text is never printed or logged.
+PUBLIC_OUTPUT = "C:\\Users\\Public\\FixtureOut"
+PRIVACY_ENV = None   # tests give the environment to read (USERPROFILE, USERNAME); None reads the real one
+GENERIC_PROFILE = re.compile(rb"[A-Za-z]:\\+Users\\+(?!public\\)[^\\\x00]", re.IGNORECASE)
+ONEDRIVE = re.compile(rb"OneDrive", re.IGNORECASE)
+
+
+def profile_terms(env=None):
+    """([profile paths], [user names]) of this machine, from the Windows environment (USERPROFILE, USERNAME, OneDrive roots)."""
+    env = (PRIVACY_ENV if PRIVACY_ENV is not None else os.environ) if env is None else env
+    paths = []
+    for key in ("USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        value = str(env.get(key, "")).strip().rstrip("\\/")
+        if len(value) > 3 and value not in paths:
+            paths.append(value)
+    user = str(env.get("USERNAME", "")).strip()
+    names = [user] if len(user) >= 3 and user.lower() not in ("public", "default", "system", "administrator") else []
+    return paths, names
+
+
+def refuse_private_output(output, env=None):
+    """The output folder must not be inside the user profile or OneDrive: a clear refusal before anything is made."""
+    paths, names = profile_terms(env)
+    text = str(output).replace("/", "\\").lower()
+    inside = any(text == path.replace("/", "\\").lower() or text.startswith(path.replace("/", "\\").lower() + "\\") for path in paths)
+    named = any(("\\" + name.lower() + "\\") in (text + "\\") for name in names)
+    if inside or named or "onedrive" in text:
+        raise ValueError("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. "
+                         "Use " + PUBLIC_OUTPUT + " (or another folder outside your profile and OneDrive).")
+
+
+def zlib_streams(data, limit=1 << 22):
+    """The inflated bytes of every zlib stream (header 78 01/5E/9C/DA) and gzip member (1F 8B) inside a file. Raw deflate without a header is
+    not looked for: every offset would have to be tried."""
+    for match in re.finditer(rb"\x78[\x01\x5e\x9c\xda]|\x1f\x8b", data):
+        start = match.start()
+        try:
+            inflater = zlib.decompressobj(15 if data[start] == 0x78 else 31)
+            out = inflater.decompress(data[start:start + limit], 1 << 23)
+        except Exception:
+            continue
+        if len(out) >= 16:
+            yield out
+
+
+def privacy_hits_in(data, paths, names):
+    """How many times the profile path, the user name as a path part, a foreign C:\\Users\\<name> or OneDrive appear in the bytes (counts only)."""
+    views = [data, data[1:]]
+    for raw in (data, data[1:]):
+        try:
+            views.append(raw.decode("utf-16-le", "ignore").encode("latin-1", "ignore"))
+        except Exception:
+            pass
+    patterns = [GENERIC_PROFILE, ONEDRIVE]
+    for path in paths:
+        for form in {path, path.replace("\\", "/"), path.replace("/", "\\")}:
+            try:
+                patterns.append(re.compile(re.escape(form.encode("latin-1")), re.IGNORECASE))
+            except UnicodeEncodeError:
+                continue
+    for name in names:
+        try:
+            patterns.append(re.compile(rb"[\\/]" + re.escape(name.encode("latin-1")) + rb"[\\/]", re.IGNORECASE))
+        except UnicodeEncodeError:
+            continue
+    # the same occurrence shows in more than one view (a UTF-16 text decodes at offset 0 only): count the busiest view, not the sum
+    return max(sum(len(pattern.findall(view)) for pattern in patterns) for view in views)
+
+
+def privacy_hits(path, env=None):
+    paths, names = profile_terms(env)
+    data = Path(path).read_bytes()
+    total = privacy_hits_in(data, paths, names)
+    for stream in zlib_streams(data):
+        total += privacy_hits_in(stream, paths, names)
+    return total
+
+
+def redact_profile(path, env=None):
+    """In a log, JSON or text file: the profile path becomes %USERPROFILE% and the user name as a path part %USERNAME%."""
+    paths, names = profile_terms(env)
+    text = Path(path).read_text(encoding="utf-8", errors="replace")
+    for profile in paths:
+        for form in {profile, profile.replace("\\", "/"), profile.replace("/", "\\"), profile.replace("\\", "\\\\")}:
+            text = re.sub(re.escape(form), lambda match: "%USERPROFILE%", text, flags=re.IGNORECASE)
+    for name in names:
+        text = re.sub(r"([\\/])" + re.escape(name) + r"(?=[\\/])", lambda match: match.group(1) + "%USERNAME%", text, flags=re.IGNORECASE)
+    Path(path).write_text(text, encoding="utf-8")
+
+
+def privacy_check_row(root, row):
+    """Scan every file the row keeps; a hit fails the row and deletes its files. Returns the row."""
+    if row["status"] != "ok":
+        return row
+    for name in row["files"]:
+        target = Path(root) / name
+        if not target.is_file():
+            continue
+        hits = privacy_hits(target)
+        if hits:
+            for kept in row["files"]:
+                try:
+                    (Path(root) / kept).unlink()
+                except OSError:
+                    pass
+            row.update(status="failed", files=[], error=name + " carries the profile path or user name of this machine (" + str(hits) + " hits): its files were deleted, not shipped")
+            break
+    return row
 
 
 def run(app, output, designs=None):
@@ -2904,6 +3185,7 @@ def reveal_file(path):
 
 def run_recipes(app, output, designs=None, only=None, shared=None):
     WRITTEN_THIS_RUN.clear()
+    refuse_private_output(output)
     only = recipe_filter_from_env() if only is None else only
     shared = shared_folder_from_env() if shared is None else shared
     selected = select_designs(DESIGNS if designs is None else designs, only)
@@ -2993,6 +3275,7 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
                 except Exception as exc:
                     if row["status"] == "ok":
                         row.update(status="failed", error=error_text(exc, root))
+        privacy_check_row(root, row)
         row["seconds"] = round(time.monotonic()-started, 4)
         results.append(row)
         with log_path.open("a", encoding="utf-8") as log:
@@ -3001,6 +3284,9 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
     final = merge_results(prior, results) if shared else results
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+    for text_file in ("results.json", "run.log"):
+        if (root / text_file).is_file():
+            redact_profile(root / text_file)
     zip_path = root / (folder_name + ".zip")
     with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         # Files named by the rows, in their sub folders too (an iPart's member files live under its factory's name).
@@ -3029,7 +3315,13 @@ if __name__ == "__main__":
     if started_here:
         # Only an Inventor this script started is shown or hidden; a running one is never touched.
         application.Visible = not unattended(shared_folder_from_env())
-    run(application, sys.argv[1] if len(sys.argv) > 1 else str(Path.cwd() / "inventor-fixtures"))
+    chosen = sys.argv[1] if len(sys.argv) > 1 else (PUBLIC_OUTPUT if sys.platform == "win32" else str(Path.cwd() / "inventor-fixtures"))
+    try:
+        refuse_private_output(chosen)
+    except ValueError as exc:
+        print(exc)
+        sys.exit(2)
+    run(application, chosen)
 '''
 
 _VB = r'''Option Explicit On
@@ -3082,10 +3374,16 @@ Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
     app = If(major < 22, ComProxy.Wrap(ThisApplication), ThisApplication)
     tg = app.TransientGeometry
-    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
+    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", PublicOutput)
     If output = "" Then
         Return
     End If
+    Try
+        RefuseOutput(output)
+    Catch ex As InvalidOperationException
+        MsgBox(ex.Message)
+        Return
+    End Try
     ' Run with Inventor's own dialogs switched off (SilentOperation) and put the old value back at the end, also on error.
     Dim previousSilent As Object = Nothing
     Dim silentChanged As Boolean = False
@@ -3264,6 +3562,7 @@ Sub RunRecipes(major As Integer, output As String)
                 End Try
             End If
         End Try
+        PrivacyCheckRow(root, row, archiveFiles)
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
         File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
@@ -3284,6 +3583,7 @@ Sub RunRecipes(major As Integer, output As String)
         Next
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
+    RedactProfile(Path.Combine(root, "results.json"))
     archiveFiles.Add("results.json")
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
@@ -3316,6 +3616,146 @@ Sub RunRecipes(major As Integer, output As String)
     End If
 End Sub
 
+' --- Privacy: nothing of this machine's user profile goes into the zip (same rules as the Python builder) ---
+' Default output C:\Users\Public\FixtureOut; a folder in the profile or OneDrive is refused; every file a recipe keeps is scanned (raw bytes,
+' ASCII and UTF-16, and zlib/gzip streams inside it): a hit fails the row and deletes its files. Counts only, the match is never shown.
+Const PublicOutput As String = "C:\Users\Public\FixtureOut"
+Function ProfilePaths() As List(Of String)
+    Dim found As New List(Of String)()
+    For Each key As String In New String() {"USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"}
+        Dim value As String = If(Environment.GetEnvironmentVariable(key), "").Trim().TrimEnd("\"c, "/"c)
+        If value.Length > 3 AndAlso Not found.Contains(value) Then
+            found.Add(value)
+        End If
+    Next
+    Return found
+End Function
+Function UserNames() As List(Of String)
+    Dim found As New List(Of String)()
+    Dim user As String = If(Environment.GetEnvironmentVariable("USERNAME"), "").Trim()
+    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator"}.Contains(user.ToLowerInvariant()) Then
+        found.Add(user)
+    End If
+    Return found
+End Function
+Sub RefuseOutput(output As String)
+    Dim text As String = output.Replace("/", "\").ToLowerInvariant()
+    Dim bad As Boolean = text.Contains("onedrive")
+    For Each profile As String In ProfilePaths()
+        Dim lowered As String = profile.Replace("/", "\").ToLowerInvariant()
+        If text = lowered OrElse text.StartsWith(lowered & "\") Then
+            bad = True
+        End If
+    Next
+    For Each name As String In UserNames()
+        If (text & "\").Contains("\" & name.ToLowerInvariant() & "\") Then
+            bad = True
+        End If
+    Next
+    If bad Then
+        Throw New InvalidOperationException("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. Use " & PublicOutput & " (or another folder outside your profile and OneDrive).")
+    End If
+End Sub
+Function PrivacyHitsInText(text As String, patterns As List(Of Regex)) As Integer
+    Dim count As Integer = 0
+    For Each pattern As Regex In patterns
+        count += pattern.Matches(text).Count
+    Next
+    Return count
+End Function
+Function PrivacyHitsInBytes(data As Byte(), patterns As List(Of Regex)) As Integer
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim best As Integer = PrivacyHitsInText(latin.GetString(data), patterns)
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(data), patterns))
+    If data.Length > 1 Then
+        Dim shifted(data.Length - 2) As Byte
+        Array.Copy(data, 1, shifted, 0, shifted.Length)
+        best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(shifted), patterns))
+    End If
+    Return best
+End Function
+Function PrivacyPatterns() As List(Of Regex)
+    Dim patterns As New List(Of Regex)()
+    Dim ci As RegexOptions = RegexOptions.IgnoreCase
+    patterns.Add(New Regex("[A-Za-z]:\\+Users\\+(?!public\\)[^\\\x00]", ci))
+    patterns.Add(New Regex("OneDrive", ci))
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
+            patterns.Add(New Regex(Regex.Escape(form), ci))
+        Next
+    Next
+    For Each name As String In UserNames()
+        patterns.Add(New Regex("[\\/]" & Regex.Escape(name) & "[\\/]", ci))
+    Next
+    Return patterns
+End Function
+Function PrivacyHits(path As String) As Integer
+    Dim patterns As List(Of Regex) = PrivacyPatterns()
+    Dim data As Byte() = File.ReadAllBytes(path)
+    Dim total As Integer = PrivacyHitsInBytes(data, patterns)
+    For position As Integer = 0 To data.Length - 3
+        Dim isZlib As Boolean = data(position) = &H78 AndAlso (data(position + 1) = &H1 OrElse data(position + 1) = &H5E OrElse data(position + 1) = &H9C OrElse data(position + 1) = &HDA)
+        Dim isGzip As Boolean = data(position) = &H1F AndAlso data(position + 1) = &H8B
+        If isZlib OrElse isGzip Then
+            Try
+                Using source As New MemoryStream(data, position + If(isZlib, 2, 0), data.Length - position - If(isZlib, 2, 0))
+                    Using inflater As Stream = If(isZlib, CType(New DeflateStream(source, CompressionMode.Decompress), Stream), CType(New GZipStream(source, CompressionMode.Decompress), Stream))
+                        Using inflated As New MemoryStream()
+                            Dim buffer(8191) As Byte
+                            Dim got As Integer = inflater.Read(buffer, 0, buffer.Length)
+                            While got > 0 AndAlso inflated.Length < 8388608
+                                inflated.Write(buffer, 0, got)
+                                got = inflater.Read(buffer, 0, buffer.Length)
+                            End While
+                            If inflated.Length >= 16 Then
+                                total += PrivacyHitsInBytes(inflated.ToArray(), patterns)
+                            End If
+                        End Using
+                    End Using
+                End Using
+            Catch ex As Exception
+            End Try
+        End If
+    Next
+    Return total
+End Function
+Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of String))
+    If CStr(row("status")) <> "ok" Then
+        Return
+    End If
+    For Each name As String In CType(row("files"), String())
+        Dim target As String = Path.Combine(root, name)
+        If Not File.Exists(target) Then
+            Continue For
+        End If
+        Dim hits As Integer = PrivacyHits(target)
+        If hits > 0 Then
+            For Each kept As String In CType(row("files"), String())
+                Try
+                    File.Delete(Path.Combine(root, kept))
+                Catch ex As Exception
+                End Try
+                archiveFiles.Remove(kept)
+            Next
+            row("status") = "failed"
+            row("files") = New String() {}
+            row("error") = name & " carries the profile path or user name of this machine (" & hits & " hits): its files were deleted, not shipped"
+            Return
+        End If
+    Next
+End Sub
+Sub RedactProfile(path As String)
+    Dim text As String = File.ReadAllText(path)
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("\", "\\")}
+            text = Regex.Replace(text, Regex.Escape(form), "%USERPROFILE%", RegexOptions.IgnoreCase)
+        Next
+    Next
+    For Each name As String In UserNames()
+        text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
+    Next
+    File.WriteAllText(path, text, New System.Text.UTF8Encoding(False))
+End Sub
 Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
     Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
 End Function
