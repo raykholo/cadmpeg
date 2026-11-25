@@ -21,7 +21,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.3'
+BUILDER_VERSION = '2026.11.25.1'
 LAST_PUBLISHED = '2026.11.21.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -2432,7 +2432,7 @@ def translate(ops):
         kind = op.get('type', op.get('op'))
         if kind not in allowed:
             if kind == 'drawing':
-                reject('Fusion can make drawings only from a cloud-saved design (adsk.drawing); the builder does not save to the cloud yet')
+                reject('Fusion can make drawings only from a cloud-saved design: adsk.drawing DrawingManager.createDrawingInput takes the design DataFile, and an unsaved local design has none; the builder does not save to the cloud')
             if kind == 'app_specific':
                 reject('Native Fusion ' + str(op.get('op')) + ' feature/history semantics are not implemented')
             reject('Fusion operation not implemented: ' + str(kind))

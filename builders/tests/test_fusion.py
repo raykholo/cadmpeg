@@ -333,6 +333,23 @@ class FusionTests(unittest.TestCase):
                 self.assertIn('cloud-saved design', r['why_not'])
         self.assertNotIn('does not create drawing documents', json.dumps(spec))
 
+    def test_drawing_recipes_never_call_the_drawing_api_and_cite_the_datafile_limit(self):
+        # Probed live (Fusion 2706.1.17, mini 512): createDrawingInput needs the design's cloud DataFile and an unsaved
+        # local design has none; Views only adds base views. The builder does not save to the cloud, so each D recipe
+        # stays not_scripted with that reason and never opens a document or touches adsk.drawing.
+        spec = json.loads(SPEC.read_text())
+        spec['recipes'] = [r for r in spec['recipes'] if r['id'].startswith('D')]
+        _, rows, log, _, _ = self.execute(spec)
+        self.assertTrue(rows and all(r['status'] == 'not_scripted' for r in rows), rows)
+        self.assertFalse([c for c in log if c[0] in ('drawing_call', 'document')], log)
+        for r in spec['recipes']:
+            self.assertIn('DataFile', r['why_not'], r['id'])
+            self.assertIn('2706.1.17', r['why_not'], r['id'])
+        api, _, _, _ = mock.make_api()
+        with self.assertRaises(TypeError):
+            api.drawing.DrawingManager.get().createDrawingInput(None, 0)
+        self.assertIn('no section-view call', next(r for r in spec['recipes'] if r['id'] == 'D03')['why_not'])
+
     def test_selector_zero_and_multiple_are_errors(self):
         outputs = emitter.emit({'recipes': []})
         ns = {'__name__': 'test'}
