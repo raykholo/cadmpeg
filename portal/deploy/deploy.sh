@@ -34,15 +34,33 @@ sync_checkout() {
 # folder and is then renamed into place, so a copy reloading meanwhile reads whole files; PDFs of
 # older booklets are removed only after the new one is in.
 install_content() {
-	local dst=$1 pdfs
+	local dst=$1 pdfs bundle
 	pdfs=$(cd "$repo" && ls -1 cad-fixture-recipes-v*.pdf)
+	# The Inventor one-zip builder (Python + pywin32 + build_inventor.py + Run.bat) is assembled here, on the deploy host,
+	# from two pinned, hash-checked downloads kept in $cache/inventor-bundle (fetched once, not on every deploy). It is never
+	# stored in git. Built first, so a failed download stops the deploy before anything on the VM changes.
+	bundle=$(mktemp -d)
+	python3 "$repo/builders/package/inventor_bundle.py" --cache-dir "$cache/inventor-bundle" --out-dir "$bundle" || die "the Inventor bundle did not build"
 	ssh "$host" "rm -rf '$dst/content.new' && mkdir -p '$dst/content.new'"
 	# Reference drawings are public release assets beside the booklet. rsync
 	# renames complete files into place before recipes.html starts linking them.
 	rsync -a --delete "$repo/drawings/" "$host:$dst/drawings/"
 	# Fixture Builder scripts (generated, committed) are public downloads beside the drawings.
 	ssh "$host" "mkdir -p '$dst/builders'"
-	rsync -a --delete "$repo/builders/dist/" "$host:$dst/builders/"
+	# (The Inventor bundle zips already on the VM are left alone by this sync, so the live link never 404s; stale ones go below.)
+	rsync -a --delete --exclude '/inventor/Inventor-builder-*.zip' "$repo/builders/dist/" "$host:$dst/builders/"
+	rsync -a "$bundle/" "$host:$dst/builders/inventor/"
+	# shellcheck disable=SC2046 # one zip name per word
+	ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$host" timeout 60 bash -s -- "$dst/builders/inventor" $(cd "$bundle" && ls -1 Inventor-builder-*.zip) <<'EOF2'
+set -euo pipefail
+cd "$1"; shift
+for f in Inventor-builder-*.zip; do
+	keep=0
+	for k in "$@"; do [[ $f == "$k" ]] && keep=1; done
+	[[ $keep == 1 ]] || rm -f "$f"
+done
+EOF2
+	rm -rf "$bundle"
 	# Hand-written builder folders (the Solid Edge repro-pair generator and its README) are served beside them; the sync
 	# above deletes anything not in dist, so this one comes after it.
 	ssh "$host" "mkdir -p '$dst/builders/solidedge/repro'"

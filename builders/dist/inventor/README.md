@@ -8,8 +8,14 @@ For volunteers with Inventor 2016 or newer on Windows. You do not need to write 
 
 Save and close your own work first. Start Inventor with metric part and assembly templates available (the builder requests these explicitly and reports a failed recipe if they are missing). Allow roughly 10–30 minutes for a batch; older machines and large sets may take longer. This is an estimate, not a measured promise. Leave Inventor alone while it runs.
 
-Choose one route:
+Choose one route. The first needs no Python, no install and no admin rights.
 
+- **One zip (easiest):** three steps.
+  1. **Download** [Inventor-builder-latest.zip](https://fixtures.dutchmancad.xyz/builders/inventor/Inventor-builder-latest.zip) (about 18 MB).
+  2. **Unzip** it: right-click the zip and choose **Extract All** (do not run it from inside the zip).
+  3. **Double-click `Run.bat`** in the new folder. If Inventor is not running it says "Start Inventor first, then run this again"; start Inventor and double-click `Run.bat` again.
+
+  It holds its own copy of Python and pywin32 and the current `build_inventor.py`, so nothing is installed and nothing is written outside the unzipped folder, apart from what Inventor itself writes. Your results go in the `results` folder next to `Run.bat`. When the run ends, Explorer opens with the zip selected (named `Inventor-<version>-<build>.zip`); that is the file to send. Windows may ask "Do you want to run this file?" for `Run.bat`: choose **Run**. (Right-click the downloaded zip, **Properties**, **Unblock**, before unzipping, avoids the question.) Delete the folder when you are done. The zip's name carries the builder version (`Inventor-builder-<builder version>.zip`); `latest` always points at the newest. It contains Python 3.12.10 and pywin32 312 unmodified; their licences are in its `LICENSES` folder.
 - **Inside Inventor:** download [build_inventor.vb](https://fixtures.dutchmancad.xyz/builders/inventor/build_inventor.vb) and open it in a text editor. Open a new, empty metric part. Click **Manage > iLogic > iLogic Browser > Rules > Add rule**, name it `Fixture Builder`, and paste the downloaded rule text into the editor. iLogic accepts pasted rule text from any text file; `.vb` is the download extension. Click **Save & Run**. Use the builder's output-folder prompt when shown.
 - **With Python:** download [build_inventor.py](https://fixtures.dutchmancad.xyz/builders/inventor/build_inventor.py) and keep the filename `build_inventor.py`. You need Python 3 with **pywin32** installed (`python -m pip install pywin32`). Open Command Prompt in the folder containing the download and run `python build_inventor.py`. Keep Inventor open. This route writes into an `inventor-fixtures` folder beside the script (pass another folder as the first argument to choose a different place); the builder creates its own new folder inside it each run, so you do not create a folder by hand.
 
