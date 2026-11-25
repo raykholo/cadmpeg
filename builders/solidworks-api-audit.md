@@ -1232,3 +1232,23 @@ model-space axis in the view's own coordinates (the package undoes the rotation 
 Order of the plan: D05a's own plan (a line whose ends are the points, else two references: a circle centred on the point, or a line through it perpendicular to the
 measuring direction) is always tried first, exactly as before; the diameter and edge-on forms run only when it finds nothing, and a circle whose axis is zero
 or not a unit vector is neither. If SolidWorks reports a disc's rims as line edges, the ordinary plan makes both dimensions (the mock's `edge_on_rims_as_lines`).
+
+## F04a and D06a (plates with a Hole Wizard hole), no new API
+
+Nothing new is called. F04a is `F01a` (the 20 x 30 centred rectangle, extruded 10) plus a simple 5 mm through hole at the top-face centre; D06a is a
+five-line profile on XY, extruded 10, plus a simple 10 mm through hole at (20, 20). Every operation is one the emitter already has and the field
+has run: `CreateCornerRectangle` or `CreateLine` with `AddDimension2`, `FeatureExtrusion3`, then `SelectByRay` on the top face and `HoleWizard5` with
+the arguments from `hole_arguments` (shared by the Python twin and the macro, so the two cannot differ). D04a already runs this path
+(line sketch, extrude, simple through hole) in the field.
+
+- **Base.** F04's base `F01a` is the same part as `P01a`. A SolidWorks spec resolves a base within itself, so it needs either an `F01` entry (the
+  fusion one with app solidworks) or an F04 entry whose base reads `P01a`; without either, loading fails with `unknown design: F01a`. The builder
+  does not special-case the id.
+- **D06a's sloped line.** The sketch dimensions every line as it is created (as D04a does), so the sloped line gets an aligned dimension of
+  28.284 mm that the booklet's "60, 20, 40, 40" does not list; it follows the other dimensions and is redundant. Unverified on hardware: whether
+  SolidWorks makes that fifth dimension driven silently or stops it. If it stops it, D06a's row says `dimension creation failed` for the
+  fourth line (the sloped one), and the sketch needs to skip the dimension of a line that is neither horizontal nor vertical.
+- **Other F04 variants.** If the SolidWorks spec carries b, c and e (counterbore, blind, drill tip angle) they build by the same path; d (Extents
+  To a face) is `not_scripted` with `hole: only blind and through-all end conditions are implemented`.
+- **Checks.** Volume (relative 1e-4) and the six extreme points against expect.json: F04a 5803.65 and D06a 21214.6 mm3, boxes as in the answer key.
+  `builders/tests/test_solidworks_f04_d06.py` runs both through the mock and the twin and compares the macro's feature calls with the twin's.

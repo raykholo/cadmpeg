@@ -98,6 +98,12 @@ A SolidWorks 2026 run of 2026.11.25.1 made 143 recipes and failed five (A20a, b,
 
 New and optional: the **drawings package**, a second macro (`FixtureDrawings.bas`, section "Drawings package (optional)" below) that draws the parts an earlier builder run left in its folder. The Fixture Builder itself is unchanged: its recipes, calls, fallbacks and files are exactly those of 2026.11.25.1, and only its version number moves, because both macros carry the same version.
 
+## Plates with a hole: F04a and D06a
+
+The builder makes F04a (the 20 x 30 x 10 block of F01a with a simple hole of 5 mm through, at the centre of the top face) and D06a (a plate on XY with the sloped corner, profile (0, 0), (60, 0), (60, 20), (40, 40), (0, 40) and back, extruded 10 up, with a simple hole of 10 mm through at (20, 20)). Both use the same steps as the other holes (D04a): the sketch with its dimensions, the extrude, then the Hole Wizard on the top face: a simple hole, through all, placed at the recipe's point. F04a is the part P01a makes plus the hole; the builder does not need a separate F01a file for it. The check after each is the volume and the box from the answer key: F04a 5803.65 mm3 in x -10 to 10, y -15 to 15, z 0 to 10; D06a 21214.6 mm3 in x 0 to 60, y 0 to 40, z 0 to 10. If either differs the row says which number and what was read.
+
+By hand, the same two parts: draw the sketch, extrude 10, then use the Hole Wizard (not an extruded cut): type Hole, end condition Through All, and place its point on the top face at (0, 0) for F04a or (20, 20) for D06a.
+
 ## Making S04d and S04e by hand
 
 The builder can't script these two hems, because the SolidWorks API has no way to create a Teardrop or Rolled hem with its default values. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)
