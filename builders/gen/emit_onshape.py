@@ -14,7 +14,7 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.23.1'
+BUILDER_VERSION = '2026.11.25.1'
 LAST_PUBLISHED = '2026.11.22.1'
 SCRIPT_NAME = 'build_onshape'
 
@@ -44,11 +44,26 @@ def reason(design):
     return _runtime().static_reason(design['ops'])
 
 
+def model_row(model):
+    """The model a drawing shows, as the runtime builds it: {id, ops, expect}."""
+    return dict(id=model['id'], ops=model['ops'], expect=model.get('expect') or {})
+
+
 def designs(spec):
     rows = []
-    for design in iter_recipes(spec):
+    every = list(iter_recipes(spec))
+    by_id = {design['id']: design for design in every}
+    for design in every:
         row = dict(id=design['id'], ops=design['ops'], expect=design.get('expect') or {})
         why = reason(design) if design.get('scripted', True) else (design.get('why_not') or 'not scripted')
+        ops = design['ops']
+        if not why and len(ops) == 1 and ops[0]['type'] == 'drawing':
+            # a drawing companion carries the model recipe it shows, taken from this spec
+            model = by_id.get(ops[0]['model'])
+            if model is None or not model.get('scripted', True) or reason(model):
+                why = 'model %s not made by the Onshape builder' % ops[0]['model']
+            else:
+                row['model'] = model_row(model)
         if why:
             row['not_scripted'] = why
         rows.append(row)

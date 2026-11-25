@@ -77,7 +77,8 @@ def booklet_rows(app):
             programs = marked_programs(text)
             include = ((app == 'fusion' and 'Fusion' in programs and rid not in ('D04', 'D06')) or
                        (app == 'inventor' and 'Inventor' in programs) or
-                       (app == 'solidworks' and 'SolidWorks' in programs))
+                       (app == 'solidworks' and 'SolidWorks' in programs) or
+                       (app == 'onshape' and 'Onshape' in programs))
         if include:
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
             if app != 'solidworks':
@@ -282,7 +283,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(found['D10'], ['fusion'])
         self.assertEqual(found['D19'], ['fusion'])
         self.assertEqual(found['D12'], ['inventor'])
-        self.assertEqual(found['D13'], ['inventor', 'solidworks'])
+        self.assertEqual(found['D13'], ['inventor', 'solidworks', 'onshape'])
 
     @staticmethod
     def hole_centres(ops):

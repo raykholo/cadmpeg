@@ -32,10 +32,10 @@ class Recorder(Application):
         super().__init__(design)
         self.features = []
 
-    def call(self, method, path, query=None, body=None):
+    def call(self, method, path, query=None, body=None, raw=False):
         if path.endswith('/features') and method == 'POST':
             self.features.append(body['feature'])
-        return super().call(method, path, query, body)
+        return super().call(method, path, query, body, raw)
 
 
 def build(design_id):

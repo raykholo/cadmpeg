@@ -415,7 +415,7 @@ mod tests {
                 && !b.creo_table.contains("Hole Wizard")
         );
         assert!(b.creo_intro.contains(".prt"));
-        assert_eq!(b.version, "1.82");
+        assert_eq!(b.version, "1.83");
         // The skip marks in the tool tables, per recipe twin.
         let skipped = |id: &str, letter: char| {
             b.recipe(id)
