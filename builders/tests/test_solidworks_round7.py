@@ -547,7 +547,8 @@ class OutputFolderTests(Round4Base):
         self.assertEqual(rows[0]['status'], 'ok', rows[0])
         self.assertEqual(first['step'], 'setup')
         self.assertIn('SolidWorks revision 34.4.0; output folder ', first['Err.Description'])
-        self.assertTrue(first['Err.Description'].endswith(FOLDER))
+        # The setup line now closes with the personal-path check (2026.11.25.3), after the folder it names.
+        self.assertTrue(first['Err.Description'].endswith(FOLDER + '; personal-path check: passed'))
 
     def test_earlier_runs_are_kept_and_the_next_free_number_is_used(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
@@ -564,7 +565,7 @@ class OutputFolderTests(Round4Base):
             self.assertEqual(sorted(p.name for p in Path(output).glob('*.zip')), sorted(n + '.zip' for n in names))
             for name in names:
                 log = (Path(output) / name / 'FixtureBuilder.log').read_text().splitlines()
-                self.assertTrue(json.loads(log[0])['Err.Description'].endswith(name))
+                self.assertTrue(json.loads(log[0])['Err.Description'].endswith(name + '; personal-path check: passed'))
 
     def test_an_existing_folder_with_the_users_files_is_not_touched(self):
         with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:

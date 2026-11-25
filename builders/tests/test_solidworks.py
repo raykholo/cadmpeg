@@ -311,7 +311,9 @@ class SolidWorksTests(unittest.TestCase):
         self.assertLess(main.index('app.SetUserPreferenceToggle swInputDimValOnCreate, False'),
                         main.index('revision = app.RevisionNumber()'))
         self.assertIn('On Error GoTo Fatal', main)
-        self.assertIn('SpecialFolders("MyDocuments"), "FixtureBuilder")', main)
+        # The default output root is Public\Documents\FixtureBuilder (a folder with no user name in it), no longer the user's Documents.
+        self.assertIn('If Len(target) = 0 Then target = DefaultOutputRoot()', main)
+        self.assertNotIn('SpecialFolders("MyDocuments")', macro)
         self.assertNotIn('CurDir', main)
         self.assertNotIn('InputBox(', main)
         self.assertIn('Resume Cleanup', main)
