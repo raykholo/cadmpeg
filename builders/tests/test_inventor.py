@@ -1138,5 +1138,227 @@ class InventorAssemblyV2Tests(unittest.TestCase):
         self.assertEqual(lint_vb(vb), [])
 
 
+class InventorDrawingTests(unittest.TestCase):
+    """D05a, D07a and the companions D11a to D18a: a DrawingDocument of a model built earlier in the same folder."""
+    @classmethod
+    def setUpClass(cls):
+        cls.module = generated(json.loads(REAL.read_text()))
+        cls.designs = {d['id']: d for d in cls.module.DESIGNS}
+        cls.drawing_ids = ['D05a', 'D07a'] + ['D%da' % n for n in range(11, 19)]
+
+    def run_drawing(self, did, configure=None, design=None, prompted=True, model=None):
+        design = design or self.designs[did]
+        model_id = next(op['model'] for op in design['ops'] if op['type'] == 'drawing')
+        app = mock.Application(design, major=20)
+        app.drawing_shape = model or mock.DRAWING_SHAPES[model_id]
+        app.drawing_prompted = prompted
+        if configure:
+            configure(app)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        # the run's own folder is new: the model file is seeded into it the way an earlier recipe of the run leaves it
+        original = self.module.new_output_folder
+        def seeding(parent, base):
+            folder = Path(original(parent, base))
+            (folder/(model_id+'.ipt')).write_text('the model built earlier in this run')
+            return folder
+        self.module.new_output_folder = seeding
+        self.addCleanup(setattr, self.module, 'new_output_folder', original)
+        rows = self.module.run(app, str(directory), [design])
+        root = directory/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+        return app, rows[0], root
+
+    def test_every_drawing_recipe_is_scripted_and_only_the_python_route_builds_it(self):
+        for did in self.drawing_ids:
+            self.assertTrue(self.designs[did]['scripted'], did)
+        vb = emitter.emit(json.loads(REAL.read_text()))['builders/dist/inventor/build_inventor.vb']
+        self.assertIn('the iLogic rule does not script them', vb)
+
+    def test_the_companion_of_a_plain_hole_builds_views_dimensions_title_block_and_three_files(self):
+        app, row, root = self.run_drawing('D13a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(row['files'], ['D13a.idw', 'D13a.pdf', 'D13a.dwg'])
+        self.assertNotIn('kind', row)
+        for name in row['files']:
+            self.assertTrue((root/name).is_file(), name)
+        self.assertFalse(list(root.glob('*.dxf')))
+        self.assertTrue(any('DXF not exported' in note and 'wizard' in note for note in row['notes']), row['notes'])
+        calls = [c[0] for c in app.calls]
+        self.assertEqual(calls.count('DrawingViews.base'), 2)       # the Front view and the isometric one
+        self.assertEqual(calls.count('DrawingViews.projected'), 2)
+        self.assertEqual(calls.count('DrawingViews.section'), 1)
+        values = [round(c[1] * 10, 4) for c in app.calls if c[0] == 'GeneralDimensions.AddLinear']
+        for want in (20, 30, 10, 10, 15):
+            self.assertIn(float(want), values)
+        self.assertIn('dimensions read back (mm): 20, 30, 10, 10, 15', row['notes'])
+        self.assertIn(('Sheet.AddTitleBlock', ['P03a drawing', 'Fixture Builder', '']), app.calls)
+        self.assertEqual(sum(1 for c in app.calls if c[0] == 'PDF.SaveCopyAs'), 1)
+        self.assertEqual([c for c in app.calls if c[0] == 'DrawingDocument.SaveAsInventorDWG'], [('DrawingDocument.SaveAsInventorDWG', 'D13a.dwg', True)])
+        section = [v for d in app.documents if hasattr(d, 'Sheets') for v in d.Sheets.Item(1).DrawingViews.views if v.kind == 'section'][0]
+        self.assertAlmostEqual(section.cut_x, 0, places=6)
+        self.assertEqual(app.opened_model.path.endswith('P03a.ipt'), True)
+
+    def test_a_drawing_names_its_files_by_recipe_id_and_its_model_by_its_own(self):
+        for did, model in (('D11a', 'D04a'), ('D12a', 'D06a'), ('D14a', 'P03b'), ('D16a', 'P08a')):
+            with self.subTest(did):
+                app, row, root = self.run_drawing(did)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                self.assertEqual(row['files'], [did + '.idw', did + '.pdf', did + '.dwg'])
+                self.assertTrue(app.opened_model.path.endswith(model + '.ipt'))
+
+    def test_the_first_drawing_with_the_default_title_block_reads_its_four_dimensions(self):
+        app, row, root = self.run_drawing('D05a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertIn('dimensions read back (mm): 40, 30, 5, 25', row['notes'])
+        self.assertIn("title block: the template's own, unchanged", row['notes'])
+        self.assertFalse(any(c[0] == 'Sheet.AddTitleBlock' for c in app.calls))
+
+    def test_two_sheets_with_scales_labels_and_dimensions_picked_by_value(self):
+        app, row, root = self.run_drawing('D07a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        document = next(d for d in app.documents if hasattr(d, 'Sheets'))
+        sheets = document.Sheets.values
+        self.assertEqual(len(sheets), 2)
+        consts = mock.DRAWING_CONSTANTS
+        self.assertEqual((sheets[0].Size, sheets[0].Orientation), (consts['kA4DrawingSheetSize'], consts['kPortraitPageOrientation']))
+        self.assertEqual((sheets[1].Size, sheets[1].Orientation), (consts['kADrawingSheetSize'], consts['kLandscapePageOrientation']))
+        for sheet in sheets:
+            self.assertEqual([v.Scale for v in sheet.DrawingViews.views], [1.0, 0.5, 2.0])
+            self.assertTrue(all(v.ShowLabel for v in sheet.DrawingViews.views))
+        self.assertTrue(any(n.startswith("title block: the template's, added to sheet") for n in row['notes']), row['notes'])   # sheet 2 had none
+        self.assertTrue(all(s.TitleBlock is not None for s in sheets))
+        self.assertTrue(any(re.fullmatch(r'dimensions read back \(mm\): 60, 28\.2843, 5, (45|135) deg', n) for n in row['notes']), row['notes'])
+
+    def test_a_dimension_the_views_cannot_show_fails_with_its_points(self):
+        broken = copy.deepcopy(self.designs['D13a'])
+        broken['ops'][0]['dimensions'][0]['between'] = [[-10, -15, 10], [11, -15, 10]]
+        app, row, root = self.run_drawing('D13a', design=broken)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('no view shows a linear dimension of 20.0 mm between', row['error'])
+        wrong = copy.deepcopy(self.designs['D13a'])
+        wrong['ops'][0]['dimensions'][0]['value'] = 21
+        app, row, root = self.run_drawing('D13a', design=wrong)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('no view shows a linear dimension of 21.0 mm', row['error'])
+
+    def test_a_template_whose_title_block_has_no_prompts_gets_the_text_from_the_properties(self):
+        app, row, root = self.run_drawing('D13a', prompted=False)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertFalse(any(c[0] == 'Sheet.AddTitleBlock' for c in app.calls))
+        self.assertTrue(any('comes from the drawing' in note for note in row['notes']))
+        self.assertIn(('Property.Value', 'Title', 'P03a drawing'), app.calls)
+
+    def test_enum_values_come_from_the_type_library_and_a_missing_name_is_an_error(self):
+        saved = dict(mock.DRAWING_CONSTANTS)
+        import win32com.client
+        constants = win32com.client.constants
+        original = constants.kIsoTopRightViewOrientation
+        del constants.kIsoTopRightViewOrientation
+        self.addCleanup(setattr, constants, 'kIsoTopRightViewOrientation', original)
+        app, row, root = self.run_drawing('D13a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn("none of: kIsoTopRightViewOrientation", row['error'])
+
+    def test_a_missing_model_is_not_scripted_and_a_selected_drawing_pulls_its_model_in_first(self):
+        design = self.designs['D13a']
+        app = mock.Application(design, major=20)
+        app.drawing_shape = mock.DRAWING_SHAPES['P03a']
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        rows = self.module.run(app, str(directory), [design])
+        self.assertEqual(rows[0]['status'], 'not_scripted')
+        self.assertIn('drawing model unavailable: P03a', rows[0]['error'])
+        picked = self.module.select_designs(self.module.DESIGNS, ['D13a'])
+        self.assertEqual([d['id'] for d in picked], ['P03a', 'D13a'])
+        self.assertEqual([d['id'] for d in self.module.select_designs(self.module.DESIGNS, ['P03a', 'D13a'])], ['P03a', 'D13a'])
+
+    def test_unsupported_drawing_keys_stay_not_scripted(self):
+        for key, value in (('parts_list', {'placement': 'top_right'}), ('balloons', True), ('centerlines', True)):
+            broken = copy.deepcopy(self.designs['D13a'])
+            broken['ops'][0][key] = value
+            with self.assertRaisesRegex(self.module.NotScripted, key):
+                self.module.check(broken)
+        broken = copy.deepcopy(self.designs['D13a'])
+        broken['ops'][0]['views'].append({'type': 'detail', 'center': [0, 0], 'diameter': 5, 'scale': '2:1'})
+        with self.assertRaisesRegex(self.module.NotScripted, 'detail'):
+            self.module.check(broken)
+
+
+class InventorHoleRetryTests(unittest.TestCase):
+    """P03a on Inventor 2016: the hole taken the blocked way removes nothing; the retry must start from a fresh face and sketch."""
+    @classmethod
+    def setUpClass(cls):
+        cls.module = generated(json.loads(REAL.read_text()))
+        cls.designs = {d['id']: d for d in cls.module.DESIGNS}
+
+    def build(self, did, major, blocked):
+        design = self.designs[did]
+        app = mock.Application(design, major=major)
+        app.hole_blocked_direction = blocked
+        directory = tempfile.mkdtemp(dir=LANE_TMP)
+        self.addCleanup(shutil.rmtree, directory, True)
+        rows = self.module.run(app, directory, [design])
+        return app, rows[0]
+
+    def test_the_retry_after_a_hole_that_removed_nothing_selects_the_face_again_and_sketches_anew(self):
+        app, row = self.build('P03a', 20, 20994)   # the default hole direction for a hole is negative (20994): blocked here
+        self.assertEqual(row['status'], 'ok', row['error'])
+        holes = [c for c in app.calls if c[0] == 'HoleFeatures.AddDrilledByThroughAllExtent']
+        self.assertEqual([c[3] for c in holes], [20994, 20993])
+        self.assertEqual(app.holes_cut, 1)
+        self.assertIn(('HoleFeatureDrilledByThroughAllExtent.Delete',), app.calls)
+        self.assertEqual(sum(1 for c in app.calls if c[0] == 'Sketches.Add' and not isinstance(c[1], str)), 2)   # one sketch per attempt
+
+    def test_a_polyline_outline_with_a_dimension_on_every_line_is_extruded_again_without_them_on_2016(self):
+        design = self.designs['D04a']
+        for major, refuse in ((20, True), (22, True), (20, False)):
+            with self.subTest(major=major, refuse=refuse):
+                app = mock.Application(design, major=major)
+                app.refuse_dimensioned_outline = refuse
+                directory = tempfile.mkdtemp(dir=LANE_TMP)
+                self.addCleanup(shutil.rmtree, directory, True)
+                row = self.module.run(app, directory, [design])[0]
+                dimensions = [c for c in app.calls if c[0] == 'DimensionConstraint.Delete']
+                extrudes = [c for c in app.calls if c[0] == 'ExtrudeFeatures.Add']
+                if major == 20 and refuse:
+                    self.assertEqual(row['status'], 'ok', row['error'])
+                    self.assertEqual(len(extrudes), 2)
+                    self.assertGreaterEqual(len(dimensions), 1)
+                elif major == 22:
+                    self.assertEqual(len(extrudes), 1)
+                    self.assertEqual(row['status'], 'ok', row['error'])   # newer Inventor accepts it: no retry, no deletion
+                    self.assertEqual(dimensions, [])
+                else:
+                    self.assertEqual((len(extrudes), dimensions), (1, []))
+
+    def test_a_two_direction_rectangular_pattern_is_a_row_then_the_row_and_the_feature_along_the_other_axis_on_2016(self):
+        design = self.designs['P07a']
+        for major, want in ((20, ['RectangularPatternFeatures.Add'] * 2), (22, ['RectangularPatternFeatures.AddByDefinition'])):
+            with self.subTest(major=major):
+                app = mock.Application(design, major=major)
+                directory = tempfile.mkdtemp(dir=LANE_TMP)
+                self.addCleanup(shutil.rmtree, directory, True)
+                row = self.module.run(app, directory, [design])[0]
+                self.assertEqual(row['status'], 'ok', row['error'])
+                calls = [c for c in app.calls if c[0].startswith('RectangularPatternFeatures.Add')]
+                self.assertEqual([c[0] for c in calls], want)
+                if major == 20:
+                    first, second = calls
+                    self.assertEqual(len(first), 6)    # features, axis, natural, count, spacing: the X row
+                    self.assertEqual((first[3], first[4], first[5]), (True, 3, 1.0))
+                    self.assertEqual(len(second), 6)
+                    self.assertEqual((second[3], second[4], second[5]), (True, 2, 1.0))
+                    self.assertEqual(second[1].Count, 2)   # the hole and the row
+                    self.assertEqual(first[1].Count, 1)
+
+    def test_a_hole_that_cuts_the_first_time_is_made_once_and_newer_inventor_is_not_retried(self):
+        for major, blocked in ((20, 20993), (22, 20994)):
+            with self.subTest(major=major, blocked=blocked):
+                app, row = self.build('P03a', major, blocked)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                self.assertEqual(sum(1 for c in app.calls if c[0] == 'HoleFeatures.AddDrilledByThroughAllExtent'), 1)
+                self.assertNotIn(('HoleFeatureDrilledByThroughAllExtent.Delete',), app.calls)
+
+
 if __name__ == '__main__':
     unittest.main()

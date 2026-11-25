@@ -123,8 +123,9 @@ View `type`: `base`, `projected`, `section`, `detail` and `iso`.
 - `projected`: `orientation` (Right, Top, ...) or `direction` (`vertical`, `beside`), optional `scale` (it follows the base view's).
 - `iso`: an isometric view of the whole model, `scale` its own (the companions use "1:2"). Unlike a projected view it is not
   folded from the base view: it is a view of its own, placed in a free spot of the sheet, and no dimension is read from it
-  (an isometric view foreshortens every edge). Every program's schema validation accepts it; Inventor, Fusion and SolidWorks
-  still answer NotScripted for the drawing as a whole.
+  (an isometric view foreshortens every edge). Every program's schema validation accepts it; Fusion and SolidWorks
+  still answer NotScripted for the drawing as a whole; the Inventor Python builder (2026.11.25.1 and newer) builds it, the iso view
+  being a base view with an isometric orientation (the iLogic rule route does not script drawings).
 - `section`: `label` ("A-A", the section symbol is the part before the dash) and `line: {x, direction}`: a cut line at model
   x (mm) on the Front view, `direction: "vertical"`.
 - `detail`: `center`, `diameter`, `scale`.
