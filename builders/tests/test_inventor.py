@@ -410,7 +410,7 @@ class InventorContractTests(unittest.TestCase):
 
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
-        self.assertEqual(len(module.DESIGNS), 211)
+        self.assertEqual(len(module.DESIGNS), 219)
         self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 207)  # the three before A11, and A23b
         for design in module.DESIGNS:
             if not design['scripted']:
