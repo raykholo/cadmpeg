@@ -860,6 +860,9 @@ class Node:
             if str(args[0]).lower().endswith('.step') and self.values.get('progid')!='SolidEdge.AssemblyDocument':
                 bodies=max(1,len(self.values.get('models',[])))
                 Path(args[0]).write_text(step_text(1 if self.app.step_writes_one_body else bodies))
+            elif self.values.get('progid')=='SolidEdge.AssemblyDocument':
+                # A real assembly stores the absolute path of every part it places (measured on z87, 2026-11-25).
+                Path(args[0]).write_bytes(b'recording fixture '+str(Path(args[0]).parent/'P01a.par').encode('utf-16-le'))
             else:
                 Path(args[0]).write_text('recording fixture')
         if name == 'Close':
@@ -890,6 +893,7 @@ class Application(Node):
         self.joint_status=1
         self.joint_detailed_status=1
         self.joint_references=True
+        self.user_profile='';self.user_name=''   # the Windows user folder and name; set by tests that run inside it
         self.step_writes_one_body=False   # Solid Edge 2026 on z87: the STEP of a split part holds only one of its bodies
 
     def record(self, member, *args):
@@ -1160,6 +1164,16 @@ def draft_run(d, app, folder, row):
     row['files']=files
 
 
+def user_path_in(file,profile,user):
+    """The VB UserPathIn: the profile folder or a \\Users\\<name>\\ fragment in the file as ANSI or UTF-16 text."""
+    if not profile and not user:return ''
+    tokens=[t for t in ([profile.rstrip('\\')] if profile and len(profile)>3 else [])+(['\\Users\\'+user+'\\'] if user else [])]
+    data=Path(file).read_bytes() if Path(file).exists() else b''
+    for kind,text in (('text',data.decode('latin-1')),('UTF-16 text',data.decode('utf-16-le','ignore')),('UTF-16 text',data[1:].decode('utf-16-le','ignore'))):
+        if any(t.lower() in text.lower() for t in tokens):return 'as '+kind
+    return ''
+
+
 def run(designs, app, output):
     """Lifecycle oracle for the PS/VB host; plan calls are shared with generation."""
     old = app.alerts
@@ -1239,6 +1253,15 @@ def run(designs, app, output):
                         with (folder/'FixtureBuilder.log').open('a') as log:log.write(error+'\n')
                         app.record('log',d['id'])
                         row.update(status='failed',error=error)
+                if row['status']=='ok':
+                    for f in row['files']:
+                        leak=user_path_in(folder/f,app.user_profile,app.user_name)
+                        if leak:
+                            error=d['id']+': privacy: '+f+' holds the path of your Windows user folder ('+leak+'); run with an -OutputFolder outside it, such as the default C:\\Users\\Public\\FixtureOut'
+                            with (folder/'FixtureBuilder.log').open('a') as log:log.write(error+'\n')
+                            row.update(status='failed',error=error)
+                            for g in row['files']:(folder/g).unlink(missing_ok=True)
+                            break
                 if row['status'] in ('failed','fail'):
                     row['files'] = []
                     for suffix in (d.get('suffix','.par'), '.step', '.pdf', '.dxf', '.zip'):

@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.25.1'
-LAST_PUBLISHED = '2026.11.24.2'
+BUILDER_VERSION = '2026.11.25.2'
+LAST_PUBLISHED = '2026.11.25.1'
 
 
 def next_version(last_published=None, today=None):
@@ -1266,7 +1266,7 @@ def emit(spec):
 
 
 _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, running Solid Edge.
-param([string]$OutputFolder = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'FixtureBuilder'))
+param([string]$OutputFolder = (Join-Path $env:PUBLIC 'FixtureOut'))
 $ErrorActionPreference = 'Stop'
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1, not PowerShell Core.' }
 if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start powershell.exe -STA.' }
@@ -1284,6 +1284,18 @@ $run = [SolidEdgeFixtureBuilder]::RunFolder
 # ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
 # 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
 # one by one with forward slashes, under the run folder's name.
+# Text the builder and Solid Edge wrote (FixtureBuilder.log, results.json, Solid Edge's STEP translation logs) can quote full
+# paths; the user folder in them is replaced before zipping. Native files with it were already failed and removed per recipe.
+$profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\')
+if ($profileDir.Length -gt 3) {
+    foreach ($t in @(Get-ChildItem -LiteralPath $run -Recurse -File | Where-Object { $_.Extension -in '.log', '.json', '.txt' })) {
+        $text = [IO.File]::ReadAllText($t.FullName)
+        $clean = [Regex]::Replace($text, [Regex]::Escape($profileDir), '%USERPROFILE%', 'IgnoreCase')
+        $clean = [Regex]::Replace($clean, [Regex]::Escape($profileDir.Replace('\', '\\')), '%USERPROFILE%', 'IgnoreCase')   # JSON-escaped
+        $clean = [Regex]::Replace($clean, '\\Users\\' + [Regex]::Escape($env:USERNAME) + '\\', '\Users\<user>\', 'IgnoreCase')
+        if ($clean -ne $text) { [IO.File]::WriteAllText($t.FullName, $clean) }
+    }
+}
 $top = Split-Path -Leaf $run
 $za = [IO.Compression.ZipFile]::Open(($run + '.zip'), [IO.Compression.ZipArchiveMode]::Create)
 try {
@@ -3478,6 +3490,27 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Sub
+    ' The user's profile folder (C:\Users\<name>) or a \Users\<name>\ fragment, in the file's bytes as ANSI or UTF-16 text.
+    ' Returns which form was found ("" when none), never the name itself.
+    Public Function UserPathIn(ByVal file As String) As String
+        If Not System.IO.File.Exists(file) Then Return ""
+        Dim tokens As New List(Of String)()
+        Dim profile As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd("\"c)
+        If profile.Length > 3 Then tokens.Add(profile)
+        If Environment.UserName.Length > 0 Then tokens.Add("\Users\" & Environment.UserName & "\")
+        If tokens.Count = 0 Then Return ""
+        Dim bytes As Byte() = System.IO.File.ReadAllBytes(file)
+        Dim texts As New List(Of KeyValuePair(Of String, String))()
+        texts.Add(New KeyValuePair(Of String, String)("text", System.Text.Encoding.GetEncoding(28591).GetString(bytes)))
+        texts.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes)))
+        If bytes.Length > 1 Then texts.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1)))
+        For Each t As KeyValuePair(Of String, String) In texts
+            For Each token As String In tokens
+                If t.Value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0 Then Return "as " & t.Key
+            Next
+        Next
+        Return ""
+    End Function
     Private Function SafeError(ByVal ex As Exception) As String
         While ex.InnerException IsNot Nothing
             ex = ex.InnerException
@@ -3963,6 +3996,28 @@ __DRAFT_VB__
                             row("status") = "failed"
                             row("error") = errorText
                         End Try
+                    End If
+                    If CStr(row("status")) = "ok" Then
+                        ' Linked documents (assembly occurrences, a drawing's model, inter-part copies) store the absolute path of what
+                        ' they link to. Under the Windows user folder that path names the person, so such a file is never kept.
+                        For Each f As String In CType(row("files"), String())
+                            Dim leak As String = UserPathIn(Path.Combine(RunFolder, f))
+                            If leak <> "" Then
+                                Dim errorText As String = id & ": privacy: " & f & " holds the path of your Windows user folder (" & leak & "); run with an -OutputFolder outside it, such as the default C:\Users\Public\FixtureOut"
+                                File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
+                                row("status") = "failed"
+                                row("error") = errorText
+                                Exit For
+                            End If
+                        Next
+                        If CStr(row("status")) = "failed" Then
+                            For Each f As String In CType(row("files"), String())
+                                Try
+                                    File.Delete(Path.Combine(RunFolder, f))
+                                Catch ex As Exception
+                                End Try
+                            Next
+                        End If
                     End If
                     If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" OrElse (CStr(row("status")) = "not_scripted" AndAlso CBool(design("scripted"))) Then
                         ' Close first: Windows may lock a partially saved document.

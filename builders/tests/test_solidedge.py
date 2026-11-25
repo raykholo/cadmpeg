@@ -1013,6 +1013,28 @@ class SolidEdgeTests(unittest.TestCase):
                 self.assertIn(('PropertySet.Item','Last Author'),before);self.assertIn(('PropertySets.Item','ProjectInformation'),before)
                 self.assertTrue(all(x[-1]=='' for x in before if x[0]=='Property.Value'));last=index+1
 
+    def test_linked_files_under_the_user_folder_fail_and_are_removed(self):
+        # Measured on z87 (2026-11-25): every saved .asm and .dft, and parts with inter-part links, hold the absolute path of
+        # what they link to. Under C:\Users\<name> that names the volunteer, so such a recipe fails and its files are removed.
+        picked=[d for d in self.designs if d['id'] in ('P01a','P02a','A01a')]   # lifecycle only: expect cleared as for the full batch
+        inside=Application();inside.user_profile=self.tmp.name
+        rows={r['id']:r for r in run(picked,inside,self.tmp.name)}
+        self.assertEqual(rows['P02a']['status'],'ok')                    # no link, no path: kept
+        self.assertEqual(rows['A01a']['status'],'failed');self.assertEqual(rows['A01a']['files'],[])
+        self.assertIn('A01a: privacy: A01a.asm holds the path of your Windows user folder (as UTF-16 text)',rows['A01a']['error'])
+        self.assertNotIn(self.tmp.name,rows['A01a']['error'])
+        self.assertFalse(list(Path(self.tmp.name).rglob('A01a.*')))
+        outside=Application();outside.user_profile='C:\\Users\\jdoe';outside.user_name='jdoe'
+        with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
+            rows={r['id']:r for r in run(picked,outside,output)}
+        self.assertEqual(rows['A01a']['status'],'ok')
+        # the generated host: neutral default folder, the same check before the failure cleanup, text logs scrubbed before the zip
+        source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
+        self.assertIn("param([string]$OutputFolder = (Join-Path $env:PUBLIC 'FixtureOut'))",ps);self.assertNotIn('MyDocuments',ps)
+        self.assertLess(source.index('Dim leak As String = UserPathIn(Path.Combine(RunFolder, f))'),source.index("' Close first: Windows may lock a partially saved document."))
+        self.assertIn('Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)',source)
+        self.assertLess(ps.index("'%USERPROFILE%'"),ps.index('[IO.Compression.ZipFile]::Open('))
+
     def test_generated_vb_runtime_interop_and_host_contract(self):
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
         self.assertIn(source,ps);self.assertIn('doc.ModelingMode = 2',source);self.assertNotIn('doc.ModelingMode = 1',source)
