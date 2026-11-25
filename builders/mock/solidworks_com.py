@@ -101,6 +101,11 @@ ENUMS = {
                                     'swSetValue_InAllConfigurations': 2, 'swSetValue_InSpecificConfigurations': 3},
     'swMirrorComponentNameModifier_e': {'swMirrorNamePrefix': 0, 'swMirrorNameSuffix': 1, 'swMirrorNameCustom': 2},
     'swMateAlign_e': {'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1, 'swMateAlignCLOSEST': 2},
+    # Round 22: IDragOperator.TransformType (0 translation, 1 axial rotation, 2 general) and DragMode (0 minimum move, 1 maximum move, 2 relaxation,
+    # 3 no propagation), as the API Help pages of the two properties and the IDragOperator.Drag example give them (help.solidworks.com 2019 to 2023). The
+    # help pages name no enum type for them, so the two group names here are this table's own.
+    'swDragOperatorTransformType': {'swDragTransformTranslation': 0},
+    'swDragOperatorDragMode': {'swDragModeMinimumMove': 0},
     'swMateWidthOptions_e': {'swMateWidth_Centered': 0},
     'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 4, 'swSumInfoComment': 5},
     'swCustomInfoType_e': {'swCustomInfoText': 30},
@@ -2293,6 +2298,8 @@ class Component:
         self.app.record('SetTransformAndSolve2', self.name, tuple(transform.ArrayData))
         if self.parent is None or self.parent._solving != 1:
             return False        # a part of a rigid subassembly is not moved
+        if self.app.flexible_solve_ignored:
+            return True         # Round 22 (field 2026.11.24.6, SolidWorks 2023): answers True and moves nothing
         if not self.app.set_transform_ignored:
             # Round 20 (field 2026.11.24.3, A24): the transform of a child of a flexible instance is a WORLD (top assembly) transform: the old
             # model took it as the child's own local one (app.flexible_child_takes_local), which put the pin at the local value in the world.
@@ -2369,6 +2376,9 @@ class Component:
 
     @property
     def Transform2(self):
+        if self.alive().parent is not None and self.app.child_transform2_world:
+            # Round 22 (field 2026.11.24.6, SolidWorks 2023): the Transform2 of a part found through the top assembly reads its WORLD pose.
+            return MathTransform(self.app, self.total())
         return self.alive().transform
 
     @Transform2.setter
@@ -2376,6 +2386,8 @@ class Component:
         self.app.record('Transform2', self.name, tuple(value.ArrayData))
         if self.parent is not None and self.parent._solving != 1:
             return              # a part of a rigid subassembly cannot be placed on its own
+        if self.parent is not None and self.app.flexible_solve_ignored:
+            return              # Round 22: the part does not follow it either (the field's Transform2 put and rebuild)
         self.transform = value
 
     @property
@@ -2397,6 +2409,60 @@ class Component:
         if status == 2:
             self.state.suppressed[(self.state.active, self.Name2)] = state == 0
         return status
+
+
+class OneBasedArray(tuple):
+    """Round 22 (SolidWorks 2023, A20): a COM array whose lower bound is 1. A VBA read of element 0 is Err 9 "Subscript out of range"; the
+    elements are items 1 to N (iteration is unaffected, as For Each is in VBA)."""
+    lower_bound = 1
+
+    def __getitem__(self, index):
+        if isinstance(index, int) and not 1 <= index <= len(self):
+            raise IndexError('Subscript out of range')
+        return tuple.__getitem__(self, index - 1) if isinstance(index, int) else tuple.__getitem__(self, index)
+
+
+class DragOperator:
+    """Round 22: IDragOperator (A24 on SolidWorks 2023). AddComponent, BeginDrag, Drag(transform), EndDrag: the transform is a RELATIVE one (the
+    drag's step); the parts added are moved by its translation in the top assembly, whatever the solve of their own SetTransformAndSolve2 does.
+    app.drag_operator_ignored makes Drag answer True and move nothing; app.drag_operator_collision makes it answer False (a collision)."""
+    def __init__(self, app, state):
+        self.app, self.state = app, state
+        self.components, self.dragging = [], False
+        self.CollisionDetectionEnabled, self.DragMode, self.TransformType = True, 0, 2
+
+    def AddComponent(self, component, rigid):
+        self.app.record('DragOperatorAddComponent', component.name, rigid)
+        # A handle of the subassembly DOCUMENT's own tree (LocalChildHandle) is not a part of the top assembly: the operator refuses it (False) and drags nothing.
+        if isinstance(component, LocalChildHandle):
+            return False
+        self.components.append(component)
+        return True
+
+    def BeginDrag(self):
+        self.app.record('DragOperatorBeginDrag', self.DragMode, self.TransformType, self.CollisionDetectionEnabled)
+        self.dragging = bool(self.components)
+        return self.dragging
+
+    def Drag(self, transform):
+        values = tuple(transform.ArrayData)
+        self.app.record('DragOperatorDrag', values[9:12])
+        if not self.dragging or self.app.drag_operator_collision:
+            return False
+        if any(c.parent is not None and c.parent._solving != 1 for c in self.components):
+            return False        # a part of a RIGID subassembly is not moved (as SetTransformAndSolve2 answers False for it)
+        if self.TransformType == 0 and not self.app.drag_operator_ignored:
+            for component in self.components:
+                total = list(component.total())
+                for k in range(3):
+                    total[9 + k] += values[9 + k]
+                component.transform = MathTransform(self.app, compose_transforms(tuple(total), invert_transform(component.parent.total())) if component.parent is not None else tuple(total))
+                component._moved_by_solve = False
+        return True
+
+    def EndDrag(self):
+        self.app.record('DragOperatorEndDrag')
+        self.dragging = False
 
 
 class LocalChildHandle(Component):
@@ -2592,6 +2658,8 @@ class Document:
                 model.part_bodies = [Body(faces=(Face(self.app, tuple(local), (0.0, 0.0, 1.0), cylinder=(tuple(local), (0.0, 0.0, 1.0), 0.002)),))]
             made.append(component)
         self.mirror_undo.append(made)
+        if getattr(self.app, 'mirror_empty_variant_one_based', False):
+            return ()           # Round 22: the components are made, the answer is an empty Variant array (the field's A20)
         if getattr(self.app, 'mirror_dangling_handles', False):
             # Round 21 (field 2026.11.24.4, SolidWorks 2021): a component handle whose Name2 raises Err 9 "Subscript out of range" came back in the
             # answer (and is in the top-level list); a Name2 read on it ended the recipe, with nothing in the log saying which component.
@@ -2608,6 +2676,14 @@ class Document:
         if not self.app.compconfig_ignored:
             target._solving = solving
         return True
+
+    def GetDragOperator(self):
+        """Round 22: IAssemblyDoc.GetDragOperator. The default model has none (app.drag_operator_available False: the call answers Nothing, so the
+        builder's earlier rungs are what the older tests exercise); with the flag set it answers a DragOperator that moves the parts added to it."""
+        self.app.record('GetDragOperator')
+        if not self.app.drag_operator_available:
+            return None
+        return DragOperator(self.app, self.state)
 
     def GetComponentByName(self, name):
         self.app.record('GetComponentByName', name)
@@ -2635,6 +2711,8 @@ class Document:
         if top_level_only:
             if getattr(self.app, 'mirror_dangling_handles', False):
                 return (DanglingComponent(),) + tuple(self.state.components)
+            if getattr(self.app, 'mirror_empty_variant_one_based', False):
+                return OneBasedArray(self.state.components)
             return tuple(self.state.components)
         found = []
         def walk(component):
@@ -2658,6 +2736,12 @@ class Document:
     def AddMate5(self, typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width, errors):
         self.app.record('AddMate5', typ, align, flip, distance, upper, lower, numerator, denominator, angle, angle_upper, angle_lower, positioning, rotation, width)
         errors.value = self.app.mate_error
+        # Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): an edge Coincident mate with Align 1 (anti-aligned) is refused with this error (5 there) and
+        # makes no mate; the other alignments are accepted. The same call works on 2026 (the flag is off).
+        if self.app.edge_coincident_align1_error and typ == 0 and align == 1 and any(isinstance(e, Edge) for e, _ in getattr(self.app, 'selections', [])):
+            self.app.edge_coincident_refusals += 1
+            errors.value = self.app.edge_coincident_align1_error
+            return None
         # Round 8 field defect (34.4.0, A05b): a distance mate whose DistUpper/DistLower are not 0 came back as
         # swAddMateError_ErrorUknown (0) with no mate.
         if self.app.distance_mate_limits_error and typ == 5 and (self.app.distance_mate_limits_error == 'always' or upper or lower):
@@ -3612,6 +3696,17 @@ class Application:
         # Round 20: A24: a child of a flexible instance takes its SetTransformAndSolve2 transform as a local one (the earlier model); a dragged
         # child's GetTotalTransform reads its local transform (the field's misreport; the box is right).
         self.flexible_child_takes_local = self.flexible_total_misreads = False
+        # Round 22 (field 2026.11.24.6, SolidWorks 2023, A24): SetTransformAndSolve2 answers True for a child of a flexible instance and moves nothing, a
+        # Transform2 put does not move it either (flexible_solve_ignored); a child's Transform2 reads its WORLD pose (child_transform2_world); the
+        # assembly's drag operator exists (drag_operator_available) and moves it, unless it is made to ignore the drag (drag_operator_ignored) or to
+        # answer False for a collision (drag_operator_collision).
+        self.flexible_solve_ignored = self.child_transform2_world = False
+        self.drag_operator_available = self.drag_operator_ignored = self.drag_operator_collision = False
+        # Round 22 (field 2026.11.24.6, SolidWorks 2023, A20): MirrorComponents3 makes the component and answers an empty Variant array, and
+        # GetComponents answers an array whose lower bound is 1 (OneBasedArray).
+        self.mirror_empty_variant_one_based = False
+        # Round 22 (A05a): the error an edge Coincident mate with Align 1 answers (0 for none) and how many it has answered.
+        self.edge_coincident_align1_error, self.edge_coincident_refusals = 0, 0
         # Round 20: A26: dimension handles go stale after a configuration switch (reads the last value written); a stale handle's write for this
         # configuration is lost; SetSystemValue3 for this configuration changes every configuration.
         self.stale_dimension_handles = self.stale_handle_writes_ignored = self.this_configuration_writes_all = False
@@ -3956,7 +4051,7 @@ for _class, _owners in (
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)),
     (DrawingDocument, ('IModelDoc2', 'IDrawingDoc')), (DrawingView, ('IView',)), (Sheet, ('ISheet',)),
     (DrawingDisplayDimension, ('IDisplayDimension',)), (DrawingEdge, ('IEdge', 'IEntity')), (ViewCurve, ('ICurve',)),
-    (PartDimension, ('IDimension',)),
+    (PartDimension, ('IDimension',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_dispatch(_class, _owners)
 
@@ -4021,6 +4116,6 @@ for _class, _owners in (
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)),
     (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
-    (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)),
+    (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_properties(_class, _owners)

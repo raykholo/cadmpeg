@@ -86,7 +86,13 @@ METHODS = {
                      # NameModifier, MirroredComponentFileLocation, ImportOptions, BreakLinks, PreserveZAxis, SyncFlexibleSubAssemblies) -> Object;
                      # CompConfigProperties5(Suppression, Solving, Visibility, UseNamedRefConfig, RefConfigName, ExcludeFromBOM, IsEnvelope) -> Boolean
                      # works on the selected components.
-                     'MirrorComponents3': 'OOOBOBOISSIBBB', 'CompConfigProperties5': 'IIIBSBB'},
+                     'MirrorComponents3': 'OOOBOBOISSIBBB', 'CompConfigProperties5': 'IIIBSBB',
+                     # Round 22: IAssemblyDoc.GetDragOperator() -> IDragOperator (API Help, IAssemblyDoc.GetDragOperator).
+                     'GetDragOperator': ''},
+    # Round 22 (A24 on SolidWorks 2023): IDragOperator.AddComponent(Component As IComponent2, Rigid As Boolean) -> Boolean, BeginDrag() -> Boolean (true when
+    # the drag started), Drag(Transform As IMathTransform) -> Boolean (false when the move cannot be done, a collision for one), EndDrag(). Read from the
+    # API Help pages and the "Rotate Assembly Component on Axis Using IDragOperator::Drag Example" (help.solidworks.com 2012 to 2023).
+    'IDragOperator': {'AddComponent': 'OB', 'BeginDrag': '', 'Drag': 'O', 'EndDrag': ''},
     # Round 6. IConfigurationManager.AddConfiguration(Name, Comment, AlternateName, Options,
     # ParentConfigName, Description) -> IConfiguration (Options: swConfigurationOptions2_e flags;
     # the 2018 floor has this, AddConfiguration2 (with Rebuild) is 2024 only).
@@ -241,6 +247,10 @@ PROPERTIES = {
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
     'IDimension': {'SystemValue': ('', 'D'), 'FullName': ('', None)},
     'IFace2': {'Normal': ('', None), 'MaterialPropertyValues': ('', 'A')},
+    # Round 22: IDragOperator.TransformType (0 translation, 1 axial rotation, 2 general) and DragMode (0 minimum move, 1 maximum move, 2 relaxation,
+    # 3 no propagation) are Long properties; CollisionDetectionEnabled is a Boolean property (named by the field brief; its page was not readable, so the
+    # builder puts it inside an error guard and logs the answer).
+    'IDragOperator': {'TransformType': ('', 'I'), 'DragMode': ('', 'I'), 'CollisionDetectionEnabled': ('', 'B')},
     'IComponent2': {'Transform2': ('', 'O'), 'Visible': ('', 'I'), 'MaterialPropertyValues': ('', 'A'),
                     'Name2': ('', None),
                     # Round 19b: Solving (swComponentSolvingOption_e), ReferencedConfiguration (String), IsVirtual (read only).
@@ -296,7 +306,7 @@ VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDo
     ('IModelDoc2', 'EditSketch'), ('IModelDoc2', 'GraphicsRedraw2'),
     ('IModelDoc2', 'InsertHelix'), ('IModelDoc2', 'SketchAddConstraints'),
     ('ISketchManager', 'InsertSketch'), ('ISketchManager', 'Insert3DSketch'),
-    ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'),
+    ('IAssemblyDoc', 'FixComponent'), ('IAssemblyDoc', 'UnfixComponent'), ('IDragOperator', 'EndDrag'),
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
     ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'), ('IBaseFlangeFeatureData', 'ReleaseSelectionAccess'),
     ('ISimpleFilletFeatureData2', 'SetRadius'), ('IVariableFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility'), ('IEdgeFlangeFeatureData', 'SetCustomBendAllowance'),

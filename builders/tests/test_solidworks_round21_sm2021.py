@@ -310,7 +310,8 @@ class Mirror2021(Round19bBase):
             self.assertIn('ArrayItems(', body, name)
         self.assertIn('ReadName2(', vba_body(macro, 'Function ComponentNames()'))
         self.assertIn('ReadName2(', vba_body(macro, 'Function NewComponents('))
-        self.assertIn('ReadName2(result(i), nameText)', vba_body(macro, 'Function MirrorMade('))
+        self.assertIn('ItemAt(result, i, entry, nameText)', vba_body(macro, 'Function MirrorMade('))      # round 22: the element is read inside a guard
+        self.assertIn('ReadName2(entry, nameText)', vba_body(macro, 'Function MirrorMade('))
         self.assertIn('ReadName2(component, text)', vba_body(macro, 'Function InstanceSuffix('))
         self.assertIn('MirrorComponents3 answered an item whose Name2 cannot be read: ', vba_body(macro, 'Function MirrorMade('))
         guard = vba_body(macro, 'Function ArrayItems(')
@@ -330,11 +331,11 @@ class FlexibleChild2021(Round19bBase):
         with patch.dict(self.scope, {'CHILD_ROUTES': original[:1]}):
             rows, app, entries = self.build_asm(('A24a',), subassembly_child_handles=True)
         self.assertEqual(rows['A24a']['status'], 'failed')
-        self.assertIn('did not move by [6, 0, 0] mm: SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
+        self.assertIn('did not move by [6, 0, 0] mm: GetDragOperator returned Nothing; SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
         moves = [t for t in self.options(entries, 'A24a') if t.startswith('move ')]
-        self.assertEqual(len(moves), 3)
+        self.assertEqual(len(moves), 4)
         for text in moves:
-            self.assertIn('wanted (6,0,10); the box says not moved', text)
+            self.assertIn('wanted (56,0,10); the box says not moved', text)
 
     def test_the_pin_is_found_through_the_top_assembly_read_before_the_move_and_moved(self):
         rows, app, entries = self.build_asm(('A24a',), subassembly_child_handles=True)

@@ -290,9 +290,10 @@ class MirrorLadder(Round19bBase):
         self.assertEqual(rows['A20a']['status'], 'ok', rows['A20a'])
         self.assertEqual(self.forms_of(app), [0, 1, 2])
         texts = self.options(entries, 'A20a')
-        self.assertEqual(texts[0], 'MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); no new component; last feature RefPlane')
-        self.assertTrue(texts[1].startswith('MirrorComponents3 form 1 (Nothing for the unused arrays, orientation 0) returned an array of 0 item(s)'), texts[1])
-        self.assertTrue(texts[2].startswith('MirrorComponents3 form 2 (Empty for the unused arrays, orientation 0) returned an array of 1 item(s), 1 object(s); made '), texts[2])
+        # Round 22: [0] is the line of where the mirror starts and each form logs 'calling' before its answer.
+        self.assertEqual(texts[2], 'MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); no new component; last feature RefPlane')
+        self.assertTrue(texts[4].startswith('MirrorComponents3 form 1 (Nothing for the unused arrays, orientation 0) returned an array of 0 item(s)'), texts[4])
+        self.assertTrue(texts[6].startswith('MirrorComponents3 form 2 (Empty for the unused arrays, orientation 0) returned an array of 1 item(s), 1 object(s); made '), texts[6])
 
     def test_the_ladder_works_end_to_end_for_a_b_and_c_when_only_form_2_makes_a_component(self):
         rows, app, entries = self.build_asm(('A20a', 'A20b', 'A20c'), mirror_only_form=2)
@@ -337,7 +338,7 @@ class MirrorLadder(Round19bBase):
             rows, app, entries = self.build_asm(('A20a',))
         self.assertEqual(rows['A20a']['status'], 'ok', rows['A20a'])
         self.assertEqual(rows['A20a']['mitigations'], {})
-        self.assertTrue(self.options(entries, 'A20a')[0].startswith('MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); made '))
+        self.assertTrue(self.options(entries, 'A20a')[2].startswith('MirrorComponents3 form 0 (empty arrays, orientation 0) returned an array of 0 item(s), 0 object(s); made '))        # [0] the mirror's start, [1] 'calling'
 
     def test_when_no_form_works_the_recipe_fails_with_what_every_form_returned(self):
         rows, app, entries = self.build_asm(('A20a',), mirror_only_form=9)
@@ -392,8 +393,8 @@ class FlexibleDragField(Round19bBase):
         calls = self.calls(app, 'SetTransformAndSolve2')
         self.assertEqual([(round(c[2][9], 6), round(c[2][11], 6)) for c in calls], [(.056, .01)])       # 50 + 6 mm, 10 high: the world transform
         # The primary route moved it: no fallback, one count of the world-transform rung.
-        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-world-transform': {'count': 1}})
-        self.assertEqual(len(self.moves(entries)), 1)
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-world-transform': {'count': 1}})
+        self.assertEqual(len(self.moves(entries)), 2)       # the drag operator rung (the mock has none by default) and then the world transform
 
     def test_the_local_transform_of_the_earlier_builder_leaves_the_pin_at_the_wrong_place_in_this_mock(self):
         # What the field showed: the local transform (6,0,10) given to SetTransformAndSolve2 puts the pin at world x = 6, not 56.
@@ -420,7 +421,7 @@ class FlexibleDragField(Round19bBase):
         # A24a: pair2 is at 50, the world transform read as local puts the pin at 106; the box says not moved; the local transform lands it.
         self.assertEqual(self.counts(rows, 'A24a', 'flexible-move-transform2'), (1, 1, 1))
         self.assertEqual(rows['A24a']['mitigations']['flexible-move-world-transform'], {'count': 1})
-        texts = self.moves(entries)
+        texts = self.moves(entries)[1:]         # the first is the drag operator rung (none in the default mock)
         self.assertEqual(len(texts), 2, texts)
         self.assertTrue(texts[0].endswith('the box says not moved, GetTotalTransform disagrees') or 'the box says not moved' in texts[0], texts[0])
         self.assertIn('with the local transform returned True', texts[1])
@@ -432,7 +433,7 @@ class FlexibleDragField(Round19bBase):
         self.assertEqual(self.counts(rows, 'A24a', 'flexible-move-transform2'), (1, 1, 1))
         texts = self.moves(entries)
         self.assertEqual([re.search(r' mm, (.*?): Transform2', t).group(1) for t in texts],
-                         ['SetTransformAndSolve2 with the world transform returned True', 'SetTransformAndSolve2 with the local transform returned True',
+                         ['GetDragOperator returned Nothing', 'SetTransformAndSolve2 with the world transform returned True', 'SetTransformAndSolve2 with the local transform returned True',
                           'Transform2 put and the assembly rebuilt'])
         self.assertEqual(len([c for c in self.calls(app, 'EditRebuild3')]) >= 1, True)
 
@@ -446,10 +447,10 @@ class FlexibleDragField(Round19bBase):
         # The move is judged by the box (one rung, no fallback); the placement self-check judges X/Y of a flexible child by the box centre too.
         self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
         self.assertEqual(rows['A24a']['placements'][:4], 'pass')
-        text = self.moves(entries)[0]
+        text = self.moves(entries)[1]           # [0] is the drag operator rung (none in the default mock)
         # The field: the transform read (6,0,10), the unmoved local position, the box says the pin is at X 56.
         self.assertIn('GetTotalTransform (6,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved, GetTotalTransform disagrees', text)
-        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-world-transform': {'count': 1}, 'placement-flexible-box': {'count': 1}})
+        self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-world-transform': {'count': 1}, 'placement-flexible-box': {'count': 1}})
 
     def test_the_placement_check_judges_x_y_of_a_flexible_child_by_the_box_centre(self):
         rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
@@ -506,8 +507,8 @@ class FlexibleDragField(Round19bBase):
             rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
         self.assertEqual(rows['A24a']['status'], 'failed')
         self.assertIn('SetTransformAndSolve2 returned True with the world transform and True with the local transform', rows['A24a']['error'])
-        # Round 21: the part is dragged on each of the four routes that find it (3 tries each); on this mock every route's handle is the same part.
-        self.assertEqual(len(self.moves(entries)), 12)
+        # Round 21: the part is dragged on each of the four routes that find it (3 tries each, 4 with the round 22 drag operator rung); on this mock every route's handle is the same part.
+        self.assertEqual(len(self.moves(entries)), 16)
 
     def test_the_placement_check_logs_the_box_centre_beside_the_transform_of_a_moved_part(self):
         rows, app, entries = self.build_asm(('A24a',))
@@ -518,12 +519,13 @@ class FlexibleDragField(Round19bBase):
     def test_the_macro_has_the_same_ladder_and_the_box_read(self):
         # Round 21: the ladder is DragComponent (MoveComponent chooses the route and calls it).
         move = re.search(r'Private Sub DragComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)
+        self.assertLess(move.index('DragOperatorMove(start'), move.index('SetTransformAndSolve2(worldTransform)'))     # round 22: the drag operator is the first rung
         self.assertLess(move.index('SetTransformAndSolve2(worldTransform)'), move.index('SetTransformAndSolve2(localTransform)'))
         self.assertLess(move.index('SetTransformAndSolve2(localTransform)'), move.index('Set component.Transform2 = localTransform'))
-        self.assertIn('MovedTransform(component.GetTotalTransform(True).ArrayData', move)
+        self.assertIn('MovedTransform(startValues, shiftX, shiftY, shiftZ)', move)        # round 22: from the part found through the top assembly
         self.assertIn('MovedTransform(component.Transform2.ArrayData', move)
         read = re.search(r'Private Function MoveRead\(.*?\nEnd Function', MACRO, re.S).group(0)
-        self.assertIn('Set fresh = LocateComponent(path)', read)
+        self.assertIn('Set fresh = FreshChild(path)', read)       # round 22: judged from a part found again through the top assembly
         self.assertIn('BoxCentre(fresh)', read)
         self.assertIn('MoveRead = IIf(haveBox, byBox, byTotal)', read)
         self.assertIn('component.GetBox(False, False)', re.search(r'Private Function BoxCentre\(.*?\nEnd Function', MACRO, re.S).group(0))

@@ -83,6 +83,8 @@ swMirrorNameSuffix = 1
 swMirrorNameCustom = 2
 swFmLocalLPattern = 108
 swFmLocalCirPattern = 109
+swDragTransformTranslation = 0
+swDragModeMinimumMove = 0
 SUPPORTED_NAMES = ['app_specific', 'assembly', 'chamfer', 'drawing', 'extrude', 'fillet', 'fillet_variable', 'hole', 'loft', 'pattern_circ', 'pattern_rect', 'revolve', 'sheetmetal', 'shell', 'sketch', 'sweep']
 DESIGNS = [{'id': 'P01a', 'scripted': True, 'why_not': '', 'expect': {'volume': 6000, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}]}, {'id': 'P01b', 'scripted': True, 'why_not': '', 'expect': {'volume': 7200, 'bbox': [[-10, -15, 0], [10, 15, 12]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 12, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}]}, {'id': 'P02a', 'scripted': True, 'why_not': '', 'expect': {'volume': 62831.85, 'bbox': [[-30, -30, 0], [30, 30, 40]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'rect_2pt', 'p1': [20, 0, 0], 'p2': [30, 0, 40]}], 'dims': True, 'kind': 'sketch'}, {'type': 'revolve', 'profile': 'last', 'axis': 'Z', 'angle': 360, 'op': 'new', 'kind': 'revolve'}]}, {'id': 'P02b', 'scripted': True, 'why_not': '', 'expect': {'volume': 47123.89, 'bbox': [[None, None, 0], [None, None, 40]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'rect_2pt', 'p1': [20, 0, 0], 'p2': [30, 0, 40]}], 'dims': True, 'kind': 'sketch'}, {'type': 'revolve', 'profile': 'last', 'axis': 'Z', 'angle': 270, 'op': 'new', 'kind': 'revolve'}]}, {'id': 'P03a', 'scripted': True, 'why_not': '', 'expect': {'volume': 5803.65, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'hole', 'at': [0, 0, 10], 'on_face': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 5, 'through_all': True, 'kind': 'hole'}]}, {'id': 'P03b', 'scripted': True, 'why_not': '', 'expect': {'volume': 5671.7, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'hole', 'at': [0, 0, 10], 'on_face': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}}, 'hole_type': 'counterbore', 'dia': 5, 'through_all': True, 'cb_dia': 9, 'cb_depth': 3, 'kind': 'hole'}]}, {'id': 'P04a', 'scripted': True, 'why_not': '', 'expect': {'volume': 5991.42, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'fillet', 'edges': [{'edge': {'through': [10, 15, 5], 'dir': 'Z'}}], 'r': 2, 'kind': 'fillet'}]}, {'id': 'P04b', 'scripted': True, 'why_not': '', 'expect': {'volume': 5980.69, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'fillet', 'edges': [{'edge': {'through': [10, 15, 5], 'dir': 'Z'}}], 'r': 3, 'kind': 'fillet'}]}, {'id': 'P04c', 'scripted': True, 'why_not': '', 'expect': {'volume': 5982.83, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'fillet', 'edges': [{'edge': {'through': [10, 15, 5], 'dir': 'Z'}}, {'edge': {'through': [-10, 15, 5], 'dir': 'Z'}}], 'r': 2, 'kind': 'fillet'}]}, {'id': 'P04d', 'scripted': True, 'why_not': '', 'expect': {'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'fillet_variable', 'edge': {'edge': {'through': [10, 15, 5], 'dir': 'Z'}}, 'r_start': {'at': [10, 15, 0], 'r': 1}, 'r_end': {'at': [10, 15, 10], 'r': 3}, 'intermediate_points': [], 'transition': 'default', 'kind': 'fillet_variable'}]}, {'id': 'P04e', 'scripted': True, 'why_not': '', 'expect': {'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'fillet_variable', 'edge': {'edge': {'through': [10, 15, 5], 'dir': 'Z'}}, 'r_start': {'at': [10, 15, 0], 'r': 3}, 'r_end': {'at': [10, 15, 10], 'r': 1}, 'intermediate_points': [], 'transition': 'default', 'kind': 'fillet_variable'}]}, {'id': 'P05a', 'scripted': True, 'why_not': '', 'expect': {'volume': 5990, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'chamfer', 'edge': {'edge': {'through': [0, 15, 10], 'dir': 'X'}}, 'mode': 'distance', 'd1': 1, 'flip': False, 'kind': 'chamfer'}]}, {'id': 'P05b', 'scripted': True, 'why_not': '', 'expect': {'volume': 5977.5, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'chamfer', 'edge': {'edge': {'through': [0, 15, 10], 'dir': 'X'}}, 'mode': 'distance', 'd1': 1.5, 'flip': False, 'kind': 'chamfer'}]}, {'id': 'P05c', 'scripted': True, 'why_not': '', 'expect': {'volume': 5980, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'chamfer', 'edge': {'edge': {'through': [0, 15, 10], 'dir': 'X'}}, 'mode': 'two_distances', 'd1': 1, 'flip': False, 'd2': 2, 'kind': 'chamfer'}]}, {'id': 'P05d', 'scripted': True, 'why_not': '', 'expect': {'volume': 5980, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'chamfer', 'edge': {'edge': {'through': [0, 15, 10], 'dir': 'X'}}, 'mode': 'two_distances', 'd1': 2, 'flip': False, 'd2': 1, 'kind': 'chamfer'}]}, {'id': 'P05e', 'scripted': True, 'why_not': '', 'expect': {'volume': 5976.91, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'chamfer', 'edge': {'edge': {'through': [0, 15, 10], 'dir': 'X'}}, 'mode': 'distance_angle', 'd1': 2, 'flip': False, 'angle': 30, 'ref_face': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}}, 'kind': 'chamfer'}]}, {'id': 'P05f', 'scripted': True, 'why_not': '', 'expect': {'volume': 5976.91, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'chamfer', 'edge': {'edge': {'through': [0, 15, 10], 'dir': 'X'}}, 'mode': 'distance_angle', 'd1': 2, 'flip': True, 'angle': 30, 'ref_face': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}}, 'kind': 'chamfer'}]}, {'id': 'P06a', 'scripted': True, 'why_not': '', 'expect': {'volume': 2098.5, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'shell', 'remove_faces': [{'face': {'contains': [0, 0, 10], 'normal': '+Z'}}], 'thickness': 1.5, 'direction': 'inside', 'kind': 'shell'}]}, {'id': 'P06b', 'scripted': True, 'why_not': '', 'expect': {'volume': 2672, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'shell', 'remove_faces': [{'face': {'contains': [0, 0, 10], 'normal': '+Z'}}], 'thickness': 2, 'direction': 'inside', 'kind': 'shell'}]}, {'id': 'P07a', 'scripted': True, 'why_not': '', 'expect': {'volume': 11623.01, 'bbox': [[0, 0, 0], [60, 40, 5]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [60, 40, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'hole', 'at': [5, 5, 5], 'on_face': {'face': {'contains': [5, 5, 5], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 4, 'through_all': True, 'name': 'hole', 'kind': 'hole'}, {'type': 'pattern_rect', 'feature': 'hole', 'dir1': {'axis': 'X', 'count': 3, 'spacing': 10}, 'dir2': {'axis': 'Y', 'count': 2, 'spacing': 10}, 'kind': 'pattern_rect'}]}, {'id': 'P07b', 'scripted': True, 'why_not': '', 'expect': {'volume': 11497.35, 'bbox': [[0, 0, 0], [60, 40, 5]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [60, 40, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'hole', 'at': [5, 5, 5], 'on_face': {'face': {'contains': [5, 5, 5], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 4, 'through_all': True, 'name': 'hole', 'kind': 'hole'}, {'type': 'pattern_rect', 'feature': 'hole', 'dir1': {'axis': 'X', 'count': 4, 'spacing': 10}, 'dir2': {'axis': 'Y', 'count': 2, 'spacing': 10}, 'kind': 'pattern_rect'}]}, {'id': 'P08a', 'scripted': True, 'why_not': '', 'expect': {'volume': 13288.94, 'bbox': [[-30, -30, 0], [30, 30, 5]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'hole', 'at': [20, 0, 5], 'on_face': {'face': {'contains': [20, 0, 5], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 6, 'through_all': True, 'name': 'hole', 'kind': 'hole'}, {'type': 'pattern_circ', 'feature': 'hole', 'axis': 'Z', 'count': 6, 'angle': 360, 'kind': 'pattern_circ'}]}, {'id': 'P08b', 'scripted': True, 'why_not': '', 'expect': {'volume': 13006.19, 'bbox': [[-30, -30, 0], [30, 30, 5]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'hole', 'at': [20, 0, 5], 'on_face': {'face': {'contains': [20, 0, 5], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 6, 'through_all': True, 'name': 'hole', 'kind': 'hole'}, {'type': 'pattern_circ', 'feature': 'hole', 'axis': 'Z', 'count': 8, 'angle': 360, 'kind': 'pattern_circ'}]}, {'id': 'P09a', 'scripted': True, 'why_not': '', 'expect': {'volume': 6250, 'bbox': [[-10, -20, 0], [10, 20, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 15, 5], 'w': 5, 'h': 5}], 'dims': True, 'name': 'boss_profile', 'on_face': {'face': {'contains': [0, 15, 5], 'normal': '+Y'}}, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'join', 'extent': 'distance', 'axis': 'Y', 'name': 'boss', 'kind': 'extrude'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'mirror', 'params': {'features': ['boss'], 'plane': 'XZ'}, 'kind': 'app_specific'}]}, {'id': 'P09b', 'scripted': True, 'why_not': '', 'expect': {'volume': 6300, 'bbox': [[-10, -20, 0], [10, 20, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 15, 5], 'w': 6, 'h': 5}], 'dims': True, 'name': 'boss_profile', 'on_face': {'face': {'contains': [0, 15, 5], 'normal': '+Y'}}, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'join', 'extent': 'distance', 'axis': 'Y', 'name': 'boss', 'kind': 'extrude'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'mirror', 'params': {'features': ['boss'], 'plane': 'XZ'}, 'kind': 'app_specific'}]}, {'id': 'P10a', 'scripted': True, 'why_not': '', 'expect': {'volume': 825.71}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'line', 'a': [0, 0, 0], 'b': [30, 0, 0]}, {'type': 'arc', 'a': [30, 0, 0], 'b': [40, 10, 0], 'c': [30, 10, 0], 'r': 10}, {'type': 'line', 'a': [40, 10, 0], 'b': [40, 30, 0]}], 'dims': True, 'name': 'path', 'kind': 'sketch'}, {'type': 'sketch', 'plane': {'normal': 'X', 'origin': [0, 0, 0]}, 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 2}], 'dims': True, 'name': 'profile', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'path', 'kind': 'sweep'}]}, {'id': 'P10b', 'scripted': True, 'why_not': '', 'expect': {'volume': 1290.17}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'line', 'a': [0, 0, 0], 'b': [30, 0, 0]}, {'type': 'arc', 'a': [30, 0, 0], 'b': [40, 10, 0], 'c': [30, 10, 0], 'r': 10}, {'type': 'line', 'a': [40, 10, 0], 'b': [40, 30, 0]}], 'dims': True, 'name': 'path', 'kind': 'sketch'}, {'type': 'sketch', 'plane': {'normal': 'X', 'origin': [0, 0, 0]}, 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 2.5}], 'dims': True, 'name': 'profile', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'path', 'kind': 'sweep'}]}, {'id': 'P11a', 'scripted': True, 'why_not': '', 'expect': {'bbox': [[-10, -10, 0], [10, 10, 30]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 20}], 'dims': True, 'name': 'bottom', 'kind': 'sketch'}, {'type': 'sketch', 'plane': {'base': 'XY', 'offset': 30}, 'entities': [{'type': 'circle', 'c': [0, 0, 30], 'r': 5}], 'dims': True, 'name': 'top', 'kind': 'sketch'}, {'type': 'loft', 'profiles': ['bottom', 'top'], 'kind': 'loft'}]}, {'id': 'P11b', 'scripted': True, 'why_not': '', 'expect': {'bbox': [[-10, -10, 0], [10, 10, 40]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 20}], 'dims': True, 'name': 'bottom', 'kind': 'sketch'}, {'type': 'sketch', 'plane': {'base': 'XY', 'offset': 40}, 'entities': [{'type': 'circle', 'c': [0, 0, 40], 'r': 5}], 'dims': True, 'name': 'top', 'kind': 'sketch'}, {'type': 'loft', 'profiles': ['bottom', 'top'], 'kind': 'loft'}]}, {'id': 'P12a', 'scripted': True, 'why_not': '', 'expect': {'volume': 6000, 'size': [20, 30, 10]}, 'ops': [{'type': 'app_specific', 'app': 'solidworks', 'op': 'parameter', 'params': {'name': 'plate_w', 'value': 20, 'units': 'mm'}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'width_expression': 'plate_w', 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'distance_expression': 'plate_w/2', 'kind': 'extrude'}]}, {'id': 'P12b', 'scripted': True, 'why_not': '', 'expect': {'volume': 9375, 'size': [25, 30, 12.5]}, 'ops': [{'type': 'app_specific', 'app': 'solidworks', 'op': 'parameter', 'params': {'name': 'plate_w', 'value': 25, 'units': 'mm'}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 25, 'h': 30}], 'dims': True, 'width_expression': 'plate_w', 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 12.5, 'direction': '+', 'op': 'new', 'extent': 'distance', 'distance_expression': 'plate_w/2', 'kind': 'extrude'}]}, {'id': 'P13a', 'scripted': True, 'why_not': '', 'expect': {'volume': 392.7, 'bbox': [[-5, -5, 15], [5, 5, 20]]}, 'ops': [{'type': 'sketch', 'plane': {'base': 'XY', 'offset': 15}, 'entities': [{'type': 'circle', 'c': [0, 0, 15], 'r': 5}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}]}, {'id': 'P13b', 'scripted': True, 'why_not': '', 'expect': {'volume': 392.7, 'bbox': [[-5, -5, 20], [5, 5, 25]]}, 'ops': [{'type': 'sketch', 'plane': {'base': 'XY', 'offset': 20}, 'entities': [{'type': 'circle', 'c': [0, 0, 20], 'r': 5}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 5, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}]}, {'id': 'P14a', 'scripted': True, 'why_not': '', 'expect': {'volume': 299.43}, 'ops': [{'type': 'app_specific', 'app': 'solidworks', 'op': 'sketch3d', 'params': {'name': 'path', 'entities': [{'type': 'line', 'a': [0, 0, 0], 'b': [20, 0, 0]}, {'type': 'line', 'a': [20, 0, 0], 'b': [20, 20, 10]}], 'dims': True}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'X', 'origin': [0, 0, 0]}, 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 1.5}], 'dims': True, 'name': 'profile', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'path', 'kind': 'sweep'}]}, {'id': 'P14b', 'scripted': True, 'why_not': '', 'expect': {'volume': 318.09}, 'ops': [{'type': 'app_specific', 'app': 'solidworks', 'op': 'sketch3d', 'params': {'name': 'path', 'entities': [{'type': 'line', 'a': [0, 0, 0], 'b': [20, 0, 0]}, {'type': 'line', 'a': [20, 0, 0], 'b': [20, 20, 15]}], 'dims': True}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'X', 'origin': [0, 0, 0]}, 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 1.5}], 'dims': True, 'name': 'profile', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'path', 'kind': 'sweep'}]}, {'id': 'P15a', 'scripted': True, 'why_not': '', 'expect': {'volume': 6000, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'appearance', 'params': {'target': 'part', 'color': 'red'}, 'kind': 'app_specific'}]}, {'id': 'P15b', 'scripted': True, 'why_not': '', 'expect': {'volume': 6000, 'bbox': [[-10, -15, 0], [10, 15, 10]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_center', 'c': [0, 0, 0], 'w': 20, 'h': 30}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 10, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'appearance', 'params': {'target': 'part', 'color': 'red'}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'appearance', 'params': {'target': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}}, 'color': 'blue'}, 'kind': 'app_specific'}]}, {'id': 'P16a', 'scripted': True, 'why_not': '', 'expect': {'volume': 392.7, 'size': [5, 5, 20]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 2.5}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 20, 'direction': '+', 'op': 'new', 'extent': 'distance', 'kind': 'extrude'}]}, {'id': 'S01a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 12000, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}]}, {'id': 'S01b', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2.5, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 15000, 'bbox': [[0, 0, 0], [100, 60, 2.5]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2.5, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}]}, {'id': 'S02a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 15428.32, 'bbox': [[0, 0, 0], [100, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S02b', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 16428.32, 'bbox': [[0, 0, 0], [100, None, 25]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 25, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S02c', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 60, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S02d', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'alternative_default_record_option', 'bend_position': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S02e', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'alternative_default_record_option'}, 'kind': 'sheetmetal'}]}, {'id': 'S02f', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [100, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'width_type': 'width', 'offset': 20, 'width': 50, 'from_corner': [0, 60, 2]}, 'kind': 'sheetmetal'}]}, {'id': 'S02g', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [100, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'width_type': 'offset', 'offset1': 10, 'offset2': 30}, 'kind': 'sheetmetal'}]}, {'id': 'S02h', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 15428.32, 'bbox': [[0, 0, 0], [100, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_relief_depth': 1}, 'kind': 'sheetmetal'}]}, {'id': 'S02i', 'scripted': False, 'why_not': 'skipped in SolidWorks, no file needed (its Edge Flange has no Bend Transition; Tangent To Bend is a flange position, S02e): sheetmetal flange bend transition: IEdgeFlangeFeatureData has no bend-transition member (read from the interop: 26 members in sldworks 25.5.0 / SolidWorks 2017, 30 in 32.1.0 / 2024; the four added in 2024 are AngleReference, LockAngle, PerpendicularToFace and NormalToFlangePlane, and none is a bend transition; the others cover relief type, ratio, width and depth only); not mapped', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_transition': 'arc_unless_default_then_straight_line'}, 'kind': 'sheetmetal'}]}, {'id': 'S02j', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 2, 'k_factor': 0.3}, 'volume': 15342.48, 'bbox': [[0, 0, 0], [100, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 2, 'k_factor': 0.3}, 'kind': 'sheetmetal'}]}, {'id': 'S03a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [None, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}, {'edge': {'through': [100, 30, 2], 'dir': 'Y'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 1, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5}, 'kind': 'sheetmetal'}]}, {'id': 'S03b', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [None, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}, {'edge': {'through': [100, 30, 2], 'dir': 'Y'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 1, 'corner_relief': 'square', 'corner_relief_size': 4, 'corner_gap': 0.5}, 'kind': 'sheetmetal'}]}, {'id': 'S03c', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [None, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}, {'edge': {'through': [100, 30, 2], 'dir': 'Y'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 1, 'corner_relief': 'tear', 'corner_relief_size': 4, 'corner_gap': 0.5}, 'kind': 'sheetmetal'}]}, {'id': 'S03d', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [None, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}, {'edge': {'through': [100, 30, 2], 'dir': 'Y'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 1, 'corner_relief': 'round', 'corner_relief_size': 5, 'corner_gap': 0.5}, 'kind': 'sheetmetal'}]}, {'id': 'S03e', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [None, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}, {'edge': {'through': [100, 30, 2], 'dir': 'Y'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 1, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.8}, 'kind': 'sheetmetal'}]}, {'id': 'S03f', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [None, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}, {'edge': {'through': [100, 30, 2], 'dir': 'Y'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 1, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'round', 'bend_relief_width': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S04a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 16970.8}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'hem', 'app': {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}, 'feature': 'flange_free_edge'}, 'hem_type': 'single', 'direction': '-Y', 'gap': 1, 'length': 8}, 'kind': 'sheetmetal'}]}, {'id': 'S04b', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 17027.88}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'hem', 'app': {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}, 'feature': 'flange_free_edge'}, 'hem_type': 'single', 'direction': '-Y', 'gap': 1.5, 'length': 8}, 'kind': 'sheetmetal'}]}, {'id': 'S04c', 'scripted': False, 'why_not': 'skipped in SolidWorks, no file needed (booklet 1.64: SolidWorks has no Double hem type)', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'hem', 'app': {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}, 'feature': 'flange_free_edge'}, 'hem_type': 'double', 'direction': '-Y', 'gap': 'default', 'length': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S04d', 'scripted': False, 'why_not': 'sheetmetal hem teardrop: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at swFmCrossBreak = 86 in swconst 25.5.0 / SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager defaults the recipe leaves "as they come". IHemFeatureData exists in both but only as the data of a hem that is already built (IFeature.GetDefinition). The one creation call, InsertSheetMetalHem2, needs explicit length, gap, angle and radius; not guessed', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'hem', 'app': {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}, 'feature': 'flange_free_edge'}, 'hem_type': 'teardrop', 'direction': '-Y', 'gap': 'default', 'length': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S04e', 'scripted': False, 'why_not': 'sheetmetal hem rolled: CreateDefinition has no hem to create (swFeatureNameID_e has no hem member: its values end at swFmCrossBreak = 86 in swconst 25.5.0 / SolidWorks 2017 and swFmMateController = 127 in 32.1.0 / 2024; swFmBaseFlange = 34 and swFmEdgeFlange = 37 are there, none is a hem), so there is no way to get the PropertyManager defaults the recipe leaves "as they come". IHemFeatureData exists in both but only as the data of a hem that is already built (IFeature.GetDefinition). The one creation call, InsertSheetMetalHem2, needs explicit length, gap, angle and radius; not guessed', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'hem', 'app': {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}, 'feature': 'flange_free_edge'}, 'hem_type': 'rolled', 'direction': '-Y', 'gap': 'default', 'length': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S04f', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 16970.8}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'hem', 'app': {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}, 'feature': 'flange_free_edge'}, 'hem_type': 'single', 'direction': '+Y', 'gap': 1, 'length': 8}, 'kind': 'sheetmetal'}]}, {'id': 'S04g', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'hem', 'app': {'edge': {'edge': {'through': [50, 60, 22], 'dir': 'X'}, 'feature': 'flange_free_edge'}, 'hem_type': 'single', 'direction': '-Y', 'gap': 1, 'length': 12}, 'kind': 'sheetmetal'}]}, {'id': 'S05a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'bbox': [[0, 0, 0], [None, None, 20]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}, {'edge': {'through': [100, 30, 2], 'dir': 'Y'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_radius': 1, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flat_pattern', 'app': {'save_state': 'folded'}, 'kind': 'sheetmetal'}]}, {'id': 'S06a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 15428.32}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_relief': 'round', 'bend_relief_width': 3}, 'kind': 'sheetmetal'}]}, {'id': 'S06b', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 15428.32}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_relief': 'straight', 'bend_relief_width': 3}, 'kind': 'sheetmetal'}]}, {'id': 'S06c', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 15428.32}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_relief': 'default', 'bend_relief_width': 3}, 'kind': 'sheetmetal'}]}, {'id': 'S06d', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 15428.32}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'flange', 'app': {'edges': [{'edge': {'through': [50, 60, 2], 'dir': 'X'}}], 'height': 20, 'angle': 90, 'direction': '+Z', 'height_datum': 'default', 'bend_position': 'default', 'bend_relief': 'round', 'bend_relief_width': 'default'}, 'kind': 'sheetmetal'}]}, {'id': 'S07a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 11996.14, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'corner_round', 'app': {'corners': [[100, 60, 2]], 'r': 3}, 'kind': 'sheetmetal'}]}, {'id': 'S07b', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 11989.27, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'corner_round', 'app': {'corners': [[100, 60, 2]], 'r': 5}, 'kind': 'sheetmetal'}]}, {'id': 'S07c', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 11984.55, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'sheetmetal', 'action': 'corner_round', 'app': {'corners': [[0, 0, 2], [100, 0, 2], [100, 60, 2], [0, 60, 2]], 'r': 3}, 'kind': 'sheetmetal'}]}, {'id': 'S13a', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 11943.45, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'hole', 'at': [10, 10, 2], 'on_face': {'face': {'contains': [10, 10, 2], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 6, 'through_all': True, 'name': 'hole', 'kind': 'hole'}]}, {'id': 'S13b', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 11830.35, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'hole', 'at': [10, 10, 2], 'on_face': {'face': {'contains': [10, 10, 2], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 6, 'through_all': True, 'name': 'hole', 'kind': 'hole'}, {'type': 'pattern_rect', 'feature': 'hole', 'dir1': {'axis': 'X', 'count': 3, 'spacing': 15}, 'dir2': {'axis': 'Y', 'count': 1, 'spacing': 15}, 'name': 'pattern', 'kind': 'pattern_rect'}]}, {'id': 'S13c', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 11660.71, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'hole', 'at': [10, 10, 2], 'on_face': {'face': {'contains': [10, 10, 2], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 6, 'through_all': True, 'name': 'hole', 'kind': 'hole'}, {'type': 'pattern_rect', 'feature': 'hole', 'dir1': {'axis': 'X', 'count': 3, 'spacing': 15}, 'dir2': {'axis': 'Y', 'count': 1, 'spacing': 15}, 'name': 'pattern', 'kind': 'pattern_rect'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'work_plane', 'params': {'plane': 'YZ', 'offset': 50}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'mirror', 'params': {'features': ['hole', 'pattern'], 'plane': {'base': 'YZ', 'offset': 50}}, 'kind': 'app_specific'}]}, {'id': 'S13d', 'scripted': True, 'why_not': '', 'expect': {'solidworks_sheet': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44}, 'volume': 11660.71, 'bbox': [[0, 0, 0], [100, 60, 2]]}, 'ops': [{'type': 'sketch', 'plane': 'XY', 'entities': [{'type': 'rect_2pt', 'p1': [0, 0, 0], 'p2': [100, 60, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'sheetmetal', 'action': 'base_flange', 'app': {'thickness': 2, 'bend_radius': 1, 'k_factor': 0.44, 'corner_relief': 'round', 'corner_relief_size': 4, 'corner_gap': 0.5, 'bend_relief': 'default', 'direction': '+Z', 'profile': 'last'}, 'kind': 'sheetmetal'}, {'type': 'hole', 'at': [10, 10, 2], 'on_face': {'face': {'contains': [10, 10, 2], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 6, 'through_all': True, 'name': 'hole', 'kind': 'hole'}, {'type': 'pattern_rect', 'feature': 'hole', 'dir1': {'axis': 'X', 'count': 3, 'spacing': 15}, 'dir2': {'axis': 'Y', 'count': 1, 'spacing': 15}, 'name': 'pattern', 'kind': 'pattern_rect'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'work_plane', 'params': {'plane': 'YZ', 'offset': 50}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'mirror', 'params': {'features': ['hole', 'pattern'], 'plane': {'base': 'YZ', 'offset': 50}}, 'kind': 'app_specific'}, {'type': 'sheetmetal', 'action': 'flat_pattern', 'app': {'save_state': 'folded'}, 'kind': 'sheetmetal'}]}, {'id': 'A01a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}]}, {'id': 'A01b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'block', 'grounded': False, 'kind': 'assembly'}]}, {'id': 'A01c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'ring', 'grounded': True, 'kind': 'assembly'}]}, {'id': 'A01d', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'ring', 'visible': False, 'kind': 'assembly'}]}, {'id': 'A01e', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'ring', 'suppressed': True, 'kind': 'assembly'}]}, {'id': 'A02a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'a': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}]}, {'id': 'A02b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'a': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 5}, 'kind': 'assembly'}]}, {'id': 'A03a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'flush', 'a': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'b': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}]}, {'id': 'A03b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'flush', 'a': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'b': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block'}, 'offset': 5}, 'kind': 'assembly'}]}, {'id': 'A04a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'angle', 'a': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'b': {'face': {'contains': [25, 0, 40], 'normal': '+Z'}, 'component': 'ring'}, 'angle': 30}, 'kind': 'assembly'}]}, {'id': 'A04b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'angle', 'a': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'b': {'face': {'contains': [25, 0, 40], 'normal': '+Z'}, 'component': 'ring'}, 'angle': 45}, 'kind': 'assembly'}]}, {'id': 'A05a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P03a', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'at': 'default'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'insert', 'a': {'edge': {'through': [2.5, 0, 0], 'tangent': [0, 1, 0]}, 'component': 'P16a'}, 'b': {'edge': {'through': [2.5, 0, 10], 'tangent': [0, 1, 0]}, 'component': 'P03a'}, 'offset': 0}, 'kind': 'assembly'}]}, {'id': 'A05b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P03a', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'at': 'default'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'insert', 'a': {'edge': {'through': [2.5, 0, 0], 'tangent': [0, 1, 0]}, 'component': 'P16a'}, 'b': {'edge': {'through': [2.5, 0, 10], 'tangent': [0, 1, 0]}, 'component': 'P03a'}, 'offset': 2}, 'kind': 'assembly'}]}, {'id': 'A06a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'at': 'default'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'tangent', 'a': {'face': {'contains': [2.5, 0, 10], 'normal': '+X'}, 'component': 'P16a'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'P01a'}, 'solution': 'outside'}, 'kind': 'assembly'}]}, {'id': 'A06b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'at': 'default'}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'tangent', 'a': {'face': {'contains': [2.5, 0, 10], 'normal': '+X'}, 'component': 'P16a'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'P01a'}, 'solution': 'inside'}, 'kind': 'assembly'}]}, {'id': 'A07a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'pattern': {'component': 'ring', 'dir1': {'axis': 'X', 'count': 3, 'spacing': 70}, 'dir2': {'axis': 'Y', 'count': 1, 'spacing': 70}}, 'kind': 'assembly'}]}, {'id': 'A07b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'assembly', 'pattern': {'component': 'ring', 'dir1': {'axis': 'X', 'count': 4, 'spacing': 70}, 'dir2': {'axis': 'Y', 'count': 1, 'spacing': 70}}, 'kind': 'assembly'}]}, {'id': 'A08a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'configuration', 'params': {'name': 'second', 'suppress': ['ring'], 'active': 'master'}, 'kind': 'app_specific'}]}, {'id': 'A08b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'configuration', 'params': {'name': 'second', 'suppress': ['ring'], 'active': 'second'}, 'kind': 'app_specific'}]}, {'id': 'A09a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'display_state', 'params': {'name': 'View1', 'hide': ['ring'], 'active': 'Default'}, 'kind': 'app_specific'}]}, {'id': 'A09b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'display_state', 'params': {'name': 'View1', 'hide': ['ring'], 'active': 'View1'}, 'kind': 'app_specific'}]}, {'id': 'A10a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'appearance', 'params': {'target': {'component': 'block'}, 'color': 'blue'}, 'kind': 'app_specific'}]}, {'id': 'A10b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'at': [0, 0, 0], 'grounded': True, 'name': 'block'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'at': 'off_to_side_default', 'grounded': False, 'name': 'ring'}, 'kind': 'assembly'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'appearance', 'params': {'target': {'component': 'block'}, 'color': 'green'}, 'kind': 'app_specific'}]}, {'id': 'A11a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [40, 0, 0], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 90}]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [40.0, 0.0, 0.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A11b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [40, 0, 20], 'grounded': False, 'turn': [{'axis': 'X', 'deg': 180}]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [40.0, 0.0, 20.0], 'R': [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, -1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A11c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [40, 0, 0], 'grounded': False, 'turn': [{'axis': 'Y', 'deg': 90}]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [40.0, 0.0, 0.0], 'R': [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A12a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A12-sub', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': True}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A12-sub', 'name': 'sub', 'at': [60, 0, 0], 'grounded': False}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'sub/block', 'part': 'P01a', 't': [60.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'sub/pin', 'part': 'P16a', 't': [60.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A12b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A12-sub', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': True}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A12-sub', 'name': 'sub', 'at': [60, 0, 0], 'grounded': True}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'sub/block', 'part': 'P01a', 't': [60.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'sub/pin', 'part': 'P16a', 't': [60.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A12c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A12-sub', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': True}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A12-sub', 'name': 'sub', 'at': [60, 0, 0], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 90}]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'sub/block', 'part': 'P01a', 't': [60.0, 0.0, 0.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'sub/pin', 'part': 'P16a', 't': [60.0, 0.0, 10.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A13a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A13-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': True}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'subassembly': {'file': 'A13-mid', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A13-pair', 'name': 'pair', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A13-mid', 'name': 'mid', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'mid/ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'mid/pair/block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'mid/pair/pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A13b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A13-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': True}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'subassembly': {'file': 'A13-mid', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A13-pair', 'name': 'pair', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A13-mid', 'name': 'mid', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A13-mid', 'name': 'mid2', 'at': [80, 0, 0], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 90}]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'mid/ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'mid/pair/block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'mid/pair/pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'mid2/ring', 'part': 'P02a', 't': [80.0, 0.0, 0.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}, {'path': 'mid2/pair/block', 'part': 'P01a', 't': [80.0, 0.0, 0.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'mid2/pair/pin', 'part': 'P16a', 't': [80.0, 0.0, 10.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A14a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'anti', 'name': 'block2-rigid-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block'}, 'b': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'aligned', 'name': 'block2-rigid-2'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block'}, 'b': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'aligned', 'name': 'block2-rigid-3'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A14b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [5, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'anti', 'name': 'block2-rigid-1'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block'}, 'b': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'rigid', 'value': 5, 'align': 'aligned', 'name': 'block2-rigid-2'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block'}, 'b': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'aligned', 'name': 'block2-rigid-3'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [5.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A14c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [0, 0, 10], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 180}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'anti', 'name': 'block2-rigid-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block'}, 'b': {'face': {'contains': [-10.0, 0.0, 5.0], 'normal': '-X'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'aligned', 'name': 'block2-rigid-2'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block'}, 'b': {'face': {'contains': [0.0, -15.0, 5.0], 'normal': '-Y'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'rigid', 'align': 'aligned', 'name': 'block2-rigid-3'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [0.0, 0.0, 10.0], 'R': [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A15a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'block'}, 'b': {'origin': True, 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'align': 'closest', 'name': 'block-revolute-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block'}, 'b': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'align': 'aligned', 'name': 'block-revolute-2'}}, {'kind': 'assembly', 'constraint': {'type': 'limit_angle', 'a': {'plane': 'Right', 'component': 'block'}, 'b': {'plane': 'Right', 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'value': 0, 'min': -45, 'max': 90, 'name': 'block-revolute-3'}}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A15b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 30}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'block'}, 'b': {'origin': True, 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'align': 'closest', 'name': 'block-revolute-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block'}, 'b': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'align': 'aligned', 'name': 'block-revolute-2'}}, {'kind': 'assembly', 'constraint': {'type': 'limit_angle', 'a': {'plane': 'Right', 'component': 'block'}, 'b': {'plane': 'Right', 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'value': 30, 'min': -45, 'max': 90, 'name': 'block-revolute-3'}}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[0.866025, -0.5, 0.0], [0.5, 0.866025, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A15c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 90}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'block'}, 'b': {'origin': True, 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'align': 'closest', 'name': 'block-revolute-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block'}, 'b': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'align': 'aligned', 'name': 'block-revolute-2'}}, {'kind': 'assembly', 'constraint': {'type': 'limit_angle', 'a': {'plane': 'Right', 'component': 'block'}, 'b': {'plane': 'Right', 'component': 'ring'}, 'moving': 'block', 'joint': 'revolute', 'value': 90, 'min': 0, 'max': 180, 'name': 'block-revolute-3'}}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A16a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'slider', 'align': 'anti', 'name': 'block2-slider-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block'}, 'b': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'slider', 'align': 'aligned', 'name': 'block2-slider-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block'}, 'b': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'slider', 'value': 0, 'min': -20, 'max': 20, 'align': 'aligned', 'name': 'block2-slider-3'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A16b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [20, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'slider', 'align': 'anti', 'name': 'block2-slider-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block'}, 'b': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'slider', 'align': 'aligned', 'name': 'block2-slider-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block'}, 'b': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'slider', 'value': 20, 'min': -20, 'max': 20, 'align': 'aligned', 'name': 'block2-slider-3'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [20.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A16c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [40, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'slider', 'align': 'anti', 'name': 'block2-slider-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block'}, 'b': {'face': {'contains': [0.0, 15.0, 5.0], 'normal': '+Y'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'slider', 'align': 'aligned', 'name': 'block2-slider-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block'}, 'b': {'face': {'contains': [10.0, 0.0, 5.0], 'normal': '+X'}, 'component': 'block2'}, 'moving': 'block2', 'joint': 'slider', 'value': 40, 'min': 0, 'max': 40, 'align': 'aligned', 'name': 'block2-slider-3'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [40.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A17a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'block'}, 'b': {'plane': 'Right', 'component': 'ring'}, 'moving': 'block', 'joint': 'cylindrical', 'align': 'closest', 'name': 'block-cylindrical-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'block'}, 'b': {'plane': 'Top', 'component': 'ring'}, 'moving': 'block', 'joint': 'cylindrical', 'align': 'closest', 'name': 'block-cylindrical-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block'}, 'b': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'moving': 'block', 'joint': 'cylindrical', 'value': 0, 'min': 0, 'max': 40, 'align': 'aligned', 'name': 'block-cylindrical-3'}}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A17b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 35], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 45}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'block'}, 'b': {'plane': 'Right', 'component': 'ring'}, 'moving': 'block', 'joint': 'cylindrical', 'align': 'closest', 'name': 'block-cylindrical-1'}}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'block'}, 'b': {'plane': 'Top', 'component': 'ring'}, 'moving': 'block', 'joint': 'cylindrical', 'align': 'closest', 'name': 'block-cylindrical-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block'}, 'b': {'face': {'contains': [25, 0, 0], 'normal': '-Z'}, 'component': 'ring'}, 'moving': 'block', 'joint': 'cylindrical', 'value': 35, 'min': 0, 'max': 40, 'align': 'aligned', 'name': 'block-cylindrical-3'}}], 'placements': {'instances': [{'path': 'ring', 'part': 'P02a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 35.0], 'R': [[0.707107, -0.707107, 0.0], [0.707107, 0.707107, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A18a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'planar', 'align': 'anti', 'name': 'block2-planar-1'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'plane': 'Right', 'component': 'block'}, 'b': {'origin': True, 'component': 'block2'}, 'moving': 'block2', 'joint': 'planar', 'value': 0, 'min': -20, 'max': 20, 'align': 'closest', 'name': 'block2-planar-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'plane': 'Top', 'component': 'block'}, 'b': {'origin': True, 'component': 'block2'}, 'moving': 'block2', 'joint': 'planar', 'value': 0, 'min': -20, 'max': 20, 'align': 'closest', 'name': 'block2-planar-3'}}, {'kind': 'assembly', 'constraint': {'type': 'limit_angle', 'a': {'plane': 'Right', 'component': 'block2'}, 'b': {'plane': 'Right', 'component': 'block'}, 'moving': 'block2', 'joint': 'planar', 'value': 0, 'min': -90, 'max': 90, 'name': 'block2-planar-4'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A18b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [15, 5, 10], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 30}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'planar', 'align': 'anti', 'name': 'block2-planar-1'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'plane': 'Right', 'component': 'block'}, 'b': {'origin': True, 'component': 'block2'}, 'moving': 'block2', 'joint': 'planar', 'value': 15, 'min': -20, 'max': 20, 'align': 'closest', 'name': 'block2-planar-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'plane': 'Top', 'component': 'block'}, 'b': {'origin': True, 'component': 'block2'}, 'moving': 'block2', 'joint': 'planar', 'value': 5, 'min': -20, 'max': 20, 'align': 'closest', 'name': 'block2-planar-3'}}, {'kind': 'assembly', 'constraint': {'type': 'limit_angle', 'a': {'plane': 'Right', 'component': 'block2'}, 'b': {'plane': 'Right', 'component': 'block'}, 'moving': 'block2', 'joint': 'planar', 'value': 30, 'min': -90, 'max': 90, 'name': 'block2-planar-4'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [15.0, 5.0, 10.0], 'R': [[0.866025, -0.5, 0.0], [0.5, 0.866025, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A18c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block2', 'at': [20, -20, 10], 'grounded': False, 'turn': [{'axis': 'Z', 'deg': 90}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'block2'}, 'b': {'face': {'contains': [0.0, 0.0, 10.0], 'normal': '+Z'}, 'component': 'block'}, 'moving': 'block2', 'joint': 'planar', 'align': 'anti', 'name': 'block2-planar-1'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'plane': 'Right', 'component': 'block'}, 'b': {'origin': True, 'component': 'block2'}, 'moving': 'block2', 'joint': 'planar', 'value': 20, 'min': -20, 'max': 20, 'align': 'closest', 'name': 'block2-planar-2'}}, {'kind': 'assembly', 'constraint': {'type': 'distance', 'a': {'plane': 'Top', 'component': 'block'}, 'b': {'origin': True, 'component': 'block2'}, 'moving': 'block2', 'joint': 'planar', 'value': -20, 'min': -20, 'max': 20, 'align': 'closest', 'name': 'block2-planar-3'}}, {'kind': 'assembly', 'constraint': {'type': 'limit_angle', 'a': {'plane': 'Right', 'component': 'block2'}, 'b': {'plane': 'Right', 'component': 'block'}, 'moving': 'block2', 'joint': 'planar', 'value': 90, 'min': -90, 'max': 90, 'name': 'block2-planar-4'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'block2', 'part': 'P01a', 't': [20.0, -20.0, 10.0], 'R': [[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': True, 'score_t': True}}, {'id': 'A19a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, -10], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'pin'}, 'b': {'origin': True}, 'moving': 'pin', 'joint': 'ball', 'align': 'closest', 'name': 'pin-ball-1'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, -10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A19b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, -10], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 0], 'grounded': False, 'turn': [{'axis': 'X', 'deg': 30}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'pin'}, 'b': {'origin': True}, 'moving': 'pin', 'joint': 'ball', 'align': 'closest', 'name': 'pin-ball-1'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, -10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 0.866025, -0.5], [0.0, 0.5, 0.866025]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A19c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, -10], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 0], 'grounded': False, 'turn': [{'axis': 'Y', 'deg': 45}]}, 'kind': 'assembly'}, {'kind': 'assembly', 'constraint': {'type': 'coincident', 'a': {'origin': True, 'component': 'pin'}, 'b': {'origin': True}, 'moving': 'pin', 'joint': 'ball', 'align': 'closest', 'name': 'pin-ball-1'}}, {'kind': 'assembly', 'constraint': {'type': 'limit_angle', 'a': {'plane': 'Front', 'component': 'pin'}, 'b': {'plane': 'Front'}, 'moving': 'pin', 'joint': 'ball', 'value': 45, 'min': 0, 'max': 45, 'name': 'pin-ball-2'}}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, -10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 0.0], 'R': [[0.707107, 0.0, 0.707107], [0.0, 1.0, 0.0], [-0.707107, 0.0, 0.707107]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A20a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P04a', 'name': 'fillet', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'mirror': {'component': 'fillet', 'name': 'fillet_m', 'plane': {'normal': 'X', 'offset': 20}, 'mode': 'instance', 'corner': [10.0, 15.0, 5.0], 'orientations': [0, 3, 2, 1]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'fillet', 'part': 'P04a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'fillet_m', 'part': 'P04a', 't': [40.0, 0.0, 0.0], 'R': [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': False, 'score_t': False, 'bbox': [[-10.0, -15.0, 0.0], [50.0, 15.0, 10.0]]}}, {'id': 'A20b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P04a', 'name': 'fillet', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'mirror': {'component': 'fillet', 'name': 'fillet_m', 'plane': {'normal': 'Y', 'offset': 40}, 'mode': 'instance', 'corner': [10.0, 15.0, 5.0], 'orientations': [3, 0, 2, 1]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'fillet', 'part': 'P04a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'fillet_m', 'part': 'P04a', 't': [0.0, 80.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}], 'score_R': False, 'score_t': False, 'bbox': [[-10.0, -15.0, 0.0], [10.0, 95.0, 10.0]]}}, {'id': 'A20c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P04a', 'name': 'fillet', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'mirror': {'component': 'fillet', 'name': 'fillet_m', 'plane': {'normal': 'X', 'offset': 20}, 'mode': 'new_part', 'part': 'P04a-mirrored', 'corner': [10.0, 15.0, 5.0], 'orientations': [0, 3, 2, 1]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'fillet', 'part': 'P04a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'fillet_m', 'part': 'P04a-mirrored', 't': [40.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'mirrored_part': True}], 'score_R': True, 'score_t': True, 'bbox': [[-10.0, -15.0, 0.0], [50.0, 15.0, 10.0]]}}, {'id': 'A21a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A21-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A21-pair', 'name': 'pair', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'pattern': {'component': 'pair', 'dir1': {'axis': 'X', 'count': 3, 'spacing': 40}}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'pair#1/block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pair#1/pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'pair#2/block', 'part': 'P01a', 't': [40.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#2/pin', 'part': 'P16a', 't': [40.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}, {'path': 'pair#3/block', 'part': 'P01a', 't': [80.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#3/pin', 'part': 'P16a', 't': [80.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A21b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A21-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A21-pair', 'name': 'pair', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'pattern': {'component': 'pair', 'dir1': {'axis': 'X', 'count': 2, 'spacing': 25}}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'pair#1/block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pair#1/pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'pair#2/block', 'part': 'P01a', 't': [25.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#2/pin', 'part': 'P16a', 't': [25.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A21c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A21-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A21-pair', 'name': 'pair', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'pattern': {'component': 'pair', 'dir1': {'axis': 'Y', 'count': 3, 'spacing': 40}}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'pair#1/block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pair#1/pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'pair#2/block', 'part': 'P01a', 't': [0.0, 40.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#2/pin', 'part': 'P16a', 't': [0.0, 40.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}, {'path': 'pair#3/block', 'part': 'P01a', 't': [0.0, 80.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#3/pin', 'part': 'P16a', 't': [0.0, 80.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A22a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A21-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A21-pair', 'name': 'pair', 'at': [40, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'pattern': {'component': 'pair', 'circular': {'axis': 'Z', 'count': 3, 'angle': 360, 'rotate': True}}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'pair#1/block', 'part': 'P01a', 't': [40.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pair#1/pin', 'part': 'P16a', 't': [40.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'pair#2/block', 'part': 'P01a', 't': [-20.0, 34.641016, 0.0], 'R': [[-0.5, -0.866025, 0.0], [0.866025, -0.5, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#2/pin', 'part': 'P16a', 't': [-20.0, 34.641016, 10.0], 'R': [[-0.5, -0.866025, 0.0], [0.866025, -0.5, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}, {'path': 'pair#3/block', 'part': 'P01a', 't': [-20.0, -34.641016, 0.0], 'R': [[-0.5, 0.866025, 0.0], [-0.866025, -0.5, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#3/pin', 'part': 'P16a', 't': [-20.0, -34.641016, 10.0], 'R': [[-0.5, 0.866025, 0.0], [-0.866025, -0.5, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A22b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A21-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A21-pair', 'name': 'pair', 'at': [40, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'pattern': {'component': 'pair', 'circular': {'axis': 'Z', 'count': 2, 'angle': 360, 'rotate': True}}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'pair#1/block', 'part': 'P01a', 't': [40.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pair#1/pin', 'part': 'P16a', 't': [40.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'R_scored': False}, {'path': 'pair#2/block', 'part': 'P01a', 't': [-40.0, 0.0, 0.0], 'R': [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False}, {'path': 'pair#2/pin', 'part': 'P16a', 't': [-40.0, 0.0, 10.0], 'R': [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A23a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True, 'external': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [40, 0, 0], 'grounded': False, 'external': True}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'external': True}, {'path': 'pin', 'part': 'P16a', 't': [40.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'external': True, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A23b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True, 'external': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [40, 0, 0], 'grounded': False, 'external': True}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'pin', 'make_virtual': True, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'external': True}, {'path': 'pin', 'part': 'P16a', 't': [40.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'external': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A23c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'kind': 'assembly', 'copy_part': {'recipe': 'P01a', 'file': 'A23c-P01a'}}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True, 'external': True, 'file': 'A23c-P01a'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [40, 0, 0], 'grounded': False, 'external': True}, 'kind': 'assembly'}, {'type': 'assembly', 'source_edit': {'recipe': 'P01a', 'becomes': 'P01b', 'file': 'A23c-P01a', 'original': 10.0, 'height': 12.0}, 'update_references': True, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'external': True}, {'path': 'pin', 'part': 'P16a', 't': [40.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'external': True, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A24a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A24-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A24-pair', 'name': 'pair1', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A24-pair', 'name': 'pair2', 'at': [50, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'pair2', 'flexible': True, 'kind': 'assembly'}, {'type': 'assembly', 'move': {'component': 'pair2/pin', 'by': [6, 0, 0]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'pair1/block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'flexible': False}, {'path': 'pair1/pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'flexible': False, 'R_scored': False}, {'path': 'pair2/block', 'part': 'P01a', 't': [50.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'flexible': True}, {'path': 'pair2/pin', 'part': 'P16a', 't': [56.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'flexible': True, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A24b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'subassembly': {'file': 'A24-pair', 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}]}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A24-pair', 'name': 'pair1', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'assembly': 'A24-pair', 'name': 'pair2', 'at': [50, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'pair2', 'flexible': True, 'kind': 'assembly'}, {'type': 'assembly', 'move': {'component': 'pair2/pin', 'by': [6, 0, 0]}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'pair1', 'flexible': True, 'kind': 'assembly'}, {'type': 'assembly', 'move': {'component': 'pair1/pin', 'by': [-6, 0, 0]}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'pair1/block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'flexible': True}, {'path': 'pair1/pin', 'part': 'P16a', 't': [-6.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'flexible': True, 'R_scored': False}, {'path': 'pair2/block', 'part': 'P01a', 't': [50.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'flexible': True}, {'path': 'pair2/pin', 'part': 'P16a', 't': [56.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'flexible': True, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A25a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [60, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'suppressed': False, 'R_scored': False}, {'path': 'ring', 'part': 'P02a', 't': [60.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'suppressed': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A25b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [60, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'pin', 'suppressed': True, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'suppressed': True, 'R_scored': False}, {'path': 'ring', 'part': 'P02a', 't': [60.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'suppressed': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A25c', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [60, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}, {'type': 'assembly', 'component': 'ring', 'suppressed': True, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'suppressed': False, 'R_scored': False}, {'path': 'ring', 'part': 'P02a', 't': [60.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'suppressed': True, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A25d', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P02a', 'name': 'ring', 'at': [60, 0, 0], 'grounded': True}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}, {'type': 'assembly', 'mate': 'pin_top', 'suppressed': True, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'suppressed': False, 'R_scored': False}, {'path': 'ring', 'part': 'P02a', 't': [60.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'suppressed': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A26a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'part_configuration': {'recipe': 'P01a', 'name': 'Tall', 'like': 'P01b', 'height': 12, 'active': 'Tall', 'file': 'A26a-P01a', 'original': 10.0}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True, 'config': 'Tall', 'file': 'A26a-P01a'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 12], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 12], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01b', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'config': 'Tall'}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 12.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'A26b', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'assembly', 'part_configuration': {'recipe': 'P01a', 'name': 'Tall', 'like': 'P01b', 'height': 12, 'active': 'Default', 'file': 'A26b-P01a', 'original': 10.0}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P01a', 'name': 'block', 'at': [0, 0, 0], 'grounded': True, 'config': 'Default', 'file': 'A26b-P01a'}, 'kind': 'assembly'}, {'type': 'assembly', 'insert': {'recipe': 'P16a', 'name': 'pin', 'at': [0, 0, 10], 'grounded': False}, 'kind': 'assembly'}, {'type': 'assembly', 'constraint': {'type': 'mate', 'name': 'pin_top', 'a': {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': 'pin'}, 'b': {'face': {'contains': [0, 0, 10], 'normal': '+Z'}, 'component': 'block'}, 'offset': 0}, 'kind': 'assembly'}], 'placements': {'instances': [{'path': 'block', 'part': 'P01a', 't': [0.0, 0.0, 0.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': True, 'config': 'Default'}, {'path': 'pin', 'part': 'P16a', 't': [0.0, 0.0, 10.0], 'R': [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]], 'grounded': False, 'R_scored': False}], 'score_R': True, 'score_t': True}}, {'id': 'W01a', 'scripted': True, 'why_not': '', 'expect': {'volume': 791.888, 'bbox': [[-11, -0.997, -11], [11, 20.997, 11]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'helix', 'defined_by': 'pitch_revolution', 'pitch': 5, 'revolutions': 4, 'start_angle': 0, 'direction': 'clockwise', 'reverse': False, 'axis': 'Y'}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'W01b', 'scripted': True, 'why_not': '', 'expect': {'volume': 791.888, 'bbox': [[-11, -20.997, -11], [11, 0.997, 11]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'helix', 'defined_by': 'pitch_revolution', 'pitch': 5, 'revolutions': 4, 'start_angle': 0, 'direction': 'clockwise', 'reverse': True, 'axis': 'Y'}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'W01c', 'scripted': True, 'why_not': '', 'expect': {'volume': 791.888, 'bbox': [[-11, -0.997, -11], [11, 20.997, 11]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'helix', 'defined_by': 'pitch_revolution', 'pitch': 5, 'revolutions': 4, 'start_angle': 0, 'direction': 'counterclockwise', 'reverse': False, 'axis': 'Y'}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'W01d', 'scripted': True, 'why_not': '', 'expect': {'volume': 791.888, 'bbox': [[-11, -0.997, -11], [11, 20.997, 11]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'helix', 'defined_by': 'height_revolution', 'revolutions': 4, 'start_angle': 0, 'direction': 'clockwise', 'reverse': False, 'axis': 'Y', 'height': 20}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'W01e', 'scripted': True, 'why_not': '', 'expect': {'volume': 791.888, 'bbox': [[-11, -0.997, -11], [11, 20.997, 11]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'helix', 'defined_by': 'height_pitch', 'pitch': 5, 'start_angle': 0, 'direction': 'clockwise', 'reverse': False, 'axis': 'Y', 'height': 20}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'W01f', 'scripted': True, 'why_not': '', 'expect': {'volume': 1580.51, 'bbox': [[None, -1, None], [None, 1, None]], 'size': [57.023, 2, 59.512]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'spiral', 'defined_by': 'pitch_revolution', 'pitch': 5, 'revolutions': 4, 'start_angle': 0, 'direction': 'clockwise', 'reverse': False, 'axis': 'Y'}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'W01g', 'scripted': True, 'why_not': '', 'expect': {'bbox': [[None, -0.997, None], [None, 20.998, None]], 'size': [28.173, 21.995, 28.612]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'helix', 'defined_by': 'pitch_revolution', 'pitch': 5, 'revolutions': 4, 'start_angle': 0, 'direction': 'clockwise', 'reverse': False, 'axis': 'Y', 'taper_angle': 10, 'taper': 'outward'}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'W01h', 'scripted': True, 'why_not': '', 'expect': {'bbox': [[-11, -0.997, -11], [11, None, 11]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'circle', 'c': [0, 0, 0], 'r': 10}], 'dims': True, 'name': 'axis_circle', 'kind': 'sketch'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'helix_spiral', 'params': {'name': 'curve', 'sketch': 'axis_circle', 'kind': 'helix', 'defined_by': 'variable_pitch', 'revolutions': 4, 'start_angle': 0, 'direction': 'clockwise', 'reverse': False, 'axis': 'Y', 'regions': [{'revolutions': 0, 'pitch': 5, 'diameter': 20}, {'revolutions': 4, 'pitch': 8, 'diameter': 20}]}, 'kind': 'app_specific'}, {'type': 'app_specific', 'app': 'solidworks', 'op': 'plane_normal_to_curve', 'params': {'name': 'profile_plane', 'curve': 'curve', 'at': 'start', 'start_point': [10, 0, 0]}, 'kind': 'app_specific'}, {'type': 'sketch', 'plane': {'normal': 'Z', 'origin': [10, 0, 0]}, 'entities': [{'type': 'circle', 'c': [10, 0, 0], 'r': 1}], 'dims': True, 'name': 'profile', 'on_plane': 'profile_plane', 'pierce': 'curve', 'kind': 'sketch'}, {'type': 'sweep', 'profile': 'profile', 'path': 'curve', 'kind': 'sweep'}]}, {'id': 'D04a', 'scripted': True, 'why_not': '', 'expect': {'volume': 9608.63, 'bbox': [[0, 0, 0], [40, 30, 30]]}, 'ops': [{'type': 'sketch', 'plane': 'XZ', 'entities': [{'type': 'line', 'a': [0, 0, 0], 'b': [40, 0, 0]}, {'type': 'line', 'a': [40, 0, 0], 'b': [40, 0, 5]}, {'type': 'line', 'a': [40, 0, 5], 'b': [5, 0, 5]}, {'type': 'line', 'a': [5, 0, 5], 'b': [5, 0, 30]}, {'type': 'line', 'a': [5, 0, 30], 'b': [0, 0, 30]}, {'type': 'line', 'a': [0, 0, 30], 'b': [0, 0, 0]}], 'dims': True, 'kind': 'sketch'}, {'type': 'extrude', 'profile': 'last', 'distance': 30, 'direction': '+', 'op': 'new', 'extent': 'distance', 'axis': 'Y', 'kind': 'extrude'}, {'type': 'hole', 'at': [25, 15, 5], 'on_face': {'face': {'contains': [25, 15, 5], 'normal': '+Z'}}, 'hole_type': 'simple', 'dia': 6, 'through_all': True, 'kind': 'hole'}]}, {'id': 'D05a', 'scripted': True, 'why_not': '', 'expect': {}, 'ops': [{'type': 'drawing', 'model': 'D04a', 'template': 'default_metric', 'title_block': 'default', 'views': [{'type': 'base', 'orientation': 'show_L', 'scale': '1:1'}, {'type': 'projected', 'direction': 'vertical'}, {'type': 'projected', 'direction': 'beside'}], 'dims': True, 'dimensions': [{'type': 'linear', 'value': 40, 'between': [[0, 0, 0], [40, 0, 0]]}, {'type': 'linear', 'value': 30, 'between': [[0, 0, 0], [0, 0, 30]]}, {'type': 'linear', 'value': 5, 'between': [[40, 0, 0], [40, 0, 5]]}, {'type': 'linear', 'value': 25, 'between': [[0, 15, 5], [25, 15, 5]]}], 'export': {'format': 'DXF', 'version': [2018, 2000], 'scale': '1:1', 'text': 'not_exploded'}, 'kind': 'drawing'}]}]
 import json
@@ -101,7 +103,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.24.6'
+BUILDER_VERSION = '2026.11.25.1'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -178,9 +180,9 @@ def log_mitigations(folder):
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
-def set_step(label):
+def set_step(label, procedure=''):
     global step
-    step = current_identity + ': ' + label
+    step = current_identity + ': ' + (procedure + ' ' if procedure else '') + label
     geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch', 'InsertSheetMetal', 'AddEdges', 'SketchUseEdge')) or label in ('ActiveSketch', 'MultiplyTransform')
     if api_inputs and geometric_call:
         step += ' inputs(mm)=' + api_inputs
@@ -190,19 +192,19 @@ def set_step(label):
 def create_entity(sm, method, *args):
     global call_inputs, step
     call_inputs = repr(args)
-    set_step(method)
-    set_step('AddToDB')
+    set_step(method, 'create_entity')
+    set_step('AddToDB', 'create_entity')
     previous = sm.AddToDB
     try:
-        set_step('AddToDB')
+        set_step('AddToDB', 'create_entity')
         sm.AddToDB = True
         record_mitigation('addtodb-always')
         call_inputs += ' AddToDB=True previous=' + str(previous)
-        set_step(method)
+        set_step(method, 'create_entity')
         return getattr(sm, method)(*args)
     finally:
         saved_step = step
-        set_step('AddToDB')
+        set_step('AddToDB', 'create_entity')
         sm.AddToDB = previous
         step = saved_step
 
@@ -225,16 +227,16 @@ def resolve_template(app, kind):
     if override:
         if existing(override):
             return override
-    set_step('GetUserPreferenceStringValue')
+    set_step('GetUserPreferenceStringValue', 'resolve_template')
     default = app.GetUserPreferenceStringValue(preference)
     if default and existing(default):
         return default
-    set_step('GetUserPreferenceStringValue')
+    set_step('GetUserPreferenceStringValue', 'resolve_template')
     folders = [p.strip() for p in app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates).split(';') if p.strip()]
     install = pathlib.Path(app.GetExecutablePath())
     if install.suffix.lower() == '.exe':
         install = install.parent
-    set_step('GetCurrentLanguage')
+    set_step('GetCurrentLanguage', 'resolve_template')
     language = install / 'lang' / app.GetCurrentLanguage()
     folders += [language, language / 'Tutorial']
     for folder in folders:
@@ -389,18 +391,18 @@ def api_interface(obj, name):
     """Query the documented COM interface using the installed type library's IID."""
     import pythoncom
     from win32com.client import dynamic
-    set_step('GetContainingTypeLib')
+    set_step('GetContainingTypeLib', 'api_interface')
     library, _ = obj._oleobj_.GetTypeInfo().GetContainingTypeLib()
     for candidate in ('I' + name, name):
-        set_step('GetTypeInfoCount')
+        set_step('GetTypeInfoCount', 'api_interface')
         for index in range(library.GetTypeInfoCount()):
-            set_step('GetDocumentation')
+            set_step('GetDocumentation', 'api_interface')
             if library.GetDocumentation(index)[0] != candidate:
                 continue
-            set_step('GetTypeAttr')
+            set_step('GetTypeAttr', 'api_interface')
             attributes = library.GetTypeInfo(index).GetTypeAttr()
             if attributes.typekind == 4:
-                set_step('Dispatch')
+                set_step('Dispatch', 'api_interface')
                 return dynamic.Dispatch(obj._oleobj_.QueryInterface(attributes[0], pythoncom.IID_IDispatch))
     raise RuntimeError('SolidWorks interface unavailable: ' + name)
 
@@ -409,12 +411,12 @@ def cylinder_radial(entity, point):
 
     ISurface.IsCylinder / ISurface.CylinderParams (origin xyz, axis xyz, radius). A cylinder's
     IFace2.Normal is not a single vector, so a cylindrical selector is matched by this instead."""
-    set_step('GetSurface')
+    set_step('GetSurface', 'cylinder_radial')
     surface = entity.GetSurface()
-    set_step('IsCylinder')
+    set_step('IsCylinder', 'cylinder_radial')
     if surface is None or not surface.IsCylinder():
         return None
-    set_step('CylinderParams')
+    set_step('CylinderParams', 'cylinder_radial')
     params = surface.CylinderParams
     if not params or len(params) < 7:
         return None
@@ -436,15 +438,15 @@ def resolve(doc, selector, cylindrical=False):
     direction at the point, and ignores the sense of the face: ABS(dot) = 1."""
     hits = []
     part = api_interface(doc, 'PartDoc')
-    set_step('GetBodies2')
+    set_step('GetBodies2', 'resolve')
     for body in part.GetBodies2(0, False) or ():
         if 'face' in selector and cylindrical:
             query = selector['face']
             point = xyz(query['contains'])
             desired = axis(query['normal'])
-            set_step('GetFaces')
+            set_step('GetFaces', 'resolve')
             for entity in body.GetFaces() or ():
-                set_step('GetClosestPointOn')
+                set_step('GetClosestPointOn', 'resolve')
                 close = entity.GetClosestPointOn(*point)
                 if not close or math.dist(close[:3], point) > TOL:
                     continue
@@ -455,11 +457,11 @@ def resolve(doc, selector, cylindrical=False):
             query = selector['face']
             point = xyz(query['contains'])
             desired = axis(query['normal'])
-            set_step('GetFaces')
+            set_step('GetFaces', 'resolve')
             for entity in body.GetFaces() or ():
-                set_step('GetClosestPointOn')
+                set_step('GetClosestPointOn', 'resolve')
                 close = entity.GetClosestPointOn(*point)
-                set_step('Normal')
+                set_step('Normal', 'resolve')
                 normal = entity.Normal
                 if close and normal and (math.dist(close[:3], point) <= TOL) and (math.dist(normal, desired) <= 1e-06):
                     hits.append(entity)
@@ -467,15 +469,15 @@ def resolve(doc, selector, cylindrical=False):
             query = selector['edge']
             point = xyz(query['through'])
             desired = query.get('tangent') or axis(query['dir'])
-            set_step('GetEdges')
+            set_step('GetEdges', 'resolve')
             for entity in body.GetEdges() or ():
-                set_step('GetClosestPointOn')
+                set_step('GetClosestPointOn', 'resolve')
                 close = entity.GetClosestPointOn(*point)
                 if not close or math.dist(close[:3], point) > TOL:
                     continue
-                set_step('GetCurve')
+                set_step('GetCurve', 'resolve')
                 curve = entity.GetCurve()
-                set_step('Evaluate2')
+                set_step('Evaluate2', 'resolve')
                 tangent = curve.Evaluate2(close[3], 1)[3:6]
                 length = math.sqrt(sum((t * t for t in tangent)))
                 if length and abs(sum((a * b for a, b in zip(tangent, desired))) / length) >= 1 - 1e-06:
@@ -483,15 +485,15 @@ def resolve(doc, selector, cylindrical=False):
         elif 'vertex' in selector:
             point = xyz(selector['vertex'])
             seen = set()
-            set_step('GetEdges')
+            set_step('GetEdges', 'resolve')
             for edge in body.GetEdges() or ():
-                set_step('GetStartVertex')
+                set_step('GetStartVertex', 'resolve')
                 for entity in (edge.GetStartVertex(), edge.GetEndVertex()):
-                    set_step('GetPoint')
+                    set_step('GetPoint', 'resolve')
                     if entity is not None and tuple(entity.GetPoint()) not in seen:
-                        set_step('GetPoint')
+                        set_step('GetPoint', 'resolve')
                         seen.add(tuple(entity.GetPoint()))
-                        set_step('GetPoint')
+                        set_step('GetPoint', 'resolve')
                         if math.dist(entity.GetPoint(), point) <= TOL:
                             hits.append(entity)
     if len(hits) != 1:
@@ -502,18 +504,18 @@ def select(doc, entity, append=False, mark=0, topology=True, view=None):
     global call_inputs
     if topology:
         entity = api_interface(entity, 'Entity')
-    set_step('CreateSelectData')
+    set_step('CreateSelectData', 'select')
     data = doc.SelectionManager.CreateSelectData()
-    set_step('Mark')
+    set_step('Mark', 'select')
     data.Mark = mark
     if view is not None:
-        set_step('View')
+        set_step('View', 'select')
         data.View = view
     modern = topology
-    set_step('GetSelectedObjectCount2')
+    set_step('GetSelectedObjectCount2', 'select')
     before = doc.SelectionManager.GetSelectedObjectCount2(-1) if modern else 0
     try:
-        set_step('Select4')
+        set_step('Select4', 'select')
         selected = entity.Select4(append, data)
     except Exception:
         if not modern:
@@ -521,7 +523,7 @@ def select(doc, entity, append=False, mark=0, topology=True, view=None):
         selected = False
     after_select4 = before
     if not selected and modern:
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select')
         after_select4 = doc.SelectionManager.GetSelectedObjectCount2(-1)
         call_inputs += ' select4=False selected-before=%d after-select4=%d' % (before, after_select4)
         if select4_grew(append, before, after_select4):
@@ -532,7 +534,7 @@ def select(doc, entity, append=False, mark=0, topology=True, view=None):
         import pythoncom
         from win32com.client import VARIANT
         record_mitigation('select4->multiselect2', primary_failed=True)
-        set_step('MultiSelect2')
+        set_step('MultiSelect2', 'select')
         selected = doc.Extension.MultiSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (entity,)), append, data) == 1
         if not selected and append:
             selected = append_count_confirms(doc, before, after_select4)
@@ -555,10 +557,10 @@ def append_count_confirms(doc, before, after_select4=None):
     selection grew by exactly the one entity since before Select4."""
     global call_inputs
     record_mitigation('multiselect2-append-count', primary_failed=True)
-    set_step('GetSelectedObjectCount2')
+    set_step('GetSelectedObjectCount2', 'append_count_confirms')
     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
     call_inputs += ' selected-before=%d after-select4=%s after=%d' % (before, '-' if after_select4 is None else after_select4, after)
-    set_step('MultiSelect2')
+    set_step('MultiSelect2', 'append_count_confirms')
     if after != before + 1:
         return False
     mitigations['multiselect2-append-count']['fallback_ok'] += 1
@@ -568,9 +570,9 @@ def selection_summary(doc):
     """What the feature call saw, for a feature API that returns nothing."""
     global step
     saved = step
-    set_step('SelectionManager')
+    set_step('SelectionManager', 'selection_summary')
     manager = doc.SelectionManager
-    set_step('GetSelectedObjectCount2')
+    set_step('GetSelectedObjectCount2', 'selection_summary')
     summary = ' (selected=%d mark0=%d mark1=%d)' % tuple((manager.GetSelectedObjectCount2(m) for m in (-1, 0, 1)))
     step = saved
     return summary
@@ -579,13 +581,13 @@ def selection_detail(doc):
     """Every selected object as a type letter and its mark (E edge, V vertex, S sketch, R ref curve, ? other), for the probe notes."""
     letters = {1: 'E', 3: 'V', 9: 'S', 23: 'R', 22: 'F', 2: 'A'}
     try:
-        set_step('SelectionManager')
+        set_step('SelectionManager', 'selection_detail')
         manager = doc.SelectionManager
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'selection_detail')
         count = manager.GetSelectedObjectCount2(-1)
         shown = []
         for i in range(1, min(count, 6) + 1):
-            set_step('GetSelectedObjectType3')
+            set_step('GetSelectedObjectType3', 'selection_detail')
             shown.append('%s%d' % (letters.get(manager.GetSelectedObjectType3(i, -1), '?'), manager.GetSelectedObjectMark(i)))
         return 'sel=%d:%s' % (count, ','.join(shown))
     except Exception as exc:
@@ -594,7 +596,7 @@ def selection_detail(doc):
 def vertex_text(vertex):
     """A vertex as (x,y,z) in millimetres, for probe notes."""
     try:
-        set_step('GetPoint')
+        set_step('GetPoint', 'vertex_text')
         return '(%s)mm' % ','.join(('%.1f' % (float(v) * 1000.0) for v in vertex.GetPoint()[:3]))
     except Exception as exc:
         return '?' + type(exc).__name__
@@ -612,27 +614,27 @@ def item_kind(item):
 def newest_feature(doc):
     """The newest feature. A sheet-metal part keeps Flat-Pattern last in the
     tree and inserts new features above it, so skip it."""
-    set_step('FeatureByPositionReverse')
+    set_step('FeatureByPositionReverse', 'newest_feature')
     feature = doc.FeatureByPositionReverse(0)
-    set_step('GetTypeName2')
+    set_step('GetTypeName2', 'newest_feature')
     if feature is not None and feature.GetTypeName2() == 'FlatPattern':
-        set_step('FeatureByPositionReverse')
+        set_step('FeatureByPositionReverse', 'newest_feature')
         feature = doc.FeatureByPositionReverse(1)
     return feature
 
 def find_feature(doc, wanted):
-    set_step('FirstFeature')
+    set_step('FirstFeature', 'find_feature')
     feature = doc.FirstFeature()
     while feature is not None:
-        set_step('GetTypeName2')
+        set_step('GetTypeName2', 'find_feature')
         if feature.GetTypeName2() == wanted:
             return feature
-        set_step('GetNextFeature')
+        set_step('GetNextFeature', 'find_feature')
         feature = feature.GetNextFeature()
     return None
 
 def solid_bodies(doc):
-    set_step('GetBodies2')
+    set_step('GetBodies2', 'solid_bodies')
     bodies = list(api_interface(doc, 'PartDoc').GetBodies2(swSolidBody, False) or ())
     if not bodies:
         raise RuntimeError('no solid body to check')
@@ -644,22 +646,22 @@ def accurate_volume(doc):
     set to the maximum (swMassPropertyAccuracyLevel_Higher = 2; Lower 0, Medium 1) and UseSystemUnits True (Volume in m3). Never fatal.
     https://help.solidworks.com/2025/english/api/sldworksapi/SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.IMassProperty2.html"""
     try:
-        set_step('CreateMassProperty2')
+        set_step('CreateMassProperty2', 'accurate_volume')
         properties = doc.Extension.CreateMassProperty2()
         if properties is None:
             return 0.0
-        set_step('UseSystemUnits')
+        set_step('UseSystemUnits', 'accurate_volume')
         properties.UseSystemUnits = True
-        set_step('AccuracyLevel')
+        set_step('AccuracyLevel', 'accurate_volume')
         properties.AccuracyLevel = 2
         try:
-            set_step('IncludeHiddenBodiesOrComponents')
+            set_step('IncludeHiddenBodiesOrComponents', 'accurate_volume')
             properties.IncludeHiddenBodiesOrComponents = True
         except Exception:
             pass
-        set_step('Recalculate')
+        set_step('Recalculate', 'accurate_volume')
         properties.Recalculate()
-        set_step('Volume')
+        set_step('Volume', 'accurate_volume')
         volume = float(properties.Volume) * 1000000000.0
         return volume if volume > 0 else 0.0
     except Exception as exc:
@@ -669,7 +671,7 @@ def accurate_volume(doc):
 def measured_volume(doc):
     """mm3. The most accurate route first: IMassProperty2 at the highest accuracy level; failing that, IBody2.GetMassProperties
     (index 3 is the volume, m3, of a solid body) summed over the solid bodies. The route and both values go to LAST_VOLUME."""
-    set_step('GetMassProperties')
+    set_step('GetMassProperties', 'measured_volume')
     body_sum = sum((float(body.GetMassProperties(1.0)[3]) for body in solid_bodies(doc))) * 1000000000.0
     LAST_VOLUME.clear()
     accurate = accurate_volume(doc)
@@ -688,7 +690,7 @@ def measured_center(doc):
     """mm. Volume-weighted centre of mass (x, y, z) of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume."""
     total, weighted = (0.0, [0.0, 0.0, 0.0])
     for body in solid_bodies(doc):
-        set_step('GetMassProperties')
+        set_step('GetMassProperties', 'measured_center')
         properties = body.GetMassProperties(1.0)
         volume = float(properties[3])
         total += volume
@@ -724,7 +726,7 @@ def measured_extreme(doc, axis_index, sign):
         direction = [0.0, 0.0, 0.0]
         direction[axis_index] = float(sign)
         out = [VARIANT(pythoncom.VT_BYREF | pythoncom.VT_R8, 0.0) for _ in range(3)]
-        set_step('GetExtremePoint')
+        set_step('GetExtremePoint', 'measured_extreme')
         if not body.GetExtremePoint(*direction, *out):
             raise RuntimeError('GetExtremePoint found no point along %s%s' % ('+' if sign > 0 else '-', 'XYZ'[axis_index]))
         value = float(out[axis_index].value) * 1000
@@ -734,7 +736,7 @@ def measured_extreme(doc, axis_index, sign):
 
 def sheet_metal_data(doc):
     feature = check(find_feature(doc, 'SheetMetal'), 'no Sheet-Metal feature in the part')
-    set_step('GetDefinition')
+    set_step('GetDefinition', 'sheet_metal_data')
     return check(feature.GetDefinition(), 'Sheet-Metal feature data unavailable')
 
 def flange_bend_override(doc):
@@ -742,13 +744,13 @@ def flange_bend_override(doc):
     (UseDefaultBendRadius / UseDefaultBendAllowance False), read from the built part; the portal reads the flange's values
     the same way, so the check does too (S02j). (None, None) when every flange uses the Sheet-Metal defaults."""
     feature = find_feature(doc, 'EdgeFlange')
-    set_step('GetDefinition')
+    set_step('GetDefinition', 'flange_bend_override')
     data = None if feature is None else feature.GetDefinition()
     if data is None:
         return (None, None)
-    set_step('UseDefaultBendRadius')
+    set_step('UseDefaultBendRadius', 'flange_bend_override')
     radius = None if data.UseDefaultBendRadius else float(data.BendRadius) * 1000
-    set_step('UseDefaultBendAllowance')
+    set_step('UseDefaultBendAllowance', 'flange_bend_override')
     allowance = None if data.UseDefaultBendAllowance else data.GetCustomBendAllowance()
     return (radius, allowance)
 
@@ -784,21 +786,21 @@ def verify_expect(doc, expect):
         data = sheet_metal_data(doc)
         for key, expected in sorted(expect['solidworks_sheet'].items()):
             if key == 'thickness':
-                set_step('Thickness')
+                set_step('Thickness', 'verify_expect')
                 measured = float(data.Thickness) * 1000
             elif key == 'bend_radius':
                 flange_radius, _ = flange_bend_override(doc)
-                set_step('BendRadius')
+                set_step('BendRadius', 'verify_expect')
                 measured = float(data.BendRadius) * 1000 if flange_radius is None else flange_radius
             elif key == 'k_factor':
                 _, flange_allowance = flange_bend_override(doc)
-                set_step('GetCustomBendAllowance')
+                set_step('GetCustomBendAllowance', 'verify_expect')
                 allowance = flange_allowance or check(data.GetCustomBendAllowance(), 'Sheet-Metal bend allowance unavailable')
-                set_step('Type')
+                set_step('Type', 'verify_expect')
                 if allowance.Type != swBendAllowanceKFactor:
-                    set_step('Type')
+                    set_step('Type', 'verify_expect')
                     failures.append('bend allowance type %s, expected K-factor (%d)' % (allowance.Type, swBendAllowanceKFactor))
-                set_step('KFactor')
+                set_step('KFactor', 'verify_expect')
                 measured = float(allowance.KFactor)
             else:
                 continue
@@ -891,7 +893,7 @@ def make_zip(app, folder, results, archive):
     log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
     count('zip-verify-retry', primary_failed=True)
     try:
-        set_step('CloseAllDocuments')
+        set_step('CloseAllDocuments', 'make_zip')
         app.CloseAllDocuments(True)
     except Exception:
         pass
@@ -921,7 +923,7 @@ def reveal_file(path):
     """Select the file in Explorer. Never raises, never waits."""
     try:
         import subprocess
-        set_step('Popen')
+        set_step('Popen', 'reveal_file')
         subprocess.Popen(['explorer', '/select,' + str(path)])
     except Exception:
         pass
@@ -1477,9 +1479,9 @@ def tangent_side(box, normal, point, outside, radius):
 
 def cylinder_radius(entity):
     """Radius (metres) of a cylindrical face: IFace2.GetSurface -> ISurface.CylinderParams (origin xyz, axis xyz, radius)."""
-    set_step('GetSurface')
+    set_step('GetSurface', 'cylinder_radius')
     surface = check(entity.GetSurface(), 'the cylindrical face has no surface')
-    set_step('CylinderParams')
+    set_step('CylinderParams', 'cylinder_radius')
     params = check(surface.CylinderParams, 'the cylindrical face surface has no CylinderParams')
     return float(params[6])
 
@@ -1557,19 +1559,19 @@ def int_array(items):
     return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4, tuple(items))
 
 def endpoint_radii(edge, op):
-    set_step('GetStartVertex')
+    set_step('GetStartVertex', 'endpoint_radii')
     vertices = [edge.GetStartVertex(), edge.GetEndVertex()]
     if any((v is None for v in vertices)):
         raise RuntimeError('variable fillet requires two edge vertices')
     parameters = [op['r_start'], op['r_end']]
     radii = []
     for vertex in vertices:
-        set_step('GetPoint')
+        set_step('GetPoint', 'endpoint_radii')
         matches = [p for p in parameters if math.dist(vertex.GetPoint(), xyz(p['at'])) <= TOL]
         if len(matches) != 1:
             raise RuntimeError('variable fillet radius position must match one edge endpoint')
         radii.append(matches[0]['r'] * MM)
-    set_step('GetPoint')
+    set_step('GetPoint', 'endpoint_radii')
     if math.dist(vertices[0].GetPoint(), vertices[1].GetPoint()) <= TOL:
         raise RuntimeError('variable fillet needs distinct endpoints')
     return double_array(radii)
@@ -1611,30 +1613,30 @@ def drawing_edges(view, bbox):
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
     fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
-    set_step('GetName2')
+    set_step('GetName2', 'drawing_edges')
     name = view.GetName2()
-    set_step('ArrayData')
+    set_step('ArrayData', 'drawing_edges')
     matrix = tuple((float(v) for v in view.ModelToViewTransform.ArrayData))
     drop = drawing_axis(matrix)
-    set_step('GetVisibleEntities2')
+    set_step('GetVisibleEntities2', 'drawing_edges')
     raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
     entities = list(raw or ())
     if not entities:
         raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
     found = []
     for entity in entities:
-        set_step('GetCurve')
+        set_step('GetCurve', 'drawing_edges')
         curve = entity.GetCurve()
         if curve is None:
             continue
-        set_step('IsLine')
+        set_step('IsLine', 'drawing_edges')
         if curve.IsLine():
-            set_step('GetPoint')
+            set_step('GetPoint', 'drawing_edges')
             found.append(dict(kind='line', entity=entity, points=[tuple(entity.GetStartVertex().GetPoint()), tuple(entity.GetEndVertex().GetPoint())]))
         else:
-            set_step('IsCircle')
+            set_step('IsCircle', 'drawing_edges')
             if curve.IsCircle():
-                set_step('CircleParams')
+                set_step('CircleParams', 'drawing_edges')
                 parameters = tuple(curve.CircleParams)
                 found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6]))
     if not found:
@@ -1690,17 +1692,17 @@ def dimension_plan(records, first, second):
 def drawing_dimension_values(drawing):
     """Every display dimension in the drawing, read from the drawing itself: (view name, millimetres)."""
     found = []
-    set_step('GetFirstView')
+    set_step('GetFirstView', 'drawing_dimension_values')
     view = drawing.GetFirstView()
     while view is not None:
-        set_step('GetFirstDisplayDimension5')
+        set_step('GetFirstDisplayDimension5', 'drawing_dimension_values')
         display = view.GetFirstDisplayDimension5()
         while display is not None:
-            set_step('GetName2')
+            set_step('GetName2', 'drawing_dimension_values')
             found.append((view.GetName2(), float(display.GetDimension2(0).SystemValue) / MM))
-            set_step('GetNext3')
+            set_step('GetNext3', 'drawing_dimension_values')
             display = display.GetNext3()
-        set_step('GetNextView')
+        set_step('GetNextView', 'drawing_dimension_values')
         view = view.GetNextView()
     return found
 
@@ -1710,17 +1712,17 @@ def part_geometry_depth(model):
     (field 2026.11.24.3: a dimension handle read the last value written in every configuration)."""
     box, reason = (None, '')
     try:
-        set_step('GetBodies2')
+        set_step('GetBodies2', 'part_geometry_depth')
         bodies = api_interface(model, 'PartDoc').GetBodies2(swSolidBody, True) or ()
         for body in bodies:
-            set_step('GetBodyBox')
+            set_step('GetBodyBox', 'part_geometry_depth')
             box = body.GetBodyBox()
             break
     except Exception as exc:
         reason = diagnostic_error(exc)
     if box is None:
         try:
-            set_step('GetPartBox')
+            set_step('GetPartBox', 'part_geometry_depth')
             box = api_interface(model, 'PartDoc').GetPartBox(True)
         except Exception as exc:
             raise RuntimeError('the part has no box to read its depth from (GetBodyBox: %s; GetPartBox: %s)' % (reason or 'no body', diagnostic_error(exc)))
@@ -1733,15 +1735,15 @@ def activate_configuration(model, name, what):
     (the new configuration right after AddConfiguration, and the one a reopened file starts in), though switching to
     another configuration returned True each time. So an already-active configuration is not asked for again, and a
     False return counts only when the active configuration is not the wanted one afterwards."""
-    set_step('ConfigurationManager')
+    set_step('ConfigurationManager', 'activate_configuration')
     manager = model.ConfigurationManager
-    set_step('Name')
+    set_step('Name', 'activate_configuration')
     if str(manager.ActiveConfiguration.Name) == name:
         record_mitigation('showconfiguration-already-active', always=True)
         return
-    set_step('ShowConfiguration2')
+    set_step('ShowConfiguration2', 'activate_configuration')
     shown = model.ShowConfiguration2(name)
-    set_step('Name')
+    set_step('Name', 'activate_configuration')
     now = str(manager.ActiveConfiguration.Name)
     if now == name:
         if not shown:
@@ -1808,22 +1810,22 @@ class Builder:
         return self.last if name in (None, 'last') else self.refs[name]
 
     def dimension(self, segment, value, position):
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'dimension')
         self.doc.ClearSelection2(True)
-        set_step('Select4')
+        set_step('Select4', 'dimension')
         check(segment.Select4(False, None), 'dimension segment selection failed')
-        set_step('AddDimension2')
+        set_step('AddDimension2', 'dimension')
         dim = check(self.doc.AddDimension2(*position), 'dimension creation failed')
-        set_step('GetDimension2')
+        set_step('GetDimension2', 'dimension')
         dimension = check(dim.GetDimension2(0), 'dimension value unavailable')
-        set_step('SystemValue')
+        set_step('SystemValue', 'dimension')
         dimension.SystemValue = value
         return dimension
 
     def add_equation(self, text):
-        set_step('GetEquationMgr')
+        set_step('GetEquationMgr', 'add_equation')
         manager = check(self.doc.GetEquationMgr(), 'GetEquationMgr returned nothing')
-        set_step('Add2')
+        set_step('Add2', 'add_equation')
         index = manager.Add2(manager.GetCount(), text, True)
         if index < 0:
             raise RuntimeError('IEquationMgr.Add2 rejected the equation ' + text)
@@ -1831,7 +1833,7 @@ class Builder:
 
     def drive(self, dimension, expression, label):
         """Link a dimension to a global-variable expression and remember what it must evaluate to."""
-        set_step('FullName')
+        set_step('FullName', 'drive')
         text = equation_text(check(dimension.FullName, 'dimension name unavailable'), expression)
         self.add_equation(text)
         self.driven.append((dimension, expression_value(expression, self.parameters) * MM, label + ': ' + text))
@@ -1839,7 +1841,7 @@ class Builder:
     def verify_equations(self):
         """After the rebuild every driven dimension must hold the expression's value."""
         for dimension, expected, label in self.driven:
-            set_step('SystemValue')
+            set_step('SystemValue', 'verify_equations')
             measured = float(dimension.SystemValue)
             if abs(measured - expected) > 1e-09:
                 raise RuntimeError('equation did not drive its dimension: %s; dimension is %.9g m, expected %.9g m' % (label, measured, expected))
@@ -1847,16 +1849,16 @@ class Builder:
     def point(self, point):
         if self.three_d:
             return xyz(point)
-        set_step('ModelToSketchTransform')
+        set_step('ModelToSketchTransform', 'point')
         transform = self.doc.SketchManager.ActiveSketch.ModelToSketchTransform
-        set_step('GetMathUtility')
+        set_step('GetMathUtility', 'point')
         utility = self.app.GetMathUtility()
-        set_step('CreatePoint')
+        set_step('CreatePoint', 'point')
         math_point = check(utility.CreatePoint(double_array(xyz(point))), 'math point creation failed')
-        set_step('MultiplyTransform')
+        set_step('MultiplyTransform', 'point')
         transformed = check(math_point.MultiplyTransform(transform), 'math point transform failed')
         record_mitigation('arraydata-copy-always')
-        set_step('ArrayData')
+        set_step('ArrayData', 'point')
         values = tuple((float(v) for v in transformed.ArrayData))[:3]
         model = xyz(point)
         if values == (0.0, 0.0, 0.0) and any(model):
@@ -1869,7 +1871,7 @@ class Builder:
         transformed point gets past the all-zero test. The matrix path was right for
         all 28 recovered points: cross-check every point and trust the matrix."""
         try:
-            set_step('ArrayData')
+            set_step('ArrayData', 'checked_point')
             matrix = tuple((float(v) for v in transform.ArrayData))
         except Exception:
             return values
@@ -1896,7 +1898,7 @@ class Builder:
         record_mitigation('localpoint-zero-detected')
         matrix = None
         try:
-            set_step('ArrayData')
+            set_step('ArrayData', 'recover_point')
             matrix = tuple((float(v) for v in transform.ArrayData))
         except Exception:
             matrix = None
@@ -1936,13 +1938,13 @@ class Builder:
         Round 9: Select2 may return False yet select (as Select4 does on SolidWorks 2026), or select nothing; the
         fallback selects the feature by name and type (for a helix, REFERENCECURVES) with SelectByID2."""
         doc = self.doc
-        set_step('SelectionManager')
+        set_step('SelectionManager', 'select_feature')
         manager = doc.SelectionManager
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_feature')
         before = manager.GetSelectedObjectCount2(-1) if append else 0
-        set_step('Select2')
+        set_step('Select2', 'select_feature')
         selected = feature.Select2(append, mark)
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_feature')
         after = manager.GetSelectedObjectCount2(-1)
         if selected or after == before + 1:
             if not selected:
@@ -1951,9 +1953,9 @@ class Builder:
             return
         if by_name_type:
             record_mitigation('feature-select-by-name', primary_failed=True, always=True)
-            set_step('SelectByID2')
+            set_step('SelectByID2', 'select_feature')
             doc.Extension.SelectByID2(feature.Name, by_name_type, 0.0, 0.0, 0.0, append, mark, None, 0)
-            set_step('GetSelectedObjectCount2')
+            set_step('GetSelectedObjectCount2', 'select_feature')
             if manager.GetSelectedObjectCount2(-1) == before + 1:
                 mitigations['feature-select-by-name']['fallback_ok'] += 1
                 return
@@ -1962,15 +1964,15 @@ class Builder:
     def select_start_point(self, point):
         """Select the point at a model position (the helix start) as the second selection, confirmed by the count."""
         doc = self.doc
-        set_step('SelectionManager')
+        set_step('SelectionManager', 'select_start_point')
         manager = doc.SelectionManager
         tried = []
         for index, kind in enumerate(('VERTEX', 'POINT', 'EXTSKETCHPOINT')):
-            set_step('GetSelectedObjectCount2')
+            set_step('GetSelectedObjectCount2', 'select_start_point')
             before = manager.GetSelectedObjectCount2(-1)
-            set_step('SelectByID2')
+            set_step('SelectByID2', 'select_start_point')
             returned = doc.Extension.SelectByID2('', kind, float(point[0]), float(point[1]), float(point[2]), True, 1, None, 0)
-            set_step('GetSelectedObjectCount2')
+            set_step('GetSelectedObjectCount2', 'select_start_point')
             grew = manager.GetSelectedObjectCount2(-1) - before
             tried.append('%s returned %s, selected %d' % (kind, bool(returned), grew))
             if grew == 1:
@@ -1983,24 +1985,24 @@ class Builder:
     def new_feature_after(self, before_name, api, wanted, candidate=None, detail=''):
         """The feature an API call just created, or an explicit failure when it created none of the wanted kind."""
         feature = candidate if candidate is not None else newest_feature(self.doc)
-        set_step('GetTypeName2')
+        set_step('GetTypeName2', 'new_feature_after')
         kind = str(feature.GetTypeName2()) if feature is not None else 'nothing'
-        set_step('Name')
+        set_step('Name', 'new_feature_after')
         name = '' if feature is None else feature.Name
         shown = repr(name)
         if feature is None or name == before_name or (not re.search(wanted, kind, re.I)):
-            set_step(api)
+            set_step(api, 'new_feature_after')
             raise RuntimeError('%s created no %s feature (the newest feature is %s %s)%s%s' % (api, wanted.replace('|', ' or '), kind, shown, detail, selection_summary(self.doc)))
         return feature
 
     def feature_name(self):
         feature = newest_feature(self.doc)
-        set_step('Name')
+        set_step('Name', 'feature_name')
         return '' if feature is None else feature.Name
 
     def helix_readback(self, feature, plan, label):
         """Log the definition SolidWorks shows for the helix (Height, Pitch, Revolution ...), then fail if it differs."""
-        set_step('GetDefinition')
+        set_step('GetDefinition', 'helix_readback')
         data = feature.GetDefinition()
         if data is None:
             self.log('helix read-back', label + ': the helix definition is unavailable (IFeature.GetDefinition returned nothing)')
@@ -2014,7 +2016,7 @@ class Builder:
         count = 'n/a'
         if plan['regions']:
             try:
-                set_step('PitchCount')
+                set_step('PitchCount', 'helix_readback')
                 count = str(int(data.PitchCount))
             except Exception:
                 count = 'unreadable'
@@ -2034,11 +2036,11 @@ class Builder:
 
     def helix_spiral(self, p):
         """IModelDoc2.InsertHelix (constant pitch, taper, spiral) or the IFeatureManager variable-pitch sequence."""
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'helix_spiral')
         doc, fm = (self.doc, self.doc.FeatureManager)
         plan = helix_plan(p)
         label = '%s %s' % (p['kind'], p['name'])
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'helix_spiral')
         doc.ClearSelection2(True)
         self.select_feature(check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built'), False, 0, 'helix sketch')
         before_name = self.feature_name()
@@ -2047,13 +2049,13 @@ class Builder:
             candidate = probe_candidate if probe_candidate in VARIABLE_HELIX_CANDIDATES else VARIABLE_HELIX_CANDIDATES[0]
             defined = swHelixDefinedBy_HeightAndRevolution if candidate == 'height-revolution-rebuild' else swHelixDefinedBy_HeightAndPitch
             if candidate == 'height-revolution-rebuild':
-                set_step('ClearSelection2')
+                set_step('ClearSelection2', 'helix_spiral')
                 doc.ClearSelection2(True)
-                set_step('Name')
+                set_step('Name', 'helix_spiral')
                 name = check(self.refs.get(p['sketch']), 'helix sketch ' + p['sketch'] + ' was not built').Name
-                set_step('SelectByID2')
+                set_step('SelectByID2', 'helix_spiral')
                 doc.Extension.SelectByID2(name, 'SKETCH', 0.0, 0.0, 0.0, False, 0, None, 0)
-                set_step('GetSelectedObjectCount2')
+                set_step('GetSelectedObjectCount2', 'helix_spiral')
                 if doc.SelectionManager.GetSelectedObjectCount2(-1) != 1:
                     raise RuntimeError('the helix sketch %r could not be selected by name' % name + selection_summary(doc))
             heights, total = ([0.0], 0.0)
@@ -2064,30 +2066,30 @@ class Builder:
             self.probe_add('%s: Helixdef %d' % (candidate, defined))
             returns = []
             if candidate == 'first-pitch-before-insert':
-                set_step('AddVariablePitchHelixFirstPitchAndDiameter')
+                set_step('AddVariablePitchHelixFirstPitchAndDiameter', 'helix_spiral')
                 returns.append('F=' + self.helix_call('AddVariablePitchHelixFirstPitchAndDiameter', lambda: fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2])))
-            set_step('InsertVariablePitchHelix')
+            set_step('InsertVariablePitchHelix', 'helix_spiral')
             returns.append('I=' + self.helix_call('InsertVariablePitchHelix', lambda: fm.InsertVariablePitchHelix(plan['reverse'], plan['clockwise'], defined, plan['start'])))
             if candidate == 'segments-only-height-pitch':
-                set_step('AddVariablePitchHelixSegment')
+                set_step('AddVariablePitchHelixSegment', 'helix_spiral')
                 returns.append('S0=' + self.helix_call('AddVariablePitchHelixSegment', lambda: fm.AddVariablePitchHelixSegment(0.0, regions[0][2], regions[0][1])))
             elif candidate != 'first-pitch-before-insert':
-                set_step('AddVariablePitchHelixFirstPitchAndDiameter')
+                set_step('AddVariablePitchHelixFirstPitchAndDiameter', 'helix_spiral')
                 returns.append('F=' + self.helix_call('AddVariablePitchHelixFirstPitchAndDiameter', lambda: fm.AddVariablePitchHelixFirstPitchAndDiameter(regions[0][1], regions[0][2])))
             for index, (revolutions, pitch, diameter) in enumerate(regions[1:], 1):
-                set_step('AddVariablePitchHelixSegment')
+                set_step('AddVariablePitchHelixSegment', 'helix_spiral')
                 returns.append('S%d=%s' % (index, self.helix_call('AddVariablePitchHelixSegment', lambda: fm.AddVariablePitchHelixSegment(heights[index], diameter, pitch))))
             self.probe_add(' '.join(returns))
             if candidate == 'height-revolution-rebuild':
-                set_step('ForceRebuild3')
+                set_step('ForceRebuild3', 'helix_spiral')
                 self.probe_add('rebuild=' + str(doc.ForceRebuild3(True)))
             self.probe_add(self.helix_state(doc, before_name))
-            set_step('EndVariablePitchHelix')
+            set_step('EndVariablePitchHelix', 'helix_spiral')
             candidate_feature = fm.EndVariablePitchHelix()
             self.probe_add('End=' + ('feature' if candidate_feature is not None else 'none'))
             feature = self.new_feature_after(before_name, 'EndVariablePitchHelix', 'helix|spiral', candidate_feature)
         else:
-            set_step('InsertHelix')
+            set_step('InsertHelix', 'helix_spiral')
             doc.InsertHelix(plan['reverse'], plan['clockwise'], plan['tapered'], plan['outward'], plan['defined'], plan['height'], plan['pitch'], plan['revolutions'], plan['taper'], plan['start'])
             feature = self.new_feature_after(before_name, 'InsertHelix', 'helix|spiral')
         self.helix_readback(feature, plan, label)
@@ -2111,7 +2113,7 @@ class Builder:
     def helix_state(self, doc, before_name):
         """Selection and sketch state just before EndVariablePitchHelix: what is selected (type letter + mark), whether a sketch is open."""
         try:
-            set_step('ActiveSketch')
+            set_step('ActiveSketch', 'helix_state')
             editing = 'no' if doc.SketchManager.ActiveSketch is None else 'yes'
         except Exception:
             editing = '?'
@@ -2126,16 +2128,16 @@ class Builder:
     def curve_start(self, feature):
         """The start point and unit tangent (metres) of a helix or spiral, evaluated on the curve SolidWorks built: the feature's
         IReferenceCurve, its first edge's ICurve at the start parameter (ICurve.GetEndParams, ICurve.Evaluate2 with one derivative)."""
-        set_step('GetSpecificFeature2')
+        set_step('GetSpecificFeature2', 'curve_start')
         reference = check(feature.GetSpecificFeature2(), 'the helix feature has no reference curve (GetSpecificFeature2 returned nothing)')
-        set_step('GetFirstSegment')
+        set_step('GetFirstSegment', 'curve_start')
         edge = check(reference.GetFirstSegment(), 'the helix has no first segment (IReferenceCurve.GetFirstSegment returned nothing)')
-        set_step('GetCurve')
+        set_step('GetCurve', 'curve_start')
         curve = check(edge.GetCurve(), 'the helix edge has no curve (IEdge.GetCurve returned nothing)')
-        set_step('GetEndParams')
+        set_step('GetEndParams', 'curve_start')
         ends = curve.GetEndParams(None, None, None, None)
         start_parameter = float(ends[1]) if isinstance(ends, (tuple, list)) and len(ends) >= 3 else 0.0
-        set_step('Evaluate2')
+        set_step('Evaluate2', 'curve_start')
         values = tuple((float(v) for v in check(curve.Evaluate2(start_parameter, 1), 'ICurve.Evaluate2 returned nothing')))
         if len(values) < 6:
             raise RuntimeError('ICurve.Evaluate2 returned %d values at the start parameter, expected the point and its first derivative' % len(values))
@@ -2146,17 +2148,17 @@ class Builder:
 
     def curve_segments(self, feature):
         """The edges of a helix or spiral in order (IReferenceCurve.GetFirstSegment, then GetNextSegment up to GetSegmentCount)."""
-        set_step('GetSpecificFeature2')
+        set_step('GetSpecificFeature2', 'curve_segments')
         reference = check(feature.GetSpecificFeature2(), 'the helix feature has no reference curve (GetSpecificFeature2 returned nothing)')
-        set_step('GetFirstSegment')
+        set_step('GetFirstSegment', 'curve_segments')
         edges = [check(reference.GetFirstSegment(), 'the helix has no first segment (IReferenceCurve.GetFirstSegment returned nothing)')]
         try:
-            set_step('GetSegmentCount')
+            set_step('GetSegmentCount', 'curve_segments')
             count = int(reference.GetSegmentCount())
         except Exception:
             count = 1
         for _ in range(count - 1):
-            set_step('GetNextSegment')
+            set_step('GetNextSegment', 'curve_segments')
             edge = reference.GetNextSegment()
             if edge is None:
                 break
@@ -2165,12 +2167,12 @@ class Builder:
 
     def curve_end(self, feature):
         """The end point and unit tangent (metres) of the last segment of a helix or spiral, at its end parameter."""
-        set_step('GetCurve')
+        set_step('GetCurve', 'curve_end')
         curve = check(self.curve_segments(feature)[-1].GetCurve(), 'the helix edge has no curve (IEdge.GetCurve returned nothing)')
-        set_step('GetEndParams')
+        set_step('GetEndParams', 'curve_end')
         ends = curve.GetEndParams(None, None, None, None)
         end_parameter = float(ends[2]) if isinstance(ends, (tuple, list)) and len(ends) >= 3 else 1.0
-        set_step('Evaluate2')
+        set_step('Evaluate2', 'curve_end')
         values = tuple((float(v) for v in check(curve.Evaluate2(end_parameter, 1), 'ICurve.Evaluate2 returned nothing at the end parameter')))
         length = math.sqrt(sum((v * v for v in values[3:6])))
         if len(values) < 6 or length < 1e-12:
@@ -2183,17 +2185,17 @@ class Builder:
         doc = self.doc
         edges = self.curve_segments(feature)
         edge = edges[-1] if end else edges[0]
-        set_step('GetEndVertex')
+        set_step('GetEndVertex', 'select_edge_vertex')
         vertex = check(edge.GetEndVertex() if end else edge.GetStartVertex(), 'the helix edge has no %s vertex' % ('end' if end else 'start'))
-        set_step('CreateSelectData')
+        set_step('CreateSelectData', 'select_edge_vertex')
         data = doc.SelectionManager.CreateSelectData()
-        set_step('Mark')
+        set_step('Mark', 'select_edge_vertex')
         data.Mark = 1
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_edge_vertex')
         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-        set_step('Select4')
+        set_step('Select4', 'select_edge_vertex')
         vertex.Select4(True, data)
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_edge_vertex')
         if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + 1:
             raise RuntimeError('the %s vertex of the helix could not be selected' % ('end' if end else 'start') + selection_summary(doc))
         return '%s vertex of the curve edge selected by object' % ('end' if end else 'start')
@@ -2204,12 +2206,12 @@ class Builder:
             edges = self.curve_segments(feature)
             total = 0.0
             for edge in edges:
-                set_step('GetCurve')
+                set_step('GetCurve', 'curve_length')
                 curve = check(edge.GetCurve(), 'the helix edge has no curve')
-                set_step('GetEndParams')
+                set_step('GetEndParams', 'curve_length')
                 ends = curve.GetEndParams(None, None, None, None)
                 low, high = (float(ends[1]), float(ends[2])) if isinstance(ends, (tuple, list)) and len(ends) >= 3 else (0.0, 1.0)
-                set_step('GetLength3')
+                set_step('GetLength3', 'curve_length')
                 total += float(curve.GetLength3(low, high))
             self.diag['edges'], self.diag['length'] = (len(edges), total / MM)
         except Exception as exc:
@@ -2219,10 +2221,10 @@ class Builder:
         """Round 13 diagnostic (never fatal): where the circle centre is after the Pierce relation (or without it): the sketch coordinates
         (ISketchPoint.X/Y/Z, m) and the model point behind them (mm), read through the sketch's own transform."""
         try:
-            set_step('GetCenterPoint2')
+            set_step('GetCenterPoint2', 'circle_centre')
             point = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
             local = (float(point.X), float(point.Y), float(point.Z))
-            set_step('ArrayData')
+            set_step('ArrayData', 'circle_centre')
             matrix = tuple((float(v) for v in self.doc.SketchManager.ActiveSketch.ModelToSketchTransform.ArrayData))
             model = tuple((v * 1000 for v in matrix_inverse_point(matrix, local))) if matrix_usable(matrix) else None
             self.diag['centre'] = model
@@ -2236,11 +2238,11 @@ class Builder:
         try:
             centres = []
             for body in solid_bodies(self.doc):
-                set_step('GetFaces')
+                set_step('GetFaces', 'end_faces')
                 for face in body.GetFaces() or ():
-                    set_step('IsPlane')
+                    set_step('IsPlane', 'end_faces')
                     if face.GetSurface().IsPlane():
-                        set_step('GetBox')
+                        set_step('GetBox', 'end_faces')
                         box = tuple((float(v) for v in face.GetBox()))
                         centres.append(tuple(((box[i] + box[i + 3]) / 2 * 1000 for i in range(3))))
             self.diag['faces'] = centres
@@ -2290,7 +2292,7 @@ class Builder:
         self.log('helix start', 'curve start (mm) = %s; tangent = %s; the recipe expected %s%s' % (fmt(start), ', '.join(('%.6g' % v for v in tangent)), fmt(expected), '' if math.dist(start, expected) <= 1e-06 else '; SolidWorks starts the curve elsewhere, the plane and the profile circle use its start'))
         is_probe, base, modifiers = plane_probe(probe_candidate)
         candidate = base if is_probe else 'curve-start-vertex'
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'plane_normal_to_curve')
         doc.ClearSelection2(True)
         self.select_feature(curve, False, 0, 'helix (curve for the plane)', 'REFERENCECURVES')
         first = swRefPlaneReferenceConstraint_Perpendicular
@@ -2309,7 +2311,7 @@ class Builder:
             self.probe_note = self.diagnostics_note()
         summary = selection_summary(doc)
         before_name = self.feature_name()
-        set_step('InsertRefPlane')
+        set_step('InsertRefPlane', 'plane_normal_to_curve')
         doc.FeatureManager.InsertRefPlane(first, 0.0, second, 0.0, 0, 0.0)
         feature = self.new_feature_after(before_name, 'InsertRefPlane', 'RefPlane', None, ' (perpendicular to the helix, coincident with its start; before the call)' + summary)
         self.refs[p['name']] = feature
@@ -2321,26 +2323,26 @@ class Builder:
         doc = self.doc
         modifiers = plane_probe(probe_candidate)[2] if plane_probe(probe_candidate)[0] else frozenset()
         mode = 'path-by-name' if 'path-by-name' in modifiers else 'path-segments' if 'path-segments' in modifiers else ''
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_sweep_path')
         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
         if mode == 'path-by-name':
-            set_step('SelectByID2')
+            set_step('SelectByID2', 'select_sweep_path')
             doc.Extension.SelectByID2(curve.Name, 'REFERENCECURVES', 0.0, 0.0, 0.0, True, 4, None, 0)
-            set_step('GetSelectedObjectCount2')
+            set_step('GetSelectedObjectCount2', 'select_sweep_path')
             if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + 1:
-                set_step('Name')
+                set_step('Name', 'select_sweep_path')
                 raise RuntimeError('the sweep path %r could not be selected by name' % curve.Name + selection_summary(doc))
             self.log('sweep path', 'the helix selected by name')
         elif mode == 'path-segments':
             edges = self.curve_segments(curve)
             for edge in edges:
-                set_step('CreateSelectData')
+                set_step('CreateSelectData', 'select_sweep_path')
                 data = doc.SelectionManager.CreateSelectData()
-                set_step('Mark')
+                set_step('Mark', 'select_sweep_path')
                 data.Mark = 4
-                set_step('Select4')
+                set_step('Select4', 'select_sweep_path')
                 edge.Select4(True, data)
-            set_step('GetSelectedObjectCount2')
+            set_step('GetSelectedObjectCount2', 'select_sweep_path')
             if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + len(edges):
                 raise RuntimeError('the %d edge segments of the sweep path could not all be selected' % len(edges) + selection_summary(doc))
             self.log('sweep path', '%d edge segment(s) of the helix selected' % len(edges))
@@ -2349,23 +2351,23 @@ class Builder:
 
     def select_sketch_point(self, point):
         """A 3D sketch point at the helix start, selected as the plane's second reference."""
-        set_step('SketchManager')
+        set_step('SketchManager', 'select_sketch_point')
         doc, sm = (self.doc, self.doc.SketchManager)
-        set_step('Insert3DSketch')
+        set_step('Insert3DSketch', 'select_sketch_point')
         sm.Insert3DSketch(True)
         check(create_entity(sm, 'CreatePoint', *point), 'sketch point creation failed')
-        set_step('Insert3DSketch')
+        set_step('Insert3DSketch', 'select_sketch_point')
         sm.Insert3DSketch(True)
         sketch = check(newest_feature(doc), 'the 3D sketch of the start point was not created')
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_sketch_point')
         before = doc.SelectionManager.GetSelectedObjectCount2(-1)
-        set_step('SelectByID2')
+        set_step('SelectByID2', 'select_sketch_point')
         doc.Extension.SelectByID2('Point1@' + sketch.Name, 'EXTSKETCHPOINT', float(point[0]), float(point[1]), float(point[2]), True, 1, None, 0)
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_sketch_point')
         if doc.SelectionManager.GetSelectedObjectCount2(-1) != before + 1:
-            set_step('Name')
+            set_step('Name', 'select_sketch_point')
             raise RuntimeError('the 3D sketch point of %s could not be selected' % sketch.Name + selection_summary(doc))
-        set_step('Name')
+        set_step('Name', 'select_sketch_point')
         return 'start point selected as EXTSKETCHPOINT on the 3D sketch ' + sketch.Name
 
     def verify_profile_plane(self):
@@ -2373,7 +2375,7 @@ class Builder:
         own ModelToSketchTransform: the sketch z of the start is 0 and the sketch normal (column 3 of the rotation) is the tangent."""
         if self.helix_start is None:
             return
-        set_step('ArrayData')
+        set_step('ArrayData', 'verify_profile_plane')
         matrix = tuple((float(v) for v in self.doc.SketchManager.ActiveSketch.ModelToSketchTransform.ArrayData))
         if not matrix_usable(matrix):
             raise RuntimeError('the profile plane transform is unusable, so the plane could not be checked against the helix start')
@@ -2410,23 +2412,23 @@ class Builder:
         the plane transform, so a relation that cannot be added is logged and skipped, never fatal."""
         doc = self.doc
         try:
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'pierce')
             doc.ClearSelection2(True)
-            set_step('GetCenterPoint2')
+            set_step('GetCenterPoint2', 'pierce')
             centre = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
-            set_step('CreateSelectData')
+            set_step('CreateSelectData', 'pierce')
             data = doc.SelectionManager.CreateSelectData()
-            set_step('Mark')
+            set_step('Mark', 'pierce')
             data.Mark = 0
-            set_step('Select4')
+            set_step('Select4', 'pierce')
             centre.Select4(False, data)
-            set_step('Select2')
+            set_step('Select2', 'pierce')
             curve.Select2(True, 0)
-            set_step('GetSelectedObjectCount2')
+            set_step('GetSelectedObjectCount2', 'pierce')
             held = doc.SelectionManager.GetSelectedObjectCount2(-1)
             if held != 2:
                 raise RuntimeError('the selection holds %d entities, expected the centre and the helix' % held)
-            set_step('SketchAddConstraints')
+            set_step('SketchAddConstraints', 'pierce')
             doc.SketchAddConstraints('sgATPIERCE')
             self.log('pierce', 'Pierce relation added between the circle centre and the helix')
         except Exception as exc:
@@ -2434,18 +2436,18 @@ class Builder:
             mitigations['pierce-relation-skipped']['fallback_ok'] += 1
             self.log('pierce', 'Pierce relation not added (%s); the centre stays where the plane transform put it, on the helix start' % safe_error(exc))
         finally:
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'pierce')
             doc.ClearSelection2(True)
 
     def sketch(self, op):
         doc = self.doc
         self.three_d = op.get('three_d', False)
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'sketch')
         doc.ClearSelection2(True)
         self.sketch_plane = ''
         self.profile_plane = None
         if op.get('three_d'):
-            set_step('Insert3DSketch')
+            set_step('Insert3DSketch', 'sketch')
             doc.SketchManager.Insert3DSketch(True)
         elif op.get('on_plane'):
             self.sketch_plane = 'on_plane'
@@ -2455,33 +2457,33 @@ class Builder:
             select(doc, resolve(doc, op['on_face']))
         else:
             planes = []
-            set_step('FirstFeature')
+            set_step('FirstFeature', 'sketch')
             feature = doc.FirstFeature()
             while feature is not None:
-                set_step('GetTypeName2')
+                set_step('GetTypeName2', 'sketch')
                 if feature.GetTypeName2() == 'RefPlane':
                     planes.append(feature)
-                set_step('GetNextFeature')
+                set_step('GetNextFeature', 'sketch')
                 feature = feature.GetNextFeature()
             plane_name, offset = plane_parameters(op.get('plane', 'XY'))
             self.sketch_plane = plane_name
             self.profile_plane = (plane_name, offset)
             plane = planes[{'XY': 0, 'XZ': 1, 'YZ': 2}[plane_name]]
-            set_step('Select2')
+            set_step('Select2', 'sketch')
             check(plane.Select2(False, 0), 'plane selection failed')
             if offset:
-                set_step('InsertRefPlane')
+                set_step('InsertRefPlane', 'sketch')
                 check(doc.FeatureManager.InsertRefPlane(8, offset * MM, 0, 0, 0, 0), 'reference plane creation failed')
-                set_step('ClearSelection2')
+                set_step('ClearSelection2', 'sketch')
                 doc.ClearSelection2(True)
-                set_step('Select2')
+                set_step('Select2', 'sketch')
                 check(newest_feature(doc).Select2(False, 0), 'offset plane selection failed')
-        set_step('SketchManager')
+        set_step('SketchManager', 'sketch')
         sm = doc.SketchManager
         if not op.get('three_d'):
-            set_step('InsertSketch')
+            set_step('InsertSketch', 'sketch')
             sm.InsertSketch(True)
-        set_step('ActiveSketch')
+        set_step('ActiveSketch', 'sketch')
         active = check(sm.ActiveSketch, 'sketch creation failed')
         for ent in op.get('entities', []):
             kind = ent.get('type', ent.get('kind', next(iter(ent))))
@@ -2525,7 +2527,7 @@ class Builder:
             elif kind == 'line':
                 p, q = (self.point(ent['a']), self.point(ent['b']))
                 segment = check(create_entity(sm, 'CreateLine', *p, *q), 'line creation failed')
-                set_step('ConstructionGeometry')
+                set_step('ConstructionGeometry', 'sketch')
                 segment.ConstructionGeometry = ent.get('construction', False)
                 if op.get('dims', True):
                     self.dimension(segment, math.dist(p, q), q)
@@ -2537,13 +2539,13 @@ class Builder:
                 segment = check(create_entity(sm, 'Create3PointArc', *a, *b, *middle), 'arc creation failed')
                 if op.get('dims', True) and 'r' in ent:
                     self.dimension(segment, ent['r'] * MM, middle)
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'sketch')
         doc.ClearSelection2(True)
         if op.get('three_d'):
-            set_step('Insert3DSketch')
+            set_step('Insert3DSketch', 'sketch')
             sm.Insert3DSketch(True)
         else:
-            set_step('InsertSketch')
+            set_step('InsertSketch', 'sketch')
             sm.InsertSketch(True)
         if op.get('width_expression'):
             self.drive(check(self.width_dimension, 'sketch has no width dimension to drive'), op['width_expression'], 'sketch width')
@@ -2559,13 +2561,13 @@ class Builder:
         doc = self.doc
         record_mitigation('fillet3-variable-doc-example', primary_failed=True, always=True)
         call_inputs = 'first call: options=%d arrays=Empty%s' % (1 | 32 | (4 if op.get('transition') == 'straight' else 0), selection_summary(doc))
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'variable_fillet_documented')
         if doc.SelectionManager.GetSelectedObjectCount2(1) != 1:
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'variable_fillet_documented')
             doc.ClearSelection2(True)
             select(doc, edge, False, 1)
         options = 195 | (4 if op.get('transition') == 'straight' else 0)
-        set_step('FeatureFillet3')
+        set_step('FeatureFillet3', 'variable_fillet_documented')
         feature = doc.FeatureManager.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, 0, 0, 0, 0, 0, 0)
         if feature is not None:
             mitigations['fillet3-variable-doc-example']['fallback_ok'] += 1
@@ -2578,7 +2580,7 @@ class Builder:
         the distance runs along it and d1*tan(angle) away otherwise. A wrong side is deleted and
         rebuilt with the Flip option toggled once; anything else fails."""
         global call_inputs
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'chamfer_reference_face')
         doc, fm = (self.doc, self.doc.FeatureManager)
         d1, angle = (op['d1'] * MM, math.radians(op.get('angle', 45)))
         want_flipped = bool(op.get('flip'))
@@ -2587,15 +2589,15 @@ class Builder:
         point = xyz(op['edge']['edge']['through'])
         flip_bit = want_flipped
         for attempt in range(2):
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'chamfer_reference_face')
             doc.ClearSelection2(True)
             select(doc, resolve(doc, op['edge']))
             args = chamfer_arguments(dict(op, flip=flip_bit))
             call_inputs = 'InsertFeatureChamfer%s ref_face=%s flip option=%s' % (args, op['ref_face']['face'], flip_bit)
-            set_step('InsertFeatureChamfer')
+            set_step('InsertFeatureChamfer', 'chamfer_reference_face')
             feature = check(fm.InsertFeatureChamfer(*args), 'InsertFeatureChamfer returned no feature: ' + call_inputs + selection_summary(doc))
             ref = resolve(doc, op['ref_face'])
-            set_step('GetClosestPointOn')
+            set_step('GetClosestPointOn', 'chamfer_reference_face')
             measured = math.dist(tuple((float(v) for v in ref.GetClosestPointOn(*point)[:3])), point)
             if abs(measured - wanted) <= 1e-06 or abs(along - across) <= 1e-09:
                 break
@@ -2603,11 +2605,11 @@ class Builder:
             if attempt or abs(measured - other) > 1e-06:
                 raise RuntimeError('chamfer: the reference face is %.6g m from the chamfered edge, expected %.6g m (distance on %s face) or %.6g m (distance on the other face) (%s)' % (measured, wanted, 'the other' if want_flipped else 'the reference', other, call_inputs))
             record_mitigation('chamfer-ref-face-flip-retry', primary_failed=True, always=True)
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'chamfer_reference_face')
             doc.ClearSelection2(True)
-            set_step('Select2')
+            set_step('Select2', 'chamfer_reference_face')
             check(feature.Select2(False, 0), 'wrong-side chamfer selection failed')
-            set_step('DeleteSelection2')
+            set_step('DeleteSelection2', 'chamfer_reference_face')
             check(doc.Extension.DeleteSelection2(0), 'DeleteSelection2 could not remove the chamfer built on the wrong face')
             flip_bit = not flip_bit
         if attempt:
@@ -2624,22 +2626,22 @@ class Builder:
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'variable_fillet_featuredata')
         doc, fm = (self.doc, self.doc.FeatureManager)
         record_mitigation('fillet-variable-featuredata', primary_failed=True, always=True)
         values = tuple((float(v) for v in radii.value))
         call_inputs += '; doc-example retry (options 195, arrays 0) also returned no feature; featuredata: Type=VariableRadius edge radii(m) start,end=%s' % (values,)
         if op.get('transition') == 'straight':
             raise RuntimeError('variable fillet feature data has no transition-type member (ISimpleFilletFeatureData2); the straight transition cannot be set on this route (' + call_inputs + ')')
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'variable_fillet_featuredata')
         doc.ClearSelection2(True)
-        set_step('CreateDefinition')
+        set_step('CreateDefinition', 'variable_fillet_featuredata')
         data = check(fm.CreateDefinition(swFmFillet), 'CreateDefinition(swFmFillet) returned nothing: ' + call_inputs)
-        set_step('Initialize')
+        set_step('Initialize', 'variable_fillet_featuredata')
         check(data.Initialize(swFeatureFilletType_VariableRadius), 'ISimpleFilletFeatureData2.Initialize(VariableRadius) returned False: ' + call_inputs)
-        set_step('Edges')
+        set_step('Edges', 'variable_fillet_featuredata')
         data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
-        set_step('FilletItemsCount')
+        set_step('FilletItemsCount', 'variable_fillet_featuredata')
         count = data.FilletItemsCount
         accessed = False
         if count != 2:
@@ -2648,44 +2650,44 @@ class Builder:
             call_inputs += '; FilletItemsCount=%s right after Edges' % (count,)
             global variable_fillet_dead
             try:
-                set_step('AccessSelections')
+                set_step('AccessSelections', 'variable_fillet_featuredata')
                 accessed = bool(data.AccessSelections(doc, None))
             except Exception as exc:
                 variable_fillet_dead = 'ISimpleFilletFeatureData2.AccessSelections failed with "%s" after FilletItemsCount was %s right after Edges, FeatureFillet3 returned no feature in both shapes, and the feature data has no other way to reach its fillet items (%s)' % (' '.join(safe_error(exc).split()), first_count, call_inputs)
                 raise RuntimeError('variable fillet cannot be built on this SolidWorks revision: ' + variable_fillet_dead)
             call_inputs += '; AccessSelections returned %s' % (accessed,)
-            set_step('Edges')
+            set_step('Edges', 'variable_fillet_featuredata')
             data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
-            set_step('FilletItemsCount')
+            set_step('FilletItemsCount', 'variable_fillet_featuredata')
             count = data.FilletItemsCount
             if count != 2:
                 if accessed:
-                    set_step('ReleaseSelectionAccess')
+                    set_step('ReleaseSelectionAccess', 'variable_fillet_featuredata')
                     data.ReleaseSelectionAccess()
                 raise RuntimeError('variable fillet feature data reports %s fillet items for one edge (%s before AccessSelections); two end-vertex items expected (%s)' % (count, first_count, call_inputs))
             mitigations['fillet-variable-access-selections']['fallback_ok'] += 1
-        set_step('GetStartVertex')
+        set_step('GetStartVertex', 'variable_fillet_featuredata')
         ends = [(edge.GetStartVertex(), values[0]), (edge.GetEndVertex(), values[1])]
         assigned = set()
         for index in range(count):
-            set_step('GetFilletItemAtIndex')
+            set_step('GetFilletItemAtIndex', 'variable_fillet_featuredata')
             item = check(data.GetFilletItemAtIndex(index), 'GetFilletItemAtIndex(%d) returned nothing' % index)
             try:
-                set_step('GetPoint')
+                set_step('GetPoint', 'variable_fillet_featuredata')
                 point = tuple((float(v) for v in item.GetPoint()[:3]))
             except Exception as exc:
                 raise RuntimeError('fillet item %d is not a vertex (GetPoint failed: %s); cannot assign its radius (%s)' % (index, type(exc).__name__, call_inputs))
-            set_step('GetPoint')
+            set_step('GetPoint', 'variable_fillet_featuredata')
             match = [i for i, (vertex, _) in enumerate(ends) if math.dist(point, tuple((float(v) for v in vertex.GetPoint()[:3]))) <= TOL]
             if len(match) != 1 or match[0] in assigned:
                 raise RuntimeError('fillet item %d at %s matches no unassigned edge end (%s)' % (index, point, call_inputs))
             assigned.add(match[0])
-            set_step('SetRadius')
+            set_step('SetRadius', 'variable_fillet_featuredata')
             data.SetRadius(item, ends[match[0]][1])
         if accessed:
-            set_step('ReleaseSelectionAccess')
+            set_step('ReleaseSelectionAccess', 'variable_fillet_featuredata')
             data.ReleaseSelectionAccess()
-        set_step('CreateFeature')
+        set_step('CreateFeature', 'variable_fillet_featuredata')
         feature = fm.CreateFeature(data)
         if feature is not None:
             mitigations['fillet-variable-featuredata']['fallback_ok'] += 1
@@ -2700,17 +2702,17 @@ class Builder:
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'variable_fillet_candidate')
         doc, fm = (self.doc, self.doc.FeatureManager)
         values = tuple((float(v) for v in radii.value))
         options = 1 | 4 | 64 | 128
         call_inputs = 'candidate=%s radii(m) start,end=%s options=%d' % (name, values, options)
         self.probe_note = ''
-        set_step('GetStartVertex')
+        set_step('GetStartVertex', 'variable_fillet_candidate')
         vertices = (edge.GetStartVertex(), edge.GetEndVertex())
         self.probe_add('%s v0=%s v1=%s' % (name, vertex_text(vertices[0]), vertex_text(vertices[1])))
         before = self.feature_name()
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'variable_fillet_candidate')
         doc.ClearSelection2(True)
         select(doc, edge, False, 1)
         if name == 'createfeature-varfillet-data':
@@ -2720,24 +2722,24 @@ class Builder:
             return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_R8, tuple((float(n) for n in numbers)))
         middle = (values[0] + values[1]) / 2.0
         if name != 'fillet3-help-sized-arrays':
-            set_step('GetPoint')
+            set_step('GetPoint', 'variable_fillet_candidate')
             points = [[float(v) for v in vertex.GetPoint()[:3]] for vertex in vertices]
             mid = [(points[0][i] + points[1][i]) / 2.0 for i in range(3)]
             try:
-                set_step('SelectByID2')
+                set_step('SelectByID2', 'variable_fillet_candidate')
                 chosen = doc.Extension.SelectByID2('', 'EDGE', mid[0], mid[1], mid[2], True, 256, None, 0)
             except Exception as exc:
                 chosen = type(exc).__name__
             self.probe_add('cp=%s' % chosen)
         self.probe_add('before call ' + selection_detail(doc))
         if name == 'fillet3-help-sized-arrays':
-            set_step('FeatureFillet3')
+            set_step('FeatureFillet3', 'variable_fillet_candidate')
             returned = fm.FeatureFillet3(options, values[0], 1e-07, 0, 1, 0, 0, radii, doubles(0, 0), doubles(0, 0), doubles(0, 0), None, None, None)
         elif name == 'fillet3-edge-plus-control-point':
-            set_step('FeatureFillet3')
+            set_step('FeatureFillet3', 'variable_fillet_candidate')
             returned = fm.FeatureFillet3(options, values[0], 1e-07, 0, 1, 0, 0, radii, doubles(0, 0), doubles(0, 0), None, doubles(middle), doubles(0), doubles(0))
         elif name == 'featurefillet-edge-plus-control-point':
-            set_step('FeatureFillet')
+            set_step('FeatureFillet', 'variable_fillet_candidate')
             returned = fm.FeatureFillet(options, values[0], 1, 0, radii, None, doubles(middle))
         else:
             raise RuntimeError('unknown variable fillet candidate ' + name)
@@ -2750,9 +2752,9 @@ class Builder:
         self.probe_add('ret=%s' % ('feature' if feature is not None else 'none' if returned is None else returned))
         if feature is None:
             newest = newest_feature(doc)
-            set_step('Name')
+            set_step('Name', 'fillet_probe_result')
             if newest is not None and newest.Name != before and ('fillet' in newest.GetTypeName2().lower()):
-                set_step('Name')
+                set_step('Name', 'fillet_probe_result')
                 self.probe_add('newest=' + newest.Name)
                 feature = newest
         return feature
@@ -2760,7 +2762,7 @@ class Builder:
     def variable_fillet_varfilletdata(self, vertices, values, before):
         """Candidate 4: CreateDefinition(swFmVarFillet) is IVariableFilletFeatureData2 (no Edges setter: the edge is the selection, mark 1), SetRadius
         on the two END VERTICES, then IFeatureManager.CreateFeature. Never fatal."""
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'variable_fillet_varfilletdata')
         fm = self.doc.FeatureManager
         steps = []
 
@@ -2772,26 +2774,26 @@ class Builder:
                 steps.append('%s=ERR(%s)' % (label, type(exc).__name__))
         data = None
         try:
-            set_step('CreateDefinition')
+            set_step('CreateDefinition', 'variable_fillet_varfilletdata')
             data = fm.CreateDefinition(swFmVarFillet)
         except Exception as exc:
             steps.append('def=ERR(%s)' % type(exc).__name__)
         if data is None:
             self.probe_add(' '.join(steps) or 'def=none')
             return None
-        set_step('FilletEdgeCount')
+        set_step('FilletEdgeCount', 'variable_fillet_varfilletdata')
         step('ne', lambda: data.FilletEdgeCount)
         step('dr', lambda: setattr(data, 'DefaultRadius', values[0]))
-        set_step('SetRadius')
+        set_step('SetRadius', 'variable_fillet_varfilletdata')
         step('r0', lambda: data.SetRadius(vertices[0], values[0]))
-        set_step('SetRadius')
+        set_step('SetRadius', 'variable_fillet_varfilletdata')
         step('r1', lambda: data.SetRadius(vertices[1], values[1]))
-        set_step('GetRadius')
+        set_step('GetRadius', 'variable_fillet_varfilletdata')
         step('rb', lambda: '%g/%g' % (data.GetRadius(vertices[0]) * 1000, data.GetRadius(vertices[1]) * 1000))
         self.probe_add(' '.join(steps))
         returned = None
         try:
-            set_step('CreateFeature')
+            set_step('CreateFeature', 'variable_fillet_varfilletdata')
             returned = fm.CreateFeature(data)
         except Exception as exc:
             self.probe_add('cf=ERR(%s)' % type(exc).__name__)
@@ -2804,21 +2806,21 @@ class Builder:
         from win32com.client import VARIANT
         steps = []
         try:
-            set_step('CreateDefinition')
+            set_step('CreateDefinition', 'fillet_data_counts')
             data = self.doc.FeatureManager.CreateDefinition(swFmFillet)
-            set_step('Initialize')
+            set_step('Initialize', 'fillet_data_counts')
             steps.append('init=%s' % (data.Initialize(swFeatureFilletType_VariableRadius),))
-            set_step('FilletItemsCount')
+            set_step('FilletItemsCount', 'fillet_data_counts')
             steps.append('n0=%s' % (data.FilletItemsCount,))
-            set_step('IsMultipleRadius')
+            set_step('IsMultipleRadius', 'fillet_data_counts')
             data.IsMultipleRadius = True
-            set_step('FilletItemsCount')
+            set_step('FilletItemsCount', 'fillet_data_counts')
             steps.append('n1=%s' % (data.FilletItemsCount,))
-            set_step('Edges')
+            set_step('Edges', 'fillet_data_counts')
             data.Edges = VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (edge,))
-            set_step('FilletItemsCount')
+            set_step('FilletItemsCount', 'fillet_data_counts')
             steps.append('n2=%s' % (data.FilletItemsCount,))
-            set_step('GetFilletItemAtIndex')
+            set_step('GetFilletItemAtIndex', 'fillet_data_counts')
             item = data.GetFilletItemAtIndex(0)
             steps.append('item0=' + ('none' if item is None else item_kind(item)))
         except Exception as exc:
@@ -2831,12 +2833,12 @@ class Builder:
         saved = step
         try:
             try:
-                set_step('GetTypeName2')
+                set_step('GetTypeName2', 'profile_note')
                 text = 'profile feature type=%s name=%s' % (profile.GetTypeName2(), profile.Name)
             except Exception as exc:
                 return ' [profile feature unreadable: %s]' % exc
             try:
-                set_step('GetSketchSegments')
+                set_step('GetSketchSegments', 'profile_note')
                 text += ' segments=%d' % len(profile.GetSpecificFeature2().GetSketchSegments())
             except Exception:
                 text += ' segments=unreadable'
@@ -2860,9 +2862,9 @@ class Builder:
         .KFactor straight from IFeature.GetDefinition."""
         try:
             data = check(sheet_metal_data(self.doc), 'Sheet-Metal feature data unavailable')
-            set_step('GetCustomBendAllowance')
+            set_step('GetCustomBendAllowance', 'read_sheet_k')
             allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
-            set_step('Type')
+            set_step('Type', 'read_sheet_k')
             kind, value = (allowance.Type, float(allowance.KFactor))
         except Exception as exc:
             return (False, 'unreadable (%s: %s)' % (type(exc).__name__, exc))
@@ -2885,32 +2887,32 @@ class Builder:
         from GetCustomBendAllowance put back with SetCustomBendAllowance), ModifyDefinition, ReleaseSelectionAccess; every return is logged and
         the K-factor is read back at once."""
         sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature')
-        set_step('GetDefinition')
+        set_step('GetDefinition', 'modify_sheet_k')
         data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
-        set_step('AccessSelections')
+        set_step('AccessSelections', 'modify_sheet_k')
         accessed = check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
         self.k_note('%s: AccessSelections returned %s' % (label, accessed))
         try:
             if use_allowance_object:
-                set_step('GetCustomBendAllowance')
+                set_step('GetCustomBendAllowance', 'modify_sheet_k')
                 allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
-                set_step('Type')
+                set_step('Type', 'modify_sheet_k')
                 allowance.Type = swBendAllowanceKFactor
-                set_step('KFactor')
+                set_step('KFactor', 'modify_sheet_k')
                 allowance.KFactor = k
-                set_step('Type')
+                set_step('Type', 'modify_sheet_k')
                 self.k_note('%s: allowance object set to Type=%s KFactor=%.6g' % (label, allowance.Type, float(allowance.KFactor)))
-                set_step('SetCustomBendAllowance')
+                set_step('SetCustomBendAllowance', 'modify_sheet_k')
                 data.SetCustomBendAllowance(allowance)
             else:
-                set_step('BendAllowanceType')
+                set_step('BendAllowanceType', 'modify_sheet_k')
                 data.BendAllowanceType = swBendAllowanceKFactor
-                set_step('KFactor')
+                set_step('KFactor', 'modify_sheet_k')
                 data.KFactor = k
-            set_step('ModifyDefinition')
+            set_step('ModifyDefinition', 'modify_sheet_k')
             modified = sheet.ModifyDefinition(data, self.doc, None)
         finally:
-            set_step('ReleaseSelectionAccess')
+            set_step('ReleaseSelectionAccess', 'modify_sheet_k')
             data.ReleaseSelectionAccess()
         self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
         ok, text = self.read_sheet_k(k)
@@ -2922,24 +2924,24 @@ class Builder:
         """The base flange feature's own definition (IFeature.GetDefinition of the SMBaseFlange feature; on SolidWorks 2021 it may hold the
         allowance): the allowance put on it, IFeature.ModifyDefinition, the K-factor read back from the Sheet-Metal feature."""
         flange = check(find_feature(self.doc, 'SMBaseFlange'), 'no base flange feature')
-        set_step('GetDefinition')
+        set_step('GetDefinition', 'modify_flange_k')
         data = check(flange.GetDefinition(), 'base flange feature data unavailable')
-        set_step('AccessSelections')
+        set_step('AccessSelections', 'modify_flange_k')
         accessed = check(data.AccessSelections(self.doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
         self.k_note('%s: AccessSelections returned %s' % (label, accessed))
         try:
-            set_step('CreateCustomBendAllowance')
+            set_step('CreateCustomBendAllowance', 'modify_flange_k')
             allowance = check(self.doc.FeatureManager.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
-            set_step('Type')
+            set_step('Type', 'modify_flange_k')
             allowance.Type = swBendAllowanceKFactor
-            set_step('KFactor')
+            set_step('KFactor', 'modify_flange_k')
             allowance.KFactor = k
-            set_step('SetCustomBendAllowance')
+            set_step('SetCustomBendAllowance', 'modify_flange_k')
             put_ok, _ = self.guarded(tried, label + ': SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
-            set_step('ModifyDefinition')
+            set_step('ModifyDefinition', 'modify_flange_k')
             modified = flange.ModifyDefinition(data, self.doc, None)
         finally:
-            set_step('ReleaseSelectionAccess')
+            set_step('ReleaseSelectionAccess', 'modify_flange_k')
             data.ReleaseSelectionAccess()
         self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
         ok, text = self.read_sheet_k(k)
@@ -2987,7 +2989,7 @@ class Builder:
         (the older, non-2 method) is not tried: its argument list is not
         documented anywhere in this repository."""
         global call_inputs
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'base_flange_feature')
         doc, fm = (self.doc, self.doc.FeatureManager)
         failures = []
         self.base_route = None
@@ -2996,24 +2998,24 @@ class Builder:
         def prepare(with_allowance=True, by_id=False):
             allowance = None
             if with_allowance:
-                set_step('CreateCustomBendAllowance')
+                set_step('CreateCustomBendAllowance', 'prepare')
                 allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
-                set_step('Type')
+                set_step('Type', 'prepare')
                 allowance.Type = swBendAllowanceKFactor
-                set_step('KFactor')
+                set_step('KFactor', 'prepare')
                 allowance.KFactor = k
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'prepare')
             doc.ClearSelection2(True)
             if by_id:
-                set_step('SelectByID2')
+                set_step('SelectByID2', 'prepare')
                 check(doc.Extension.SelectByID2(profile.Name, 'SKETCH', 0.0, 0.0, 0.0, False, 0, None, 0), 'base flange profile selection by SelectByID2 failed')
             else:
-                set_step('Select2')
+                set_step('Select2', 'prepare')
                 check(profile.Select2(False, 0), 'base flange profile selection failed')
             return allowance
         allowance = prepare()
         call_inputs = base + ' first call: EndCondition1=Blind DirToUse=1 UseDefaultRelief=True UseFeatScope=False UseAutoSelect=False'
-        set_step('InsertSheetMetalBaseFlange2')
+        set_step('InsertSheetMetalBaseFlange2', 'base_flange_feature')
         feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, t * 0.5, t * 0.5, 0.5, True, True, False, False)
         if feature is not None:
             self.base_route = 'insert'
@@ -3022,7 +3024,7 @@ class Builder:
         record_mitigation('baseflange-doc-example', primary_failed=True, always=True)
         prepare(False)
         call_inputs = base + ' doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True'
-        set_step('InsertSheetMetalBaseFlange2')
+        set_step('InsertSheetMetalBaseFlange2', 'base_flange_feature')
         feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 0, None, True, swSheetMetalReliefRectangular, 0.0, 0.0, 0.5, False, True, False, False)
         if feature is not None:
             mitigations['baseflange-doc-example']['fallback_ok'] += 1
@@ -3035,40 +3037,40 @@ class Builder:
         try:
             allowance = prepare()
             call_inputs = base + ' feature data: Initialize(UseMaterial=False, OverrideAllowance=True, relief Rectangular ratio 0.5) UseGaugeTable=False'
-            set_step('CreateDefinition')
+            set_step('CreateDefinition', 'base_flange_feature')
             data = check(fm.CreateDefinition(swFmBaseFlange), 'CreateDefinition(swFmBaseFlange) returned nothing')
             try:
-                set_step('Initialize')
+                set_step('Initialize', 'base_flange_feature')
                 data.Initialize(False, True, allowance, False, swSheetMetalReliefRectangular, True, 0.5, 0.0, 0.0)
             except Exception as exc:
                 no_initialize = True
                 record_mitigation('baseflange-featuredata-no-initialize', primary_failed=True, always=True)
                 self.note_attempt(failures, 'IBaseFlangeFeatureData.Initialize raised %s: %s' % (type(exc).__name__, exc))
                 call_inputs = base + ' feature data without Initialize: members set directly, default relief, K-factor set on the Sheet-Metal feature after CreateFeature'
-            set_step('Thickness')
+            set_step('Thickness', 'base_flange_feature')
             data.Thickness = t
             if member == 'ReverseDirection':
-                set_step('ReverseThickness')
+                set_step('ReverseThickness', 'base_flange_feature')
                 data.ReverseThickness = False
-                set_step('ReverseDirection')
+                set_step('ReverseDirection', 'base_flange_feature')
                 data.ReverseDirection = reverse
             else:
-                set_step('ReverseThickness')
+                set_step('ReverseThickness', 'base_flange_feature')
                 data.ReverseThickness = reverse
-            set_step('BendRadius')
+            set_step('BendRadius', 'base_flange_feature')
             data.BendRadius = r
-            set_step('UseGaugeTable')
+            set_step('UseGaugeTable', 'base_flange_feature')
             data.UseGaugeTable = False
             if no_initialize:
                 record_mitigation('baseflange-kfactor-on-data', primary_failed=True, always=True)
                 on_data = []
-                set_step('SetCustomBendAllowance')
+                set_step('SetCustomBendAllowance', 'base_flange_feature')
                 on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
-                set_step('Type')
+                set_step('Type', 'base_flange_feature')
                 self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance', lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
-            set_step('ReverseThickness')
+            set_step('ReverseThickness', 'base_flange_feature')
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
-            set_step('CreateFeature')
+            set_step('CreateFeature', 'base_flange_feature')
             feature = fm.CreateFeature(data)
         except Exception as exc:
             self.note_attempt(failures, 'IBaseFlangeFeatureData route failed with %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + selection_summary(doc) + self.profile_note(profile))
@@ -3094,7 +3096,7 @@ class Builder:
         try:
             allowance = prepare(True, True)
             call_inputs = base + ' SelectByID2 selection: corrected call'
-            set_step('InsertSheetMetalBaseFlange2')
+            set_step('InsertSheetMetalBaseFlange2', 'base_flange_feature')
             feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance, True, swSheetMetalReliefRectangular, t * 0.5, t * 0.5, 0.5, True, True, False, False)
         except Exception as exc:
             feature = None
@@ -3112,24 +3114,24 @@ class Builder:
         IBaseFlangeFeatureData.AccessSelections, the member, IFeature.ModifyDefinition."""
         doc = self.doc
         flange = check(find_feature(doc, 'SMBaseFlange'), 'no base-flange feature to modify')
-        set_step('GetDefinition')
+        set_step('GetDefinition', 'flip_built_base_flange')
         data = check(flange.GetDefinition(), 'base flange feature data unavailable')
-        set_step('AccessSelections')
+        set_step('AccessSelections', 'flip_built_base_flange')
         check(data.AccessSelections(doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
         try:
             before = getattr(data, member)
             setattr(data, member, not before)
-            set_step('ModifyDefinition')
+            set_step('ModifyDefinition', 'flip_built_base_flange')
             modified = flange.ModifyDefinition(data, doc, None)
         finally:
-            set_step('ReleaseSelectionAccess')
+            set_step('ReleaseSelectionAccess', 'flip_built_base_flange')
             data.ReleaseSelectionAccess()
         tried.append('%s %s -> %s, ModifyDefinition returned %s' % (member, before, not before, modified))
         check(modified, 'ModifyDefinition could not toggle %s on the base flange (%s)' % (member, '; '.join(tried)))
 
     def base_flange(self, p):
         global call_inputs
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'base_flange')
         doc, fm = (self.doc, self.doc.FeatureManager)
         plane, offset = check(self.profile_plane, 'base flange profile plane unknown')
         axis_index, sign = signed_axis(p.get('direction', '+Z'))
@@ -3149,7 +3151,7 @@ class Builder:
             raise RuntimeError('base flange thickness is not on the %s side of its sketch: extent %.4f..%.4f mm, sketch plane at %.4f mm, thickness %.4g mm (%s)' % (p.get('direction', '+Z'), min(near, far), max(near, far), offset, p['thickness'], call_inputs))
 
         def undo():
-            set_step('EditUndo2')
+            set_step('EditUndo2', 'undo')
             doc.EditUndo2(1)
             if find_feature(doc, 'SheetMetal') is not None:
                 raise RuntimeError('EditUndo2 did not remove the base flange built on the wrong side (%s)' % call_inputs)
@@ -3203,31 +3205,31 @@ class Builder:
     def flange_profile(self, p, edge, a, b, span, angle, height, axis_index, sign):
         """One edge's profile sketch (the API Help edge-flange example); returns the sketch."""
         global call_inputs
-        set_step('SketchManager')
+        set_step('SketchManager', 'flange_profile')
         doc, sm = (self.doc, self.doc.SketchManager)
         call_inputs = 'DAngle(rad)=%g FlipDir=False edge(mm)=%s..%s' % (angle, a, b)
-        set_step('InsertSketchForEdgeFlange')
+        set_step('InsertSketchForEdgeFlange', 'flange_profile')
         sketch_feature = check(doc.InsertSketchForEdgeFlange(edge, angle, False), 'InsertSketchForEdgeFlange returned no sketch: ' + call_inputs)
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'flange_profile')
         doc.ClearSelection2(True)
-        set_step('Select2')
+        set_step('Select2', 'flange_profile')
         check(sketch_feature.Select2(False, 0), 'edge flange sketch selection failed')
-        set_step('EditSketch')
+        set_step('EditSketch', 'flange_profile')
         doc.EditSketch()
-        set_step('ActiveSketch')
+        set_step('ActiveSketch', 'flange_profile')
         profile = check(sm.ActiveSketch, 'edge flange profile sketch is not active')
-        set_step('ArrayData')
+        set_step('ArrayData', 'flange_profile')
         matrix = tuple((float(v) for v in profile.ModelToSketchTransform.ArrayData))
         if not matrix_usable(matrix):
             raise RuntimeError('edge flange profile sketch: ModelToSketchTransform matrix unusable: ' + ','.join(('%.9g' % v for v in matrix)))
         if span is None:
             select(doc, edge)
-            set_step('SketchUseEdge3')
+            set_step('SketchUseEdge3', 'flange_profile')
             check(sm.SketchUseEdge3(False, False), 'SketchUseEdge3 did not convert the flange edge')
-            set_step('GetSketchSegments')
+            set_step('GetSketchSegments', 'flange_profile')
             segments = check(profile.GetSketchSegments(), 'converted flange edge missing from the profile sketch')
             line = api_interface(segments[0], 'SketchLine')
-            set_step('GetStartPoint2')
+            set_step('GetStartPoint2', 'flange_profile')
             points = [line.GetStartPoint2(), line.GetEndPoint2()]
             pa, pb = ((float(q.X), float(q.Y)) for q in points)
         else:
@@ -3236,9 +3238,9 @@ class Builder:
         loop = [pa, (pa[0] + du, pa[1] + dv), (pb[0] + du, pb[1] + dv), pb] + ([pa] if span else [])
         for q0, q1 in zip(loop, loop[1:]):
             check(create_entity(sm, 'CreateLine', q0[0], q0[1], 0.0, q1[0], q1[1], 0.0), 'edge flange profile line failed')
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'flange_profile')
         doc.ClearSelection2(True)
-        set_step('InsertSketch')
+        set_step('InsertSketch', 'flange_profile')
         sm.InsertSketch(True)
         return profile
 
@@ -3259,16 +3261,16 @@ class Builder:
             profile_height, offset_height = multi_edge_lengths(flange_reference, height, self.sheet['thickness'] * MM)
         profiles, ends = ([], [])
         for edge in edges:
-            set_step('GetPoint')
+            set_step('GetPoint', 'edge_flange')
             a, b = (tuple((float(v) * 1000 for v in vertex.GetPoint()[:3])) for vertex in (edge.GetStartVertex(), edge.GetEndVertex()))
             span = flange_span(p, a, b)
             ends.append(span)
             profiles.append(self.flange_profile(p, edge, a, b, span, angle, profile_height, axis_index, sign))
         call_inputs = 'OffsetDistance(m)=%g BendAngle(rad)=%g OffsetDimType=%d PositionType=%d radius(mm)=%s k_factor=%s relief=%s span=%s edges=%d%s' % (offset_height, angle, settings['dim'], settings['position'], settings['radius'] or 'default', settings['k_factor'] or 'default', settings['relief'], ends[0] or 'full', len(edges), ' GapDistance(m)=%g profile(m)=%g flange=%s' % (p['corner_gap'] * MM, profile_height, flange_reference) if many else '')
         feature = self.edge_flange_feature(p, edges, profiles, angle, offset_height, settings, many)
-        set_step('GetTypeName2')
+        set_step('GetTypeName2', 'edge_flange')
         if feature.GetTypeName2() != 'EdgeFlange':
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'edge_flange')
             raise RuntimeError('CreateFeature(edge flange) returned a %s feature' % feature.GetTypeName2())
         if settings['radius'] or settings['k_factor']:
             self.flange_bend_readback(feature, settings)
@@ -3291,13 +3293,13 @@ class Builder:
         allowance fetched from the data with GetCustomBendAllowance); the other order is the builder's first one."""
         import pythoncom
         from win32com.client import VARIANT
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'edge_flange_data')
         fm = self.doc.FeatureManager
-        set_step('CreateDefinition')
+        set_step('CreateDefinition', 'edge_flange_data')
         data = check(fm.CreateDefinition(swFmEdgeFlange), 'CreateDefinition(swFmEdgeFlange) returned nothing')
         notes = []
         dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
-        set_step('AddEdges')
+        set_step('AddEdges', 'edge_flange_data')
         errors = data.AddEdges(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)))
         self.edge_note('IEdgeFlangeFeatureData.AddEdges returned %s for %d edge(s)' % (errors, len(edges)))
         if errors != 0:
@@ -3315,16 +3317,16 @@ class Builder:
             if settings['k_factor']:
                 try:
                     if example_order:
-                        set_step('GetCustomBendAllowance')
+                        set_step('GetCustomBendAllowance', 'allowance_steps')
                         allowance = check(data.GetCustomBendAllowance(), 'IEdgeFlangeFeatureData.GetCustomBendAllowance returned nothing')
                     else:
-                        set_step('CreateCustomBendAllowance')
+                        set_step('CreateCustomBendAllowance', 'allowance_steps')
                         allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
-                    set_step('Type')
+                    set_step('Type', 'allowance_steps')
                     allowance.Type = swBendAllowanceKFactor
-                    set_step('KFactor')
+                    set_step('KFactor', 'allowance_steps')
                     allowance.KFactor = settings['k_factor']
-                    set_step('SetCustomBendAllowance')
+                    set_step('SetCustomBendAllowance', 'allowance_steps')
                     data.SetCustomBendAllowance(allowance)
                 except Exception as exc:
                     notes.append('the flange allowance raised %s: %s' % (type(exc).__name__, exc))
@@ -3380,7 +3382,7 @@ class Builder:
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'edge_flange_feature')
         doc, fm = (self.doc, self.doc.FeatureManager)
         inputs, failures = (call_inputs, [])
 
@@ -3389,21 +3391,21 @@ class Builder:
             failures.append(text)
             self.edge_note('attempt failed: ' + text)
         data, notes = self.edge_flange_data(edges, profiles, angle, offset_height, settings, many, p, False)
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'edge_flange_feature')
         doc.ClearSelection2(True)
-        set_step('CreateFeature')
+        set_step('CreateFeature', 'edge_flange_feature')
         feature = fm.CreateFeature(data)
         if feature is not None:
             return feature
         refused('CreateFeature(edge flange)', notes)
         record_mitigation('edgeflange-featuredata-no-initialize', primary_failed=True, always=True)
-        set_step('EditRebuild3')
+        set_step('EditRebuild3', 'edge_flange_feature')
         rebuilt = doc.EditRebuild3()
         self.edge_note('EditRebuild3 returned %s before the second try' % rebuilt)
         data, notes = self.edge_flange_data(edges, profiles, angle, offset_height, settings, many, p, True)
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'edge_flange_feature')
         doc.ClearSelection2(True)
-        set_step('CreateFeature')
+        set_step('CreateFeature', 'edge_flange_feature')
         feature = fm.CreateFeature(data)
         if feature is not None:
             mitigations['edgeflange-featuredata-no-initialize']['fallback_ok'] += 1
@@ -3418,17 +3420,17 @@ class Builder:
             options = (1 if not settings['radius'] else 0) | (128 if mode == 0 else 0) | (64 if mode == 1 else 0)
             allowance = None
             if settings['k_factor']:
-                set_step('CreateCustomBendAllowance')
+                set_step('CreateCustomBendAllowance', 'edge_flange_feature')
                 allowance = check(fm.CreateCustomBendAllowance(), 'CreateCustomBendAllowance returned nothing')
-                set_step('Type')
+                set_step('Type', 'edge_flange_feature')
                 allowance.Type = swBendAllowanceKFactor
-                set_step('KFactor')
+                set_step('KFactor', 'edge_flange_feature')
                 allowance.KFactor = settings['k_factor']
             dispatch = pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'edge_flange_feature')
             doc.ClearSelection2(True)
             inputs += ' InsertSheetMetalEdgeFlange2 options=%d radius(m)=%g ratio=0.5 width(m)=%g depth(m)=%g' % (options, settings['radius'] * MM, width * MM, depth * MM)
-            set_step('InsertSheetMetalEdgeFlange2')
+            set_step('InsertSheetMetalEdgeFlange2', 'edge_flange_feature')
             feature = fm.InsertSheetMetalEdgeFlange2(VARIANT(dispatch, tuple(edges)), VARIANT(dispatch, tuple(profiles)), options, angle, settings['radius'] * MM, settings['position'], offset_height, relief_type, 0.5, width * MM, depth * MM, settings['dim'], allowance)
             if feature is not None:
                 mitigations['edgeflange-legacy-insert']['fallback_ok'] += 1
@@ -3439,23 +3441,23 @@ class Builder:
 
     def flange_bend_readback(self, feature, settings):
         """S02j: IFeature.GetDefinition on the built flange; its own bend radius and K-factor must have stuck."""
-        set_step('GetDefinition')
+        set_step('GetDefinition', 'flange_bend_readback')
         data = check(feature.GetDefinition(), 'edge flange feature data unavailable for the bend read-back')
         text, failures = ([], [])
-        set_step('UseDefaultBendRadius')
+        set_step('UseDefaultBendRadius', 'flange_bend_readback')
         use_radius, radius = (bool(data.UseDefaultBendRadius), float(data.BendRadius) * 1000)
         text.append('UseDefaultBendRadius=%s BendRadius=%.6g mm' % (use_radius, radius))
         if settings['radius'] and (use_radius or abs(radius - settings['radius']) > 0.0001):
             failures.append('bend radius %.6g mm (default %s), wanted %.6g' % (radius, use_radius, settings['radius']))
-        set_step('UseDefaultBendAllowance')
+        set_step('UseDefaultBendAllowance', 'flange_bend_readback')
         use_allowance = bool(data.UseDefaultBendAllowance)
-        set_step('GetCustomBendAllowance')
+        set_step('GetCustomBendAllowance', 'flange_bend_readback')
         allowance = data.GetCustomBendAllowance()
-        set_step('KFactor')
+        set_step('KFactor', 'flange_bend_readback')
         k_value = None if allowance is None else float(allowance.KFactor)
-        set_step('Type')
+        set_step('Type', 'flange_bend_readback')
         text.append('UseDefaultBendAllowance=%s allowance type=%s KFactor=%s' % (use_allowance, None if allowance is None else allowance.Type, 'unavailable' if k_value is None else '%.6g' % k_value))
-        set_step('Type')
+        set_step('Type', 'flange_bend_readback')
         if settings['k_factor'] and (use_allowance or allowance is None or allowance.Type != swBendAllowanceKFactor or (abs(k_value - settings['k_factor']) > 1e-06)):
             failures.append('K-factor %s (default %s), wanted %.6g' % (k_value, use_allowance, settings['k_factor']))
         text = 'edge flange bend read-back: ' + '; '.join(text)
@@ -3473,43 +3475,43 @@ class Builder:
         global call_inputs
         import pythoncom
         from win32com.client import VARIANT
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'corner_relief')
         doc, fm = (self.doc, self.doc.FeatureManager)
         relief_type = CORNER_RELIEF[p['corner_relief']]
         size = p['corner_relief_size'] * MM
         call_inputs = 'Initialize(TwoBend) CollectAllCorners(ReliefType=%d) size(m)=%g relief=%s' % (relief_type, size, p['corner_relief'])
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'corner_relief')
         doc.ClearSelection2(True)
-        set_step('CreateDefinition')
+        set_step('CreateDefinition', 'corner_relief')
         data = check(fm.CreateDefinition(swFmCornerRelief), 'CreateDefinition(swFmCornerRelief) returned nothing')
-        set_step('Initialize')
+        set_step('Initialize', 'corner_relief')
         check(data.Initialize(swCornerReliefBendType_TwoBend), 'ICornerReliefFeatureData.Initialize(TwoBend) returned False: ' + call_inputs)
         corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-        set_step('CollectAllCorners')
+        set_step('CollectAllCorners', 'corner_relief')
         error = data.CollectAllCorners(relief_type, corners)
         if error == swCornerReliefError_InvalidBody:
             record_mitigation('corner-relief-body-scope', primary_failed=True, always=True)
-            set_step('GetBodies2')
+            set_step('GetBodies2', 'corner_relief')
             bodies = list(api_interface(doc, 'PartDoc').GetBodies2(swSolidBody, False) or ())
             call_inputs += '; CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody); solid bodies in the part: %d' % len(bodies)
             if len(bodies) != 1:
                 raise RuntimeError('ICornerReliefFeatureData.CollectAllCorners returned swCornerReliefError_e 2 (InvalidBody) and the part has %d solid bodies, so there is no one body to pass to SetBodyScope: %s' % (len(bodies), call_inputs))
-            set_step('GetBodyScope')
+            set_step('GetBodyScope', 'corner_relief')
             scope_before = data.GetBodyScope()
-            set_step('SetBodyScope')
+            set_step('SetBodyScope', 'corner_relief')
             scope_error = data.SetBodyScope(bodies[0])
             call_inputs += '; GetBodyScope before=%s; SetBodyScope(the solid body) returned %s' % ('Nothing' if scope_before is None else 'a body', scope_error)
             if scope_error != 0:
                 raise RuntimeError('ICornerReliefFeatureData.SetBodyScope returned swCornerReliefError_e %s: %s' % (scope_error, call_inputs))
             corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-            set_step('CollectAllCorners')
+            set_step('CollectAllCorners', 'corner_relief')
             error = data.CollectAllCorners(relief_type, corners)
             if error == swCornerReliefError_InvalidBody:
                 call_inputs += '; CollectAllCorners after SetBodyScope returned 2 again, Initialize(TwoBend) once more'
-                set_step('Initialize')
+                set_step('Initialize', 'corner_relief')
                 check(data.Initialize(swCornerReliefBendType_TwoBend), 'ICornerReliefFeatureData.Initialize(TwoBend) returned False after SetBodyScope: ' + call_inputs)
                 corners = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_VARIANT, None)
-                set_step('CollectAllCorners')
+                set_step('CollectAllCorners', 'corner_relief')
                 error = data.CollectAllCorners(relief_type, corners)
             if error == 0:
                 mitigations['corner-relief-body-scope']['fallback_ok'] += 1
@@ -3521,13 +3523,13 @@ class Builder:
         member = CORNER_SIZE_MEMBER.get(relief_type)
         for corner in found:
             if member:
-                set_step('RatioToThickness')
+                set_step('RatioToThickness', 'corner_relief')
                 corner.RatioToThickness = False
                 setattr(corner, member, size)
         for index, corner in enumerate(found):
             if member and abs(float(getattr(corner, member)) - size) > 1e-09:
                 raise RuntimeError('corner %d kept %s=%g, not the requested %g m: %s' % (index, member, float(getattr(corner, member)), size, call_inputs))
-        set_step('CreateFeature')
+        set_step('CreateFeature', 'corner_relief')
         feature = check(fm.CreateFeature(data), 'CreateFeature(corner relief) returned no feature: ' + call_inputs)
         if self.folder is not None:
             log_line(self.folder, 'option', 'corner relief %s: type mapped to swCornerReliefType_e %d; corner_relief_size %g mm set as %s of each corner (%s); corner_gap %g mm set as IEdgeFlangeFeatureData.GapDistance' % (p['corner_relief'], relief_type, p['corner_relief_size'], member or 'nothing', 'tear relief has no size' if relief_type == swCornerTearRelief else 'the one slot dimension this relief type keeps', p['corner_gap']))
@@ -3535,7 +3537,7 @@ class Builder:
 
     def hem(self, p):
         global call_inputs
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'hem')
         doc, fm = (self.doc, self.doc.FeatureManager)
         query = p['edge']['edge']
         point = list(query['through'])
@@ -3558,16 +3560,16 @@ class Builder:
             top = measured_extreme(doc, hem_axis, 1)
             point[hem_axis] = point[hem_axis] - thickness if abs(point[hem_axis] - top) < 1e-06 else point[hem_axis] + thickness
         edge = resolve(doc, {'edge': {'through': point, 'dir': query['dir']}})
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'hem')
         doc.ClearSelection2(True)
         select(doc, edge, False, 0)
         call_inputs = 'Type=%d Position=Inside(%d) Reverse=%s DLength(m)=%g DGap(m)=%g edge(mm)=%s candidate=%s' % (hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, point, candidate)
-        set_step('InsertSheetMetalHem2')
+        set_step('InsertSheetMetalHem2', 'hem')
         feature = fm.InsertSheetMetalHem2(hem_type, swHemPositionTypeInside, reverse, p['length'] * MM, p['gap'] * MM, 0.0, 0.0, 0.0, None, True, swSheetMetalReliefRectangular, swReliefTearTypeRip, True, 0.5, 0.0, 0.0)
         check(feature, 'InsertSheetMetalHem2 returned no feature: ' + call_inputs)
-        set_step('GetTypeName2')
+        set_step('GetTypeName2', 'hem')
         if feature.GetTypeName2() != 'Hem':
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'hem')
             raise RuntimeError('InsertSheetMetalHem2 returned a %s feature' % feature.GetTypeName2())
         after = measured_extreme(doc, hem_axis, 1)
         volume_after, com_after = (measured_volume(doc), measured_center(doc))
@@ -3585,32 +3587,32 @@ class Builder:
         global call_inputs
         doc = self.doc
         x, y = DRAWING_VIEW_POSITIONS[label]
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'drawing_view')
         doc.ClearSelection2(True)
         if source is None:
             call_inputs = 'model=%s view=%s at(m)=%g,%g,0' % (pathlib.Path(path).name, orientation, x, y)
-            set_step('CreateDrawViewFromModelView3')
+            set_step('CreateDrawViewFromModelView3', 'drawing_view')
             view = drawing.CreateDrawViewFromModelView3(path, orientation, x, y, 0.0)
         else:
-            set_step('GetName2')
+            set_step('GetName2', 'drawing_view')
             call_inputs = 'projected from %s at(m)=%g,%g,0' % (source.GetName2(), x, y)
-            set_step('SelectByID2')
+            set_step('SelectByID2', 'drawing_view')
             check(doc.Extension.SelectByID2(source.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0), 'the base view could not be selected to project from: ' + call_inputs)
-            set_step('CreateUnfoldedViewAt3')
+            set_step('CreateUnfoldedViewAt3', 'drawing_view')
             view = drawing.CreateUnfoldedViewAt3(x, y, 0.0, False)
         check(view, 'the %s view was not created: %s' % (label, call_inputs))
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'drawing_view')
         doc.ClearSelection2(True)
-        set_step('ScaleDecimal')
+        set_step('ScaleDecimal', 'drawing_view')
         if abs(float(view.ScaleDecimal) - 1.0) > 1e-09:
             record_mitigation('drawing-view-scale-explicit', primary_failed=True, always=True)
-            set_step('UseSheetScale')
+            set_step('UseSheetScale', 'drawing_view')
             view.UseSheetScale = 0
-            set_step('ScaleDecimal')
+            set_step('ScaleDecimal', 'drawing_view')
             view.ScaleDecimal = 1.0
-            set_step('ScaleDecimal')
+            set_step('ScaleDecimal', 'drawing_view')
             if abs(float(view.ScaleDecimal) - 1.0) > 1e-09:
-                set_step('ScaleDecimal')
+                set_step('ScaleDecimal', 'drawing_view')
                 raise RuntimeError('the %s view scale is %g, not 1:1, after setting it: %s' % (label, float(view.ScaleDecimal), call_inputs))
             mitigations['drawing-view-scale-explicit']['fallback_ok'] += 1
         return view
@@ -3619,31 +3621,31 @@ class Builder:
         """Select the planned edges in the view, add the dimension and read its value back."""
         global call_inputs
         doc = self.doc
-        set_step('GetName2')
+        set_step('GetName2', 'drawing_dimension')
         call_inputs = '%s view=%s edges=%s text(m)=%g,%g expected(mm)=%g' % (label, view.GetName2(), [r['kind'] for r in plan], position[0], position[1], expected)
-        set_step('ActivateView')
+        set_step('ActivateView', 'drawing_dimension')
         check(self.drawing_interface.ActivateView(view.GetName2()), 'ActivateView failed: ' + call_inputs)
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'drawing_dimension')
         doc.ClearSelection2(True)
         for index, record in enumerate(plan):
             try:
                 select(doc, record['entity'], index > 0, 0, True, view)
             except RuntimeError as exc:
                 record_mitigation('drawing-select-entity-via-view', primary_failed=True, always=True)
-                set_step('SelectEntity')
+                set_step('SelectEntity', 'drawing_dimension')
                 check(view.SelectEntity(record['entity'], index > 0), 'IView.SelectEntity failed after: %s: %s' % (exc, call_inputs))
                 mitigations['drawing-select-entity-via-view']['fallback_ok'] += 1
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'drawing_dimension')
         selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
         if selected != len(plan):
             raise RuntimeError('%d edges are selected, not %d: %s' % (selected, len(plan), call_inputs))
-        set_step('AddDimension2')
+        set_step('AddDimension2', 'drawing_dimension')
         display = check(doc.AddDimension2(position[0], position[1], 0.0), 'AddDimension2 returned no dimension: ' + call_inputs)
-        set_step('SystemValue')
+        set_step('SystemValue', 'drawing_dimension')
         measured = float(check(display.GetDimension2(0), 'the new dimension has no value object: ' + call_inputs).SystemValue) / MM
         if abs(measured - expected) > 1e-06:
             raise RuntimeError('the drawing dimension measured %.6f mm, not %g mm: %s' % (measured, expected, call_inputs))
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'drawing_dimension')
         doc.ClearSelection2(True)
         return measured
 
@@ -3657,21 +3659,21 @@ class Builder:
         model = next((d for d in DESIGNS if d['id'] == op['model']))
         bbox = model['expect']['bbox']
         path = str(self.folder / (op['model'] + '.sldprt'))
-        set_step('GetCurrentSheet')
+        set_step('GetCurrentSheet', 'drawing')
         sheet = check(drawing.GetCurrentSheet(), 'the new drawing has no current sheet')
         call_inputs = 'Numerator=1 Denominator=1'
-        set_step('SetScale')
+        set_step('SetScale', 'drawing')
         check(sheet.SetScale(1.0, 1.0, False, False), 'ISheet.SetScale(1, 1) failed: ' + call_inputs)
         base = self.drawing_view(drawing, path, '*Top', 'base')
         vertical = self.drawing_view(drawing, path, '', 'vertical', base)
         beside = self.drawing_view(drawing, path, '', 'beside', base)
         views = (('base', base), ('vertical', vertical), ('beside', beside))
-        set_step('ArrayData')
+        set_step('ArrayData', 'drawing')
         axes = {label: drawing_axis(tuple((float(v) for v in view.ModelToViewTransform.ArrayData))) for label, view in views}
         if axes['base'] != 1 or axes['vertical'] != 2:
             raise RuntimeError('the views look along the wrong axes (base %s, vertical %s; the L is seen along Y and the hole along Z)' % tuple(('XYZ'[axes[k]] for k in ('base', 'vertical'))))
         if self.folder is not None:
-            set_step('GetName2')
+            set_step('GetName2', 'drawing')
             log_line(self.folder, 'option', 'drawing: sheet scale 1:1, views %s' % ', '.join(('%s %s looks along %s' % (label, view.GetName2(), 'XYZ'[axes[label]]) for label, view in views)))
         cache = {}
         for index, dimension in enumerate(op['dimensions']):
@@ -3688,12 +3690,12 @@ class Builder:
             if chosen is None:
                 raise RuntimeError('no view shows the edges for the %g dimension between %s and %s' % (dimension['value'], dimension['between'][0], dimension['between'][1]))
             label, view, plan, space = chosen
-            set_step('GetOutline')
+            set_step('GetOutline', 'drawing')
             outline = view.GetOutline()
             position = (max(outline[0], outline[2]) + DRAWING_TEXT_STEP * (index + 1), max(outline[1], outline[3]) + DRAWING_TEXT_STEP * (index + 1))
             measured = self.drawing_dimension(view, plan, position, float(dimension['value']), 'dimension %d' % (index + 1))
             if self.folder is not None:
-                set_step('GetName2')
+                set_step('GetName2', 'drawing')
                 log_line(self.folder, 'option', 'drawing dimension %g: %s view %s, %s, entity coordinates were %s coordinates, measured %.6f mm' % (dimension['value'], label, view.GetName2(), ' + '.join((r['kind'] for r in plan)), space, measured))
         found = drawing_dimension_values(drawing)
         want = sorted((round(float(d['value']), 4) for d in op['dimensions']))
@@ -3708,18 +3710,18 @@ class Builder:
         """Save a copy of the sheet as DXF (R2000, which the recipe allows) and check the file."""
         global step
         app = self.app
-        set_step('GetUserPreferenceIntegerValue')
+        set_step('GetUserPreferenceIntegerValue', 'export_drawing')
         previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
         try:
-            set_step('SetUserPreferenceIntegerValue')
+            set_step('SetUserPreferenceIntegerValue', 'export_drawing')
             check(app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000), 'cannot set the DXF version')
-            set_step('GetUserPreferenceIntegerValue')
+            set_step('GetUserPreferenceIntegerValue', 'export_drawing')
             if app.GetUserPreferenceIntegerValue(swDxfVersion) != swDxfFormat_R2000:
                 raise RuntimeError('the DXF version did not stay at R2000 (%d)' % swDxfFormat_R2000)
             save(self.doc, path)
         finally:
             failing_step = step
-            set_step('SetUserPreferenceIntegerValue')
+            set_step('SetUserPreferenceIntegerValue', 'export_drawing')
             app.SetUserPreferenceIntegerValue(swDxfVersion, previous)
             step = failing_step
         set_step('DXF file check')
@@ -3739,21 +3741,21 @@ class Builder:
         if action == 'hem':
             return self.hem(p)
         if action == 'corner_round':
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'sheetmetal')
             doc.ClearSelection2(True)
             thickness_axis = 'XYZ'[self.sheet['normal']]
             for i, corner in enumerate(p['corners']):
                 select(doc, resolve(doc, {'edge': {'through': corner, 'dir': thickness_axis}}), i > 0, 0)
             call_inputs = 'Type=Fillet Distance(m)=%g corners(mm)=%s' % (p['r'] * MM, p['corners'])
-            set_step('InsertSheetMetalBreakCorner')
+            set_step('InsertSheetMetalBreakCorner', 'sheetmetal')
             doc.InsertSheetMetalBreakCorner(swBreakCornerTypeFillet, p['r'] * MM)
             feature = newest_feature(doc)
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'sheetmetal')
             if feature is None or feature.GetTypeName2() != 'BreakCorner':
                 raise RuntimeError('InsertSheetMetalBreakCorner created no BreakCorner feature (%s)' % call_inputs)
             return feature
         feature = check(find_feature(doc, 'FlatPattern'), 'no Flat-Pattern feature in the sheet-metal part')
-        set_step('IsSuppressed2')
+        set_step('IsSuppressed2', 'sheetmetal')
         states = feature.IsSuppressed2(swThisConfiguration, None)
         if not states or not all(states):
             raise RuntimeError('the flat pattern is unfolded; the recipe saves the folded part')
@@ -3761,74 +3763,74 @@ class Builder:
 
     def world_axis(self, direction):
         doc = self.doc
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'world_axis')
         doc.ClearSelection2(True)
-        set_step('SketchManager')
+        set_step('SketchManager', 'world_axis')
         sm = doc.SketchManager
-        set_step('Insert3DSketch')
+        set_step('Insert3DSketch', 'world_axis')
         sm.Insert3DSketch(True)
-        set_step('CreateLine')
+        set_step('CreateLine', 'world_axis')
         segment = check(sm.CreateLine(0, 0, 0, *[v * 0.01 for v in axis(direction)]), 'axis line failed')
-        set_step('ConstructionGeometry')
+        set_step('ConstructionGeometry', 'world_axis')
         segment.ConstructionGeometry = True
-        set_step('Insert3DSketch')
+        set_step('Insert3DSketch', 'world_axis')
         sm.Insert3DSketch(True)
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'world_axis')
         doc.ClearSelection2(True)
         select(doc, segment, topology=False)
-        set_step('InsertAxis2')
+        set_step('InsertAxis2', 'world_axis')
         check(doc.InsertAxis2(True), 'reference axis creation failed')
         return check(newest_feature(doc), 'reference axis missing')
 
     def reference_plane(self, value):
         plane, offset = plane_parameters(value)
         planes = []
-        set_step('FirstFeature')
+        set_step('FirstFeature', 'reference_plane')
         feature = self.doc.FirstFeature()
         while feature is not None:
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'reference_plane')
             if feature.GetTypeName2() == 'RefPlane':
                 planes.append(feature)
-            set_step('GetNextFeature')
+            set_step('GetNextFeature', 'reference_plane')
             feature = feature.GetNextFeature()
         feature = planes[{'XY': 0, 'XZ': 1, 'YZ': 2}[plane]]
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'reference_plane')
         self.doc.ClearSelection2(True)
-        set_step('Select2')
+        set_step('Select2', 'reference_plane')
         check(feature.Select2(False, 0), 'plane selection failed')
         if offset:
-            set_step('InsertRefPlane')
+            set_step('InsertRefPlane', 'reference_plane')
             check(self.doc.FeatureManager.InsertRefPlane(8, offset * MM, 0, 0, 0, 0), 'reference plane creation failed')
             feature = check(newest_feature(self.doc), 'reference plane feature missing')
         return feature
 
     def component_entity(self, query, cylindrical=False):
         component = self.components[query['component']]
-        set_step('GetModelDoc2')
+        set_step('GetModelDoc2', 'component_entity')
         model = check(component.GetModelDoc2(), 'component model is not loaded')
         if query['component'] in self.config_of:
             activate_configuration(model, self.config_of[query['component']], 'the part configuration')
         entity = resolve(model, {k: v for k, v in query.items() if k != 'component'}, cylindrical)
-        set_step('GetCorrespondingEntity')
+        set_step('GetCorrespondingEntity', 'component_entity')
         return check(component.GetCorrespondingEntity(entity), 'component entity mapping failed')
 
     def component_face(self, query):
         """The planar face, bounded by the circular edge `query`, whose normal is parallel to the circle's axis, mapped into the assembly."""
         component = self.components[query['component']]
-        set_step('GetModelDoc2')
+        set_step('GetModelDoc2', 'component_face')
         model = check(component.GetModelDoc2(), 'component model is not loaded')
         edge = resolve(model, {k: v for k, v in query.items() if k != 'component'})
-        set_step('CircleParams')
+        set_step('CircleParams', 'component_face')
         direction = tuple((float(v) for v in edge.GetCurve().CircleParams[3:6]))
         length = math.sqrt(sum((v * v for v in direction)))
-        set_step('GetTwoAdjacentFaces2')
+        set_step('GetTwoAdjacentFaces2', 'component_face')
         for face in edge.GetTwoAdjacentFaces2() or ():
-            set_step('Normal')
+            set_step('Normal', 'component_face')
             normal = face.Normal
             size = math.sqrt(sum((v * v for v in normal)))
-            set_step('IsPlane')
+            set_step('IsPlane', 'component_face')
             if face.GetSurface().IsPlane() and length and size and (abs(sum((a * b for a, b in zip(direction, normal)))) / (length * size) >= 1 - 1e-06):
-                set_step('GetCorrespondingEntity')
+                set_step('GetCorrespondingEntity', 'component_face')
                 return check(component.GetCorrespondingEntity(face), 'component face mapping failed')
         raise RuntimeError('no planar face with a normal along the circle axis %s is bounded by the edge %s' % (direction, json.dumps(query, sort_keys=True)))
 
@@ -3848,17 +3850,17 @@ class Builder:
         tried = []
         radius = cylinder_radius(self.component_entity(constraint['a'], True))
         for attempt, align in enumerate((first, swMateAlignANTI_ALIGNED + swMateAlignALIGNED - first)):
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'add_tangent_mate')
             self.doc.ClearSelection2(True)
             select(self.doc, self.component_entity(constraint['a'], True), False, 1)
             select(self.doc, self.component_entity(constraint['b']), True, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            set_step('AddMate5')
+            set_step('AddMate5', 'add_tangent_mate')
             feature = assembly.AddMate5(*tangent_arguments(align), errors)
             if errors.value != swAddMateError_NoError:
                 raise RuntimeError('SolidWorks AddMate5 error %s (tangent mate, alignment %d, %s on %s, solution %s)' % (errors.value, align, constraint['a']['component'], constraint['b']['component'], constraint.get('solution', 'outside')))
             check(feature, 'mate API returned no mate')
-            set_step('GetBox')
+            set_step('GetBox', 'add_tangent_mate')
             box = check(moving.GetBox(False, False), 'component box unavailable after the tangent mate')
             ok, text = tangent_side(box, normal, point, outside, radius)
             tried.append('alignment %d: %s' % (align, text))
@@ -3870,24 +3872,24 @@ class Builder:
                 return feature
             if attempt == 0:
                 record_mitigation('tangent-other-alignment', primary_failed=True, always=True)
-                set_step('EditUndo2')
+                set_step('EditUndo2', 'add_tangent_mate')
                 self.doc.EditUndo2(1)
         raise RuntimeError('tangent mate of %s to %s is on the wrong side with both alignments, solution %s; %s' % (constraint['a']['component'], constraint['b']['component'], constraint.get('solution', 'outside'), '; '.join(tried)))
 
     def configuration(self, p):
         """A second configuration with some components suppressed (AddConfiguration; SetSuppression2 in it)."""
         doc = self.doc
-        set_step('ConfigurationManager')
+        set_step('ConfigurationManager', 'configuration')
         manager = check(doc.ConfigurationManager, 'configuration manager unavailable')
-        set_step('GetConfigurationNames')
+        set_step('GetConfigurationNames', 'configuration')
         existing = [str(n) for n in doc.GetConfigurationNames() or ()]
-        set_step('Name')
+        set_step('Name', 'configuration')
         master = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
         if p['name'] in existing:
             raise RuntimeError('configuration %r already exists (existing: %s)' % (p['name'], ', '.join(existing)))
-        set_step('AddConfiguration')
+        set_step('AddConfiguration', 'configuration')
         check(manager.AddConfiguration(p['name'], '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r existing=%s' % (p['name'], ', '.join(existing)))
-        set_step('Name')
+        set_step('Name', 'configuration')
         active = str(manager.ActiveConfiguration.Name)
         if active != p['name']:
             record_mitigation('configuration-activate-after-add', primary_failed=True, always=True)
@@ -3895,15 +3897,15 @@ class Builder:
             mitigations['configuration-activate-after-add']['fallback_ok'] += 1
         instances = {}
         for label, component in self.components.items():
-            set_step('Name2')
+            set_step('Name2', 'configuration')
             instances[label] = str(component.Name2)
         for target in p['suppress']:
             self.suppress_in_active_configuration(target, p['name'])
         wanted = master if p.get('active', 'master') == 'master' else p['name']
         activate_configuration(doc, wanted, 'configuration (configurations: %s)' % ', '.join(existing + [p['name']]))
-        set_step('Name')
+        set_step('Name', 'configuration')
         if str(manager.ActiveConfiguration.Name) != wanted:
-            set_step('Name')
+            set_step('Name', 'configuration')
             raise RuntimeError('active configuration is %r, expected %r' % (manager.ActiveConfiguration.Name, wanted))
         self.state_checks.append(dict(kind='configuration', master=master, name=p['name'], targets=list(p['suppress']), active=wanted, components=instances))
         return self.last or doc
@@ -3911,55 +3913,55 @@ class Builder:
     def display_state(self, p):
         """A display state (IConfiguration.CreateDisplayState) with some components hidden in it."""
         doc = self.doc
-        set_step('ConfigurationManager')
+        set_step('ConfigurationManager', 'display_state')
         manager = check(doc.ConfigurationManager, 'configuration manager unavailable')
-        set_step('ActiveConfiguration')
+        set_step('ActiveConfiguration', 'display_state')
         config = check(manager.ActiveConfiguration, 'no active configuration')
-        set_step('GetDisplayStates')
+        set_step('GetDisplayStates', 'display_state')
         existing = [str(n) for n in config.GetDisplayStates() or ()]
         if len(existing) != 1:
             raise RuntimeError('expected the one default display state in the new assembly, found %d: %s' % (len(existing), ', '.join(existing)))
         default = existing[0]
         if p['name'] in existing:
             raise RuntimeError('display state %r already exists (existing: %s)' % (p['name'], ', '.join(existing)))
-        set_step('CreateDisplayState')
+        set_step('CreateDisplayState', 'display_state')
         check(config.CreateDisplayState(p['name']), 'CreateDisplayState(%r) failed (existing: %s)' % (p['name'], ', '.join(existing)))
-        set_step('ApplyDisplayState')
+        set_step('ApplyDisplayState', 'display_state')
         check(config.ApplyDisplayState(p['name']), 'ApplyDisplayState(%r) failed' % p['name'])
         for target in p['hide']:
             component = self.components[target]
-            set_step('Visible')
+            set_step('Visible', 'display_state')
             component.Visible = swComponentHidden
-            set_step('Visible')
+            set_step('Visible', 'display_state')
             if component.Visible != swComponentHidden:
                 record_mitigation('displaystate-setvisibility', primary_failed=True, always=True)
-                set_step('SetVisibility')
+                set_step('SetVisibility', 'display_state')
                 component.SetVisibility(swComponentHidden, swSpecifyDisplayState, (p['name'],))
-                set_step('Visible')
+                set_step('Visible', 'display_state')
                 if component.Visible != swComponentHidden:
                     raise RuntimeError('component %s is still visible in display state %r after Visible = 0 and SetVisibility(0, 3, [name])' % (target, p['name']))
                 mitigations['displaystate-setvisibility']['fallback_ok'] += 1
-        set_step('Name2')
+        set_step('Name2', 'display_state')
         instances = {label: str(component.Name2) for label, component in self.components.items()}
         wanted = default if p.get('active', 'Default') == 'Default' else p['name']
-        set_step('ApplyDisplayState')
+        set_step('ApplyDisplayState', 'display_state')
         check(config.ApplyDisplayState(wanted), 'ApplyDisplayState(%r) failed' % wanted)
         self.state_checks.append(dict(kind='display_state', default=default, name=p['name'], targets=list(p['hide']), active=wanted, components=instances))
         return self.last or doc
 
     def saved_components(self, model):
         assembly = api_interface(model, 'AssemblyDoc')
-        set_step('Name2')
+        set_step('Name2', 'saved_components')
         return {str(c.Name2): c for c in assembly.GetComponents(True) or ()}
 
     def read_back_configuration(self, model, entry):
-        set_step('GetConfigurationNames')
+        set_step('GetConfigurationNames', 'read_back_configuration')
         names = sorted((str(n) for n in model.GetConfigurationNames() or ()))
         if names != sorted([entry['master'], entry['name']]):
             raise RuntimeError('saved file has configurations %s, expected %s' % (names, sorted([entry['master'], entry['name']])))
-        set_step('ConfigurationManager')
+        set_step('ConfigurationManager', 'read_back_configuration')
         manager = model.ConfigurationManager
-        set_step('Name')
+        set_step('Name', 'read_back_configuration')
         active = str(manager.ActiveConfiguration.Name)
         if active != entry['active']:
             raise RuntimeError('saved file has configuration %r active, expected %r' % (active, entry['active']))
@@ -3969,16 +3971,16 @@ class Builder:
             for label, instance in entry['components'].items():
                 component = check(parts.get(instance), 'saved component %s (%s) not found in configuration %r' % (label, instance, config))
                 expected = config == entry['name'] and label in entry['targets']
-                set_step('IsSuppressed')
+                set_step('IsSuppressed', 'read_back_configuration')
                 if bool(component.IsSuppressed()) != expected:
                     raise RuntimeError('saved configuration %r: component %s suppressed=%s, expected %s' % (config, label, not expected, expected))
         activate_configuration(model, active, 'saved configuration (reactivating)')
         return 'configurations=%s active=%s suppressed-in-%s=%s' % ('/'.join(names), active, entry['name'], '/'.join(entry['targets']))
 
     def read_back_display_state(self, model, entry):
-        set_step('ActiveConfiguration')
+        set_step('ActiveConfiguration', 'read_back_display_state')
         config = check(model.ConfigurationManager.ActiveConfiguration, 'saved file has no active configuration')
-        set_step('GetDisplayStates')
+        set_step('GetDisplayStates', 'read_back_display_state')
         names = sorted((str(n) for n in config.GetDisplayStates() or ()))
         wanted = sorted([entry['default'], entry['name']])
         if names != wanted:
@@ -3989,13 +3991,13 @@ class Builder:
             for label, instance in entry['components'].items():
                 component = check(parts.get(instance), 'saved component %s (%s) not found' % (label, instance))
                 expected = swComponentVisible if not (state == entry['name'] and label in entry['targets']) else swComponentHidden
-                set_step('Visible')
+                set_step('Visible', 'visible')
                 if component.Visible != expected:
-                    set_step('Visible')
+                    set_step('Visible', 'visible')
                     raise RuntimeError('saved display state %r: component %s visible=%s, expected %s' % (state, label, component.Visible, expected))
         visible(entry['active'])
         for state in names:
-            set_step('ApplyDisplayState')
+            set_step('ApplyDisplayState', 'read_back_display_state')
             check(config.ApplyDisplayState(state), 'cannot apply saved display state %r' % state)
             visible(state)
         return 'display states=%s hidden-in-%s=%s saved-active=%s' % ('/'.join(names), entry['name'], '/'.join(entry['targets']), entry['active'])
@@ -4008,7 +4010,7 @@ class Builder:
         if any((entry['kind'] != 'part' for entry in self.state_checks)):
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            set_step('OpenDoc6')
+            set_step('OpenDoc6', 'check_saved_states')
             model = self.app.OpenDoc6(str(path), swDocASSEMBLY, swOpenDocOptions_Silent, '', errors, warnings)
             if errors.value:
                 raise RuntimeError('SolidWorks OpenDoc6 error %s reopening the saved assembly to read its states back' % errors.value)
@@ -4018,7 +4020,7 @@ class Builder:
                     if entry['kind'] != 'part':
                         report.append(self.read_back_configuration(model, entry) if entry['kind'] == 'configuration' else self.read_back_display_state(model, entry))
             finally:
-                set_step('CloseDoc')
+                set_step('CloseDoc', 'check_saved_states')
                 self.app.CloseDoc(model.GetTitle())
         return 'saved file read back: ' + '; '.join(report)
 
@@ -4030,33 +4032,55 @@ class Builder:
         assembly = api_interface(self.doc, 'AssemblyDoc')
         feature = None
         for concentric in [True, False] if constraint['type'] == 'insert' else [False]:
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'add_mate')
             self.doc.ClearSelection2(True)
             arguments = mate_arguments(constraint, concentric)
             candidate = probe_candidate if probe_candidate in MATE_CANDIDATES and (not concentric) and (arguments[0] == swMateDISTANCE) else ''
             if candidate:
                 arguments = (arguments[0], 2 if 'align2' in candidate else 1, candidate.endswith('flip')) + arguments[3:]
+            entities = []
             for i, key in enumerate(('a', 'b')):
                 entity = self.component_face(constraint[key]) if candidate.startswith('face') else self.component_entity(constraint[key])
+                entities.append(entity)
                 select(self.doc, entity, i > 0, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            set_step('AddMate5')
+            set_step('AddMate5', 'add_mate')
             feature = assembly.AddMate5(*arguments, errors)
             retried = ''
             if errors.value == swAddMateError_ErrorUknown and arguments[0] == swMateDISTANCE:
                 record_mitigation('distance-mate-no-limits', primary_failed=True, always=True)
-                set_step('GetSelectedObjectCount2')
+                set_step('GetSelectedObjectCount2', 'add_mate')
                 kept = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
                 if kept != 2:
                     raise RuntimeError('SolidWorks AddMate5 error 0 (distance mate) and the failed call left %d objects selected, not 2; no retry with limits 0: arguments %s' % (kept, ', '.join((repr(v) for v in arguments))))
                 first_arguments = arguments
                 arguments = arguments[:4] + (0.0, 0.0) + arguments[6:]
                 errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-                set_step('AddMate5')
+                set_step('AddMate5', 'add_mate')
                 feature = assembly.AddMate5(*arguments, errors)
                 retried = '; the same call with DistUpper = DistLower = 0 was tried after error 0 for %s' % (', '.join((repr(v) for v in first_arguments)),)
                 if errors.value == swAddMateError_NoError:
                     mitigations['distance-mate-no-limits']['fallback_ok'] += 1
+            if arguments[0] == swMateCOINCIDENT and errors.value in (3, 4, 5):
+                first_alignment, tries = (arguments[1], 0)
+                for align in (swMateAlignCLOSEST, swMateAlignALIGNED):
+                    if align == first_alignment:
+                        continue
+                    if not tries:
+                        record_mitigation('mate-align-retry', primary_failed=True, always=True)
+                    tries += 1
+                    set_step('ClearSelection2', 'add_mate')
+                    self.doc.ClearSelection2(True)
+                    for i, entity in enumerate(entities):
+                        select(self.doc, entity, i > 0, 1)
+                    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    set_step('AddMate5', 'add_mate')
+                    feature = assembly.AddMate5(arguments[0], align, *arguments[2:], errors)
+                    self.note_option('mate-align-retry: AddMate5 with Align %d answered error %s' % (align, errors.value))
+                    retried += '; Align %d answered error %s' % (align, errors.value)
+                    if errors.value == swAddMateError_NoError:
+                        mitigations['mate-align-retry']['fallback_ok'] += 1
+                        break
             if errors.value != swAddMateError_NoError:
                 raise RuntimeError('SolidWorks AddMate5 error %s (%s mate, concentric=%s; arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = %s; a=%s; b=%s%s%s)' % (errors.value, constraint['type'], concentric, ', '.join((repr(v) for v in arguments)), json.dumps(constraint['a'], sort_keys=True), json.dumps(constraint['b'], sort_keys=True), selection_summary(self.doc), retried))
             check(feature, 'mate API returned no mate')
@@ -4079,24 +4103,24 @@ class Builder:
             path = self.folder / (file + ('.sldasm' if 'assembly' in insertion else '.sldprt'))
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-            set_step('OpenDoc6')
+            set_step('OpenDoc6', 'assembly')
             model = self.app.OpenDoc6(str(path), swDocASSEMBLY if 'assembly' in insertion else swDocPART, 1, '', errors, warnings)
             if errors.value:
                 raise RuntimeError('SolidWorks component OpenDoc6 error %s' % errors.value)
             model = check(model, 'component document unavailable')
-            set_step('GetTitle')
+            set_step('GetTitle', 'assembly')
             self.loaded.append(model.GetTitle())
             errors.value = 0
-            set_step('ActivateDoc3')
+            set_step('ActivateDoc3', 'assembly')
             check(self.app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
             if errors.value:
                 raise RuntimeError('SolidWorks ActivateDoc3 error %s' % errors.value)
-            set_step('AddComponent5')
+            set_step('AddComponent5', 'assembly')
             component = check(assembly.AddComponent5(str(path), 0, '', False, config, 0, 0, 0), 'component insertion failed')
             pose = placement(insertion.get('at', 'default'), insertion.get('turn'))
-            set_step('CreateTransform')
+            set_step('CreateTransform', 'assembly')
             transform = self.app.GetMathUtility().CreateTransform(double_array(pose))
-            set_step('Transform2')
+            set_step('Transform2', 'assembly')
             component.Transform2 = check(transform, 'component transform creation failed')
             self.components[name] = component
             self.poses[name] = pose
@@ -4141,31 +4165,31 @@ class Builder:
         from win32com.client import VARIANT
         file = p['file']
         top = self.doc
-        set_step('NewDocument')
+        set_step('NewDocument', 'subassembly')
         sub_doc = check(self.app.NewDocument(resolve_template(self.app, 'assembly'), 0, 0.0, 0.0), 'Template could not be opened for the subassembly ' + file)
-        set_step('ShowFeatureErrorDialog')
+        set_step('ShowFeatureErrorDialog', 'subassembly')
         sub_doc.ShowFeatureErrorDialog = False
         inner = Builder(self.app, sub_doc, self.folder)
         inner.trees, inner.extra_files = (self.trees, self.extra_files)
         try:
             for item in p['ops']:
                 inner.apply(item)
-            set_step('EditRebuild3')
+            set_step('EditRebuild3', 'subassembly')
             check(sub_doc.EditRebuild3(), 'subassembly rebuild failed')
             privacy(sub_doc)
             save(sub_doc, self.folder / (file + '.sldasm'))
-            set_step('Name2')
-            tree = {label: (str(c.Name2), inner.files.get(label)) for label, c in inner.components.items()}
+            set_step('Name2', 'subassembly')
+            tree = {label: (str(c.Name2), inner.files.get(label), inner.poses.get(label)) for label, c in inner.components.items()}
         finally:
-            set_step('GetTitle')
+            set_step('GetTitle', 'subassembly')
             for title in [sub_doc.GetTitle()] + inner.loaded:
-                set_step('CloseDoc')
+                set_step('CloseDoc', 'subassembly')
                 self.app.CloseDoc(title)
         self.trees[file] = tree
         if file + '.sldasm' not in self.extra_files:
             self.extra_files.append(file + '.sldasm')
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        set_step('ActivateDoc3')
+        set_step('ActivateDoc3', 'subassembly')
         check(self.app.ActivateDoc3(top.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
         if errors.value:
             raise RuntimeError('SolidWorks ActivateDoc3 error %s' % errors.value)
@@ -4175,18 +4199,18 @@ class Builder:
         """(the three default plane names, the origin's name) of a part or assembly document: found by position and type, because
         the names are localised (Front, Top, Right order)."""
         planes, origin = ([], 'Origin')
-        set_step('FirstFeature')
+        set_step('FirstFeature', 'reference_names')
         feature = model.FirstFeature()
         while feature is not None:
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'reference_names')
             kind = feature.GetTypeName2()
             if kind == 'RefPlane' and len(planes) < 3:
-                set_step('Name')
+                set_step('Name', 'reference_names')
                 planes.append(str(feature.Name))
             elif kind == 'OriginProfileFeature':
-                set_step('Name')
+                set_step('Name', 'reference_names')
                 origin = str(feature.Name)
-            set_step('GetNextFeature')
+            set_step('GetNextFeature', 'reference_names')
             feature = feature.GetNextFeature()
         check(len(planes) == 3, 'the document has %d default reference planes, not 3' % len(planes))
         return (planes, origin)
@@ -4195,7 +4219,7 @@ class Builder:
         """Select a component's origin point or default plane (or the assembly's own) by name, in the assembly's context:
         Name@Instance@Assembly with SelectByID2. The selection count must grow by one (the return value alone is not trusted)."""
         component = self.components[selector['component']] if 'component' in selector else None
-        set_step('GetModelDoc2')
+        set_step('GetModelDoc2', 'select_reference')
         model = check(component.GetModelDoc2(), 'component model is not loaded') if component is not None else self.doc
         planes, origin = self.reference_names(model)
         if 'plane' in selector:
@@ -4204,16 +4228,16 @@ class Builder:
             name, kind = ('Point1@' + origin, 'EXTSKETCHPOINT')
         names = [name]
         if component is not None:
-            set_step('GetTitle')
+            set_step('GetTitle', 'select_reference')
             title = re.sub('\\.sldasm$', '', str(self.doc.GetTitle()), flags=re.I)
-            set_step('Name2')
+            set_step('Name2', 'select_reference')
             names = [name + '@' + str(component.Name2) + '@' + title, name + '@' + str(component.Name2)]
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'select_reference')
         before = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
         for number, full in enumerate(names):
-            set_step('SelectByID2')
+            set_step('SelectByID2', 'select_reference')
             returned = self.doc.Extension.SelectByID2(full, kind, 0.0, 0.0, 0.0, append, 1, None, 0)
-            set_step('GetSelectedObjectCount2')
+            set_step('GetSelectedObjectCount2', 'select_reference')
             after = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
             if after == before + 1:
                 if number:
@@ -4225,19 +4249,19 @@ class Builder:
     def newest_mate(self):
         """The newest mate feature: the last sub-feature of the assembly's MateGroup."""
         group = None
-        set_step('FirstFeature')
+        set_step('FirstFeature', 'newest_mate')
         feature = self.doc.FirstFeature()
         while feature is not None:
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'newest_mate')
             if feature.GetTypeName2() == 'MateGroup':
                 group = feature
-            set_step('GetNextFeature')
+            set_step('GetNextFeature', 'newest_mate')
             feature = feature.GetNextFeature()
         check(group, 'the assembly has no MateGroup feature')
-        set_step('GetFirstSubFeature')
+        set_step('GetFirstSubFeature', 'newest_mate')
         newest, item = (None, group.GetFirstSubFeature())
         while item is not None:
-            set_step('GetNextSubFeature')
+            set_step('GetNextSubFeature', 'newest_mate')
             newest, item = (item, item.GetNextSubFeature())
         return check(newest, 'the MateGroup has no mate')
 
@@ -4246,9 +4270,9 @@ class Builder:
         feature = check(self.mate_features.get(name), 'no mate named %r was made before this step' % name)
         if not suppressed:
             raise NotScripted('assembly mate: only suppressing a mate is implemented')
-        set_step('SetSuppression2')
+        set_step('SetSuppression2', 'suppress_mate')
         check(feature.SetSuppression2(swSuppressFeature, swThisConfiguration, None), 'suppressing mate %r failed' % name)
-        set_step('IsSuppressed2')
+        set_step('IsSuppressed2', 'suppress_mate')
         states = feature.IsSuppressed2(swThisConfiguration, None)
         if not states or not all(states):
             raise RuntimeError('mate %r is not suppressed after SetSuppression2 (IsSuppressed2 returned %r)' % (name, states))
@@ -4269,7 +4293,7 @@ class Builder:
         wanted = self.wanted_pose(label)
         if wanted is None or label not in self.components:
             return None
-        set_step('ArrayData')
+        set_step('ArrayData', 'pose_deviation')
         t, rotation = pose_of(self.components[label].GetTotalTransform(True).ArrayData)
         moved = max((abs(a - b) for a, b in zip(t, wanted[0])))
         turned = 0.0 if wanted[1] is None else max((abs(rotation[i][j] - wanted[1][i][j]) for i in range(3) for j in range(3)))
@@ -4292,7 +4316,7 @@ class Builder:
 
     def pose_text(self, label):
         wanted = self.wanted_pose(label)
-        set_step('ArrayData')
+        set_step('ArrayData', 'pose_text')
         t, rotation = pose_of(self.components[label].GetTotalTransform(True).ArrayData)
         return 'at (%s) mm turned (%s), wanted (%s)%s' % (mm_list(t), mm_list([v for r in rotation for v in r]), mm_list(wanted[0]), '' if wanted[1] is None else ' turned (%s)' % mm_list([v for r in wanted[1] for v in r]))
 
@@ -4301,19 +4325,19 @@ class Builder:
         import pythoncom
         from win32com.client import VARIANT
         assembly = api_interface(self.doc, 'AssemblyDoc')
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'mate_once')
         self.doc.ClearSelection2(True)
         for i, key in enumerate(('a', 'b')):
             if 'face' in c[key] or 'edge' in c[key]:
                 select(self.doc, self.component_entity(c[key]), i > 0, 1)
             else:
                 self.select_reference(c[key], i > 0)
-        set_step('GetSelectedObjectCount2')
+        set_step('GetSelectedObjectCount2', 'mate_once')
         count = self.doc.SelectionManager.GetSelectedObjectCount2(-1)
         if count != 2:
             raise RuntimeError('mate %s: %d objects selected, not 2 %s' % (c['name'], count, selection_summary(self.doc)))
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        set_step('AddMate5')
+        set_step('AddMate5', 'mate_once')
         feature = assembly.AddMate5(*arguments, errors)
         if self.folder is not None:
             log_line(self.folder, 'option', 'mate %s plan %d (%s): AddMate5%s -> error %s, %s' % (c['name'], number, label, tuple((round(v, 9) if isinstance(v, float) else v for v in arguments)), errors.value, 'a mate' if feature is not None else 'no mate'))
@@ -4348,10 +4372,10 @@ class Builder:
         IFeature.GetSpecificFeature2), in metres or radians. Said on the row; "limits not read back" where the API gives none."""
         low, high = (None, None)
         try:
-            set_step('GetSpecificFeature2')
+            set_step('GetSpecificFeature2', 'read_back_limits')
             info = self.newest_mate().GetSpecificFeature2()
             if info is not None:
-                set_step('MinimumVariation')
+                set_step('MinimumVariation', 'read_back_limits')
                 low, high = (float(info.MinimumVariation), float(info.MaximumVariation))
         except Exception as exc:
             self.note_option('mate %s: IMate2 read-back failed (%s)' % (c['name'], diagnostic_error(exc)))
@@ -4389,7 +4413,7 @@ class Builder:
             first = self.pose_text(moving)
             retry = mate_retry_plan(c)
             record_mitigation('mate-flip-retry', primary_failed=True, always=True)
-            set_step('EditUndo2')
+            set_step('EditUndo2', 'add_assembly_mate')
             self.doc.EditUndo2(1)
             if retry is None:
                 raise RuntimeError('mate %s left %s %s; there is no other alignment to try' % (c['name'], moving, first))
@@ -4398,7 +4422,7 @@ class Builder:
                 raise RuntimeError('mate %s left %s %s; the other way of asking was refused' % (c['name'], moving, first))
             if self.pose_wrong(moving, final):
                 second = self.pose_text(moving)
-                set_step('EditUndo2')
+                set_step('EditUndo2', 'add_assembly_mate')
                 self.doc.EditUndo2(1)
                 raise RuntimeError('mate %s puts %s off its pose with both alignments: first %s; then %s' % (c['name'], moving, first, second))
             mitigations['mate-flip-retry']['fallback_ok'] += 1
@@ -4414,24 +4438,24 @@ class Builder:
         path form ("pair2-1/pin-1"), 3 the top assembly's component tree (GetComponents(False)). SolidWorks 2021 (field 2026.11.24.4): the handles of
         route 0 read the subassembly document's own LOCAL transform and box, so moving them moved nothing in the top assembly."""
         assembly = api_interface(self.doc, 'AssemblyDoc')
-        set_step('Name2')
+        set_step('Name2', 'find_children')
         name = str(component.Name2)
         if route == 0:
-            set_step('GetChildren')
+            set_step('GetChildren', 'find_children')
             pool = component.GetChildren() or ()
         elif route == 1:
-            set_step('GetComponentByName')
+            set_step('GetComponentByName', 'find_children')
             top = assembly.GetComponentByName(name)
-            set_step('GetChildren')
+            set_step('GetChildren', 'find_children')
             pool = () if top is None else top.GetChildren() or ()
         elif route == 2:
-            set_step('GetComponentByName')
+            set_step('GetComponentByName', 'find_children')
             found = assembly.GetComponentByName(name + '/' + local)
             return [] if found is None else [found]
         else:
-            set_step('GetComponents')
+            set_step('GetComponents', 'find_children')
             return [c for c in assembly.GetComponents(False) or () if self.name2_of(c) == (True, name + '/' + local)]
-        set_step('Name2')
+        set_step('Name2', 'find_children')
         return [c for c in pool if str(c.Name2).rsplit('/', 1)[-1] == local]
 
     def locate(self, path, route=None):
@@ -4452,10 +4476,11 @@ class Builder:
             component = check(self.components.get(first), 'no component %r in the assembly' % first)
         file = self.files.get(first)
         for label in labels[1:]:
-            local, child_file = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
+            entry = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
+            local, child_file = (entry[0], entry[1])
             matches = self.find_children(component, local, route)
             if len(matches) != 1:
-                set_step('Name2')
+                set_step('Name2', 'locate')
                 raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
             component, file = (matches[0], child_file)
         return component
@@ -4464,7 +4489,7 @@ class Builder:
         """For the placement check: a leaf of a FLEXIBLE subassembly is read through the first route (find_children) whose handle reads where the top
         assembly has the part (child_check), as the drag found it; every other leaf keeps route 0."""
         top = self.components.get(path.split('/')[0])
-        set_step('Solving')
+        set_step('Solving', 'settle_route')
         if '/' not in path or path in self.child_routes or top is None or (int(top.Solving) != swComponentFlexibleSolving):
             return
         for route in range(len(CHILD_ROUTES)):
@@ -4507,34 +4532,34 @@ class Builder:
         if top is None:
             return problems
         direct = '/' not in item['path']
-        set_step('ReferencedConfiguration')
+        set_step('ReferencedConfiguration', 'state_problems')
         if 'config' in item and direct and (str(top.ReferencedConfiguration) != item['config']):
-            set_step('ReferencedConfiguration')
+            set_step('ReferencedConfiguration', 'state_problems')
             problems.append('%s: references configuration %r, expected %r' % (item['path'], str(top.ReferencedConfiguration), item['config']))
         if 'external' in item and direct:
-            set_step('IsVirtual')
+            set_step('IsVirtual', 'state_problems')
             virtual = bool(top.IsVirtual)
             if virtual == bool(item['external']):
                 problems.append('%s: %s, expected %s' % (item['path'], 'a virtual copy' if virtual else 'a link to its own file', 'a link' if item['external'] else 'a virtual copy'))
             else:
-                set_step('GetPathName')
+                set_step('GetPathName', 'state_problems')
                 if item['external'] and (not str(top.GetPathName()).lower().endswith('.sldprt')):
-                    set_step('GetPathName')
+                    set_step('GetPathName', 'state_problems')
                     problems.append('%s: file %s is not a part file' % (item['path'], file_leaf(top.GetPathName())))
-        set_step('Solving')
+        set_step('Solving', 'state_problems')
         if 'flexible' in item and (int(top.Solving) == swComponentFlexibleSolving) != bool(item['flexible']):
-            set_step('Solving')
+            set_step('Solving', 'state_problems')
             problems.append('%s: its subassembly is %s, expected %s' % (item['path'], 'flexible' if int(top.Solving) == swComponentFlexibleSolving else 'rigid', 'flexible' if item['flexible'] else 'rigid'))
-        set_step('PureWindowsPath')
+        set_step('PureWindowsPath', 'state_problems')
         if item.get('mirrored_part') and direct and (pathlib.PureWindowsPath(str(top.GetPathName())).stem != item['part']):
-            set_step('GetPathName')
+            set_step('GetPathName', 'state_problems')
             problems.append('%s: made from %s, expected the new part %s' % (item['path'], file_leaf(top.GetPathName()), item['part']))
         return problems
 
     def box_problems(self, expected):
         """The union of the top-level components' boxes against expect.json's bbox (A20, where t and R are not scored). IComponent2.GetBox is
         padded by about 0.44 mm on every side, so the tolerance is 0.6 mm."""
-        set_step('GetBox')
+        set_step('GetBox', 'box_problems')
         boxes = [check(c.GetBox(False, False), 'component box unavailable') for c in self.components.values() if not c.IsSuppressed()]
         got = [min((b[i] for b in boxes)) * 1000.0 for i in range(3)] + [max((b[i + 3] for b in boxes)) * 1000.0 for i in range(3)]
         want = list(expected['bbox'][0]) + list(expected['bbox'][1])
@@ -4550,13 +4575,13 @@ class Builder:
         problems, checked, skipped = ([], 0, 0)
         assembly = api_interface(self.doc, 'AssemblyDoc')
         for label, component in list(self.components.items()):
-            set_step('GetComponentByName')
+            set_step('GetComponentByName', 'check_placements')
             fresh = assembly.GetComponentByName(str(component.Name2))
             if fresh is not None:
                 self.components[label] = fresh
         for label, instances in self.patterns.items():
             for index, component in enumerate(instances):
-                set_step('GetComponentByName')
+                set_step('GetComponentByName', 'check_placements')
                 fresh = assembly.GetComponentByName(str(component.Name2))
                 if fresh is not None:
                     instances[index] = fresh
@@ -4566,7 +4591,7 @@ class Builder:
                 continue
             try:
                 self.settle_route(item['path'])
-                set_step('ArrayData')
+                set_step('ArrayData', 'check_placements')
                 t, rotation = pose_of(self.locate(item['path']).GetTotalTransform(True).ArrayData)
             except Exception as exc:
                 problems.append('%s: cannot read it (%s)' % (item['path'], diagnostic_error(exc)))
@@ -4596,7 +4621,7 @@ class Builder:
 
     def rebuild_noted(self, model, what):
         """EditRebuild3 where False is normal (SolidWorks answers False when nothing needed rebuilding): noted, never a failure."""
-        set_step('EditRebuild3')
+        set_step('EditRebuild3', 'rebuild_noted')
         if not model.EditRebuild3():
             self.note_option('EditRebuild3 returned False after %s (nothing needed rebuilding); carrying on' % what)
 
@@ -4608,13 +4633,13 @@ class Builder:
         """The configuration of a placed part: AddComponent5 was given its name; IComponent2.ReferencedConfiguration says which one the
         component really references. If SolidWorks ignored the argument, the property is put (component-configuration-put)."""
         component = self.components[label]
-        set_step('ReferencedConfiguration')
+        set_step('ReferencedConfiguration', 'reference_configuration')
         got = str(component.ReferencedConfiguration)
         if got != config:
             record_mitigation('component-configuration-put', primary_failed=True, always=True)
-            set_step('ReferencedConfiguration')
+            set_step('ReferencedConfiguration', 'reference_configuration')
             component.ReferencedConfiguration = config
-            set_step('ReferencedConfiguration')
+            set_step('ReferencedConfiguration', 'reference_configuration')
             got = str(component.ReferencedConfiguration)
             if got != config:
                 raise RuntimeError('component %s references configuration %r after AddComponent5(..., %r) and after ReferencedConfiguration = %r' % (label, got, config, config))
@@ -4626,27 +4651,27 @@ class Builder:
         """Flexible or rigid solving of a subassembly instance: IComponent2.Solving (there is no SetSolving method). If the put does not
         stick, the same is asked of the selected component through IAssemblyDoc.CompConfigProperties5 (flexible-compconfig)."""
         wanted = swComponentFlexibleSolving if flexible else swComponentRigidSolving
-        set_step('Solving')
+        set_step('Solving', 'set_solving')
         component.Solving = wanted
-        set_step('Solving')
+        set_step('Solving', 'set_solving')
         got = int(component.Solving)
         if got != wanted:
             record_mitigation('flexible-compconfig', primary_failed=True, always=True)
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'set_solving')
             self.doc.ClearSelection2(True)
-            set_step('Select4')
+            set_step('Select4', 'set_solving')
             check(component.Select4(False, None, False), 'component selection failed')
-            set_step('CompConfigProperties5')
+            set_step('CompConfigProperties5', 'set_solving')
             api_interface(self.doc, 'AssemblyDoc').CompConfigProperties5(swComponentFullyResolved, wanted, swComponentVisible, False, '', False, False)
-            set_step('Solving')
+            set_step('Solving', 'set_solving')
             got = int(component.Solving)
             if got != wanted:
-                set_step('Name2')
+                set_step('Name2', 'set_solving')
                 raise RuntimeError('component %s: Solving is %d after Solving = %d and after CompConfigProperties5 (swComponentSolvingOption_e: 0 rigid, 1 flexible)' % (component.Name2, got, wanted))
             mitigations['flexible-compconfig']['fallback_ok'] += 1
-        set_step('EditRebuild3')
+        set_step('EditRebuild3', 'set_solving')
         check(self.doc.EditRebuild3(), 'rebuild after changing the solving option failed')
-        set_step('Name2')
+        set_step('Name2', 'set_solving')
         self.note_option('component %s solves as %s (Solving = %d)' % (component.Name2, 'flexible' if flexible else 'rigid', got))
 
     @staticmethod
@@ -4654,28 +4679,45 @@ class Builder:
         """The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres) in mm, or None where it cannot be read. A pin
         modelled as a cylinder about its axis has its axis at the centre X and Y; the box is padded the same on every side."""
         try:
-            set_step('GetBox')
+            set_step('GetBox', 'box_centre')
             box = [float(v) for v in component.GetBox(False, False)]
             return [(box[i] + box[i + 3]) / 2.0 * 1000.0 for i in range(3)]
         except Exception:
             return None
+
+    def inserted_poses(self, path):
+        """The pose (ArrayData, metres) each part on `path` below the top-level instance was inserted at in its own subassembly document, or None
+        where one is not known."""
+        labels = path.split('/')
+        file, poses = (self.files.get(labels[0].partition('#')[0]), [])
+        for label in labels[1:]:
+            entry = self.trees.get(file, {}).get(label)
+            if entry is None or len(entry) < 3 or entry[2] is None:
+                return None
+            poses.append(entry[2])
+            file = entry[1]
+        return poses
 
     def child_check(self, path, child, route=0):
         """(True when `child` is the part as the top assembly has it, the text for the log, its GetTotalTransform and where its instance puts it, mm). Read BEFORE the part is moved: its GetTotalTransform
         must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50); that alone
         judges the handle, whatever the part's shape (a handle that is the subassembly document's own reads X=0). The box centre is logged as evidence
         only: it sits over the origin for a part symmetric about it, not for one whose origin is at a corner. every handle on the path is found by `route`."""
-        set_step('ArrayData')
+        set_step('ArrayData', 'child_check')
         total = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        set_step('ArrayData')
+        set_step('ArrayData', 'child_check')
         local = pose_of(child.Transform2.ArrayData)[0]
         labels = path.split('/')
-        set_step('ArrayData')
+        set_step('ArrayData', 'child_check')
         expected, rotation = pose_of(self.locate(labels[0]).GetTotalTransform(True).ArrayData)
+        inserted = self.inserted_poses(path)
         for depth in range(2, len(labels) + 1):
-            step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
-            set_step('ArrayData')
-            step_t, step_r = pose_of(step.Transform2.ArrayData)
+            if inserted is not None:
+                step_t, step_r = pose_of(inserted[depth - 2])
+            else:
+                step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
+                set_step('ArrayData', 'child_check')
+                step_t, step_r = pose_of(step.Transform2.ArrayData)
             expected = [expected[i] + sum((rotation[i][j] * step_t[j] for j in range(3))) for i in range(3)]
             rotation = [[sum((rotation[i][m] * step_r[m][j] for m in range(3))) for j in range(3)] for i in range(3)]
         box = self.box_centre(child)
@@ -4743,16 +4785,21 @@ class Builder:
     def drag_component(self, p, route):
         """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
         field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
-        the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
+        the pin's unmoved LOCAL position). The ladder: 0 the assembly's drag operator (IAssemblyDoc.GetDragOperator: AddComponent, BeginDrag, Drag with a
+        translation, EndDrag; flexible-move-drag-operator; round 22, field 2026.11.24.6 on SolidWorks 2023, where SetTransformAndSolve2 answered True
+        for every handle and moved nothing), 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
         flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by `by`), 3 Transform2 put and
-        the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
-        and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
+        the assembly rebuilt (2 and 3 are flexible-move-transform2). After EVERY rung "moved" is judged from a part found again through the top
+        assembly (fresh_child), never from the handle kept from before the move (it goes stale: the field read (0,0,10) on it); Transform2,
+        GetTotalTransform and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is
+        not turned)."""
         path, by = (p['component'], p['by'])
         self.child_routes[path] = route
         child = self.locate(path)
-        set_step('ArrayData')
-        before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        box_before = self.box_centre(child)
+        start = self.fresh_child(path)
+        set_step('ArrayData', 'drag_component')
+        before = pose_of(start.GetTotalTransform(True).ArrayData)[0]
+        box_before = self.box_centre(start)
         if box_before is not None:
             self.moved[path] = (before, box_before)
         wanted = [b + v for b, v in zip(before, by)]
@@ -4761,16 +4808,16 @@ class Builder:
             transform = [float(v) for v in values]
             for i in range(3):
                 transform[9 + i] += by[i] * MM
-            set_step('CreateTransform')
+            set_step('CreateTransform', 'moved_by')
             return check(self.app.GetMathUtility().CreateTransform(double_array(transform)), 'component transform creation failed')
-        set_step('ArrayData')
-        world = moved_by(child.GetTotalTransform(True).ArrayData)
-        set_step('ArrayData')
+        set_step('ArrayData', 'drag_component')
+        world = moved_by(start.GetTotalTransform(True).ArrayData)
+        set_step('ArrayData', 'drag_component')
         local = moved_by(child.Transform2.ArrayData)
 
         def read(label):
-            fresh = self.locate(path)
-            set_step('ArrayData')
+            fresh = self.fresh_child(path)
+            set_step('ArrayData', 'read')
             total = pose_of(fresh.GetTotalTransform(True).ArrayData)[0]
             box = self.box_centre(fresh)
             by_total = max((abs(a - b) for a, b in zip(total, wanted))) <= 0.01
@@ -4778,35 +4825,87 @@ class Builder:
             verdict = 'the box is unreadable' if by_box is None else 'the box says moved' if by_box else 'the box says not moved'
             if by_box is not None and by_box != by_total:
                 verdict += ', GetTotalTransform disagrees'
-            set_step('ArrayData')
+            set_step('ArrayData', 'read')
             self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total), mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
             try:
                 kept_box = self.box_centre(child)
-                set_step('ArrayData')
+                set_step('ArrayData', 'read')
                 self.note_option('kept handle of %s after %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s)' % (path, label, mm_list([float(v) * 1000.0 for v in child.Transform2.ArrayData[9:12]]), mm_list(pose_of(child.GetTotalTransform(True).ArrayData)[0]), 'unreadable' if kept_box is None else mm_list(kept_box)))
             except Exception as exc:
                 self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return (total, by_total if by_box is None else by_box)
+        record_mitigation('flexible-move-drag-operator')
+        dragged = self.drag_operator_move(start, moved_by([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]))
+        now, ok = read(dragged)
+        if ok:
+            return self.locate(path)
         record_mitigation('flexible-move-world-transform')
-        set_step('SetTransformAndSolve2')
+        set_step('SetTransformAndSolve2', 'drag_component')
         solved_world = child.SetTransformAndSolve2(world)
         now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
         if ok:
             return self.locate(path)
         record_mitigation('flexible-move-transform2', primary_failed=True, always=True)
-        set_step('SetTransformAndSolve2')
+        set_step('SetTransformAndSolve2', 'drag_component')
         solved_local = self.locate(path).SetTransformAndSolve2(local)
         now, ok = read('SetTransformAndSolve2 with the local transform returned %s' % solved_local)
         if not ok:
-            set_step('Transform2')
+            set_step('Transform2', 'drag_component')
             self.locate(path).Transform2 = local
-            set_step('EditRebuild3')
+            set_step('EditRebuild3', 'drag_component')
             check(self.doc.EditRebuild3(), 'rebuild after moving the component failed')
             now, ok = read('Transform2 put and the assembly rebuilt')
             if not ok:
-                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (path, by, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
+                raise RuntimeError('the part %s did not move by %s mm: %s; SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (path, by, dragged, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
         mitigations['flexible-move-transform2']['fallback_ok'] += 1
         return self.locate(path)
+
+    def fresh_child(self, path):
+        """The part found again through the top assembly (the component tree, route 3; else by the route it was found by): what a move is judged from.
+        A handle kept from before the move goes stale (field 2026.11.24.6: it read the old pose after the part had moved)."""
+        try:
+            return self.locate(path, 3) if '/' in path else self.locate(path)
+        except Exception:
+            return self.locate(path)
+
+    def drag_operator_move(self, child, translation):
+        """The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off,
+        DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (`start`: a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes
+        into the log and the error); a failure of any call is not raised, the next rung is tried."""
+        steps, began, operator = ([], False, None)
+        try:
+            set_step('GetDragOperator', 'drag_operator_move')
+            operator = api_interface(self.doc, 'AssemblyDoc').GetDragOperator()
+            if operator is None:
+                return 'GetDragOperator returned Nothing'
+            set_step('AddComponent', 'drag_operator_move')
+            steps.append('AddComponent returned %s' % operator.AddComponent(child, False))
+            try:
+                set_step('CollisionDetectionEnabled', 'drag_operator_move')
+                operator.CollisionDetectionEnabled = False
+                steps.append('CollisionDetectionEnabled = False')
+            except Exception as exc:
+                steps.append('CollisionDetectionEnabled raised (%s)' % diagnostic_error(exc))
+            set_step('DragMode', 'drag_operator_move')
+            operator.DragMode = swDragModeMinimumMove
+            set_step('TransformType', 'drag_operator_move')
+            operator.TransformType = swDragTransformTranslation
+            set_step('BeginDrag', 'drag_operator_move')
+            began = operator.BeginDrag()
+            steps.append('BeginDrag returned %s' % began)
+            if began:
+                set_step('Drag', 'drag_operator_move')
+                steps.append('Drag returned %s' % operator.Drag(translation))
+        except Exception as exc:
+            steps.append('raised (%s)' % diagnostic_error(exc))
+        if began:
+            try:
+                set_step('EndDrag', 'drag_operator_move')
+                operator.EndDrag()
+                steps.append('EndDrag called')
+            except Exception as exc:
+                steps.append('EndDrag raised (%s)' % diagnostic_error(exc))
+        return 'IDragOperator: ' + ', '.join(steps)
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
@@ -4815,45 +4914,45 @@ class Builder:
         component = self.components[label]
 
         def virtual():
-            set_step('GetComponents')
+            set_step('GetComponents', 'virtual')
             found = [c for c in assembly.GetComponents(True) or () if c.IsVirtual]
             return found[0] if len(found) == 1 else None
-        set_step('MakeVirtual2')
+        set_step('MakeVirtual2', 'make_virtual')
         component.MakeVirtual2(False)
         fresh = virtual()
         if fresh is None:
             record_mitigation('make-virtual-selected', primary_failed=True, always=True)
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'make_virtual')
             self.doc.ClearSelection2(True)
-            set_step('Select4')
+            set_step('Select4', 'make_virtual')
             check(component.Select4(False, None, False), 'component selection failed')
-            set_step('MakeVirtual')
+            set_step('MakeVirtual', 'make_virtual')
             component.MakeVirtual()
-            set_step('Name2')
+            set_step('Name2', 'make_virtual')
             fresh = check(virtual(), 'no component is virtual after MakeVirtual2(False) and after MakeVirtual of the selected component %s' % component.Name2)
             mitigations['make-virtual-selected']['fallback_ok'] += 1
         self.components[label] = fresh
-        set_step('Name2')
+        set_step('Name2', 'make_virtual')
         self.note_option('component %s is virtual now (name %s)' % (label, fresh.Name2))
         return fresh
 
     def depth_dimension(self, model, wanted):
         """The depth dimension of the first extrusion of a box part (its first display dimension), which must hold the part's own height."""
-        set_step('FirstFeature')
+        set_step('FirstFeature', 'depth_dimension')
         feature = model.FirstFeature()
         while feature is not None:
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'depth_dimension')
             if feature.GetTypeName2() == 'Extrusion':
-                set_step('GetFirstDisplayDimension')
+                set_step('GetFirstDisplayDimension', 'depth_dimension')
                 display = check(feature.GetFirstDisplayDimension(), 'the extrusion has no dimension to edit')
-                set_step('GetDimension2')
+                set_step('GetDimension2', 'depth_dimension')
                 dimension = check(display.GetDimension2(0), 'extrusion depth dimension unavailable')
-                set_step('SystemValue')
+                set_step('SystemValue', 'depth_dimension')
                 if wanted is not None and abs(float(dimension.SystemValue) - wanted) > 1e-06:
-                    set_step('SystemValue')
+                    set_step('SystemValue', 'depth_dimension')
                     raise RuntimeError('the first dimension of the extrusion is %.6g m, not the depth %.6g m' % (float(dimension.SystemValue), wanted))
                 return dimension
-            set_step('GetNextFeature')
+            set_step('GetNextFeature', 'depth_dimension')
             feature = feature.GetNextFeature()
         raise RuntimeError('the part has no Extrusion feature to edit')
 
@@ -4864,7 +4963,7 @@ class Builder:
         from win32com.client import VARIANT
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
         warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        set_step('OpenDoc6')
+        set_step('OpenDoc6', 'copy_part_file')
         model = self.app.OpenDoc6(str(self.folder / (recipe + '.sldprt')), swDocPART, swOpenDocOptions_Silent, '', errors, warnings)
         if errors.value:
             raise RuntimeError('SolidWorks OpenDoc6 error %s opening %s to copy it' % (errors.value, recipe))
@@ -4878,7 +4977,7 @@ class Builder:
     def copy_part(self, p):
         """A23c: the block's file is a copy of P01a made for this recipe (the run's P01a.sldprt is shared with other recipes)."""
         model = self.copy_part_file(p['recipe'], p['file'])
-        set_step('CloseDoc')
+        set_step('CloseDoc', 'copy_part')
         self.app.CloseDoc(model.GetTitle())
         self.note_option('%s.sldprt is a copy of %s.sldprt; the original file is not touched' % (p['file'], p['recipe']))
         return self.doc
@@ -4886,32 +4985,32 @@ class Builder:
     def part_readback(self, model, file, configs, depths, active):
         """What the saved part file must say when it is read again from disk (check_saved_states): its configurations, the active one, and the
         depth of the extrusion in each configuration (metres)."""
-        set_step('GetTitle')
+        set_step('GetTitle', 'part_readback')
         self.state_checks.append(dict(kind='part', file=file, title=str(model.GetTitle()), configs=list(configs), depths=dict(depths), active=active))
 
     def read_back_part(self, entry):
         """Close the part (it is not referenced any more: the assembly is closed), open the file that was saved and read the depths back."""
         import pythoncom
         from win32com.client import VARIANT
-        set_step('CloseDoc')
+        set_step('CloseDoc', 'read_back_part')
         self.app.CloseDoc(entry['title'])
-        set_step('CloseDoc')
+        set_step('CloseDoc', 'read_back_part')
         self.app.CloseDoc(entry['file'] + '.sldprt')
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
         warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        set_step('OpenDoc6')
+        set_step('OpenDoc6', 'read_back_part')
         model = self.app.OpenDoc6(str(self.folder / (entry['file'] + '.sldprt')), swDocPART, swOpenDocOptions_Silent, '', errors, warnings)
         if errors.value:
             raise RuntimeError('SolidWorks OpenDoc6 error %s reopening %s.sldprt to read it back' % (errors.value, entry['file']))
         model = check(model, 'the saved part %s.sldprt could not be reopened to read it back' % entry['file'])
         try:
-            set_step('GetConfigurationNames')
+            set_step('GetConfigurationNames', 'read_back_part')
             names = sorted((str(n) for n in model.GetConfigurationNames() or ()))
             if names != sorted(entry['configs']):
                 raise RuntimeError('saved part %s.sldprt has configurations %s, expected %s' % (entry['file'], names, sorted(entry['configs'])))
-            set_step('Name')
+            set_step('Name', 'read_back_part')
             if str(model.ConfigurationManager.ActiveConfiguration.Name) != entry['active']:
-                set_step('Name')
+                set_step('Name', 'read_back_part')
                 raise RuntimeError('saved part %s.sldprt has configuration %r active, expected %r' % (entry['file'], str(model.ConfigurationManager.ActiveConfiguration.Name), entry['active']))
             report = []
             for name, wanted in entry['depths'].items():
@@ -4924,7 +5023,7 @@ class Builder:
             activate_configuration(model, entry['active'], 'the saved part configuration (reactivating)')
             return 'part %s.sldprt read back from the file: depth %s' % (entry['file'], ', '.join(report))
         finally:
-            set_step('CloseDoc')
+            set_step('CloseDoc', 'read_back_part')
             self.app.CloseDoc(model.GetTitle())
 
     def configuration_depths(self, model, dimension, names):
@@ -4938,7 +5037,7 @@ class Builder:
             self.rebuild_noted(model, 'activating configuration %s' % name)
             geometry = part_geometry_depth(model)
             texts = ['geometry %.6g m' % geometry]
-            set_step('GetSystemValue3')
+            set_step('GetSystemValue3', 'configuration_depths')
             for label, read in (('GetSystemValue3', lambda: float(dimension.GetSystemValue3(swSetValue_InSpecificConfigurations, string_array([name]))[0])), ('SystemValue', lambda: float(dimension.SystemValue))):
                 try:
                     got = read()
@@ -4952,11 +5051,11 @@ class Builder:
     def set_depth(self, dimension, value, which, name=None):
         """IDimension.SetSystemValue3, its swSetValueReturnStatus_e logged."""
         if which == swSetValue_InSpecificConfigurations:
-            set_step('SetSystemValue3')
+            set_step('SetSystemValue3', 'set_depth')
             status = dimension.SetSystemValue3(value, which, string_array([name]))
             self.note_option('SetSystemValue3(%.6g, InSpecificConfigurations, [%s]) returned %s' % (value, name, status))
         else:
-            set_step('SetSystemValue3')
+            set_step('SetSystemValue3', 'set_depth')
             status = dimension.SetSystemValue3(value, which, None)
             self.note_option('SetSystemValue3(%.6g, InThisConfiguration) returned %s' % (value, status))
         return status
@@ -4972,15 +5071,15 @@ class Builder:
         original = p['original'] * MM
         height = p['height'] * MM
         dimension = self.depth_dimension(model, original)
-        set_step('ConfigurationManager')
+        set_step('ConfigurationManager', 'part_configuration')
         manager = check(model.ConfigurationManager, 'configuration manager unavailable')
-        set_step('Name')
+        set_step('Name', 'part_configuration')
         default = str(check(manager.ActiveConfiguration, 'no active configuration').Name)
         name = p['name']
         geometry = part_geometry_depth(model)
         if abs(geometry - original) > 1e-06:
             raise RuntimeError('the part geometry is %.6g m along Z in configuration %r but its extrusion depth is %.6g m: the depth is not the Z extent of its box' % (geometry, default, original))
-        set_step('AddConfiguration')
+        set_step('AddConfiguration', 'part_configuration')
         check(manager.AddConfiguration(name, '', '', 0, '', ''), 'AddConfiguration returned no configuration: name=%r' % name)
         self.set_depth(dimension, height, swSetValue_InSpecificConfigurations, name)
         values = self.configuration_depths(model, dimension, [name, default])
@@ -5022,10 +5121,10 @@ class Builder:
         self.note_option('%s.sldprt: configurations %s depth %.6g m, %s depth %.6g m' % (p['file'], default, values[default], name, values[name]))
         privacy(model)
         save(model, self.folder / (p['file'] + '.sldprt'))
-        set_step('GetSaveFlag')
+        set_step('GetSaveFlag', 'part_configuration')
         check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
         self.part_readback(model, p['file'], [default, name], values, default if active == 'Default' else active)
-        set_step('CloseDoc')
+        set_step('CloseDoc', 'part_configuration')
         self.app.CloseDoc(model.GetTitle())
         return self.doc
 
@@ -5036,29 +5135,29 @@ class Builder:
         from win32com.client import VARIANT
         label = next((l for l, f in self.part_files.items() if f == p['file']))
         component = self.components[label]
-        set_step('GetModelDoc2')
+        set_step('GetModelDoc2', 'source_edit')
         model = check(component.GetModelDoc2(), 'component model is not loaded')
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        set_step('ActivateDoc3')
+        set_step('ActivateDoc3', 'source_edit')
         check(self.app.ActivateDoc3(model.GetTitle(), False, swRebuildActiveDoc, errors), 'part activation failed')
         dimension = self.depth_dimension(model, p['original'] * MM)
-        set_step('SystemValue')
+        set_step('SystemValue', 'source_edit')
         dimension.SystemValue = p['height'] * MM
-        set_step('EditRebuild3')
+        set_step('EditRebuild3', 'source_edit')
         check(model.EditRebuild3(), 'part rebuild failed')
         privacy(model)
         save(model, self.folder / (p['file'] + '.sldprt'))
-        set_step('GetSaveFlag')
+        set_step('GetSaveFlag', 'source_edit')
         check(not model.GetSaveFlag(), '%s.sldprt still has unsaved changes after SaveAs' % p['file'])
-        set_step('Name')
+        set_step('Name', 'source_edit')
         configuration = str(model.ConfigurationManager.ActiveConfiguration.Name)
         self.part_readback(model, p['file'], [configuration], {configuration: p['height'] * MM}, configuration)
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-        set_step('ActivateDoc3')
+        set_step('ActivateDoc3', 'source_edit')
         check(self.app.ActivateDoc3(self.doc.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
-        set_step('ForceRebuild3')
+        set_step('ForceRebuild3', 'source_edit')
         check(self.doc.ForceRebuild3(False), 'assembly rebuild failed')
-        set_step('GetBox')
+        set_step('GetBox', 'source_edit')
         top = check(self.components[label].GetBox(False, False), 'component box unavailable after the update')[5] * 1000.0
         self.note_option('source %s.sldprt edited to %s mm high; the block in the assembly now reaches z = %.3f mm (box padded about 0.44)' % (p['file'], p['height'], top))
         if abs(top - p['height']) > 1.0:
@@ -5069,25 +5168,25 @@ class Builder:
         """The rounded corner's fillet axis (the axis point, in metres, and its direction) of the part the component is, in the top assembly: the
         first cylindrical face of the part document's solid body (IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius),
         carried by the component's world transform. Read from the part itself, so a part that was copied unmirrored shows it."""
-        set_step('GetModelDoc2')
+        set_step('GetModelDoc2', 'fillet_centre')
         model = check(component.GetModelDoc2(), 'the mirrored part document is not loaded')
-        set_step('GetBodies2')
+        set_step('GetBodies2', 'fillet_centre')
         bodies = api_interface(model, 'PartDoc').GetBodies2(swSolidBody, True) or ()
         for body in bodies:
-            set_step('GetFaces')
+            set_step('GetFaces', 'fillet_centre')
             for face in body.GetFaces() or ():
-                set_step('GetSurface')
+                set_step('GetSurface', 'fillet_centre')
                 surface = check(face.GetSurface(), 'a face of the part has no surface')
-                set_step('IsCylinder')
+                set_step('IsCylinder', 'fillet_centre')
                 if surface.IsCylinder():
-                    set_step('CylinderParams')
+                    set_step('CylinderParams', 'fillet_centre')
                     values = [float(v) for v in surface.CylinderParams]
-                    set_step('ArrayData')
+                    set_step('ArrayData', 'fillet_centre')
                     total = [float(v) for v in component.GetTotalTransform(True).ArrayData]
                     point = matrix_point(total, values[0:3])
                     direction = [sum((values[3 + i] * total[3 * i + j] for i in range(3))) for j in range(3)]
                     return (point, direction, values[6])
-        set_step('Name2')
+        set_step('Name2', 'fillet_centre')
         raise RuntimeError('the part %s has no cylindrical face to find its rounded corner by' % component.Name2)
 
     def mirror_geometry_problem(self, created, source, normal, offset):
@@ -5104,7 +5203,7 @@ class Builder:
         along = sum((g * u for g, u in zip(gap, unit)))
         across = [g - along * u for g, u in zip(gap, unit)]
         if max((abs(v) for v in across)) > 0.0005:
-            set_step('Name2')
+            set_step('Name2', 'mirror_geometry_problem')
             return 'the rounded corner of %s is at (%s) mm, the mirror image of the original is at (%s)' % (created.Name2, mm_list([v * 1000 for v in after]), mm_list([v * 1000 for v in wanted]))
         return ''
 
@@ -5114,14 +5213,14 @@ class Builder:
     def last_feature_type(self):
         """GetTypeName2 of the last feature of the FeatureManager tree ('none' for an empty tree, 'unreadable' if the walk fails)."""
         try:
-            set_step('FirstFeature')
+            set_step('FirstFeature', 'last_feature_type')
             feature, last = (self.doc.FirstFeature(), None)
             for _ in range(5000):
                 if feature is None:
                     break
-                set_step('GetNextFeature')
+                set_step('GetNextFeature', 'last_feature_type')
                 last, feature = (feature, feature.GetNextFeature())
-            set_step('GetTypeName2')
+            set_step('GetTypeName2', 'last_feature_type')
             return 'none' if last is None else str(last.GetTypeName2())
         except Exception:
             return 'unreadable'
@@ -5134,7 +5233,7 @@ class Builder:
         if item is None:
             return (False, 'nothing')
         try:
-            set_step('Name2')
+            set_step('Name2', 'name2_of')
             return (True, str(item.Name2))
         except Exception as exc:
             return (False, 'unreadable (%s: %s)' % (type(exc).__name__, exc))
@@ -5143,7 +5242,7 @@ class Builder:
         """({instance name: component} of the top-level components whose Name2 reads, the reasons of those that do not). An empty answer (None, Empty
         or an empty array) is an empty assembly, not an error."""
         names, unreadable = ({}, [])
-        set_step('GetComponents')
+        set_step('GetComponents', 'component_names')
         for item in assembly.GetComponents(True) or ():
             ok, text = self.name2_of(item)
             if ok:
@@ -5178,7 +5277,7 @@ class Builder:
                 if form == 1:
                     return None
                 if form == 2:
-                    set_step('Empty')
+                    set_step('Empty', 'unused')
                     return pythoncom.Empty
                 return {'object': object_array, 'int': int_array, 'string': string_array}[kind](())
             instance = unused('object') if new_part else object_array([source])
@@ -5186,20 +5285,21 @@ class Builder:
             names = string_array([str(path)]) if new_part else unused('string')
             orientations = unused('int') if new_part else int_array([orientation])
             about_center, import_options = (False, 0) if form == 3 else (True, 1)
-            set_step('ClearSelection2')
+            self.note_option('MirrorComponents3 form %d (%s, orientation %s): calling' % (form, text, orientation))
+            set_step('ClearSelection2', 'mirror_call')
             self.doc.ClearSelection2(True)
             if form == 3:
-                set_step('Select2')
+                set_step('Select2', 'mirror_call')
                 plane.Select2(False, 0)
             argument = plane
             if form == 4:
-                set_step('GetSpecificFeature2')
+                set_step('GetSpecificFeature2', 'mirror_call')
                 argument = plane.GetSpecificFeature2()
                 if argument is None:
                     self.note_option('MirrorComponents3 form %d (%s): the plane feature gave no IRefPlane' % (form, text))
                     summaries.append('form %d: no IRefPlane' % form)
                     continue
-            set_step('MirrorComponents3')
+            set_step('MirrorComponents3', 'mirror_call')
             result = assembly.MirrorComponents3(argument, instance, orientations, about_center, mirrored, False, names, swMirrorNameCustom if new_part else swMirrorNameSuffix, '', str(self.folder), import_options, False, False, False)
             made = None
             for item in list(result) if isinstance(result, (tuple, list)) else [result]:
@@ -5242,15 +5342,16 @@ class Builder:
         wanted[axis_index] = 2 * offset - corner[axis_index]
         before, _ = self.component_names(assembly)
         tries = [1] if new_part else list(p['orientations'])
+        self.note_option('mirror %s: %s about %s = %s mm, %d top-level component(s) before, %d orientation(s) to try' % (p['name'], p['component'], normal, mm_list([offset]), len(before), len(tries)))
         created, problem = (None, '')
         for number, orientation in enumerate(tries):
             if number:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
-                set_step('EditUndo2')
+                set_step('EditUndo2', 'mirror')
                 self.doc.EditUndo2(1)
             created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
             problem = self.mirror_geometry_problem(created, source, normal, offset)
-            set_step('ArrayData')
+            set_step('ArrayData', 'mirror')
             world = pose_of(created.GetTotalTransform(True).ArrayData)
             point = [sum((world[1][r][c] * corner[c] for c in range(3))) + world[0][r] for r in range(3)]
             if not new_part:
@@ -5265,7 +5366,7 @@ class Builder:
             raise RuntimeError('%s the rounded corner at its mirror image about %s = %s mm (%s): %s' % ('the new mirrored part %s does not have' % path.name if new_part else 'no component orientation of MirrorComponents3 puts', normal, offset, 'orientation tried: 1' if new_part else 'orientations tried: %s' % tries, problem))
         if new_part and (not path.is_file()):
             record_mitigation('mirror-part-saved', primary_failed=True, always=True)
-            set_step('GetModelDoc2')
+            set_step('GetModelDoc2', 'mirror')
             saved_model = check(created.GetModelDoc2(), 'the mirrored part document is not loaded')
             privacy(saved_model)
             save(saved_model, path)
@@ -5277,14 +5378,14 @@ class Builder:
             self.extra_files.append(path.name)
         self.components[p['name']] = created
         self.rebuild_noted(self.doc, 'the mirror')
-        set_step('Name2')
+        set_step('Name2', 'mirror')
         self.note_option('%s is %s (%s)' % (p['name'], created.Name2, 'new part ' + path.name if new_part else 'an instance of ' + str(source.Name2)))
         return created
 
     def pattern_expected(self, seed, pattern):
         """[(t mm, R)] of instances #2, #3, ... of a component pattern, from the seed's world pose: shifted along the axis by spacing for a linear
         pattern (dir1 first, then dir2), turned about the world axis through the origin by step = angle / count for a circular one."""
-        set_step('ArrayData')
+        set_step('ArrayData', 'pattern_expected')
         t0, r0 = pose_of(seed.GetTotalTransform(True).ArrayData)
         expected = []
         if 'circular' in pattern:
@@ -5309,10 +5410,10 @@ class Builder:
         mirrored (the other direction) or swapped (the other way round)."""
         problems = []
         for number, (component, (t, rotation)) in enumerate(zip(fresh, self.pattern_expected(seed, pattern)), 2):
-            set_step('ArrayData')
+            set_step('ArrayData', 'pattern_problem')
             got_t, got_r = pose_of(component.GetTotalTransform(True).ArrayData)
             if max((abs(a - b) for a, b in zip(got_t, t))) > 0.01 or max((abs(got_r[i][j] - rotation[i][j]) for i in range(3) for j in range(3))) > 0.0001:
-                set_step('Name2')
+                set_step('Name2', 'pattern_problem')
                 problems.append('instance #%d (%s) is at (%s) mm, expected (%s)' % (number, component.Name2, mm_list(got_t), mm_list(t)))
         return '; '.join(problems)
 
@@ -5344,25 +5445,25 @@ class Builder:
             for number, (text, marks) in enumerate(plans):
                 if number:
                     record_mitigation('circular-pattern-marks' if circular else 'pattern-feature-data', primary_failed=True, always=True)
-                set_step('ClearSelection2')
+                set_step('ClearSelection2', 'component_pattern')
                 doc.ClearSelection2(True)
                 if marks is None:
                     feature = self.pattern_from_feature_data(seed, axes, pattern, reverse)
                 else:
-                    set_step('CreateSelectData')
+                    set_step('CreateSelectData', 'component_pattern')
                     data = doc.SelectionManager.CreateSelectData()
-                    set_step('Mark')
+                    set_step('Mark', 'component_pattern')
                     data.Mark = marks[0]
-                    set_step('Select4')
+                    set_step('Select4', 'component_pattern')
                     check(seed.Select4(False, data, False), 'component pattern selection failed')
                     for i, axis_feature in enumerate(axes):
-                        set_step('Select2')
+                        set_step('Select2', 'component_pattern')
                         check(axis_feature.Select2(True, marks[1] if circular else 2 if i == 0 else 4), 'component pattern axis selection failed')
                     if circular:
-                        set_step('FeatureCircularPattern5')
+                        set_step('FeatureCircularPattern5', 'component_pattern')
                         feature = doc.FeatureManager.FeatureCircularPattern5(circle['count'], math.radians(circle['angle']), reverse, '', False, True, False, False, False, False, 1, 0.0, '', False)
                     else:
-                        set_step('FeatureLinearPattern3')
+                        set_step('FeatureLinearPattern3', 'component_pattern')
                         feature = doc.FeatureManager.FeatureLinearPattern3(a['count'], a['spacing'] * MM, b['count'], b['spacing'] * MM, reverse, False, '', '', False, False)
                 self.note_option('component pattern of %s (%s%s) returned %s' % (label, text, ', reversed' if reverse else '', 'a feature' if feature is not None else 'nothing'))
                 if feature is not None:
@@ -5371,10 +5472,10 @@ class Builder:
                     break
             check(feature, 'every plan of the component pattern of %s returned nothing (%s)' % (label, '; '.join((t for t, _ in plans))))
             now, _ = self.component_names(assembly)
-            set_step('Name2')
+            set_step('Name2', 'component_pattern')
             fresh = sorted((n for name, n in now.items() if name not in before), key=lambda n: int(str(n.Name2).rsplit('-', 1)[-1]))
             if len(fresh) != total - 1:
-                set_step('Name2')
+                set_step('Name2', 'component_pattern')
                 raise RuntimeError('the component pattern of %s made %d new components (%s), wanted %d' % (label, len(fresh), ', '.join((str(c.Name2) for c in fresh)), total - 1))
             problem = self.pattern_problem(seed, fresh, pattern)
             outcomes.append(problem)
@@ -5383,14 +5484,14 @@ class Builder:
                     mitigations['pattern-direction-reversed']['fallback_ok'] += 1
                 break
             self.note_option('component pattern of %s%s: %s' % (label, ' (reversed)' if reverse else '', problem))
-            set_step('EditUndo2')
+            set_step('EditUndo2', 'component_pattern')
             doc.EditUndo2(1)
             if not reverse:
                 record_mitigation('pattern-direction-reversed', primary_failed=True, always=True)
         else:
             raise RuntimeError('the component pattern of %s puts its instances in the wrong places in both directions: %s; reversed: %s' % (label, outcomes[0], outcomes[1]))
         self.patterns[label] = [seed] + fresh
-        set_step('Name2')
+        set_step('Name2', 'component_pattern')
         self.note_option('component pattern instances of %s: %s' % (label, ', '.join((str(c.Name2) for c in [seed] + fresh))))
         return feature
 
@@ -5401,20 +5502,20 @@ class Builder:
             return None
         if reverse:
             axes = [self.world_axis(opposite_axis(pattern['dir1']['axis']))]
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'pattern_from_feature_data')
         fm = self.doc.FeatureManager
-        set_step('CreateDefinition')
+        set_step('CreateDefinition', 'pattern_from_feature_data')
         definition = check(fm.CreateDefinition(swFmLocalLPattern), 'CreateDefinition(swFmLocalLPattern) returned nothing')
         a = pattern['dir1']
-        set_step('SeedComponentArray')
+        set_step('SeedComponentArray', 'pattern_from_feature_data')
         definition.SeedComponentArray = object_array([seed])
-        set_step('D1Axis')
+        set_step('D1Axis', 'pattern_from_feature_data')
         definition.D1Axis = axes[0]
-        set_step('D1Spacing')
+        set_step('D1Spacing', 'pattern_from_feature_data')
         definition.D1Spacing = a['spacing'] * MM
-        set_step('D1TotalInstances')
+        set_step('D1TotalInstances', 'pattern_from_feature_data')
         definition.D1TotalInstances = a['count']
-        set_step('CreateFeature')
+        set_step('CreateFeature', 'pattern_from_feature_data')
         return fm.CreateFeature(definition)
 
     def suppress_in_active_configuration(self, label, config):
@@ -5427,21 +5528,21 @@ class Builder:
         return value is kept."""
         doc = self.doc
         assembly = api_interface(doc, 'AssemblyDoc')
-        set_step('Name2')
+        set_step('Name2', 'suppress_in_active_configuration')
         instance = str(self.components[label].Name2)
         statuses = []
         for attempt in range(2):
             if attempt:
                 record_mitigation('configuration-suppress-rebuild', primary_failed=True, always=True)
-                set_step('EditRebuild3')
+                set_step('EditRebuild3', 'suppress_in_active_configuration')
                 rebuilt = doc.EditRebuild3()
                 statuses.append('EditRebuild3 returned %s' % rebuilt)
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'suppress_in_active_configuration')
             doc.ClearSelection2(True)
-            set_step('GetComponentByName')
+            set_step('GetComponentByName', 'suppress_in_active_configuration')
             component = check(assembly.GetComponentByName(instance), 'GetComponentByName(%r) returned nothing in configuration %r' % (instance, config))
             self.components[label] = component
-            set_step('SetSuppression2')
+            set_step('SetSuppression2', 'suppress_in_active_configuration')
             status = component.SetSuppression2(0)
             statuses.append('SetSuppression2(0) on %s in configuration %r returned %s' % (instance, config, status))
             if status == swSuppressionChangeOk:
@@ -5453,25 +5554,25 @@ class Builder:
         raise RuntimeError('component suppression failed: ' + '; '.join(statuses) + ' (swSuppressionError_e: 0 bad component, 1 bad state, 2 ok, 3 change failed)')
 
     def component_state(self, component, state):
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'component_state')
         self.doc.ClearSelection2(True)
         if 'grounded' in state:
             assembly = api_interface(self.doc, 'AssemblyDoc')
-            set_step('Select4')
+            set_step('Select4', 'component_state')
             check(component.Select4(False, None, False), 'component selection failed')
             if state['grounded']:
-                set_step('FixComponent')
+                set_step('FixComponent', 'component_state')
                 assembly.FixComponent()
             else:
-                set_step('UnfixComponent')
+                set_step('UnfixComponent', 'component_state')
                 assembly.UnfixComponent()
         if 'flexible' in state:
             self.set_solving(component, bool(state['flexible']))
         if 'visible' in state:
-            set_step('Visible')
+            set_step('Visible', 'component_state')
             component.Visible = 1 if state['visible'] else 0
         if 'suppressed' in state:
-            set_step('SetSuppression2')
+            set_step('SetSuppression2', 'component_state')
             status = component.SetSuppression2(0 if state['suppressed'] else 2)
             if status != swSuppressionChangeOk:
                 raise RuntimeError('component suppression failed: SetSuppression2(%d) returned %s (swSuppressionError_e: 0 bad component, 1 bad state, 3 change failed)' % (0 if state['suppressed'] else 2, status))
@@ -5480,7 +5581,7 @@ class Builder:
         global api_inputs, call_inputs
         api_inputs = json.dumps(op, sort_keys=True)
         call_inputs = ''
-        set_step('FeatureManager')
+        set_step('FeatureManager', 'apply')
         doc, fm = (self.doc, self.doc.FeatureManager)
         kind = op['kind']
         if kind == 'assembly':
@@ -5490,31 +5591,31 @@ class Builder:
         elif kind == 'sketch':
             feature = self.sketch(op)
         else:
-            set_step('ClearSelection2')
+            set_step('ClearSelection2', 'apply')
             doc.ClearSelection2(True)
             if kind in ('extrude', 'revolve'):
                 profile = self.reference(op.get('profile', 'last'))
-                set_step('Select2')
+                set_step('Select2', 'apply')
                 check(profile.Select2(False, 0), 'profile selection failed')
             if kind == 'extrude':
                 depth = float(op.get('distance', 1)) * MM
                 end = 1 if op.get('extent') == 'through_all' else 6 if op.get('direction') == 'sym' else 0
                 reverse = op.get('direction') == '-'
                 if operation(op) == 'cut':
-                    set_step('FeatureCut4')
+                    set_step('FeatureCut4', 'apply')
                     feature = fm.FeatureCut4(True, False, reverse, end, 0, depth, depth, False, False, False, False, 0.0, 0.0, False, False, False, False, False, True, True, True, True, False, 0, 0.0, False, False)
                 else:
-                    set_step('FeatureExtrusion3')
+                    set_step('FeatureExtrusion3', 'apply')
                     feature = fm.FeatureExtrusion3(True, False, reverse, end, 0, depth, depth, False, False, False, False, 0.0, 0.0, False, False, False, False, operation(op) != 'new', True, True, 0, 0.0, False)
             elif kind == 'revolve':
                 revolution_axis = self.world_axis(op.get('axis', 'Z'))
-                set_step('ClearSelection2')
+                set_step('ClearSelection2', 'apply')
                 doc.ClearSelection2(True)
-                set_step('Select2')
+                set_step('Select2', 'apply')
                 check(profile.Select2(False, 0), 'revolve profile selection failed')
-                set_step('Select2')
+                set_step('Select2', 'apply')
                 check(revolution_axis.Select2(True, 16), 'revolve axis selection failed')
-                set_step('FeatureRevolve2')
+                set_step('FeatureRevolve2', 'apply')
                 feature = fm.FeatureRevolve2(True, True, False, operation(op) == 'cut', False, False, 0, 0, math.radians(op.get('angle', 360)), 0.0, False, False, 0.0, 0.0, 0, 0.0, 0.0, operation(op) != 'new', True, True)
             elif kind == 'hole':
                 face = resolve(doc, op['on_face'])
@@ -5522,32 +5623,32 @@ class Builder:
                 points = op['at'] if isinstance(op['at'][0], (list, tuple)) else [op['at']]
                 for i, point in enumerate(points):
                     p = xyz(point)
-                    set_step('GetClosestPointOn')
+                    set_step('GetClosestPointOn', 'apply')
                     if math.dist(face.GetClosestPointOn(*p)[:3], p) > TOL:
                         raise RuntimeError('hole position is not on selected support face')
                     origin = [p[j] + normal[j] * 1e-06 for j in range(3)]
-                    set_step('SelectByRay')
+                    set_step('SelectByRay', 'apply')
                     check(doc.Extension.SelectByRay(*origin, *[-v for v in normal], TOL, 2, i > 0, 0, 0), 'hole position selection failed')
-                set_step('HoleWizard5')
+                set_step('HoleWizard5', 'apply')
                 feature = fm.HoleWizard5(*hole_arguments(op))
             elif kind in ('pattern_rect', 'pattern_circ'):
                 seed = self.reference(op['feature'])
                 directions = [op[k] for k in ('dir1', 'dir2') if k in op] if kind == 'pattern_rect' else [op]
                 axes = [self.world_axis(d['axis']) for d in directions]
-                set_step('ClearSelection2')
+                set_step('ClearSelection2', 'apply')
                 doc.ClearSelection2(True)
                 for i, a in enumerate(axes):
-                    set_step('Select2')
+                    set_step('Select2', 'apply')
                     check(a.Select2(i > 0, i + 1), 'pattern axis selection failed')
-                set_step('Select2')
+                set_step('Select2', 'apply')
                 check(seed.Select2(True, 4), 'pattern seed selection failed')
                 if kind == 'pattern_rect':
                     a = op['dir1']
                     b = op.get('dir2', {'count': 1, 'spacing': 0})
-                    set_step('FeatureLinearPattern3')
+                    set_step('FeatureLinearPattern3', 'apply')
                     feature = fm.FeatureLinearPattern3(a['count'], a['spacing'] * MM, b['count'], b['spacing'] * MM, False, False, '', '', False, False)
                 else:
-                    set_step('FeatureCircularPattern4')
+                    set_step('FeatureCircularPattern4', 'apply')
                     feature = fm.FeatureCircularPattern4(op['count'], math.radians(op.get('angle', 360)), False, '', False, True, False)
             elif kind == 'fillet_variable':
                 edge = resolve(doc, op['edge'])
@@ -5559,7 +5660,7 @@ class Builder:
                         raise RuntimeError('variable fillet cannot be built on this SolidWorks revision (the routes were tried for the first variable fillet of this run and are not repeated): ' + variable_fillet_dead)
                     select(doc, edge, False, 1)
                     options = 1 | 32 | (4 if op.get('transition') == 'straight' else 0)
-                    set_step('FeatureFillet3')
+                    set_step('FeatureFillet3', 'apply')
                     feature = fm.FeatureFillet3(options, 0, 0, 0, 1, 0, 0, radii, None, None, None, None, None, None)
                     if feature is None:
                         feature = self.variable_fillet_documented(edge, radii, op)
@@ -5593,26 +5694,26 @@ class Builder:
                     else:
                         target = resolve(doc, target)
                     rgb = {'red': (1, 0, 0), 'green': (0, 1, 0), 'blue': (0, 0, 1)}[params['color']]
-                    set_step('MaterialPropertyValues')
+                    set_step('MaterialPropertyValues', 'apply')
                     target.MaterialPropertyValues = double_array((*rgb, 0.3, 0.8, 0.3, 0.3, 0, 0))
-                    set_step('GraphicsRedraw2')
+                    set_step('GraphicsRedraw2', 'apply')
                     doc.GraphicsRedraw2()
                     feature = self.last or doc
                 elif op['op'] == 'mirror':
                     plane = self.reference_plane(params['plane'])
-                    set_step('ClearSelection2')
+                    set_step('ClearSelection2', 'apply')
                     doc.ClearSelection2(True)
-                    set_step('Select2')
+                    set_step('Select2', 'apply')
                     check(plane.Select2(False, 2), 'mirror plane selection failed')
                     for name in params['features']:
-                        set_step('Select2')
+                        set_step('Select2', 'apply')
                         check(self.reference(name).Select2(True, 1), 'mirror seed selection failed')
-                    set_step('InsertMirrorFeature')
+                    set_step('InsertMirrorFeature', 'apply')
                     feature = fm.InsertMirrorFeature(False, False, False, False)
             elif kind == 'fillet':
                 for i, edge in enumerate(op['edges']):
                     select(doc, resolve(doc, edge), i > 0, 1)
-                set_step('FeatureFillet3')
+                set_step('FeatureFillet3', 'apply')
                 feature = fm.FeatureFillet3(195, op['r'] * MM, 0, 0, 0, 0, 0, None, None, None, None, None, None, None)
             elif kind == 'sheetmetal':
                 feature = self.sheetmetal(op)
@@ -5622,56 +5723,56 @@ class Builder:
                 select(doc, resolve(doc, op['edge']))
                 if op.get('mode') == 'two_distances':
                     record_mitigation('chamfer-dd-both-slots')
-                set_step('InsertFeatureChamfer')
+                set_step('InsertFeatureChamfer', 'apply')
                 feature = fm.InsertFeatureChamfer(*chamfer_arguments(op))
             elif kind == 'shell':
                 for i, face in enumerate(op.get('remove_faces', [])):
                     select(doc, resolve(doc, face), i > 0, 1)
-                set_step('InsertFeatureShell')
+                set_step('InsertFeatureShell', 'apply')
                 doc.InsertFeatureShell(op['thickness'] * MM, op.get('direction') == 'outside')
                 feature = newest_feature(doc)
-                set_step('GetTypeName2')
+                set_step('GetTypeName2', 'apply')
                 if feature is None or feature.GetTypeName2() != 'Shell':
                     raise RuntimeError('shell API created no shell feature')
             elif kind == 'loft':
                 for i, name in enumerate(op['profiles']):
-                    set_step('Select2')
+                    set_step('Select2', 'apply')
                     check(self.reference(name).Select2(i > 0, 1), 'loft profile selection failed')
-                set_step('InsertProtrusionBlend2')
+                set_step('InsertProtrusionBlend2', 'apply')
                 feature = fm.InsertProtrusionBlend2(False, True, False, 1, 0, 0, 1, 1, True, True, False, 0, 0, 0, True, True, True, 0)
             elif kind == 'sweep':
                 curve_path = op['path'] in self.curves
                 is_probe, _base, modifiers = plane_probe(probe_candidate)
                 modifiers = modifiers if is_probe and curve_path else frozenset()
                 if 'circular-profile' not in modifiers:
-                    set_step('Select2')
+                    set_step('Select2', 'apply')
                     check(self.reference(op['profile']).Select2(False, 1), 'sweep profile selection failed')
                 if curve_path:
                     self.select_sweep_path(self.reference(op['path']))
                 else:
-                    set_step('Select2')
+                    set_step('Select2', 'apply')
                     check(self.reference(op['path']).Select2(True, 4), 'sweep path selection failed')
                 if 'circular-profile' in modifiers:
                     diameter = check(2 * self.circle_radius or None, 'the profile circle radius is unknown')
-                    set_step('InsertProtrusionSwept4')
+                    set_step('InsertProtrusionSwept4', 'apply')
                     feature = fm.InsertProtrusionSwept4(False, False, 0, False, False, 0, 0, False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True, True, diameter, 0)
                 elif 'featuredata' in modifiers:
-                    set_step('CreateDefinition')
+                    set_step('CreateDefinition', 'apply')
                     data = check(fm.CreateDefinition(swFmSweep), 'CreateDefinition(swFmSweep) returned nothing')
-                    set_step('TwistControlType')
+                    set_step('TwistControlType', 'apply')
                     data.TwistControlType = 0
-                    set_step('Merge')
+                    set_step('Merge', 'apply')
                     data.Merge = True
-                    set_step('FeatureScope')
+                    set_step('FeatureScope', 'apply')
                     data.FeatureScope = True
-                    set_step('AutoSelect')
+                    set_step('AutoSelect', 'apply')
                     data.AutoSelect = True
-                    set_step('MergeSmoothFaces')
+                    set_step('MergeSmoothFaces', 'apply')
                     data.MergeSmoothFaces = True
-                    set_step('CreateFeature')
+                    set_step('CreateFeature', 'apply')
                     feature = fm.CreateFeature(data)
                 else:
-                    set_step('InsertProtrusionSwept3')
+                    set_step('InsertProtrusionSwept3', 'apply')
                     feature = fm.InsertProtrusionSwept3(False, False, 0, False, False, 0, 0, False, 0.0, 0.0, 0, 0, True, True, True, 0.0, True)
                 if curve_path and feature is not None and is_probe:
                     self.end_faces()
@@ -5684,37 +5785,37 @@ class Builder:
                 raise RuntimeError(kind + ' API returned no feature' + selection_summary(doc))
         check(feature, kind + ' API returned no feature')
         if kind == 'extrude' and op.get('distance_expression'):
-            set_step('GetFirstDisplayDimension')
+            set_step('GetFirstDisplayDimension', 'apply')
             display = check(feature.GetFirstDisplayDimension(), 'the extrude has no depth dimension to drive')
-            set_step('GetDimension2')
+            set_step('GetDimension2', 'apply')
             self.drive(check(display.GetDimension2(0), 'depth dimension unavailable'), op['distance_expression'], 'extrude depth')
         self.last = feature
         self.refs[op.get('name', op.get('id', str(self.index)))] = feature
         self.index += 1
-        set_step('ClearSelection2')
+        set_step('ClearSelection2', 'apply')
         doc.ClearSelection2(True)
         return feature
 
 def property_manager(doc, config):
     from win32com.client import Dispatch
-    set_step('Extension')
+    set_step('Extension', 'property_manager')
     extension = doc.Extension
-    set_step('GetIDsOfNames')
+    set_step('GetIDsOfNames', 'property_manager')
     dispatch = extension._oleobj_.GetIDsOfNames('CustomPropertyManager')
-    set_step('Invoke')
+    set_step('Invoke', 'property_manager')
     return Dispatch(extension._oleobj_.Invoke(dispatch, 0, 2, True, config))
 
 def privacy(doc):
     for field in (2, 4, 5):
-        set_step('Invoke')
+        set_step('Invoke', 'privacy')
         doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, '')
-    set_step('GetConfigurationNames')
+    set_step('GetConfigurationNames', 'privacy')
     for config in [''] + list(doc.GetConfigurationNames() or ()):
         manager = property_manager(doc, config)
         for name in ('Author', 'Company', 'DrawnBy', 'CheckedBy'):
-            set_step('Delete2')
+            set_step('Delete2', 'privacy')
             manager.Delete2(name)
-            set_step('Add3')
+            set_step('Add3', 'privacy')
             if manager.Add3(name, 30, '', 2) != 0:
                 raise RuntimeError('custom property blanking failed: ' + name)
 
@@ -5723,7 +5824,7 @@ def save(doc, path):
     from win32com.client import VARIANT
     errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
     warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-    set_step('SaveAs')
+    set_step('SaveAs', 'save')
     success = doc.Extension.SaveAs(str(path), 0, 1, None, errors, warnings)
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
@@ -5765,53 +5866,53 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
         try:
             try:
                 if old_feature_errors is not None:
-                    set_step('ShowFeatureErrorDialog')
+                    set_step('ShowFeatureErrorDialog', 'release_documents')
                     doc.ShowFeatureErrorDialog = old_feature_errors
             finally:
-                set_step('CloseDoc')
+                set_step('CloseDoc', 'release_documents')
                 app.CloseDoc(doc.GetTitle())
         except Exception as exc:
             failed(exc)
     for title in list(early) + list(builder.loaded if builder is not None else ()):
         try:
-            set_step('CloseDoc')
+            set_step('CloseDoc', 'release_documents')
             app.CloseDoc(title)
         except Exception as exc:
             failed(exc)
 
 def run(app, output, run_mode='left', previous=None):
-    set_step('GetUserPreferenceToggle')
+    set_step('GetUserPreferenceToggle', 'run')
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
-        set_step('SetUserPreferenceToggle')
+        set_step('SetUserPreferenceToggle', 'run')
         app.SetUserPreferenceToggle(swInputDimValOnCreate, False)
-        set_step('GetUserPreferenceToggle')
+        set_step('GetUserPreferenceToggle', 'run')
         old_rebuild = app.GetUserPreferenceToggle(swShowErrorsEveryRebuild)
         try:
-            set_step('SetUserPreferenceToggle')
+            set_step('SetUserPreferenceToggle', 'run')
             app.SetUserPreferenceToggle(swShowErrorsEveryRebuild, False)
-            set_step('GetUserPreferenceToggle')
+            set_step('GetUserPreferenceToggle', 'run')
             old_warn = app.GetUserPreferenceToggle(swWarnSaveUpdateErrors)
             try:
-                set_step('SetUserPreferenceToggle')
+                set_step('SetUserPreferenceToggle', 'run')
                 app.SetUserPreferenceToggle(swWarnSaveUpdateErrors, False)
-                set_step('GetUserPreferenceIntegerValue')
+                set_step('GetUserPreferenceIntegerValue', 'run')
                 old_action = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
                 try:
-                    set_step('SetUserPreferenceIntegerValue')
+                    set_step('SetUserPreferenceIntegerValue', 'run')
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
                     return run_quiet(app, output, run_mode, previous)
                 finally:
-                    set_step('SetUserPreferenceIntegerValue')
+                    set_step('SetUserPreferenceIntegerValue', 'run')
                     app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
             finally:
-                set_step('SetUserPreferenceToggle')
+                set_step('SetUserPreferenceToggle', 'run')
                 app.SetUserPreferenceToggle(swWarnSaveUpdateErrors, old_warn)
         finally:
-            set_step('SetUserPreferenceToggle')
+            set_step('SetUserPreferenceToggle', 'run')
             app.SetUserPreferenceToggle(swShowErrorsEveryRebuild, old_rebuild)
     finally:
-        set_step('SetUserPreferenceToggle')
+        set_step('SetUserPreferenceToggle', 'run')
         app.SetUserPreferenceToggle(swInputDimValOnCreate, old_input)
 
 def new_output_folder(parent):
@@ -5936,7 +6037,7 @@ def resolve_skips(designs, built):
 def run_quiet(app, output, run_mode='left', previous=None):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations, probe_candidate
     api_inputs = call_inputs = ''
-    set_step('RevisionNumber')
+    set_step('RevisionNumber', 'run_quiet')
     revision = str(app.RevisionNumber())
     parts = revision.split('.')
     major = int(parts[0])
@@ -5963,10 +6064,10 @@ def run_quiet(app, output, run_mode='left', previous=None):
             log_line(folder, 'run mode', dependency + ' was built before but is rebuilt: a recipe in this run needs it')
     else:
         log_line(folder, 'run mode', 'run mode: full')
-    set_step('GetUserPreferenceIntegerValue')
+    set_step('GetUserPreferenceIntegerValue', 'run_quiet')
     old_step = app.GetUserPreferenceIntegerValue(78)
     try:
-        set_step('SetUserPreferenceIntegerValue')
+        set_step('SetUserPreferenceIntegerValue', 'run_quiet')
         check(app.SetUserPreferenceIntegerValue(78, 214), 'cannot set STEP AP214')
         for design in DESIGNS:
             if design['id'] in skip:
@@ -6007,11 +6108,11 @@ def run_quiet(app, output, run_mode='left', previous=None):
                     from win32com.client import VARIANT
                     errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
                     warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-                    set_step('OpenDoc6')
+                    set_step('OpenDoc6', 'run_quiet')
                     model = app.OpenDoc6(str(folder / (drawing_op['model'] + '.sldprt')), swDocPART, swOpenDocOptions_Silent, '', errors, warnings)
                     if errors.value:
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
-                    set_step('GetTitle')
+                    set_step('GetTitle', 'run_quiet')
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
                 names = probe_candidates(design)
                 probing = bool(names)
@@ -6040,15 +6141,15 @@ def run_quiet(app, output, run_mode='left', previous=None):
                     try:
                         crash_marker_write(folder, design['id'], candidate, 'attempt', version, build)
                         log_line(folder, 'start', 'start %s candidate %s' % (design['id'], candidate or '-'))
-                        set_step('NewDocument')
+                        set_step('NewDocument', 'run_quiet')
                         doc = app.NewDocument(template, 0, 0.0, 0.0)
                         if doc is None:
                             raise TemplateError('Template could not be opened. Paths tried: ' + template)
                         if is_drawing:
                             log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
-                        set_step('ShowFeatureErrorDialog')
+                        set_step('ShowFeatureErrorDialog', 'run_quiet')
                         old_feature_errors = doc.ShowFeatureErrorDialog
-                        set_step('ShowFeatureErrorDialog')
+                        set_step('ShowFeatureErrorDialog', 'run_quiet')
                         doc.ShowFeatureErrorDialog = False
                         builder = Builder(app, doc, folder)
                         builder.wanted_mates = {o['mate'] for o in design['ops'] if o['kind'] == 'assembly' and 'mate' in o}
@@ -6056,7 +6157,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         for op in design['ops']:
                             builder.apply(op)
                         if not is_drawing:
-                            set_step('EditRebuild3')
+                            set_step('EditRebuild3', 'run_quiet')
                             check(doc.EditRebuild3(), 'rebuild failed')
                         builder.verify_equations()
                         if design.get('placements'):
@@ -6084,7 +6185,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                             if builder.state_checks:
                                 set_step('saved-file check')
                                 closing, doc = (doc, None)
-                                set_step('CloseDoc')
+                                set_step('CloseDoc', 'run_quiet')
                                 app.CloseDoc(closing.GetTitle())
                                 log_line(folder, 'saved-file check', builder.check_saved_states(folder / native))
                             row.update(status='ok', files=[native, step_file] + builder.extra_files)
@@ -6172,7 +6273,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
         log_error(folder, exc)
         raise
     finally:
-        set_step('SetUserPreferenceIntegerValue')
+        set_step('SetUserPreferenceIntegerValue', 'run_quiet')
         app.SetUserPreferenceIntegerValue(78, old_step)
     return results
 if __name__ == '__main__':

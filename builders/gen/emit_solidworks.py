@@ -92,6 +92,10 @@ SW_CONSTANTS = {
     'swComponentRigidSolving': 0, 'swComponentFlexibleSolving': 1, 'swComponentFullyResolved': 2,
     'swSetValue_InThisConfiguration': 1, 'swSetValue_InSpecificConfigurations': 3,
     'swMirrorNameSuffix': 1, 'swMirrorNameCustom': 2, 'swFmLocalLPattern': 108, 'swFmLocalCirPattern': 109,
+    # Round 22: IDragOperator.TransformType (0 translation only, 1 axial rotation only, 2 general) and IDragOperator.DragMode (0 minimum move, 1 maximum
+    # move, 2 relaxation, 3 no propagation): the values of the API Help pages of IDragOperator.TransformType / DragMode and of its Drag example
+    # (help.solidworks.com, 2019 to 2023). The drag moves a part in translation only, by the least displacement of the others.
+    'swDragTransformTranslation': 0, 'swDragModeMinimumMove': 0,
 }
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal", "drawing"})
@@ -372,8 +376,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.6'
-LAST_PUBLISHED = '2026.11.24.6'
+BUILDER_VERSION = '2026.11.25.1'
+LAST_PUBLISHED = '2026.11.25.1'
 
 
 def next_version(last_published=None, today=None):
@@ -577,9 +581,9 @@ def log_mitigations(folder):
         stream.write(json.dumps(entry) + '\n')
 
 
-def set_step(label):
+def set_step(label, procedure=''):
     global step
-    step = current_identity + ': ' + label
+    step = current_identity + ': ' + (procedure + ' ' if procedure else '') + label
     geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch', 'InsertSheetMetal', 'AddEdges', 'SketchUseEdge')) or label in ('ActiveSketch', 'MultiplyTransform')
     if api_inputs and geometric_call:
         step += ' inputs(mm)=' + api_inputs
@@ -590,13 +594,13 @@ def set_step(label):
 def create_entity(sm, method, *args):
     global call_inputs, step
     call_inputs = repr(args)
-    set_step(method)
+    set_step(method, 'create_entity')
     previous = sm.AddToDB
     try:
         sm.AddToDB = True
         record_mitigation('addtodb-always')
         call_inputs += ' AddToDB=True previous=' + str(previous)
-        set_step(method)
+        set_step(method, 'create_entity')
         return getattr(sm, method)(*args)
     finally:
         # Do not let restoration replace the failing CAD call's diagnostic.
@@ -973,7 +977,7 @@ def append_count_confirms(doc, before, after_select4=None):
     record_mitigation('multiselect2-append-count', primary_failed=True)
     after = doc.SelectionManager.GetSelectedObjectCount2(-1)
     call_inputs += ' selected-before=%d after-select4=%s after=%d' % (before, '-' if after_select4 is None else after_select4, after)
-    set_step('MultiSelect2')
+    set_step('MultiSelect2', 'append_count_confirms')
     if after != before + 1:
         return False
     mitigations['multiselect2-append-count']['fallback_ok'] += 1
@@ -2319,7 +2323,7 @@ class Builder:
         self.diag = {}
         self.circle_radius = 0.0
         # Round 19 (A11 and up): the pose each component was inserted at (the ArrayData it was given), the subassembly file of a
-        # component that is one, the local instance names of every subassembly built (trees[file] = {label: (Name2, file or None)}),
+        # component that is one, the local instance names of every subassembly built (trees[file] = {label: (Name2, file or None, the pose it was inserted at)}),
         # the sub files written beside the top file, named mates, and the read-back report.
         self.poses, self.files, self.trees, self.extra_files = {}, {}, {}, []
         self.mate_features, self.wanted_mates = {}, set()
@@ -2503,7 +2507,7 @@ class Builder:
         name = '' if feature is None else feature.Name
         shown = repr(name)
         if feature is None or name == before_name or not re.search(wanted, kind, re.I):
-            set_step(api)
+            set_step(api, 'new_feature_after')
             raise RuntimeError('%s created no %s feature (the newest feature is %s %s)%s%s'
                                % (api, wanted.replace('|', ' or '), kind, shown, detail, selection_summary(self.doc)))
         return feature
@@ -4341,8 +4345,10 @@ class Builder:
             candidate = probe_candidate if (probe_candidate in MATE_CANDIDATES and not concentric and arguments[0] == swMateDISTANCE) else ''
             if candidate:
                 arguments = (arguments[0], 2 if 'align2' in candidate else 1, candidate.endswith('flip')) + arguments[3:]
+            entities = []
             for i, key in enumerate(('a', 'b')):
                 entity = self.component_face(constraint[key]) if candidate.startswith('face') else self.component_entity(constraint[key])
+                entities.append(entity)
                 select(self.doc, entity, i > 0, 1)
             errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
             feature = assembly.AddMate5(*arguments, errors)
@@ -4363,6 +4369,26 @@ class Builder:
                 retried = '; the same call with DistUpper = DistLower = 0 was tried after error 0 for %s' % (', '.join(repr(v) for v in first_arguments),)
                 if errors.value == swAddMateError_NoError:
                     mitigations['distance-mate-no-limits']['fallback_ok'] += 1
+            if arguments[0] == swMateCOINCIDENT and errors.value in (3, 4, 5):
+                # Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): AddMate5 answered error 5 for an edge Coincident mate with Align 1 (the same call works on
+                # 2026). The other alignments are asked in turn, Closest (2) then Aligned (0), each with both entities selected again; every answer is logged.
+                first_alignment, tries = arguments[1], 0
+                for align in (swMateAlignCLOSEST, swMateAlignALIGNED):
+                    if align == first_alignment:
+                        continue
+                    if not tries:
+                        record_mitigation('mate-align-retry', primary_failed=True, always=True)
+                    tries += 1
+                    self.doc.ClearSelection2(True)
+                    for i, entity in enumerate(entities):
+                        select(self.doc, entity, i > 0, 1)
+                    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    feature = assembly.AddMate5(arguments[0], align, *arguments[2:], errors)
+                    self.note_option('mate-align-retry: AddMate5 with Align %d answered error %s' % (align, errors.value))
+                    retried += '; Align %d answered error %s' % (align, errors.value)
+                    if errors.value == swAddMateError_NoError:
+                        mitigations['mate-align-retry']['fallback_ok'] += 1
+                        break
             # swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown).
             if errors.value != swAddMateError_NoError:
                 raise RuntimeError('SolidWorks AddMate5 error %s (%s mate, concentric=%s; arguments (Type, Align, Flip, Dist, DistUpper, DistLower, '
@@ -4457,7 +4483,8 @@ class Builder:
             privacy(sub_doc)
             save(sub_doc, self.folder / (file + '.sldasm'))
             # Everything the top needs is read while the document is open: a component of a closed document is gone.
-            tree = {label: (str(c.Name2), inner.files.get(label)) for label, c in inner.components.items()}
+            # Round 22: and the pose each was inserted at in this document (ArrayData, metres): a part's pose in its subassembly document.
+            tree = {label: (str(c.Name2), inner.files.get(label), inner.poses.get(label)) for label, c in inner.components.items()}
         finally:
             for title in [sub_doc.GetTitle()] + inner.loaded:
                 self.app.CloseDoc(title)
@@ -4724,7 +4751,8 @@ class Builder:
             component = check(self.components.get(first), 'no component %r in the assembly' % first)
         file = self.files.get(first)
         for label in labels[1:]:
-            local, child_file = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
+            entry = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
+            local, child_file = entry[0], entry[1]
             matches = self.find_children(component, local, route)
             if len(matches) != 1:
                 raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
@@ -4912,6 +4940,19 @@ class Builder:
         except Exception:
             return None
 
+    def inserted_poses(self, path):
+        """The pose (ArrayData, metres) each part on `path` below the top-level instance was inserted at in its own subassembly document, or None
+        where one is not known."""
+        labels = path.split('/')
+        file, poses = self.files.get(labels[0].partition('#')[0]), []
+        for label in labels[1:]:
+            entry = self.trees.get(file, {}).get(label)
+            if entry is None or len(entry) < 3 or entry[2] is None:
+                return None
+            poses.append(entry[2])
+            file = entry[1]
+        return poses
+
     def child_check(self, path, child, route=0):
         """(True when `child` is the part as the top assembly has it, the text for the log, its GetTotalTransform and where its instance puts it, mm). Read BEFORE the part is moved: its GetTotalTransform
         must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50); that alone
@@ -4920,12 +4961,19 @@ class Builder:
         total = pose_of(child.GetTotalTransform(True).ArrayData)[0]
         local = pose_of(child.Transform2.ArrayData)[0]
         # Where the top assembly puts the part: the top-level instance's world transform (a top assembly component, right whatever the route),
-        # carried down the path by the Transform2 of every handle on it (each found by the route being tested; the leaf is `child`).
+        # carried down the path by the pose each part has in its own subassembly document (the pose it was inserted at). Round 22 (field
+        # 2026.11.24.6, SolidWorks 2023): the Transform2 of a handle found through the top assembly already reads the WORLD pose (50,0,10, not the
+        # local 0,0,10), so carrying the instance onto it counted the instance twice (100,0,10) and every handle was called wrong. Only where
+        # no inserted pose is known is the Transform2 of the handle used, as before.
         labels = path.split('/')
         expected, rotation = pose_of(self.locate(labels[0]).GetTotalTransform(True).ArrayData)
+        inserted = self.inserted_poses(path)
         for depth in range(2, len(labels) + 1):
-            step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
-            step_t, step_r = pose_of(step.Transform2.ArrayData)
+            if inserted is not None:
+                step_t, step_r = pose_of(inserted[depth - 2])
+            else:
+                step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
+                step_t, step_r = pose_of(step.Transform2.ArrayData)
             expected = [expected[i] + sum(rotation[i][j] * step_t[j] for j in range(3)) for i in range(3)]
             rotation = [[sum(rotation[i][m] * step_r[m][j] for m in range(3)) for j in range(3)] for i in range(3)]
         box = self.box_centre(child)
@@ -4995,15 +5043,21 @@ class Builder:
     def drag_component(self, p, route):
         """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
         field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
-        the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
+        the pin's unmoved LOCAL position). The ladder: 0 the assembly's drag operator (IAssemblyDoc.GetDragOperator: AddComponent, BeginDrag, Drag with a
+        translation, EndDrag; flexible-move-drag-operator; round 22, field 2026.11.24.6 on SolidWorks 2023, where SetTransformAndSolve2 answered True
+        for every handle and moved nothing), 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
         flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by `by`), 3 Transform2 put and
-        the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
-        and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
+        the assembly rebuilt (2 and 3 are flexible-move-transform2). After EVERY rung "moved" is judged from a part found again through the top
+        assembly (fresh_child), never from the handle kept from before the move (it goes stale: the field read (0,0,10) on it); Transform2,
+        GetTotalTransform and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is
+        not turned)."""
         path, by = p['component'], p['by']
         self.child_routes[path] = route
         child = self.locate(path)
-        before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        box_before = self.box_centre(child)
+        # Round 22: the starting pose and box are those of the part found through the top assembly (fresh_child), not of the handle the moves are made on.
+        start = self.fresh_child(path)
+        before = pose_of(start.GetTotalTransform(True).ArrayData)[0]
+        box_before = self.box_centre(start)
         if box_before is not None:
             self.moved[path] = (before, box_before)
         wanted = [b + v for b, v in zip(before, by)]
@@ -5012,10 +5066,10 @@ class Builder:
             for i in range(3):
                 transform[9 + i] += by[i] * MM
             return check(self.app.GetMathUtility().CreateTransform(double_array(transform)), 'component transform creation failed')
-        world = moved_by(child.GetTotalTransform(True).ArrayData)
+        world = moved_by(start.GetTotalTransform(True).ArrayData)
         local = moved_by(child.Transform2.ArrayData)
         def read(label):
-            fresh = self.locate(path)
+            fresh = self.fresh_child(path)
             total = pose_of(fresh.GetTotalTransform(True).ArrayData)[0]
             box = self.box_centre(fresh)
             by_total = max(abs(a - b) for a, b in zip(total, wanted)) <= 0.01
@@ -5035,6 +5089,11 @@ class Builder:
             except Exception as exc:
                 self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return total, (by_total if by_box is None else by_box)
+        record_mitigation('flexible-move-drag-operator')
+        dragged = self.drag_operator_move(start, moved_by([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]))
+        now, ok = read(dragged)
+        if ok:
+            return self.locate(path)
         record_mitigation('flexible-move-world-transform')
         solved_world = child.SetTransformAndSolve2(world)
         now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
@@ -5048,11 +5107,50 @@ class Builder:
             check(self.doc.EditRebuild3(), 'rebuild after moving the component failed')
             now, ok = read('Transform2 put and the assembly rebuilt')
             if not ok:
-                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, '
+                raise RuntimeError('the part %s did not move by %s mm: %s; SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, '
                                    'it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (
-                                       path, by, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
+                                       path, by, dragged, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
         mitigations['flexible-move-transform2']['fallback_ok'] += 1
         return self.locate(path)
+
+    def fresh_child(self, path):
+        """The part found again through the top assembly (the component tree, route 3; else by the route it was found by): what a move is judged from.
+        A handle kept from before the move goes stale (field 2026.11.24.6: it read the old pose after the part had moved)."""
+        try:
+            return self.locate(path, 3) if '/' in path else self.locate(path)
+        except Exception:
+            return self.locate(path)
+
+    def drag_operator_move(self, child, translation):
+        """The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off,
+        DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (`start`: a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes
+        into the log and the error); a failure of any call is not raised, the next rung is tried."""
+        steps, began, operator = [], False, None
+        try:
+            operator = api_interface(self.doc, 'AssemblyDoc').GetDragOperator()
+            if operator is None:
+                return 'GetDragOperator returned Nothing'
+            steps.append('AddComponent returned %s' % operator.AddComponent(child, False))
+            try:
+                operator.CollisionDetectionEnabled = False
+                steps.append('CollisionDetectionEnabled = False')
+            except Exception as exc:
+                steps.append('CollisionDetectionEnabled raised (%s)' % diagnostic_error(exc))
+            operator.DragMode = swDragModeMinimumMove
+            operator.TransformType = swDragTransformTranslation
+            began = operator.BeginDrag()
+            steps.append('BeginDrag returned %s' % began)
+            if began:
+                steps.append('Drag returned %s' % operator.Drag(translation))
+        except Exception as exc:
+            steps.append('raised (%s)' % diagnostic_error(exc))
+        if began:
+            try:
+                operator.EndDrag()
+                steps.append('EndDrag called')
+            except Exception as exc:
+                steps.append('EndDrag raised (%s)' % diagnostic_error(exc))
+        return 'IDragOperator: ' + ', '.join(steps)
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
@@ -5387,6 +5485,7 @@ class Builder:
             names = string_array([str(path)]) if new_part else unused('string')
             orientations = unused('int') if new_part else int_array([orientation])
             about_center, import_options = (False, 0) if form == 3 else (True, 1)
+            self.note_option('MirrorComponents3 form %d (%s, orientation %s): calling' % (form, text, orientation))
             self.doc.ClearSelection2(True)
             if form == 3:
                 plane.Select2(False, 0)
@@ -5442,6 +5541,9 @@ class Builder:
         wanted[axis_index] = 2 * offset - corner[axis_index]
         before, _ = self.component_names(assembly)
         tries = [1] if new_part else list(p['orientations'])
+        # Round 22: where the recipe is before the first MirrorComponents3 call is in the log (field 2026.11.24.6: nothing was, so the Err 9 had no place).
+        self.note_option('mirror %s: %s about %s = %s mm, %d top-level component(s) before, %d orientation(s) to try' % (
+            p['name'], p['component'], normal, mm_list([offset]), len(before), len(tries)))
         created, problem = None, ''
         for number, orientation in enumerate(tries):
             if number:
@@ -6456,6 +6558,13 @@ Private runBuild As String
 Private crashedUnits As Object
 Private runVersion As String
 Private pickView As Object
+' Round 22: the entities of the current selection (up to four), so a coincident mate refused with an alignment error can be made again with the same entities
+' selected again (mate-align-retry). pickCount is -1 once the selection holds something that cannot be selected again (a reference by name).
+Private pickEntities(3) As Object
+Private pickAppends(3) As Boolean
+Private pickMarks(3) As Long
+Private pickCount As Long
+Private replayingPicks As Boolean
 Private drawingInterface As Object
 Private dimensionValue As Object
 ' Round 9 probe mode: the candidate approach the feature functions use now ("" outside a candidate recipe, which means the first one),
@@ -7559,6 +7668,7 @@ End Function
 Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
     Dim data As Object, topology As SldWorks.Entity, sketchSegment As SldWorks.SketchSegment
     Dim selected As Boolean, before As Long, afterSelect As Long
+    If Not replayingPicks Then RememberPick entity, append, mark
     callInputs = callInputs & " append=" & CStr(append) & " mark=" & CStr(mark)
     Set data = doc.SelectionManager.CreateSelectData()
     data.Mark = mark
@@ -7592,6 +7702,43 @@ Private Sub Pick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As 
         End If
     End If
 End Sub
+
+Private Sub RememberPick(ByVal entity As Object, ByVal append As Boolean, ByVal mark As Long)
+    ' Keep what Pick selected, for ReplayPicks. A selection that is not appended to starts a new list; more than four entities cannot be kept.
+    If Not append Then pickCount = 0
+    If pickCount < 0 Then Exit Sub
+    If pickCount > 3 Then
+        pickCount = -1
+        Exit Sub
+    End If
+    Set pickEntities(pickCount) = entity
+    pickAppends(pickCount) = append
+    pickMarks(pickCount) = mark
+    pickCount = pickCount + 1
+End Sub
+
+Private Function ReplayPicks() As Boolean
+    ' Select the entities of the last selection again (the failed AddMate5 may have changed the selection). False, logged, where that is not possible.
+    Dim i As Long, saved As String, reason As String
+    If pickCount < 2 Then Exit Function
+    saved = callInputs
+    On Error GoTo Failed
+    doc.ClearSelection2 True
+    replayingPicks = True
+    For i = 0 To pickCount - 1
+        Pick pickEntities(i), pickAppends(i), pickMarks(i)
+    Next i
+    replayingPicks = False
+    callInputs = saved
+    ReplayPicks = True
+    Exit Function
+Failed:
+    reason = Err.Description
+    Err.Clear
+    replayingPicks = False
+    callInputs = saved
+    NoteOption "mate-align-retry: selecting the " & CStr(pickCount) & " entities again failed: " & reason
+End Function
 
 Private Function Select4Grew(ByVal append As Boolean, ByVal before As Long, ByVal after As Long) As Boolean
     ' Did a Select4 that returned False select anyway? Appending: grew by one.
@@ -7902,10 +8049,11 @@ End Function
 Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal kept As Object, ByRef total As Variant) As Boolean
     ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box centre are logged; the box is the
     ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
-    Dim fresh As Object, localValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
-    Set fresh = LocateComponent(path)
+    Dim fresh As Object, localValues As Variant, freshValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
+    Set fresh = FreshChild(path)
     localValues = fresh.Transform2.ArrayData
-    total = WorldPosition(path)
+    freshValues = fresh.GetTotalTransform(True).ArrayData
+    total = Array(CDbl(freshValues(9)) * 1000#, CDbl(freshValues(10)) * 1000#, CDbl(freshValues(11)) * 1000#)
     byTotal = SamePoint(total, wanted, 0.01)
     centre = BoxCentre(fresh)
     boxText = "unreadable"
@@ -7943,34 +8091,58 @@ End Function
 
 Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal route As Long, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
     ' True when `child` is the part as the top assembly has it, text for the log, its GetTotalTransform and where its instance puts it (mm). Read BEFORE the part is moved: its GetTotalTransform must be its instance's
-    ' world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50). The box centre is NOT required
-    ' to sit over the origin (a part whose origin is at a corner): it is logged as evidence only. The parent is found by the same route.
+    ' world transform carried onto the pose the part has in its own subassembly document (the pose it was inserted at; the instance of A24 is at X=50 mm, so the pin reads X=50).
+    ' Round 22 (field 2026.11.24.6, SolidWorks 2023): the Transform2 of a handle found through the top assembly already reads the WORLD pose (50,0,10, not the
+    ' local 0,0,10), so carrying the instance onto it counted the instance twice (100,0,10) and every handle was called wrong; the inserted pose is used
+    ' (Transform2 of the handle only where none is known). The box centre is NOT required to sit over the origin (a part whose origin is at a corner): it is logged as evidence only.
     Dim totalValues As Variant, localValues As Variant, parentValues As Variant, centre As Variant, expected(2) As Double, total(2) As Double
-    Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String
+    Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String, file As String, topLabel As String, key As String
+    Dim useInserted As Boolean, scanFile As String
     Dim labels As Variant, stepComponent As Object, stepValues As Variant, rotation(8) As Double, turned(8) As Double, moved(2) As Double
     totalValues = child.GetTotalTransform(True).ArrayData
     localValues = child.Transform2.ArrayData
-    ' Where the top assembly puts the part: the top-level instance's world transform carried down the path by the Transform2 of every handle on it
-    ' (each found by the route being tested; the leaf is `child`).
+    ' Where the top assembly puts the part: the top-level instance's world transform carried down the path by the pose each part has in its subassembly.
     labels = Split(path, "/")
     parentValues = LocateComponent(CStr(labels(0))).GetTotalTransform(True).ArrayData
+    topLabel = CStr(labels(0))
+    If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
+    If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
     For i = 0 To 2
         expected(i) = CDbl(parentValues(9 + i)) * 1000#
         For j = 0 To 2
             rotation(3 * i + j) = CDbl(parentValues(3 * j + i))
         Next j
     Next i
+    ' All or nothing, as the twin: the inserted poses are used only when every level of the path has one (and a subassembly file); otherwise the Transform2 of the
+    ' handle of every level is, as before round 22.
+    useInserted = True
+    scanFile = file
     For depth = 2 To UBound(labels) + 1
-        If depth = UBound(labels) + 1 Then
-            Set stepComponent = child
-        Else
-            parentPath = labels(0)
-            For i = 1 To depth - 1
-                parentPath = parentPath & "/" & labels(i)
-            Next i
-            Set stepComponent = LocateComponent(parentPath, route)
+        key = scanFile & "|" & CStr(labels(depth - 1))
+        If Len(scanFile) = 0 Then
+            useInserted = False
+        ElseIf Not poses.Exists(key) Then
+            useInserted = False
         End If
-        stepValues = stepComponent.Transform2.ArrayData
+        If fileOfLabel.Exists(key) Then scanFile = fileOfLabel(key) Else scanFile = ""
+    Next depth
+    For depth = 2 To UBound(labels) + 1
+        key = file & "|" & CStr(labels(depth - 1))
+        If useInserted Then
+            stepValues = poses(key)
+        Else
+            If depth = UBound(labels) + 1 Then
+                Set stepComponent = child
+            Else
+                parentPath = labels(0)
+                For i = 1 To depth - 1
+                    parentPath = parentPath & "/" & labels(i)
+                Next i
+                Set stepComponent = LocateComponent(parentPath, route)
+            End If
+            stepValues = stepComponent.Transform2.ArrayData
+        End If
+        If fileOfLabel.Exists(key) Then file = fileOfLabel(key) Else file = ""
         For i = 0 To 2
             moved(i) = expected(i)
             For j = 0 To 2
@@ -8121,18 +8293,26 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     ' The ladder of one drag, on the handle the route in childRoutes finds (A24). Where it ends up is read from IComponent2.GetBox, the truth when GetTotalTransform
     ' disagrees (field 2026.11.24.3). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by the shift,
     ' flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by the shift), 3 Transform2 put and the
-    ' assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read.
+    ' assembly rebuilt (2 and 3 are flexible-move-transform2). Round 22 (field 2026.11.24.6, SolidWorks 2023: SetTransformAndSolve2 answered True for every
+    ' handle and moved nothing): rung 0 is the assembly's drag operator (DragOperatorMove, flexible-move-drag-operator). After EVERY rung "moved" is judged from a
+    ' part found again through the top assembly (FreshChild), never from the handle kept from before the move (it goes stale).
     Dim component As Object, kept As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
-    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String
+    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String, dragText As String, start As Object, startValues As Variant
     Set component = LocateComponent(path)
     Set kept = component
-    before = WorldPosition(path)
-    boxBefore = BoxCentre(component)
+    ' Round 22: the starting pose and box are those of the part found through the top assembly (FreshChild), not of the handle the moves are made on.
+    Set start = FreshChild(path)
+    startValues = start.GetTotalTransform(True).ArrayData
+    before = Array(CDbl(startValues(9)) * 1000#, CDbl(startValues(10)) * 1000#, CDbl(startValues(11)) * 1000#)
+    boxBefore = BoxCentre(start)
     If IsArray(boxBefore) Then movedParts(path) = Array(before, boxBefore)
     wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
     shiftText = "[" & NoteNumber(shiftX) & ", " & NoteNumber(shiftY) & ", " & NoteNumber(shiftZ) & "]"
-    Set worldTransform = MovedTransform(component.GetTotalTransform(True).ArrayData, shiftX, shiftY, shiftZ)
+    Set worldTransform = MovedTransform(startValues, shiftX, shiftY, shiftZ)
     Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
+    RecordMitigation "flexible-move-drag-operator"
+    dragText = DragOperatorMove(start, shiftX, shiftY, shiftZ)
+    If MoveRead(path, dragText, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
     RecordMitigation "flexible-move-world-transform"
     solvedWorld = component.SetTransformAndSolve2(worldTransform)
     If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
@@ -8144,11 +8324,73 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
         Set component.Transform2 = localTransform
         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
         If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
-            Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
+            Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: " & dragText & "; SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
         End If
     End If
     fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
 End Sub
+
+Private Function FreshChild(ByVal path As String) As Object
+    ' The part found again through the top assembly (the component tree, route 3; else by the route it was found by): what a move is judged from. A handle
+    ' kept from before the move goes stale (field 2026.11.24.6: it read the old pose after the part had moved).
+    Dim found As Object
+    If InStr(path, "/") > 0 Then
+        On Error Resume Next
+        Set found = LocateComponent(path, 3)
+        If Err.Number <> 0 Then Set found = Nothing
+        Err.Clear
+        On Error GoTo 0
+    End If
+    If found Is Nothing Then Set found = LocateComponent(path)
+    Set FreshChild = found
+End Function
+
+Private Function DragOperatorMove(ByVal component As Object, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double) As String
+    ' The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off, DragMode minimum move,
+    ' TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the part found through the top assembly (a handle the route found can be the subassembly document's own, which the operator would not move). The text says what every call answered (it goes into the log
+    ' and the error); a failure of any call is not raised, the next rung is tried.
+    Dim dragOperator As Object, translation As Object, steps As String, began As Boolean, answer As Boolean
+    On Error GoTo Failed
+    Set dragOperator = AssemblyDocument(doc).GetDragOperator()
+    If dragOperator Is Nothing Then
+        DragOperatorMove = "GetDragOperator returned Nothing"
+        Exit Function
+    End If
+    answer = dragOperator.AddComponent(component, False)
+    steps = "AddComponent returned " & CStr(answer)
+    On Error Resume Next
+    dragOperator.CollisionDetectionEnabled = False
+    If Err.Number <> 0 Then
+        steps = steps & ", CollisionDetectionEnabled raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Else
+        steps = steps & ", CollisionDetectionEnabled = False"
+    End If
+    Err.Clear
+    On Error GoTo Failed
+    dragOperator.DragMode = swDragModeMinimumMove
+    dragOperator.TransformType = swDragTransformTranslation
+    Set translation = MovedTransform(Array(1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#), shiftX, shiftY, shiftZ)
+    began = dragOperator.BeginDrag()
+    steps = steps & ", BeginDrag returned " & CStr(began)
+    If began Then
+        answer = dragOperator.Drag(translation)
+        steps = steps & ", Drag returned " & CStr(answer)
+        dragOperator.EndDrag
+        steps = steps & ", EndDrag called"
+    End If
+    DragOperatorMove = "IDragOperator: " & steps
+    Exit Function
+Failed:
+    steps = steps & ", raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    If began Then
+        On Error Resume Next
+        dragOperator.EndDrag
+        Err.Clear
+        On Error GoTo 0
+    End If
+    DragOperatorMove = "IDragOperator: " & steps
+End Function
 
 Private Function VirtualComponent() As Object
     ' The one virtual top-level component, or Nothing.
@@ -8482,6 +8724,45 @@ Private Function ArrayItems(ByVal value As Variant, ByRef lower As Long, ByRef u
     On Error GoTo 0
 End Function
 
+Private Function ItemAt(ByVal list As Variant, ByVal index As Long, ByRef entry As Object, ByRef reason As String) As Boolean
+    ' list(index) as an object, read inside a guard: an element that cannot be indexed or is not an object (Empty, Nothing, a number) answers False with the
+    ' reason, instead of ending the recipe with Err 9 "Subscript out of range" (SolidWorks 2023, field 2026.11.24.6: an A20 ended so, with nothing in the log).
+    On Error Resume Next
+    Set entry = Nothing
+    Set entry = list(index)
+    If Err.Number <> 0 Then
+        reason = "item " & CStr(index) & " cannot be read (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+        ItemAt = False
+    ElseIf entry Is Nothing Then
+        reason = "item " & CStr(index) & " is Nothing"
+        ItemAt = False
+    Else
+        ItemAt = True
+    End If
+    Err.Clear
+    On Error GoTo 0
+End Function
+
+Private Function TypedEmpty(ByVal kind As Long) As Variant
+    ' A zero-length array of one element type (0 Object, 1 Long, else String) for the "typed empty arrays" form of MirrorComponents3. Never made with
+    ' ReDim x(0 To -1): that raises Err 9 "Subscript out of range" in VBA (A20 of the field run 2026.11.24.6 ended there, before any log line). An unallocated
+    ' typed array is passed as it is (an unset array, as C# passes null); strings come from Split(""), which is documented to give an empty array. Where
+    ' even that raises, VBA's Array() is used and the log says so.
+    Dim emptyObjects() As Object, emptyLongs() As Long
+    On Error Resume Next
+    Select Case kind
+        Case 0: TypedEmpty = emptyObjects
+        Case 1: TypedEmpty = emptyLongs
+        Case Else: TypedEmpty = Split("")
+    End Select
+    If Err.Number <> 0 Then
+        NoteOption "an empty array of kind " & CStr(kind) & " could not be made (Err " & CStr(Err.Number) & " " & Err.Description & "); Array() is used"
+        Err.Clear
+        TypedEmpty = Array()
+    End If
+    On Error GoTo 0
+End Function
+
 Private Function ReadName2(ByVal item As Variant, ByRef nameText As String) As Boolean
     ' The instance name of a component; False, with the reason in nameText, when it cannot be read (SolidWorks 2021, field 2026.11.24.4: a Name2 read
     ' ended a mirror recipe with Err 9 "Subscript out of range" and nothing in the log said which component it was).
@@ -8500,12 +8781,15 @@ End Function
 Private Function ComponentNames() As Object
     ' The instance names of the top-level components. An empty or 1-based answer, or a handle whose Name2 cannot be read, does not stop it: the
     ' unreadable ones are counted and logged.
-    Dim names As Object, all As Variant, i As Long, lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String
+    Dim names As Object, all As Variant, i As Long, lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String, entry As Object
     Set names = CreateObject("Scripting.Dictionary")
     all = AssemblyDocument(doc).GetComponents(True)
     If ArrayItems(all, lower, upper) Then
         For i = lower To upper
-            If ReadName2(all(i), nameText) Then
+            If Not ItemAt(all, i, entry, nameText) Then
+                unreadable = unreadable + 1
+                reason = nameText
+            ElseIf ReadName2(entry, nameText) Then
                 names(nameText) = True
             Else
                 unreadable = unreadable + 1
@@ -8520,13 +8804,15 @@ End Function
 Private Function NewComponents(ByVal before As Object) As Variant
     ' The top-level components that were not there before, ordered by the number at the end of their instance name. Handles whose Name2 cannot be read
     ' are skipped (and logged); an empty answer gives an empty array.
-    Dim all As Variant, item As Variant, found() As Object, count As Long, i As Long, j As Long, holder As Object
+    Dim all As Variant, item As Object, found() As Object, count As Long, i As Long, j As Long, holder As Object
     Dim lower As Long, upper As Long, nameText As String, unreadable As Long, reason As String
     all = AssemblyDocument(doc).GetComponents(True)
     If ArrayItems(all, lower, upper) Then
         For i = lower To upper
-            Set item = all(i)
-            If ReadName2(item, nameText) Then
+            If Not ItemAt(all, i, item, nameText) Then
+                unreadable = unreadable + 1
+                reason = nameText
+            ElseIf ReadName2(item, nameText) Then
                 If Not before.Exists(nameText) Then
                     ReDim Preserve found(count)
                     Set found(count) = item
@@ -8567,7 +8853,7 @@ Private Function FilletAxis(ByVal component As Object, ByRef direction As Varian
     ' body (IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius), carried by the component's world transform. Read from the part
     ' itself, so a part that was copied unmirrored shows it. The direction is returned in `direction`.
     Dim model As Object, bodies As Variant, body As Variant, faces As Variant, face As Variant, surface As Object, params As Variant, total As Variant, j As Long
-    Dim point(2) As Double, axisDirection(2) As Double
+    Dim point(2) As Double, axisDirection(2) As Double, paramLower As Long, paramUpper As Long, totalLower As Long, totalUpper As Long
     Set model = component.GetModelDoc2()
     Require model, "The mirrored part document is not loaded"
     bodies = PartDocument(model).GetBodies2(swSolidBody, True)
@@ -8580,10 +8866,14 @@ Private Function FilletAxis(ByVal component As Object, ByRef direction As Varian
                     Require surface, "A face of the part has no surface"
                     If surface.IsCylinder() Then
                         params = surface.CylinderParams
+                        If Not ArrayItems(params, paramLower, paramUpper) Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered no array"
+                        If paramUpper - paramLower < 5 Then Err.Raise 5, , "CylinderParams of a face of " & CStr(component.Name2) & " answered " & CStr(paramUpper - paramLower + 1) & " numbers, not 7"
                         total = component.GetTotalTransform(True).ArrayData
+                        If Not ArrayItems(total, totalLower, totalUpper) Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered no array"
+                        If totalUpper - totalLower < 12 Then Err.Raise 5, , "GetTotalTransform of " & CStr(component.Name2) & " answered " & CStr(totalUpper - totalLower + 1) & " numbers, not 16"
                         For j = 0 To 2
-                            point(j) = (CDbl(params(0)) * CDbl(total(j)) + CDbl(params(1)) * CDbl(total(3 + j)) + CDbl(params(2)) * CDbl(total(6 + j))) * CDbl(total(12)) + CDbl(total(9 + j))
-                            axisDirection(j) = CDbl(params(3)) * CDbl(total(j)) + CDbl(params(4)) * CDbl(total(3 + j)) + CDbl(params(5)) * CDbl(total(6 + j))
+                            point(j) = (CDbl(params(paramLower)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 1)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 2)) * CDbl(total(totalLower + 6 + j))) * CDbl(total(totalLower + 12)) + CDbl(total(totalLower + 9 + j))
+                            axisDirection(j) = CDbl(params(paramLower + 3)) * CDbl(total(totalLower + j)) + CDbl(params(paramLower + 4)) * CDbl(total(totalLower + 3 + j)) + CDbl(params(paramLower + 5)) * CDbl(total(totalLower + 6 + j))
                         Next j
                         direction = Array(axisDirection(0), axisDirection(1), axisDirection(2))
                         FilletAxis = Array(point(0), point(1), point(2))
@@ -8660,19 +8950,17 @@ End Function
 
 Private Function MirrorResultText(ByVal result As Variant) As String
     ' What MirrorComponents3 answered: its type, its bounds and how many of the items are objects with a readable Name2.
-    Dim lower As Long, upper As Long, objects As Long, i As Long, nameText As String
+    Dim lower As Long, upper As Long, objects As Long, i As Long, nameText As String, entry As Object
     If IsArray(result) Then
         If Not ArrayItems(result, lower, upper) Then
             MirrorResultText = "an array (UBound -1, 0 object(s))"
         Else
             For i = lower To upper
-                If IsObject(result(i)) Then
-                    If Not result(i) Is Nothing Then
-                        If ReadName2(result(i), nameText) Then objects = objects + 1
-                    End If
+                If ItemAt(result, i, entry, nameText) Then
+                    If ReadName2(entry, nameText) Then objects = objects + 1
                 End If
             Next i
-            MirrorResultText = "an array (UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
+            MirrorResultText = "an array (LBound " & CStr(lower) & ", UBound " & CStr(upper) & ", " & CStr(objects) & " object(s))"
         End If
     ElseIf IsObject(result) Then
         If result Is Nothing Then MirrorResultText = "nothing" Else MirrorResultText = "an object"
@@ -8684,18 +8972,16 @@ End Function
 Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As Object
     ' The component a MirrorComponents3 answer yields: an object in it whose Name2 reads (the array may be empty, Empty, or 1-based), else a top-level
     ' component that is new after a rebuild.
-    Dim fresh As Variant, found As Object, i As Long, lower As Long, upper As Long, nameText As String
+    Dim fresh As Variant, found As Object, i As Long, lower As Long, upper As Long, nameText As String, entry As Object
     If IsArray(result) Then
         If ArrayItems(result, lower, upper) Then
             For i = lower To upper
                 If found Is Nothing Then
-                    If IsObject(result(i)) Then
-                        If Not result(i) Is Nothing Then
-                            If ReadName2(result(i), nameText) Then
-                                Set found = result(i)
-                            Else
-                                NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
-                            End If
+                    If ItemAt(result, i, entry, nameText) Then
+                        If ReadName2(entry, nameText) Then
+                            Set found = entry
+                        Else
+                            NoteOption "MirrorComponents3 answered an item whose Name2 cannot be read: " & nameText
                         End If
                     End If
                 End If
@@ -8713,7 +8999,9 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
     If found Is Nothing Then
         RebuildNoted doc, "MirrorComponents3"
         fresh = NewComponents(before)
-        If ArrayItems(fresh, lower, upper) Then Set found = fresh(lower)
+        If ArrayItems(fresh, lower, upper) Then
+            If ItemAt(fresh, lower, entry, nameText) Then Set found = entry
+        End If
     End If
     Set MirrorMade = found
 End Function
@@ -8724,10 +9012,11 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
     ' EMPTY array and made nothing, which was taken for success). Nothing is undone between forms.
     Dim form As Long, startForm As Long, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
     Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String, madeName As String
-    Dim emptyObjects() As Object, emptyLongs() As Long, emptyStrings() As String
-    ReDim emptyObjects(0 To -1)
-    ReDim emptyLongs(0 To -1)
-    ReDim emptyStrings(0 To -1)
+    Dim emptyObjects As Variant, emptyLongs As Variant, emptyStrings As Variant
+    ' No ReDim x(0 To -1) here: it raises Err 9 "Subscript out of range" in VBA (see TypedEmpty).
+    emptyObjects = TypedEmpty(0)
+    emptyLongs = TypedEmpty(1)
+    emptyStrings = TypedEmpty(2)
     startForm = mirrorFormStart
     For form = startForm To 4
         If form > startForm Then RecordMitigation MirrorFormName(form), True, True
@@ -8764,6 +9053,7 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
         aboutCenter = (form <> 3)
         importOptions = 1
         If form = 3 Then importOptions = 0
+        NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & "): calling"
         doc.ClearSelection2 True
         If form = 3 Then plane.Select2 False, 0
         Set planeArgument = plane
@@ -8808,30 +9098,39 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
     Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
     Dim values As Variant, point(2) As Double, wanted(2) As Double, axisIndex As Long, r As Long, c As Long, worst As Double, path As String, problem As String
+    Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long, valueLower As Long, valueUpper As Long
+    If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
+    If cornerUpper - cornerLower < 2 Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point has " & CStr(cornerUpper - cornerLower + 1) & " number(s), not 3"
+    If Not ArrayItems(orientationList, orientLower, orientUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe has no component orientation to try"
+    orientCount = orientUpper - orientLower + 1
+    If Not components.Exists(sourceLabel) Then Err.Raise 5, , "Mirror " & newLabel & ": the source component " & sourceLabel & " was not placed"
     Set sourceComponent = components(sourceLabel)
     axisIndex = InStr(1, "XYZ", normal, vbBinaryCompare) - 1
     Set plane = ReferencePlaneAt(IIf(normal = "X", "YZ", IIf(normal = "Y", "XZ", "XY")), offset)
     Require plane, "The mirror plane was not made"
     path = currentFolder & "\" & partFile & ".sldprt"
     For c = 0 To 2
-        wanted(c) = CDbl(corner(c))
+        wanted(c) = CDbl(corner(cornerLower + c))
     Next c
-    wanted(axisIndex) = 2# * offset * 1000# - CDbl(corner(axisIndex))
+    wanted(axisIndex) = 2# * offset * 1000# - CDbl(corner(cornerLower + axisIndex))
     Set before = ComponentNames()
-    For number = 0 To UBound(orientationList)
+    NoteOption "mirror " & newLabel & ": " & sourceLabel & " about " & normal & " = " & NoteList(Array(offset * 1000#)) & " mm, " & CStr(before.Count) & " top-level component(s) before, " & CStr(orientCount) & " orientation(s) to try"
+    For number = 0 To orientCount - 1
         If number > 0 Then
             RecordMitigation "mirror-orientation-next", True, True
             doc.EditUndo2 1
         End If
-        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(number)), before)
+        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before)
         ' The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own geometry)
         ' lands against the mirror image of the original's.
         problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
         values = madeComponent.GetTotalTransform(True).ArrayData
+        If Not ArrayItems(values, valueLower, valueUpper) Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered no array"
+        If valueUpper - valueLower < 12 Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered " & CStr(valueUpper - valueLower + 1) & " numbers, not 16"
         For r = 0 To 2
-            point(r) = CDbl(values(9 + r)) * 1000#
+            point(r) = CDbl(values(valueLower + 9 + r)) * 1000#
             For c = 0 To 2
-                point(r) = point(r) + CDbl(values(3 * c + r)) * CDbl(corner(c))
+                point(r) = point(r) + CDbl(values(valueLower + 3 * c + r)) * CDbl(corner(cornerLower + c))
             Next c
         Next r
         If Not newPart Then
@@ -8839,15 +9138,15 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
             For r = 0 To 2
                 If Abs(point(r) - wanted(r)) > worst Then worst = Abs(point(r) - wanted(r))
             Next r
-            NoteOption "mirror orientation " & CStr(orientationList(number)) & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
+            NoteOption "mirror orientation " & CStr(orientationList(orientLower + number)) & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
         End If
         If Len(problem) = 0 Then
             If number > 0 Then fallbackSuccesses("mirror-orientation-next") = fallbackSuccesses("mirror-orientation-next") + 1
-            NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(number))) & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
+            NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))) & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
             Exit For
         End If
-        NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(number))) & ": " & problem
-        If newPart Or number = UBound(orientationList) Then Err.Raise 5, , IIf(newPart, "The new mirrored part " & partFile & ".sldprt does not have", "No component orientation of MirrorComponents3 puts") & " the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
+        NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))) & ": " & problem
+        If newPart Or number = orientCount - 1 Then Err.Raise 5, , IIf(newPart, "The new mirrored part " & partFile & ".sldprt does not have", "No component orientation of MirrorComponents3 puts") & " the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
     Next number
     If newPart Then
         If Len(Dir$(path)) = 0 Then
@@ -9153,6 +9452,7 @@ Private Sub PickReference(ByVal componentName As String, ByVal which As String, 
     Dim model As Object, component As Object, feature As Object, planes(2) As String, origin As String, count As Long
     Dim baseName As String, kind As String, title As String, fullName As String, returned As Boolean
     Dim before As Long, after As Long, attempts As Long, i As Long
+    pickCount = -1
     If Len(componentName) > 0 Then
         Set component = components(componentName)
         Set model = component.GetModelDoc2()
@@ -9631,7 +9931,7 @@ Private Function ProbeMateFlip() As Boolean
 End Function
 
 Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal flip As Boolean, ByVal distance As Double, ByVal upper As Double, ByVal lower As Double, ByVal numerator As Double, ByVal denominator As Double, ByVal angle As Double, ByVal angleUpper As Double, ByVal angleLower As Double, ByVal positioning As Boolean, ByVal lockRotation As Boolean, ByVal width As Long) As Object
-    Dim errors As Long, kept As Long, retried As String
+    Dim errors As Long, kept As Long, retried As String, alignOrder As Variant, alignNow As Long, retryNumber As Long, i As Long
     Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
     If errors = swAddMateError_ErrorUknown And kind = swMateDISTANCE Then
         ' Round 8 (field, 34.4.0, A05b): a distance mate with DistUpper = DistLower = the distance came back as
@@ -9645,6 +9945,26 @@ Private Function CreateMate(ByVal kind As Long, ByVal alignment As Long, ByVal f
         lower = 0#
         Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignment, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
         If errors = swAddMateError_NoError Then fallbackSuccesses("distance-mate-no-limits") = fallbackSuccesses("distance-mate-no-limits") + 1
+    End If
+    If kind = swMateCOINCIDENT And (errors = 3 Or errors = 4 Or errors = 5) Then
+        ' Round 22 (field 2026.11.24.6, SolidWorks 2023, A05a): AddMate5 answered error 5 for an edge Coincident mate with Align 1 (the same call works on 2026).
+        ' The other alignments are asked in turn, Closest (2) then Aligned (0), each with the same entities selected again; every answer is logged (mate-align-retry).
+        alignOrder = Array(swMateAlignCLOSEST, swMateAlignALIGNED)
+        For i = 0 To 1
+            alignNow = CLng(alignOrder(i))
+            If alignNow <> alignment Then
+                If retryNumber = 0 Then RecordMitigation "mate-align-retry", True, True
+                retryNumber = retryNumber + 1
+                If Not ReplayPicks() Then Exit For
+                Set CreateMate = AssemblyDocument(doc).AddMate5(kind, alignNow, flip, distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, positioning, lockRotation, width, errors)
+                NoteOption "mate-align-retry: AddMate5 with Align " & CStr(alignNow) & " answered error " & CStr(errors)
+                retried = retried & "; Align " & CStr(alignNow) & " answered error " & CStr(errors)
+                If errors = swAddMateError_NoError Then
+                    fallbackSuccesses("mate-align-retry") = fallbackSuccesses("mate-align-retry") + 1
+                    Exit For
+                End If
+            End If
+        Next i
     End If
     ' swAddMateError_e: swAddMateError_NoError = 1 is success (0 is ErrorUnknown); round 4 failed every mate on 1.
     If errors <> swAddMateError_NoError Then Err.Raise 5, , "SolidWorks AddMate5 error " & CStr(errors) & " (arguments (Type, Align, Flip, Dist, DistUpper, DistLower, GearNum, GearDen, Angle, AngleUpper, AngleLower, ForPositioning, LockRotation, WidthType) = " & NumberList(Array(kind, alignment, IIf(flip, 1, 0), distance, upper, lower, numerator, denominator, angle, angleUpper, angleLower, IIf(positioning, 1, 0), IIf(lockRotation, 1, 0), width)) & "; " & callInputs & SelectionSummary() & retried & ")"
@@ -12219,7 +12539,7 @@ Private Function NewFeatureAfter(ByVal beforeName As String, ByVal apiName As St
         If InStr(1, LCase$(typeName), CStr(piece), vbBinaryCompare) > 0 Then found = True
     Next piece
     If shown = beforeName Or Not found Then
-        step = currentIdentity & ": " & apiName
+        step = currentIdentity & ": NewFeatureAfter " & apiName
         Err.Raise 5, , apiName & " created no " & Replace(wanted, "|", " or ") & " feature (the newest feature is " & typeName & " '" & shown & "')" & detail & SelectionSummary()
     End If
     Set NewFeatureAfter = made
