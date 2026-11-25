@@ -3928,6 +3928,7 @@ class DrawingBuild:
             g = self.add_projection_group(entry, model, dict(base_spec, orientation=base_dir_lookup), names,
                                           (centre[0] - 40, centre[1] + 10), base_scale)
             entry['group'] = g
+            self.keep_group_inside(g)
             entry['base_view'] = g.Anchor if hasattr(g, 'Anchor') else None
             self.layout_right_column(entry, model, sections, details, isos, centre)
             return
@@ -3946,6 +3947,18 @@ class DrawingBuild:
             self.add_detail_view(entry, v, spec, (pos[0] + 90, pos[1] + 25))
         for spec in isos:
             self.add_iso_view(entry, model, spec, (pos[0] + 110, pos[1] + 45))
+
+    def keep_group_inside(self, group, margin=20.0):
+        """Move a projection group right until its leftmost view is `margin` mm inside the sheet edge: a wide part spreads its
+        side view over the frame when the group is centred for a narrow one (D16a, a 60 mm disc, on FreeCAD 1.1)."""
+        lefts = []
+        for item in group.Views:
+            xs = [v.X for _, e in self.view_edges(item) for v in e.Vertexes]
+            if xs:
+                lefts.append(_num(item.X) + min(xs))
+        if lefts and _num(group.X) + min(lefts) < margin:
+            group.X = margin - min(lefts)
+            self.doc.recompute()
 
     def layout_right_column(self, entry, model, sections, details, isos, centre):
         """Section, detail and isometric views of a sheet whose base view sits in a projection group: a column right of the group."""
@@ -4077,12 +4090,18 @@ class DrawingBuild:
             found = self.find_vertex(view, c)
         return found
 
+    def cosmetic_vertex(self, view, point):
+        """'VertexN' of a cosmetic vertex made at a view point (the dimension's value is checked afterwards, so a wrong point cannot pass)."""
+        view.makeCosmeticVertex(self.V(point[0], point[1], 0))
+        self.doc.recompute()
+        return self.find_vertex(view, point)
+
     def dimension_between(self, entry, model, spec, tag):
         """A linear dimension between two model points, found as vertices of whichever view of the sheet shows them."""
         p, q = spec['between']
         # an isometric view foreshortens every edge, so no dimension is read from it
         views = [v for kind, v in entry['views'] if kind != 'iso' and self.is_part_view(v)]
-        for partial in (False, True):
+        for partial in (False, True, 'cosmetic'):
             for view in views:
                 off = self.view_offset(view, model)
                 a = self.project_point(view, model, p)
@@ -4097,6 +4116,10 @@ class DrawingBuild:
                     continue
                 va = self.find_vertex(view, a, None if not partial else axis)
                 vb = self.find_vertex(view, b, None if not partial else axis)
+                if partial == 'cosmetic':
+                    # a silhouette point (the far side of a cylinder seen side-on) has no vertex of its own: make one where the view draws it
+                    va = va or self.cosmetic_vertex(view, a)
+                    vb = vb or self.cosmetic_vertex(view, b)
                 if not va or not vb:
                     continue
                 kind = 'DistanceX' if axis == 0 else 'DistanceY'
@@ -4397,6 +4420,16 @@ def expected_view_types(sheet, all_projected_in_group):
     return sorted(out)
 
 
+def sheet_view_types(page):
+    """Sorted type ids of a sheet's views; the views of a projection group count as the group's items."""
+    got = [o.TypeId for o in page.Views if o.TypeId in (
+        'TechDraw::DrawViewPart', 'TechDraw::DrawViewSection', 'TechDraw::DrawViewDetail', 'TechDraw::DrawProjGroupItem')]
+    for o in page.Views:
+        if o.TypeId == 'TechDraw::DrawProjGroup':
+            got.extend(i.TypeId for i in o.Views)
+    return sorted(got)
+
+
 def read_back_document(app, path, build):
     """Reopen the saved file and compare views, dimensions and notes with what the recipe asked for."""
     problems = []
@@ -4413,12 +4446,8 @@ def read_back_document(app, path, build):
             problems.append('%d sheets in the file, the recipe has %d' % (len(pages), len(sheets)))
         pages.sort(key=lambda p: p.Name)
         for page, sheet, entry in zip(pages, sheets, build.pages):
-            got = sorted(o.TypeId for o in page.Views if o.TypeId in (
-                'TechDraw::DrawViewPart', 'TechDraw::DrawViewSection', 'TechDraw::DrawViewDetail', 'TechDraw::DrawProjGroupItem'))
-            for o in page.Views:
-                if o.TypeId == 'TechDraw::DrawProjGroup':
-                    got.extend(i.TypeId for i in o.Views)
-                want = expected_view_types(sheet, entry.get('group') is not None)
+            got = sheet_view_types(page)
+            want = expected_view_types(sheet, entry.get('group') is not None)
             if got != want:
                 problems.append('sheet views read back as %s, expected %s' % (got, want))
             if (sheet.get('dimensions') and not sheet.get('views') == []):
