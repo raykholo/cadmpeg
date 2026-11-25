@@ -31,6 +31,28 @@ EPS_ANGLE = 1e-9  # rad: an arc sweep below this is degenerate
 EPS_COLLINEAR = 1e-6  # mm: distance of a construction line from the axis it stands for
 PLANE_SIZE = "100 mm"  # edge of the square a construction plane is drawn with
 
+# ---------- drawings ----------
+# Every value below is a field of the Onshape drawing API as read from Onshape's public sample code; the first live
+# sitting confirms each one (builders/docs/onshape.md lists what to look at).
+DRAWING_CREATE = {"views": "zero", "standard": "ISO", "units": "MILLIMETER", "size": "A4", "projection": "FIRST_ANGLE",
+                  "titleblock": True, "border": True}
+MODIFY_FORMAT = "2021-01-01"
+POLL_SECONDS = 1.0  # a modify or a translation is polled once a second
+MAX_POLLS = 60
+# Positions are in sheet inches on A4 landscape (11.69 x 8.27). First angle: the Right view stands left of the Front view and
+# the Top view below it. They hold a part up to 60 mm at 1:1 without touching: the title block sits below y = 1.6 on the right.
+SHEET_INCHES = (11.69, 8.27)
+VIEW_POSITION = {"base": (4.2, 5.4), "right": (1.5, 5.4), "top": (4.2, 2.9), "iso": (8.4, 2.9), "section": (8.4, 5.9)}
+INCH_M = 0.0254
+# A model point (x, y, z) in mm is seen in each orthographic view at (u, v) metres: front (x, z), top (x, y), right (y, z).
+# The sign of each axis is a convention the sitting confirms (Top: back up; Right: seen from +x, so +y runs right).
+VIEW_AXES = {"front": ((0, 1), (2, 1)), "top": ((0, 1), (1, 1)), "right": ((1, 1), (2, 1))}  # view -> ((axis, sign) of u, of v)
+SNAP_TOL_M = 1e-6  # a model point and the edge point it lands on agree to this (metres)
+DIM_TOL_MM = 1e-6  # a dimension's two points are the recipe's distance apart (mm)
+MEASURE_TOL_MM = 1e-3  # the measured value Onshape reports for a dimension
+DIM_TEXT_OFFSET_M = 0.012  # the dimension text stands this far (view metres) from the part, outside it
+ERROR_STATE_FAIL = 3  # errorState value of a view or an annotation that is in error
+
 
 class NotScripted(Exception):
     pass
@@ -49,7 +71,8 @@ class OnshapeClient:
         self.max_calls = max_calls
         self.calls = 0
 
-    def call(self, method, path, query=None, body=None):
+    def call(self, method, path, query=None, body=None, raw=False):
+        """One signed request. Returns (status, parsed JSON or text); raw=True returns (status, bytes) of a file download."""
         if self.calls >= self.max_calls:
             raise BudgetExceeded("API call budget of %d reached" % self.max_calls)
         host, full = "cad.onshape.com", API + path
@@ -61,17 +84,22 @@ class OnshapeClient:
             canonical = ("%s\n%s\n%s\napplication/json\n%s\n%s\n" % (method, nonce, date, full, q)).lower()
             sig = base64.b64encode(hmac.new(self._secret.encode(), canonical.encode(), hashlib.sha256).digest()).decode()
             headers = {"Authorization": "On %s:HmacSHA256:%s" % (self._access, sig), "Date": date, "On-Nonce": nonce,
-                       "Content-Type": "application/json", "Accept": "application/json;charset=UTF-8; qs=0.09"}
+                       "Content-Type": "application/json",
+                       "Accept": "application/octet-stream" if raw else "application/json;charset=UTF-8; qs=0.09"}
             conn = http.client.HTTPSConnection(host, timeout=180)
             conn.request(method, full + ("?" + q if q else ""), body=data, headers=headers)
             resp = conn.getresponse()
-            raw = resp.read()
+            payload = resp.read()
             self.calls += 1
             if resp.status in (301, 302, 307, 308):
                 loc = urllib.parse.urlparse(resp.getheader("Location"))
                 host, full, q = loc.netloc, loc.path, loc.query
                 continue
-            text = raw.decode("utf-8", "replace")
+            if raw:
+                if self._access.encode() in payload or self._secret.encode() in payload:
+                    raise RuntimeError("response contained credential material")
+                return resp.status, payload
+            text = payload.decode("utf-8", "replace")
             if self._access in text or self._secret in text:
                 raise RuntimeError("response contained credential material")
             try:
@@ -524,6 +552,48 @@ def expression(text, variables):
     return re.sub(r"[A-Za-z_]\w*", lambda m: "#" + m.group(0) if m.group(0) in variables else m.group(0), text)
 
 
+def parse_scale(text):
+    """'1:2' -> (1, 2): the scale's numerator and denominator."""
+    match = re.fullmatch(r"(\d+):(\d+)", str(text))
+    if not match or int(match[1]) == 0 or int(match[2]) == 0:
+        raise NotScripted("drawing scale %s is not scripted" % json.dumps(text))
+    return int(match[1]), int(match[2])
+
+
+def drawing_checks(op):
+    """Raise NotScripted for a drawing the runtime does not make. The model's own operations are analysed with the model."""
+    if not isinstance(op.get("model"), str):
+        raise NotScripted("a drawing needs the model recipe it shows")
+    if (op.get("standard"), op.get("units"), op.get("sheet"), op.get("orientation")) != ("ISO", "mm", "A4", "landscape"):
+        raise NotScripted("only an ISO, mm, A4 landscape drawing is scripted for Onshape")
+    for key in ("sheets", "parts_list", "balloons", "centerlines"):
+        if op.get(key):
+            raise NotScripted("drawing %s is not scripted for Onshape yet" % key)
+    title = op.get("title_block")
+    if not isinstance(title, dict) or not title.get("title") or not title.get("designer"):
+        raise NotScripted("a drawing title block needs a title and a designer")
+    views = op.get("views") or []
+    shape = [(v.get("type"), v.get("orientation")) for v in views[:3]]
+    if shape != [("base", "Front"), ("projected", "Right"), ("projected", "Top")]:
+        raise NotScripted("drawing views other than Front, Right and Top (and an iso and a section) are not scripted")
+    for view in views[3:]:
+        if view.get("type") not in ("iso", "section"):
+            raise NotScripted("drawing view type %s is not scripted for Onshape yet" % view.get("type"))
+        if view["type"] == "iso":
+            parse_scale(view.get("scale"))
+        elif (view.get("line") or {}).get("direction") != "vertical" or not isinstance((view.get("line") or {}).get("x"), (int, float)):
+            raise NotScripted("only a vertical section line at a model x is scripted")
+    parse_scale(views[0].get("scale"))
+    if len([v for v in views if v["type"] == "section"]) > 1 or len([v for v in views if v["type"] == "iso"]) > 1:
+        raise NotScripted("one iso view and one section view at most are scripted")
+    for dim in op.get("dimensions") or []:
+        points = dim.get("between")
+        if dim.get("type") != "linear" or not isinstance(dim.get("value"), (int, float)) or not points or len(points) != 2:
+            raise NotScripted("only linear dimensions between two model points are scripted")
+    if not (op.get("export") or {}).get("pdf") or (op.get("export") or {}).get("format") != "DXF":
+        raise NotScripted("a drawing is exported as a PDF and a DXF")
+
+
 def analyse(ops):
     """Raise NotScripted for the first operation the builder does not script. Mirrors Builder."""
     sketches, named, features, variables = [], {}, set(), set()
@@ -655,6 +725,10 @@ def analyse(ops):
             elif action == "hem":
                 if app.get("hem_type") != "single" or app.get("direction") not in ("-Y", "+Y", "-X", "+X"):
                     raise NotScripted("sheet metal hem type or direction is not scripted")
+        elif t == "drawing":
+            if len(ops) != 1:
+                raise NotScripted("a drawing is the only operation of its design")
+            drawing_checks(op)
         elif t == "assembly":
             kinds = "/".join(k for k in ("insert", "constraint", "pattern", "component") if k in op)
             raise NotScripted("assembly %s: an Onshape assembly is an Assembly element with its own instance and mate endpoints, "
@@ -1359,6 +1433,473 @@ def check_expect(expect, measured):
             raise RuntimeError("bounding box %s differs from the answer key %s" % (got, expect["bbox"]))
 
 
+# ---------- drawings ----------
+def project(view, point):
+    """The (u, v) metres at which a model point (mm) is seen in an orthographic view."""
+    (au, su), (av, sv) = VIEW_AXES[view]
+    return su * point[au] / 1000.0, sv * point[av] / 1000.0
+
+
+def matrix_items(value):
+    """The 12 numbers of a view-to-paper matrix from a views response, or None."""
+    items = value.get("items") if isinstance(value, dict) else value
+    return list(items) if isinstance(items, list) and len(items) == 12 else None
+
+
+def view_to_paper(point, matrix):
+    return [sum(matrix[4 * row + col] * point[col] for col in range(3)) + matrix[4 * row + 3] for row in range(3)]
+
+
+def edge_points(edge):
+    data = edge.get("data") or {}
+    return data.get("start"), data.get("end")
+
+
+def snap_candidates(edges, uv, direction):
+    """Where the view point uv sits on the view's geometry: (rank, edge, snapPointType) of the best landing, or None.
+    Rank 0: an end of a line edge, a circle centre or a circle quadrant. Rank 1: anywhere on a line edge that crosses the
+    dimension's direction (a ModeNear snap on an edge parallel to it would measure along the edge, not across it)."""
+    best = None
+    for edge in edges:
+        if edge.get("visible") is False:
+            continue
+        data = edge.get("data") or {}
+        if edge.get("type") == "line":
+            a, b = edge_points(edge)
+            if not a or not b:
+                continue
+            for end, mode in ((a, "ModeStart"), (b, "ModeEnd")):
+                if math.hypot(end[0] - uv[0], end[1] - uv[1]) <= SNAP_TOL_M:
+                    return 0, edge, mode
+            ex, ey = b[0] - a[0], b[1] - a[1]
+            length = math.hypot(ex, ey)
+            if length <= SNAP_TOL_M:
+                continue
+            offset = abs((uv[0] - a[0]) * ey - (uv[1] - a[1]) * ex) / length
+            along = ((uv[0] - a[0]) * ex + (uv[1] - a[1]) * ey) / length
+            crossing = abs(ex * direction[1] - ey * direction[0]) / length > EPS_PARALLEL
+            if offset <= SNAP_TOL_M and -SNAP_TOL_M <= along <= length + SNAP_TOL_M and crossing and best is None:
+                best = (1, edge, "ModeNear")
+        elif edge.get("type") == "circle" and data.get("center") and data.get("radius") is not None:
+            c, r = data["center"], data["radius"]
+            if math.hypot(c[0] - uv[0], c[1] - uv[1]) <= SNAP_TOL_M:
+                return 0, edge, "ModeCenter"
+            for q in ((c[0] + r, c[1]), (c[0] - r, c[1]), (c[0], c[1] + r), (c[0], c[1] - r)):
+                if math.hypot(q[0] - uv[0], q[1] - uv[1]) <= SNAP_TOL_M:
+                    return 0, edge, "ModeQuad"
+    return best
+
+
+def reference_point(edge, uv, mode, view_id):
+    return {"type": "Onshape::Reference::Point", "coordinate": [uv[0], uv[1], 0.0], "uniqueId": edge["uniqueId"],
+            "viewId": view_id, "snapPointType": mode}
+
+
+def plan_dimension(index, dim, geometry):
+    """Choose the orthographic view that carries both points of a dimension and return its two reference points.
+    The view is the one whose two points land best (end or centre before a point on an edge); a tie goes to Front, Top, Right."""
+    p, q = dim["between"]
+    distance = math.dist(p, q)
+    if abs(distance - dim["value"]) > DIM_TOL_MM:
+        raise RuntimeError("dimension %d: the recipe's points are %.9f mm apart, not the value %s mm" % (index + 1, distance, dim["value"]))
+    differs = [axis for axis in range(3) if abs(p[axis] - q[axis]) > DIM_TOL_MM]
+    best = None
+    for view in ("front", "top", "right"):
+        axes = [a for a, _ in VIEW_AXES[view]]
+        if view not in geometry or any(axis not in axes for axis in differs):
+            continue
+        a, b = project(view, p), project(view, q)
+        direction = (b[0] - a[0], b[1] - a[1])
+        first, second = (snap_candidates(geometry[view], uv, direction) for uv in (a, b))
+        if first is None or second is None:
+            continue
+        rank = first[0] + second[0]
+        if best is None or rank < best[0]:
+            best = (rank, view, a, b, first, second)
+    if best is None:
+        raise RuntimeError("dimension %d (%s mm between %s and %s): no view shows both points on an edge end, a circle centre or an edge"
+                           % (index + 1, dim["value"], p, q))
+    _, view, a, b, first, second = best
+    got = math.dist(a, b) * 1000.0
+    if abs(got - dim["value"]) > DIM_TOL_MM:
+        raise RuntimeError("dimension %d: its points are %.9f mm apart in the %s view, not %s mm" % (index + 1, got, view, dim["value"]))
+    return view, (a, first), (b, second)
+
+
+def dimension_text(a, b, lo, hi, view_id, views):
+    """The dimension text, in paper coordinates: beside the part, outside its extent, away from the part's centre."""
+    mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+    d = (b[0] - a[0], b[1] - a[1])
+    length = math.hypot(d[0], d[1]) or 1.0
+    normal = (-d[1] / length, d[0] / length)
+    centre = ((lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0)
+    side = 1.0 if (mid[0] - centre[0]) * normal[0] + (mid[1] - centre[1]) * normal[1] >= 0 else -1.0
+    spot = [mid[0] + side * normal[0] * DIM_TEXT_OFFSET_M, mid[1] + side * normal[1] * DIM_TEXT_OFFSET_M, 0.0]
+    info = views[view_id]
+    if info.get("matrix"):
+        return view_to_paper(spot, info["matrix"])
+    # No matrix in the views response: the view's sheet position (inches to metres) plus the point at the view's scale.
+    x, y = info["position"]
+    return [x * INCH_M + spot[0] * info["scale"], y * INCH_M + spot[1] * info["scale"], 0.0]
+
+
+class Drawing:
+    """One drawing companion: the drawing element, its views, section, dimensions, title block and exports."""
+
+    def __init__(self, client, did, wid, part_eid, design, op, root, log):
+        self.client, self.did, self.wid, self.part_eid = client, did, wid, part_eid
+        self.design, self.op, self.root, self.log = design, op, root, log
+        self.deid = None
+        self.positions = {}  # logicalId -> (x, y) sheet inches, as posted
+        self.scales = {}  # logicalId -> scale as a number
+        self.section_id = None
+
+    @property
+    def base(self):
+        return "/drawings/d/%s/w/%s/e/%s" % (self.did, self.wid, self.deid)
+
+    def get(self, path, what, **kw):
+        status, out = self.client.call("GET", path, **kw)
+        if status != 200:
+            raise RuntimeError("%s failed (%s): %s" % (what, status, str(out)[:300]))
+        return out
+
+    def post(self, path, body, what):
+        status, out = self.client.call("POST", path, body=body)
+        if status != 200:
+            raise RuntimeError("%s failed (%s): %s" % (what, status, str(out)[:300]))
+        return out
+
+    def create(self):
+        body = dict(DRAWING_CREATE, drawingName=self.design["id"], elementId=self.part_eid)
+        out = self.post("/drawings/d/%s/w/%s/create" % (self.did, self.wid), body, "creating the drawing")
+        if not isinstance(out, dict) or not out.get("id"):
+            raise RuntimeError("creating the drawing returned no element id: %s" % str(out)[:300])
+        self.deid = out["id"]
+        return self.deid
+
+    def modify(self, requests, what, expected):
+        """One modify request, polled to its end, with every item of its result checked. Returns the results."""
+        body = {"description": what, "jsonRequests": requests}
+        out = self.post(self.base + "/modify", body, "modify (%s)" % what)
+        rid = out.get("id") if isinstance(out, dict) else None
+        if not rid:
+            raise RuntimeError("modify (%s) returned no request id: %s" % (what, str(out)[:300]))
+        state = None
+        for poll in range(MAX_POLLS):
+            status = self.get("/drawings/modify/status/" + rid, "modify status (%s)" % what)
+            state = status.get("requestState")
+            if state != "ACTIVE":
+                break
+            time.sleep(POLL_SECONDS)
+        if state == "ACTIVE":
+            raise RuntimeError("modify (%s) still active after %d polls" % (what, MAX_POLLS))
+        if state != "DONE":
+            raise RuntimeError("modify (%s) ended as %s: %s" % (what, state, str(status.get("output") or status)[:300]))
+        output = status.get("output")
+        if isinstance(output, str):
+            try:
+                output = json.loads(output)
+            except ValueError:
+                raise RuntimeError("modify (%s) output is not JSON: %s" % (what, output[:300]))
+        if not isinstance(output, dict):
+            raise RuntimeError("modify (%s) has no output" % what)
+        results = output.get("results") or []
+        if len(results) != expected:
+            raise RuntimeError("modify (%s): %d results for %d items (%s)" % (what, len(results), expected, output.get("errorDescription") or output.get("status")))
+        for index, item in enumerate(results):
+            if item.get("status") != "OK":
+                raise RuntimeError("modify (%s): item %d is %s: %s" % (what, index + 1, item.get("status"), item.get("errorDescription")))
+        return results
+
+    def part_id(self):
+        parts = self.get("/parts/d/%s/w/%s/e/%s" % (self.did, self.wid, self.part_eid), "reading the part",
+                         query={"withThumbnails": "false", "includePropertyDefaults": "false"})
+        if not isinstance(parts, list) or len(parts) != 1 or not parts[0].get("partId"):
+            raise RuntimeError("the model's Part Studio holds %s parts, not one" % (len(parts) if isinstance(parts, list) else "no"))
+        return parts[0]["partId"]
+
+    @staticmethod
+    def scale(pair):
+        return {"scaleSource": "Custom", "numerator": pair[0], "denumerator": pair[1]}
+
+    def create_views(self):
+        views = self.op["views"]
+        part = self.part_id()
+        base_scale = parse_scale(views[0].get("scale"))
+        iso = next((v for v in views if v["type"] == "iso"), None)
+
+        def at(name):
+            self.positions[name] = VIEW_POSITION[name]
+            return {"x": VIEW_POSITION[name][0], "y": VIEW_POSITION[name][1]}
+
+        items = [
+            {"viewType": "TopLevel", "position": at("base"), "scale": self.scale(base_scale), "orientation": "front",
+             "reference": {"elementId": self.part_eid, "idTag": part}, "logicalId": "base"},
+            {"viewType": "Projected", "position": at("right"), "parentView": {"logicalId": "base"}, "logicalId": "right"},
+            {"viewType": "Projected", "position": at("top"), "parentView": {"logicalId": "base"}, "logicalId": "top"}]
+        if iso:
+            items.append({"viewType": "Projected", "position": at("iso"), "parentView": {"logicalId": "base"},
+                          "scale": self.scale(parse_scale(iso["scale"])), "logicalId": "iso"})
+        self.scales = {"base": base_scale[0] / base_scale[1], "right": base_scale[0] / base_scale[1], "top": base_scale[0] / base_scale[1]}
+        self.modify([{"messageName": "onshapeCreateViews", "formatVersion": MODIFY_FORMAT, "views": items}], "Add views", len(items))
+        return len(items)
+
+    def view_table(self):
+        """{'base'|'top'|'right': {viewId, matrix, position, scale}} from the views of the drawing. When the views list does not
+        name them, the DRAWING_JSON export does (its views carry an orientation)."""
+        out = self.get(self.base + "/views", "reading the views")
+        items = out.get("items") if isinstance(out, dict) else out
+        if not isinstance(items, list):
+            raise RuntimeError("the views response holds no list of views: %s" % str(out)[:300])
+        table = {}
+        for item in items:
+            name = item.get("logicalId") if item.get("logicalId") in ("base", "top", "right") else None
+            if name is None and isinstance(item.get("orientation"), str) and item["orientation"].lower() in ("front", "top", "right"):
+                name = {"front": "base"}.get(item["orientation"].lower(), item["orientation"].lower())
+            if name and name not in table:
+                table[name] = {"viewId": item["viewId"], "matrix": matrix_items(item.get("viewToPaperMatrix"))}
+        if len(table) < 3:
+            table = {}
+            data = self.export_json()
+            for sheet in data.get("sheets") or []:
+                for view in sheet.get("views") or []:
+                    orientation = str(view.get("orientation") or "").lower()
+                    name = {"front": "base", "top": "top", "right": "right"}.get(orientation)
+                    if name and name not in table:
+                        table[name] = {"viewId": view["viewId"], "matrix": matrix_items(view.get("viewToPaperMatrix"))}
+        for name in ("base", "top", "right"):
+            if name not in table:
+                raise RuntimeError("the drawing's views do not show the %s view" % name)
+            table[name]["position"] = self.positions[name]
+            table[name]["scale"] = self.scales[name]
+        return {info["viewId"]: dict(info, name=name) for name, info in table.items()}
+
+    def geometry(self, view_id):
+        out = self.get(self.base + "/views/%s/jsongeometry" % view_id, "reading the geometry of view " + view_id)
+        edges = out.get("bodyData") if isinstance(out, dict) else None
+        if not isinstance(edges, list):
+            raise RuntimeError("view %s has no geometry: %s" % (view_id, str(out)[:300]))
+        return edges
+
+    def section(self, bbox, views):
+        """Section A-A on the Front view: a vertical cut at the recipe's x, from the top edge to the bottom edge of the part."""
+        spec = next((v for v in self.op["views"] if v["type"] == "section"), None)
+        if spec is None:
+            return 0
+        base_id = next(i for i, info in views.items() if info["name"] == "base")
+        edges = self.geometry(base_id)
+        x = spec["line"]["x"]
+        z_hi, z_lo = bbox[1][2], bbox[0][2]
+        top, bottom = (x / 1000.0, z_hi / 1000.0), (x / 1000.0, z_lo / 1000.0)
+        # one line edge with both cut points as its ends; else the top and the bottom edge, each crossed at x (ModeNear)
+        whole = None
+        for edge in edges:
+            if edge.get("type") == "line" and edge.get("visible") is not False:
+                a, b = edge_points(edge)
+                if a and b and ((math.hypot(a[0] - top[0], a[1] - top[1]) <= SNAP_TOL_M and math.hypot(b[0] - bottom[0], b[1] - bottom[1]) <= SNAP_TOL_M)
+                                or (math.hypot(b[0] - top[0], b[1] - top[1]) <= SNAP_TOL_M and math.hypot(a[0] - bottom[0], a[1] - bottom[1]) <= SNAP_TOL_M)):
+                    whole = edge
+                    break
+        attachments = []
+        for want in (top, bottom):
+            if whole is not None:
+                a, b = edge_points(whole)
+                mode = "ModeStart" if math.hypot(a[0] - want[0], a[1] - want[1]) <= SNAP_TOL_M else "ModeEnd"
+                attachments.append(reference_point(whole, want, mode, base_id))
+                continue
+            across = None
+            for edge in edges:
+                if edge.get("type") != "line" or edge.get("visible") is False:
+                    continue
+                a, b = edge_points(edge)
+                if (a and b and abs(a[1] - want[1]) <= SNAP_TOL_M and abs(b[1] - want[1]) <= SNAP_TOL_M
+                        and min(a[0], b[0]) - SNAP_TOL_M <= want[0] <= max(a[0], b[0]) + SNAP_TOL_M):
+                    across = edge
+                    break
+            if across is None:
+                raise RuntimeError("section A-A: no edge of the Front view crosses x = %s at z = %s mm" % (x, want[1] * 1000.0))
+            attachments.append(reference_point(across, want, "ModeNear", base_id))
+        pos = VIEW_POSITION["section"]
+        self.positions["section"] = pos
+        item = {"viewType": "Section", "sectionType": "Vertical", "parentViewId": base_id, "attachmentPoints": attachments,
+                "position": {"x": pos[0], "y": pos[1]}, "logicalId": "section"}
+        results = self.modify([{"messageName": "onshapeCreateViews", "formatVersion": MODIFY_FORMAT, "views": [item]}], "Add section", 1)
+        self.section_id = results[0].get("logicalId") or "section"
+        letter = spec["label"].split("-")[0]
+        self.modify([{"messageName": "onshapeEditViews", "formatVersion": MODIFY_FORMAT,
+                      "views": [{"logicalId": self.section_id, "labelDefinition": {"letter": letter}}]}], "Label section", 1)
+        return 1
+
+    def dimensions(self, bbox, views):
+        dims = self.op.get("dimensions") or []
+        geometry, by_name = {}, {}
+        for view_id, info in views.items():
+            by_name[{"base": "front"}.get(info["name"], info["name"])] = view_id
+        for name, view_id in by_name.items():
+            geometry[name] = self.geometry(view_id)
+        items = []
+        for index, dim in enumerate(dims):
+            view, (a, first), (b, second) = plan_dimension(index, dim, geometry)
+            view_id = by_name[view]
+            lo, hi = project(view, bbox[0]), project(view, bbox[1])
+            lo, hi = (min(lo[0], hi[0]), min(lo[1], hi[1])), (max(lo[0], hi[0]), max(lo[1], hi[1]))
+            text = dimension_text(a, b, lo, hi, view_id, views)
+            items.append({
+                "type": "Onshape::Dimension::PointToPoint",
+                "pointToPointDimension": {
+                    "point1": reference_point(first[1], a, first[2], view_id),
+                    "point2": reference_point(second[1], b, second[2], view_id),
+                    "formatting": {"dimdec": 2, "dimlim": False, "dimpost": "", "dimtm": 0, "dimtol": False, "dimtp": 0,
+                                   "type": "Onshape::Formatting::Dimension"},
+                    "textOverride": "",
+                    "textPosition": {"coordinate": text, "type": "Onshape::Reference::Point"}}})
+        if items:
+            self.modify([{"messageName": "onshapeCreateAnnotations", "formatVersion": MODIFY_FORMAT, "annotations": items}],
+                        "Add dimensions", len(items))
+        return len(items)
+
+    def title_block(self):
+        path = "/metadata/d/%s/w/%s/e/%s" % (self.did, self.wid, self.deid)
+        out = self.get(path, "reading the drawing's properties")
+        properties = []
+        if isinstance(out, dict):
+            properties = out.get("properties") or [p for item in out.get("items") or [] for p in item.get("properties") or []]
+        by_name = {p.get("name"): p for p in properties if isinstance(p, dict)}
+        title = self.op["title_block"]
+        updates = []
+        for wanted, fallback, value in (("Title", "Description", title["title"]), ("Drawn by", "Designer", title["designer"])):
+            prop = by_name.get(wanted) or by_name.get(fallback)
+            if prop is None or not prop.get("propertyId"):
+                raise RuntimeError("the drawing has no property named %s or %s (it has %s)" % (wanted, fallback, sorted(map(str, by_name))))
+            updates.append({"propertyId": prop["propertyId"], "value": value})
+        self.post(path, {"properties": updates}, "setting the title block")
+
+    def translate(self, name, body_extra=None):
+        """Export the drawing in one format to external data (never into the document): returns the file's bytes."""
+        body = {"formatName": name, "storeInDocument": False}
+        body.update(body_extra or {})
+        out = self.post(self.base + "/translations", body, "exporting " + name)
+        tid = out.get("id") if isinstance(out, dict) else None
+        if not tid:
+            raise RuntimeError("exporting %s returned no id: %s" % (name, str(out)[:300]))
+        state = None
+        for poll in range(MAX_POLLS):
+            status = self.get("/translations/" + tid, "export status (%s)" % name)
+            state = status.get("requestState")
+            if state != "ACTIVE":
+                break
+            time.sleep(POLL_SECONDS)
+        if state != "DONE":
+            raise RuntimeError("export %s ended as %s: %s" % (name, state, status.get("failureReason") or ""))
+        ids = status.get("resultExternalDataIds") or []
+        if not ids:
+            raise RuntimeError("export %s produced no external data" % name)
+        code, data = self.client.call("GET", "/documents/d/%s/externaldata/%s" % (self.did, ids[0]), raw=True)
+        if code != 200 or not isinstance(data, (bytes, bytearray)) or not data:
+            raise RuntimeError("downloading the %s export failed (%s)" % (name, code))
+        return bytes(data)
+
+    def export_json(self):
+        data = self.translate("DRAWING_JSON")
+        try:
+            return json.loads(data.decode("utf-8"))
+        except ValueError:
+            raise RuntimeError("the DRAWING_JSON export is not JSON")
+
+    def check_json(self, expect_views):
+        raw = self.translate("DRAWING_JSON")
+        try:
+            data = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            raise RuntimeError("the DRAWING_JSON export is not JSON")
+        sheets = data.get("sheets") or []
+        shown = [v for s in sheets for v in s.get("views") or []]
+        notes = [a for s in sheets for a in s.get("annotations") or []]
+        if len(shown) != expect_views:
+            raise RuntimeError("the drawing shows %d views, not %d" % (len(shown), expect_views))
+        dims = [a for a in notes if "pointToPointDimension" in a or "Dimension" in str(a.get("type"))]
+        want = [d["value"] for d in self.op.get("dimensions") or []]
+        if len(dims) != len(want):
+            raise RuntimeError("the drawing holds %d dimensions, not %d" % (len(dims), len(want)))
+        for what, bad in (("view", bad_state(shown)), ("annotation", bad_state(notes))):
+            if bad:
+                raise RuntimeError("a %s is in error: %s" % (what, bad))
+        left = list(want)
+        for note in dims:
+            m = (note.get("pointToPointDimension") or {}).get("measurement")
+            if isinstance(m, (int, float)) and not isinstance(m, bool):
+                match = next((v for v in left if abs(m - v) <= MEASURE_TOL_MM or abs(m * 1000.0 - v) <= MEASURE_TOL_MM), None)
+                if match is None:
+                    raise RuntimeError("a dimension measures %s, which is none of the recipe's %s" % (m, sorted(left)))
+                left.remove(match)
+        return raw
+
+    def exports(self):
+        out = self.get(self.base + "/translationformats", "listing the export formats")
+        names = [f.get("name") if isinstance(f, dict) else f for f in (out if isinstance(out, list) else out.get("items") or [])]
+        files = {}
+        for ext in ("PDF", "DXF"):
+            name = next((n for n in names if isinstance(n, str) and n.upper() == ext), None)
+            if name is None:
+                raise RuntimeError("the drawing cannot be exported as %s (it offers %s)" % (ext, ", ".join(map(str, names))))
+            files[ext] = self.translate(name, {"destinationName": self.design["id"]})
+        return files
+
+
+def bad_state(value):
+    """The first errorState of ERROR_STATE_FAIL or more, or dangling flag, found inside a view or annotation."""
+    if isinstance(value, dict):
+        state = value.get("errorState")
+        level = state.get("value") if isinstance(state, dict) else state
+        if isinstance(level, (int, float)) and not isinstance(level, bool) and level >= ERROR_STATE_FAIL:
+            return "errorState %s%s" % (level, (": " + str(state.get("description"))) if isinstance(state, dict) else "")
+        if value.get("isDangling") is True:
+            return "isDangling"
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return ""
+    for child in children:
+        found = bad_state(child)
+        if found:
+            return found
+    return ""
+
+
+def build_drawing(client, did, wid, design, root, trace):
+    """A drawing companion: its model in a new Part Studio, then the drawing, its views, section, dimensions, title block and exports."""
+    model = design["model"]
+    op = design["ops"][0]
+    st, ps = client.call("POST", "/partstudios/d/%s/w/%s" % (did, wid), body={"name": "%s for %s" % (model["id"], design["id"])})
+    if st != 200:
+        raise RuntimeError("creating the Part Studio failed (%s): %s" % (st, str(ps)[:300]))
+    part_eid = ps["id"]
+    builder = Builder(client, did, wid, part_eid, trace)
+    ops = model["ops"]
+    for i, step in enumerate(ops):
+        builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
+        builder.run(step)
+    measured, library = builder.measure()
+    check_expect(model.get("expect"), measured)
+    bbox = [list(measured["min"]), list(measured["max"])]
+    drawing = Drawing(client, did, wid, part_eid, design, op, root, trace)
+    drawing.create()
+    made = drawing.create_views()
+    views = drawing.view_table()
+    made += drawing.section(bbox, views)
+    drawing.dimensions(bbox, views)
+    drawing.title_block()
+    raw_json = drawing.check_json(made)
+    files = drawing.exports()
+    names = [design["id"] + ".pdf", design["id"] + ".dxf", design["id"] + ".drawing.json"]
+    (root / names[0]).write_bytes(files["PDF"])
+    (root / names[1]).write_bytes(files["DXF"])
+    (root / names[2]).write_bytes(raw_json)
+    return dict(version="FeatureScript " + library, build=library, measured=measured, element=drawing.deid, files=names)
+
+
 def new_output_folder(parent, base):
     parent = Path(parent)
     parent.mkdir(parents=True, exist_ok=True)
@@ -1431,26 +1972,31 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
                    output=root.name)
         try:
             check(design)
-            if index == 0 and first:
-                eid = first
+            if design.get("model"):
+                # a drawing companion: its model in a Part Studio of its own, then the drawing (never fetched by Dutchman)
+                row.update(build_drawing(client, did, wid, design, root, trace))
+                row["status"] = "ok"
             else:
-                st, ps = client.call("POST", "/partstudios/d/%s/w/%s" % (did, wid), body={"name": design["id"]})
-                if st != 200:
-                    raise RuntimeError("creating the Part Studio failed (%s): %s" % (st, str(ps)[:300]))
-                eid = ps["id"]
-            builder = Builder(client, did, wid, eid, trace)
-            ops = design["ops"]
-            for i, op in enumerate(ops):
-                builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
-                builder.run(op)
-            measured, library = builder.measure()
-            row.update(version="FeatureScript " + library, build=library, measured=measured, element=eid)
-            check_expect(design.get("expect"), measured)
-            url = "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid)
-            if dutchman:
-                files, fetch_calls = fetch_bundle(dutchman, url, root, design["id"])
-                row.update(files=files, fetch_calls=fetch_calls)
-            row["status"] = "ok"
+                if index == 0 and first:
+                    eid = first
+                else:
+                    st, ps = client.call("POST", "/partstudios/d/%s/w/%s" % (did, wid), body={"name": design["id"]})
+                    if st != 200:
+                        raise RuntimeError("creating the Part Studio failed (%s): %s" % (st, str(ps)[:300]))
+                    eid = ps["id"]
+                builder = Builder(client, did, wid, eid, trace)
+                ops = design["ops"]
+                for i, op in enumerate(ops):
+                    builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
+                    builder.run(op)
+                measured, library = builder.measure()
+                row.update(version="FeatureScript " + library, build=library, measured=measured, element=eid)
+                check_expect(design.get("expect"), measured)
+                url = "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid)
+                if dutchman:
+                    files, fetch_calls = fetch_bundle(dutchman, url, root, design["id"])
+                    row.update(files=files, fetch_calls=fetch_calls)
+                row["status"] = "ok"
         except NotScripted as exc:
             row.update(status="not_scripted", error=str(exc))
         except BudgetExceeded as exc:

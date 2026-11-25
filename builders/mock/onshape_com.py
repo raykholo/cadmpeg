@@ -4,6 +4,7 @@ It answers document, Part Studio, feature and FeatureScript calls with the shape
 evaluations return one match per selector, and a face's plane from the selector itself. Measurements return
 the design's answer key: coverage certifies dispatch, not geometry.
 """
+import json
 import math
 import re
 
@@ -33,13 +34,263 @@ def perpendicular(n):
     return [c / length for c in x]
 
 
+# The model-to-view convention the runtime posts dimensions with: view -> ((axis, sign) of u, (axis, sign) of v).
+VIEW_AXES = {"front": ((0, 1), (2, 1)), "top": ((0, 1), (1, 1)), "right": ((1, 1), (2, 1))}
+VIEW_NAMES = {"base": "front", "top": "top", "right": "right", "iso": "isometric", "section": "section"}
+INCH_M = 0.0254
+
+
+class DrawingState:
+    """The drawing endpoints: a drawing element, the views a modify request made, its dimensions and exports.
+
+    Geometry comes from the model's answer key: the part's bounding box, the holes of its recipe (patterns expanded) and a
+    shell's pocket, projected as the runtime reads them (front (x, z), top (x, y), right (y, z), metres).
+    Switches for tests: `fail_item` {messageName: errorDescription} makes the first item of that message come back Failed;
+    `active_polls` answers a modify status or a translation status ACTIVE that many times first; `bare_views` leaves the
+    logical id, orientation and matrix out of the views list (the DRAWING_JSON export still names them);
+    `error_state` is the errorState value the exported view of that name carries.
+    """
+
+    def __init__(self, app):
+        self.app = app
+        self.fail_item = {}
+        self.active_polls = 0
+        self.bare_views = False
+        self.error_state = {}
+        self.formats = ["PDF", "DXF", "DRAWING_JSON", "STEP"]
+        self.drawings = {}  # element id -> {"views": [...], "dims": [...], "properties": {...}}
+        self.created = []  # bodies of the create calls
+        self.modifies = {}  # request id -> output
+        self.polls = {}
+        self.translations = {}  # id -> (format, bytes)
+        self.downloads = {}
+        self.uploaded = []  # {"propertyId": ..., "value": ...} posted to the metadata
+
+    # ----- the model's geometry, in view metres -----
+    def box(self):
+        lo, hi = (self.app.model.get("expect") or {}).get("bbox") or [[0, 0, 0], [10, 10, 10]]
+        return [0.0 if v is None else v for v in lo], [0.0 if v is None else v for v in hi]
+
+    def hole_circles(self):
+        """(x, y, radius) mm of every hole circle the recipe's holes and their patterns make."""
+        ops = self.app.model.get("ops", [])
+        circles = []
+        for o in ops:
+            if o["type"] != "hole":
+                continue
+            x, y = o["at"][0], o["at"][1]
+            places = []
+            patterns = [p for p in ops if p["type"] in ("pattern_rect", "pattern_circ") and p.get("feature") == o.get("name")]
+            if not patterns:
+                places.append((x, y))
+            for p in patterns:
+                if p["type"] == "pattern_rect":
+                    places += [(x + i * p["dir1"]["spacing"], y + j * p["dir2"]["spacing"])
+                               for i in range(p["dir1"]["count"]) for j in range(p["dir2"]["count"])]
+                else:
+                    r = math.hypot(x, y)
+                    places += [(round(r * math.cos(2 * math.pi * i / p["count"]), 6), round(r * math.sin(2 * math.pi * i / p["count"]), 6))
+                               for i in range(p["count"])]
+            for place in places:
+                circles.append((place[0], place[1], o["dia"] / 2.0))
+                if o.get("hole_type") == "counterbore":
+                    circles.append((place[0], place[1], o["cb_dia"] / 2.0))
+        return circles
+
+    def disc(self):
+        sketch = next((o for o in self.app.model.get("ops", []) if o["type"] == "sketch"), None)
+        return next((e for e in (sketch or {}).get("entities", []) if e["type"] == "circle"), None)
+
+    def pocket(self):
+        shell = next((o for o in self.app.model.get("ops", []) if o["type"] == "shell"), None)
+        return shell["thickness"] if shell else None
+
+    def edges(self, view):
+        lo, hi = self.box()
+        (au, su), (av, sv) = VIEW_AXES[view]
+        out = []
+
+        def rect(x0, y0, x1, y1, prefix):
+            corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+            for i in range(4):
+                (a0, a1), (b0, b1) = corners[i], corners[(i + 1) % 4]
+                out.append({"type": "line", "visible": True, "uniqueId": "%s-%s%d" % (view, prefix, i), "data": {
+                    "start": list(coords(a0, a1)), "end": list(coords(b0, b1))}})
+
+        def coords(p, q):
+            return p / 1000.0, q / 1000.0, 0.0
+        disc = self.disc()
+        if view == "top" and disc:
+            out.append({"type": "circle", "visible": True, "uniqueId": "top-disc", "data": {
+                "center": [disc["c"][0] / 1000.0, disc["c"][1] / 1000.0, 0.0], "radius": disc["r"] / 1000.0, "axisDir": [0, 0, 1]}})
+        else:
+            a0, a1 = sorted((su * lo[au], su * hi[au]))
+            b0, b1 = sorted((sv * lo[av], sv * hi[av]))
+            rect(a0, b0, a1, b1, "box")
+        if view == "top":
+            for i, (x, y, r) in enumerate(self.hole_circles()):
+                out.append({"type": "circle", "visible": True, "uniqueId": "top-hole%d" % i, "data": {
+                    "center": [x / 1000.0, y / 1000.0, 0.0], "radius": r / 1000.0, "axisDir": [0, 0, 1]}})
+            wall = self.pocket()
+            if wall:
+                rect(lo[0] + wall, lo[1] + wall, hi[0] - wall, hi[1] - wall, "pocket")
+        return out
+
+    # ----- calls -----
+    def call(self, method, path, query, body, raw):
+        if method == "GET" and re.fullmatch(r"/parts/d/\w+/w/\w+/e/\w+", path):
+            return 200, [{"partId": "JHD", "name": "Part 1"}]
+        if method == "POST" and re.fullmatch(r"/drawings/d/\w+/w/\w+/create", path):
+            self.created.append(body)
+            deid = self.app.next_id("DR")
+            self.drawings[deid] = {"views": [], "dims": [], "model": body["elementId"], "name": body["drawingName"]}
+            return 200, {"id": deid}
+        match = re.fullmatch(r"/drawings/modify/status/(\w+)", path)
+        if method == "GET" and match:
+            return self.modify_status(match[1])
+        match = re.fullmatch(r"/drawings/d/\w+/w/\w+/e/(\w+)/(modify|views|translationformats|translations)", path)
+        if match and match[1] in self.drawings:
+            deid, what = match[1], match[2]
+            if what == "modify" and method == "POST":
+                return self.modify(deid, body)
+            if what == "views" and method == "GET":
+                return 200, {"items": self.view_items(deid)}
+            if what == "translationformats" and method == "GET":
+                return 200, [{"name": n, "couldBeAssembly": False} for n in self.formats]
+            if what == "translations" and method == "POST":
+                return self.translate(deid, body)
+        match = re.fullmatch(r"/drawings/d/\w+/w/\w+/e/(\w+)/views/(\w+)/jsongeometry", path)
+        if match and method == "GET":
+            view = next(v for v in self.drawings[match[1]]["views"] if v["viewId"] == match[2])
+            return 200, {"bodyData": self.edges(VIEW_NAMES_BACK[view["name"]]) if view["name"] in VIEW_NAMES_BACK else []}
+        match = re.fullmatch(r"/metadata/d/\w+/w/\w+/e/(\w+)", path)
+        if match and match[1] in self.drawings:
+            if method == "GET":
+                names = ["Name", "Description", "Title", "Drawn by", "Part number"]
+                return 200, {"properties": [{"name": n, "propertyId": "P_" + n.replace(" ", "_"), "value": ""} for n in names]}
+            self.uploaded.extend(body["properties"])
+            return 200, {"properties": body["properties"]}
+        match = re.fullmatch(r"/translations/(\w+)", path)
+        if match and method == "GET" and match[1] in self.translations:
+            if self.polls.get(match[1], 0) < self.active_polls:
+                self.polls[match[1]] = self.polls.get(match[1], 0) + 1
+                return 200, {"id": match[1], "requestState": "ACTIVE", "resultExternalDataIds": []}
+            return 200, {"id": match[1], "requestState": "DONE", "resultExternalDataIds": ["X" + match[1]]}
+        match = re.fullmatch(r"/documents/d/\w+/externaldata/X(\w+)", path)
+        if match and method == "GET":
+            assert raw, "a file download is a raw call"
+            return 200, self.translations[match[1]][1]
+        return None
+
+    # ----- modify -----
+    def modify(self, deid, body):
+        drawing = self.drawings[deid]
+        results = []
+        for request in body["jsonRequests"]:
+            name = request["messageName"]
+            assert request["formatVersion"] == "2021-01-01", request
+            failure = self.fail_item.get(name)
+            items = request.get("views") or request.get("annotations") or []
+            for index, item in enumerate(items):
+                if failure and index == 0:
+                    results.append({"status": "Failed", "errorDescription": failure})
+                    continue
+                logical = item.get("logicalId") or self.app.next_id("L")
+                if name == "onshapeCreateViews":
+                    n = len(drawing["views"]) + 1
+                    drawing["views"].append(dict(item, logicalId=logical, viewId="V%s%d" % (deid, n), name=logical))
+                elif name == "onshapeCreateAnnotations":
+                    drawing["dims"].append(item)
+                elif name == "onshapeEditViews":
+                    view = next(v for v in drawing["views"] if v["logicalId"] == item["logicalId"])
+                    view["labelDefinition"] = item["labelDefinition"]
+                results.append({"status": "OK", "logicalId": logical})
+        failed = [r for r in results if r["status"] != "OK"]
+        mrid = self.app.next_id("M")
+        self.modifies[mrid] = {"status": "OK" if not failed else "Failed", "statusCode": 200 if not failed else 400, "changeId": "c",
+                               "results": results}
+        return 200, {"id": mrid}
+
+    def modify_status(self, mrid):
+        if self.polls.get(mrid, 0) < self.active_polls:
+            self.polls[mrid] = self.polls.get(mrid, 0) + 1
+            return 200, {"id": mrid, "requestState": "ACTIVE", "output": ""}
+        return 200, {"id": mrid, "requestState": "DONE", "output": json.dumps(self.modifies[mrid])}
+
+    def view_items(self, deid):
+        items = []
+        for view in self.drawings[deid]["views"]:
+            if view["viewType"] == "Section":
+                kind = "section"
+            else:
+                kind = view["logicalId"]
+            pos = view["position"]
+            item = {"viewId": view["viewId"], "parentViewId": "" if view["viewType"] == "TopLevel" else self.parent_id(deid, view),
+                    "viewMatrix": [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]}
+            if not self.bare_views:
+                item.update(logicalId=view["logicalId"], orientation=VIEW_NAMES.get(kind, kind),
+                            viewToPaperMatrix=self.matrix(view))
+            items.append(item)
+        return items
+
+    def parent_id(self, deid, view):
+        parent = view.get("parentView", {}).get("logicalId") or view.get("parentViewId")
+        for other in self.drawings[deid]["views"]:
+            if other["logicalId"] == parent or other["viewId"] == parent:
+                return other["viewId"]
+        return ""
+
+    @staticmethod
+    def matrix(view):
+        scale = view.get("scale") or {"numerator": 1, "denumerator": 1}
+        s = scale["numerator"] / scale["denumerator"]
+        return {"items": [s, 0, 0, view["position"]["x"] * INCH_M, 0, s, 0, view["position"]["y"] * INCH_M, 0, 0, s, 0]}
+
+    # ----- translations -----
+    def translate(self, deid, body):
+        assert body["storeInDocument"] is False, body
+        assert body["formatName"] in self.formats, body
+        tid = self.app.next_id("T")
+        self.translations[tid] = (body["formatName"], self.render(deid, body))
+        return 200, {"id": tid, "requestState": "ACTIVE", "resultExternalDataIds": []}
+
+    def render(self, deid, body):
+        name = body["formatName"]
+        drawing = self.drawings[deid]
+        if name == "PDF":
+            return b"%PDF-1.4\n% mock " + body.get("destinationName", "").encode() + b"\n%%EOF\n"
+        if name == "DXF":
+            return b"0\nSECTION\n2\nENTITIES\n0\nENDSEC\n0\nEOF\n"
+        if name != "DRAWING_JSON":
+            return b"mock"
+        views = []
+        for view in drawing["views"]:
+            kind = "section" if view["viewType"] == "Section" else view["logicalId"]
+            views.append({"viewId": view["viewId"], "name": view["logicalId"], "type": view["viewType"],
+                          "orientation": VIEW_NAMES.get(kind, kind), "viewToPaperMatrix": self.matrix(view),
+                          "errorState": {"value": self.error_state.get(kind, 0), "description": ""}})
+        notes = []
+        for dim in drawing["dims"]:
+            p2p = dim["pointToPointDimension"]
+            a, b = p2p["point1"]["coordinate"], p2p["point2"]["coordinate"]
+            notes.append({"type": dim["type"], "pointToPointDimension": {
+                "measurement": math.dist(a, b) * 1000.0, "isDangling": False, "point1": p2p["point1"], "point2": p2p["point2"]}})
+        return json.dumps({"sheets": [{"active": True, "name": "Sheet 1", "views": views, "annotations": notes}]}).encode()
+
+
+VIEW_NAMES_BACK = {"base": "front", "top": "top", "right": "right"}
+
+
 class Application:
     def __init__(self, design=None):
         self.design = design or {}
+        # a drawing companion builds the model it shows: its Part Studio answers from the model's operations and answer key
+        self.model = self.design.get("model") or self.design
         self.calls = 0
         self.log = []
         self.ids = 0
-        self.holes = [op for op in self.design.get("ops", []) if op.get("type") == "hole"]
+        self.holes = [op for op in self.model.get("ops", []) if op.get("type") == "hole"]
+        self.drawing = DrawingState(self)
         # Normals of the planes a selector or feature named: the Top and Front ids the runtime hard-codes, then
         # whatever a plane selector or a construction plane returned.
         self.plane_normals = {"JDC": (0.0, 0.0, 1.0), "JCC": (0.0, -1.0, 0.0)}
@@ -56,9 +307,12 @@ class Application:
         self.ids += 1
         return "%s%d" % (prefix, self.ids)
 
-    def call(self, method, path, query=None, body=None):
+    def call(self, method, path, query=None, body=None, raw=False):
         self.calls += 1
         self.log.append((method, path))
+        answer = self.drawing.call(method, path, query, body, raw)
+        if answer is not None:
+            return answer
         if path.startswith("/documents/") and method == "GET":
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
@@ -129,7 +383,7 @@ class Application:
 
     def evaluate(self, script):
         if "evVolume" in script:
-            expect = self.design.get("expect") or {}
+            expect = self.model.get("expect") or {}
             lo, hi = expect.get("bbox") or [[0, 0, 0], [1000, 1000, 1000]]
             free = lambda row: [0.0 if v is None else v for v in row]
             lo, hi = free(lo), free(hi)
@@ -156,7 +410,7 @@ class Application:
                 row["at"] = sketched
             elif block.startswith("{ const v") and not self.holes:
                 # a coil's start point: the centre of the sketch circle
-                circle = next(e for o in self.design["ops"] if o["type"] == "sketch" for e in o["entities"] if e["type"] == "circle")
+                circle = next(e for o in self.model["ops"] if o["type"] == "sketch" for e in o["entities"] if e["type"] == "circle")
                 row["at"] = circle["c"]
             elif block.startswith("{ const v"):
                 hole = self.holes[0]
@@ -176,7 +430,7 @@ class Application:
                 self.probes += 1
                 row.update(area=1000.0, length=20.0, edges=[self.next_id("J")])
                 if self.probes % 2 == 0:
-                    op = next(o for o in self.design["ops"] if o.get("mode") == "distance_angle")
+                    op = next(o for o in self.model["ops"] if o.get("mode") == "distance_angle")
                     along = op["d1"] if not op.get("flip") else op["d1"] * math.tan(math.radians(op["angle"]))
                     row["area"] = 1000.0 - 20.0 * along
             rows.append(row)
