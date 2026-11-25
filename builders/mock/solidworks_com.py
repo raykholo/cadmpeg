@@ -3645,7 +3645,7 @@ def part_wire(design):
     extrude = next(o for o in design['ops'] if o['kind'] == 'extrude')
     vector = [0.0, 0.0, 0.0]
     vector[plane_axis[sketch['plane']]] = extrude['distance'] * 0.001
-    segments, circles, rims, inner, openings = [], [], [], [], []
+    segments, circles, rims, inner, openings, top_only = [], [], [], [], [], []
     def metres(p):
         return tuple(float(c) * 0.001 for c in p)
     far = lambda p: tuple(p[i] + vector[i] for i in range(3))
@@ -3701,6 +3701,8 @@ def part_wire(design):
                                     for t in (math.radians(step * k) for k in range(op['count'])) for c, r in made]
     for made in holes.values():
         circles += [(centre, (0.0, 0.0, 1.0), radius) for centre, radius in made]
+        # A circle above the body's bottom face is on the surface or in the bore: the body hides it from below.
+        top_only += [(centre, (0.0, 0.0, 1.0), radius) for centre, radius in made if centre[2] > low_z + 1e-12]
     for shell in (o for o in design['ops'] if o['kind'] == 'shell'):
         t = shell['thickness'] * 0.001
         xs, ys = [c[0] for c in corners], [c[1] for c in corners]
@@ -3712,7 +3714,7 @@ def part_wire(design):
         ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         inner += [((x, y, floor), (x, y, high_z)) for x, y in ring]
     segments += openings + inner
-    return dict(segments=segments, circles=circles, rims=rims, inner=inner, openings=openings)
+    return dict(segments=segments, circles=circles, rims=rims, inner=inner, openings=openings, top_only=top_only)
 
 
 class ViewCurve(Curve):
@@ -3756,6 +3758,12 @@ class DrawingDisplayDimension(DisplayDimension):
     def GetNext3(self):
         self.app.record('GetNext3')
         return self.following
+
+    def GetType(self):
+        # IDisplayDimension.GetType: swDimensionType_e. The mock has no table of those numbers: it answers 3 for any of its dimensions (the field log
+        # shows what SolidWorks answers).
+        self.app.record('GetType')
+        return 3
 
 
 class Sheet:
@@ -3951,10 +3959,13 @@ class DrawingView:
             key = ('line',) + tuple(sorted((flat(a), flat(b))))
             groups.setdefault(key, []).append(((a, b), (dot(a, toward) + dot(b, toward)) / 2))
         rims = wire.get('rims', ())
+        top_only = wire.get('top_only', ())
         for circle in wire['circles']:
             centre, axis, radius = circle
             if abs(abs(dot(axis, toward)) - 1) > 1e-9 and circle not in rims:
                 continue  # seen edge-on and inside the material: hidden behind it, never a visible circle
+            if circle in top_only and dot(axis, toward) < -0.5:
+                continue  # seen from below: the body is in the way of a hole's rim and of a bore's rim and floor
             key = ('circle', flat(centre), round(radius, 9))
             groups.setdefault(key, []).append((circle, dot(centre, toward)))
         edges = []
@@ -3964,8 +3975,17 @@ class DrawingView:
                 edges.append(DrawingEdge(self.app, self, 'line', [reported(shape[0]), reported(shape[1])], [flat(shape[0]), flat(shape[1])], depth))
             else:
                 centre, axis, radius = shape
+                if abs(abs(dot(axis, toward)) - 1) > 1e-9 and self.app.edge_on_rims_as_lines:
+                    # The rim's projection as the two straight ends of its line: across the axis and the viewing direction.
+                    across = (axis[1] * toward[2] - axis[2] * toward[1], axis[2] * toward[0] - axis[0] * toward[2], axis[0] * toward[1] - axis[1] * toward[0])
+                    ends = [tuple(centre[i] + sign * radius * across[i] for i in range(3)) for sign in (-1, 1)]
+                    edges.append(DrawingEdge(self.app, self, 'line', [reported(ends[0]), reported(ends[1])], [flat(ends[0]), flat(ends[1])], depth))
+                    continue
                 # ICurve.CircleParams: centre, axis, radius. A circle seen edge-on is still a circle curve (the view only draws it as a line).
-                circle = tuple(reported(centre)) + direction(axis) + (radius,)
+                mode = self.app.circle_axis_mode
+                reported_axis = {None: lambda: tuple(axis), 'zero': lambda: (0.0, 0.0, 0.0), 'scaled': lambda: tuple(3.0 * c for c in axis),
+                                 'view': lambda: tuple(sum(axis[i] * columns[j][i] for i in range(3)) for j in range(3))}[mode]() if mode else None
+                circle = tuple(reported(centre)) + (reported_axis if mode else direction(axis)) + (radius,)
                 edges.append(DrawingEdge(self.app, self, 'circle', [reported(centre)], [flat(centre)], depth, circle))
         return edges
 
@@ -4175,9 +4195,13 @@ class Application:
         # is not the recipe's appears; select4_fails_for_views: Select4 returns False without selecting;
         # dxf_missing / dxf_empty: the DXF file is not written or has no data.
         self.first_angle = self.view_space_entities = self.view_scale_wrong = self.view_scale_stuck = False
-        self.single_circle_radius = self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
+        self.edge_on_rims_as_lines = self.single_circle_radius = self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False
         self.dimension_value_offset = 0.0
+        # circle_axis_mode: what ICurve.CircleParams reports as the axis: None (the model axis), 'zero', 'scaled' (not a unit vector), 'view' (rotated into
+        # the view's space while the points stay model coordinates); edge_on_rims_as_lines: an outline circle seen edge-on is a line edge (the two
+        # straight lines of its projection), not a circle curve.
+        self.circle_axis_mode = None
         self.view_permuted_projection = False
         # The drawings package (FixtureDrawings). sheet_space_views: a view's ModelToViewTransform maps to sheet metres with its scale (the real one), and
         # its outline follows the model. template_*: what the default drawing template has (ISO 2, mm 0, A4 landscape 6). projection_wrong_side /

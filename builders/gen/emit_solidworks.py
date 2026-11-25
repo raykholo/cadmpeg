@@ -2190,7 +2190,7 @@ def drawing_edges(view, bbox):
         elif curve.IsCircle():
             # ICurve.CircleParams (SolidWorks API help, "ICurve::CircleParams"): centre x, y, z, axis x, y, z, radius.
             parameters = tuple(curve.CircleParams)
-            found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6])))
+            found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
     if not found:
         raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
     low, high = ([c * MM for c in row] for row in bbox)
@@ -2207,24 +2207,35 @@ def drawing_edges(view, bbox):
         record['flat'] = [flat(convert(p), drop) for p in record['points']]
         if record['kind'] == 'circle':
             # The circle's axis in model space (a view-space axis is only rotated, never scaled or moved), and whether the view looks straight down it:
-            # then the circle shows as a circle; otherwise (edge-on) it shows as a straight line through its centre, 2 x radius long.
+            # then the circle shows as a circle; otherwise (edge-on) it shows as a straight line through its centre, 2 x radius long. An axis that is
+            # zero or not a unit vector, or that is neither along the view's axis nor across it, is unknown (face_on None): never taken for either.
             axis = record['axis']
             if space == 'view':
                 axis = tuple(sum(axis[j] * matrix[3 * i + j] for j in range(3)) for i in range(3))
-            record['face_on'] = abs(abs(axis[drop]) - 1) <= 1e-6
+            size = math.sqrt(sum(c * c for c in axis))
+            if abs(size - 1) > 1e-6:
+                record['face_on'] = None
+            elif abs(abs(axis[drop]) - 1) <= 1e-6:
+                record['face_on'] = True
+            elif abs(axis[drop]) <= 1e-6:
+                record['face_on'] = False
+            else:
+                record['face_on'] = None
             record['flat_axis'] = flat(axis, drop)
     return found, drop, space
 
 
 def dimension_plan(records, first, second):
     """The one or two edges whose selection makes SolidWorks measure the distance between two points
-    (flattened, metres): a line whose two ends are the points (its length); a circle seen face-on whose
-    diameter the points are the ends of (a circle selected alone gets a diameter dimension, IModelDoc2.AddDimension2
-    in the SolidWorks API help); else two references, each a circle seen face-on and centred on its point (two
-    circles: centre to centre), a circle seen edge-on whose straight projection passes through its point
-    perpendicular to the measuring direction (SolidWorks dimensions two such circular edges between their
-    centres, which is the distance between the lines they show), or a line through the point that is
-    perpendicular to the measuring direction. None when the view cannot show it."""
+    (flattened, metres): a line whose two ends are the points (its length), else two references, each a
+    circle centred on its point or a line through it that is perpendicular to the measuring direction.
+    None when the view cannot show it. This is the plan D05a has always made, and it is tried first.
+
+    Only when it finds nothing, two more forms are tried (their records are copies marked with `rung`, the mitigation name; the axis of a
+    circle, ICurve.CircleParams[3:6], decides: a zero or non-unit axis is unknown and no circle is taken for either):
+    a circle seen face-on whose diameter the points are the ends of (selected alone, IModelDoc2.AddDimension2 adds a diameter dimension),
+    and circles seen edge-on, each the straight line through its centre 2 x radius long, as references (SolidWorks dimensions two circle
+    edges between their centres, which is the distance between the lines they show)."""
     delta = (second[0] - first[0], second[1] - first[1])
     length = math.hypot(*delta)
     if length < 1e-9:
@@ -2236,26 +2247,7 @@ def dimension_plan(records, first, second):
         if (near(a, first) and near(b, second)) or (near(a, second) and near(b, first)):
             return [record]
 
-    for record in records:
-        if record['kind'] == 'circle' and record.get('face_on') and abs(2 * record['radius'] - length) <= 1e-6 \
-                and near(record['flat'][0], ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)):
-            return [record]
-
-    def reference(point):
-        for record in records:
-            if record['kind'] == 'circle' and record.get('face_on', True) and near(record['flat'][0], point):
-                return record
-        for record in records:
-            # A circle edge-on is the straight line through its centre, 2 x radius long, perpendicular to its axis: it is a reference like a line is.
-            if record['kind'] == 'circle' and not record.get('face_on', True):
-                centre = record['flat'][0]
-                run = (point[0] - centre[0], point[1] - centre[1])
-                # The line's direction in the view: the one flat direction its axis does not point along.
-                axis = record['flat_axis']
-                direction = (-axis[1], axis[0])
-                if abs(direction[0] * unit[0] + direction[1] * unit[1]) <= 1e-6 \
-                        and abs(run[0] * axis[0] + run[1] * axis[1]) <= 1e-6 and abs(run[0] * direction[0] + run[1] * direction[1]) <= record['radius'] + 1e-9:
-                    return record
+    def line_reference(point):
         for record in lines:
             a, b = record['flat']
             run = (b[0] - a[0], b[1] - a[1])
@@ -2268,8 +2260,37 @@ def dimension_plan(records, first, second):
                 return record
         return None
 
+    def reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and near(record['flat'][0], point):
+                return record
+        return line_reference(point)
+
     one, two = reference(first), reference(second)
-    return [one, two] if one is not None and two is not None and one is not two else None
+    if one is not None and two is not None and one is not two:
+        return [one, two]
+    for record in records:
+        if record['kind'] == 'circle' and record.get('face_on') is True and abs(2 * record['radius'] - length) <= 1e-6 \
+                and near(record['flat'][0], ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)):
+            return [dict(record, rung='drawing-dimension-circle-diameter')]
+
+    def rim_reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and record.get('face_on') is False:
+                centre, axis = record['flat'][0], record['flat_axis']
+                run = (point[0] - centre[0], point[1] - centre[1])
+                # The line it shows runs along (-axis y, axis x); it is perpendicular to the measuring direction when that is the axis's own.
+                if abs(-axis[1] * unit[0] + axis[0] * unit[1]) <= 1e-6 and abs(run[0] * axis[0] + run[1] * axis[1]) <= 1e-6 \
+                        and abs(-run[0] * axis[1] + run[1] * axis[0]) <= record['radius'] + 1e-9:
+                    return dict(record, rung='drawing-dimension-edge-on-circles')
+        return None
+
+    one, two = rim_reference(first), rim_reference(second)
+    if one is None and two is None:
+        return None
+    one = one or reference(first)
+    two = two or reference(second)
+    return [one, two] if one is not None and two is not None and one['entity'] is not two['entity'] else None
 
 
 def drawing_dimension_values(drawing):
@@ -12481,7 +12502,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
     ' are tried as view coordinates, and if that fails too the recipe fails.
     Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
-    Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant
+    Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
     viewName = view.GetName2()
     matrix = view.ModelToViewTransform.ArrayData
     drop = ViewDrop(view)
@@ -12507,6 +12528,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
                 ' ICurve.CircleParams: centre x, y, z, axis x, y, z, radius.
                 record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
                 record("radius") = CDbl(parameters(6))
+                record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
                 found.Add record
             End If
         End If
@@ -12536,7 +12558,17 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
             ' circle; otherwise (edge-on) as a straight line through its centre, 2 x radius long.
             axis = record("axis")
             If chosen = 1 Then axis = RotateToModel(matrix, axis)
-            record("faceOn") = (Abs(Abs(CDbl(axis(drop))) - 1#) <= 0.000001)
+            ' faceOn: 1 the view looks down the axis, 0 the axis lies across the view, -1 unknown (a zero or non-unit axis, or one at an angle).
+            size = Sqr(CDbl(axis(0)) * CDbl(axis(0)) + CDbl(axis(1)) * CDbl(axis(1)) + CDbl(axis(2)) * CDbl(axis(2)))
+            If Abs(size - 1#) > 0.000001 Then
+                record("faceOn") = -1
+            ElseIf Abs(Abs(CDbl(axis(drop))) - 1#) <= 0.000001 Then
+                record("faceOn") = 1
+            ElseIf Abs(CDbl(axis(drop))) <= 0.000001 Then
+                record("faceOn") = 0
+            Else
+                record("faceOn") = -1
+            End If
             record("flatAxis") = FlatPoint(axis, drop)
         End If
     Next record
@@ -12556,16 +12588,31 @@ Private Function PlanSingle(ByVal records As Collection, ByVal first As Variant,
     Next record
 End Function
 
+Private Function CloneRecord(ByVal record As Object, ByVal rung As String) As Object
+    ' A copy of an edge record marked with the mitigation name of the plan form that uses it (the cached record itself stays unmarked).
+    Dim copy As Object, key As Variant
+    Set copy = CreateObject("Scripting.Dictionary")
+    For Each key In record.Keys
+        If IsObject(record(key)) Then
+            Set copy(key) = record(key)
+        Else
+            copy(key) = record(key)
+        End If
+    Next key
+    copy("rung") = rung
+    Set CloneRecord = copy
+End Function
+
 Private Function PlanDiameter(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant, ByVal length As Double) As Object
     ' A circle seen face-on whose diameter the two points are the ends of: selecting it alone makes IModelDoc2.AddDimension2 add a diameter dimension.
     Dim record As Object, centre As Variant
     For Each record In records
         If record("kind") = "circle" Then
-            If record("faceOn") Then
+            If record("faceOn") = 1 Then
                 centre = record("a")
                 If Abs(2# * CDbl(record("radius")) - length) <= 0.000001 And Abs(CDbl(centre(0)) - (first(0) + second(0)) / 2#) <= 0.000001 _
                    And Abs(CDbl(centre(1)) - (first(1) + second(1)) / 2#) <= 0.000001 Then
-                    Set PlanDiameter = record
+                    Set PlanDiameter = CloneRecord(record, "drawing-dimension-circle-diameter")
                     Exit Function
                 End If
             End If
@@ -12573,37 +12620,9 @@ Private Function PlanDiameter(ByVal records As Collection, ByVal first As Varian
     Next record
 End Function
 
-Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
-    ' A circle seen face-on and centred on the point, else a circle seen edge-on whose straight projection passes through the point perpendicular to the
-    ' measuring direction, else a line through the point that is perpendicular to the measuring direction.
+Private Function PlanLine(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
+    ' A line through the point that is perpendicular to the measuring direction.
     Dim record As Object, a As Variant, b As Variant, runX As Double, runY As Double, size As Double, along As Double, off As Double
-    Dim axisFlat As Variant, centre As Variant
-    For Each record In records
-        If record("kind") = "circle" Then
-            If record("faceOn") Then
-                If NearFlat(record("a"), point) Then
-                    Set PlanReference = record
-                    Exit Function
-                End If
-            End If
-        End If
-    Next record
-    For Each record In records
-        If record("kind") = "circle" Then
-            If Not record("faceOn") Then
-                centre = record("a")
-                axisFlat = record("flatAxis")
-                runX = point(0) - centre(0)
-                runY = point(1) - centre(1)
-                ' The line it shows runs along (-axis y, axis x): it is perpendicular to the measuring direction when that direction is the axis's.
-                If Abs(-axisFlat(1) * ux + axisFlat(0) * uy) <= 0.000001 And Abs(runX * axisFlat(0) + runY * axisFlat(1)) <= 0.000001 _
-                   And Abs(runX * -axisFlat(1) + runY * axisFlat(0)) <= CDbl(record("radius")) + 0.000000001 Then
-                    Set PlanReference = record
-                    Exit Function
-                End If
-            End If
-        End If
-    Next record
     For Each record In records
         If record("kind") = "line" Then
             a = record("a")
@@ -12616,7 +12635,7 @@ Private Function PlanReference(ByVal records As Collection, ByVal point As Varia
                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
-                        Set PlanReference = record
+                        Set PlanLine = record
                         Exit Function
                     End If
                 End If
@@ -12625,9 +12644,44 @@ Private Function PlanReference(ByVal records As Collection, ByVal point As Varia
     Next record
 End Function
 
+Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
+    ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction (D05a's own choice, tried first).
+    Dim record As Object
+    For Each record In records
+        If record("kind") = "circle" Then
+            If NearFlat(record("a"), point) Then
+                Set PlanReference = record
+                Exit Function
+            End If
+        End If
+    Next record
+    Set PlanReference = PlanLine(records, point, ux, uy)
+End Function
+
+Private Function PlanRim(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
+    ' A circle seen edge-on (its axis known to lie across the view) is the straight line through its centre, 2 x radius long, perpendicular to its axis: it
+    ' is a reference when the point is on that line and the measuring direction is the axis's own.
+    Dim record As Object, axisFlat As Variant, centre As Variant, runX As Double, runY As Double
+    For Each record In records
+        If record("kind") = "circle" Then
+            If record("faceOn") = 0 Then
+                centre = record("a")
+                axisFlat = record("flatAxis")
+                runX = point(0) - centre(0)
+                runY = point(1) - centre(1)
+                If Abs(-axisFlat(1) * ux + axisFlat(0) * uy) <= 0.000001 And Abs(runX * axisFlat(0) + runY * axisFlat(1)) <= 0.000001 _
+                   And Abs(-runX * axisFlat(1) + runY * axisFlat(0)) <= CDbl(record("radius")) + 0.000000001 Then
+                    Set PlanRim = CloneRecord(record, "drawing-dimension-edge-on-circles")
+                    Exit Function
+                End If
+            End If
+        End If
+    Next record
+End Function
+
 Private Function DimensionPlan(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Collection
-    ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened
-    ' points, or Nothing when the view cannot show it.
+    ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened points, or Nothing when the view cannot show
+    ' it. D05a's own plan (a line, or two references) is tried first; the diameter and edge-on forms only when it finds nothing.
     Dim lineRecord As Object, one As Object, two As Object, dx As Double, dy As Double, length As Double
     dx = second(0) - first(0)
     dy = second(1) - first(1)
@@ -12639,16 +12693,29 @@ Private Function DimensionPlan(ByVal records As Collection, ByVal first As Varia
         DimensionPlan.Add lineRecord
         Exit Function
     End If
+    Set one = PlanReference(records, first, dx / length, dy / length)
+    Set two = PlanReference(records, second, dx / length, dy / length)
+    If Not one Is Nothing And Not two Is Nothing Then
+        If Not one Is two Then
+            Set DimensionPlan = New Collection
+            DimensionPlan.Add one
+            DimensionPlan.Add two
+            Exit Function
+        End If
+    End If
     Set lineRecord = PlanDiameter(records, first, second, length)
     If Not lineRecord Is Nothing Then
         Set DimensionPlan = New Collection
         DimensionPlan.Add lineRecord
         Exit Function
     End If
-    Set one = PlanReference(records, first, dx / length, dy / length)
-    Set two = PlanReference(records, second, dx / length, dy / length)
+    Set one = PlanRim(records, first, dx / length, dy / length)
+    Set two = PlanRim(records, second, dx / length, dy / length)
+    If one Is Nothing And two Is Nothing Then Exit Function
+    If one Is Nothing Then Set one = PlanReference(records, first, dx / length, dy / length)
+    If two Is Nothing Then Set two = PlanReference(records, second, dx / length, dy / length)
     If one Is Nothing Or two Is Nothing Then Exit Function
-    If one Is two Then Exit Function
+    If one("entity") Is two("entity") Then Exit Function
     Set DimensionPlan = New Collection
     DimensionPlan.Add one
     DimensionPlan.Add two

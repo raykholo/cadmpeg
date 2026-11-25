@@ -191,7 +191,7 @@ METHODS = {
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
     'IMathPoint': {'MultiplyTransform': 'O'},
     # Round 7: IDisplayDimension.GetNext3() -> the next display dimension of the view (Nothing at the end).
-    'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': ''},
+    'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': '', 'GetType': ''},
     # Round 19b: IDimension.SetSystemValue3(NewValue, WhichConfigurations, Config_names) -> Int32 (swSetValueReturnStatus_e).
     # Round 20: IDimension.GetSystemValue3(WhichConfigurations, Config_names) -> Variant (one value per configuration name).
     'IDimension': {'SetSystemValue3': 'DIO', 'GetSystemValue3': 'IO'},

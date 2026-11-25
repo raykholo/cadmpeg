@@ -1207,6 +1207,7 @@ calls unchanged (`CreateDrawViewFromModelView3`, `CreateUnfoldedViewAt3`, `Selec
 | `ISheet.TitleBlock` (property), `ITitleBlock.GetNotes`, `INote.GetText` | `As ITitleBlock`, `() As Variant` (INote array), `() As String` | whether the template's title block notes show the text (`title-block-property-only` when they do not, or when there is no title block) |
 | `ISldWorks.OpenDoc6` option `swOpenDocOptions_ReadOnly` | `swOpenDocOptions_e`: Silent 1, ReadOnly 2 (added) | the part is opened read-only and never saved, so nothing is written to the builder's run folder |
 | `ICurve.CircleParams` | `As Variant` (double array: centre X, Y, Z, axis X, Y, Z, radius) | the axis, to tell a circle edge seen face-on (the view looks along the axis) from one seen edge-on (it shows as a straight line) |
+| `IDisplayDimension.GetType` | `() As Long` (`swDimensionType_e`) | logged for the edge-on circle pair, to show which dimension SolidWorks made; never a failure on its own (the member name is unverified: it is read inside a guard) |
 | `IModelDoc2.AddDimension2` on one selected circle edge | `(X, Y, Z As Double) As IDisplayDimension` | a diameter dimension (the disc's 60 in D16a; `drawing-dimension-circle-diameter`); read back at 60, not 30 |
 | `IModelDoc2.AddDimension2` on two selected circle edges | as above | the distance between their centres: two holes (D15a, D16a), the disc and a hole, or the disc's two rims seen edge-on (its thickness 5; `drawing-dimension-edge-on-circles`) |
 | `IModelDocExtension.SaveAs` with a `.pdf` path | as for `.slddrw` and `.dxf` | the PDF; the file is checked to exist and to be non-empty |
@@ -1227,3 +1228,7 @@ selected in a view makes `AddDimension2` add a diameter dimension (not a radius)
 dimension between their centres; that `GetVisibleEntities2` lists a disc's outline circles when the view looks across their axis (and no seam edge on the
 cylinder); that a shell's inner floor and corner edges are listed in the Top view (open side) and not in the side views; that `ICurve.CircleParams` axis is a
 model-space axis in the view's own coordinates (the package undoes the rotation of the view's transform when the entity points are view coordinates).
+
+Order of the plan: D05a's own plan (a line whose ends are the points, else two references: a circle centred on the point, or a line through it perpendicular to the
+measuring direction) is always tried first, exactly as before; the diameter and edge-on forms run only when it finds nothing, and a circle whose axis is zero
+or not a unit vector is neither. If SolidWorks reports a disc's rims as line edges, the ordinary plan makes both dimensions (the mock's `edge_on_rims_as_lines`).

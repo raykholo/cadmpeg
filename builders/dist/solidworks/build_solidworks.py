@@ -1656,7 +1656,7 @@ def drawing_edges(view, bbox):
             if curve.IsCircle():
                 set_step('CircleParams', 'drawing_edges')
                 parameters = tuple(curve.CircleParams)
-                found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6])))
+                found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
     if not found:
         raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
     low, high = ([c * MM for c in row] for row in bbox)
@@ -1675,19 +1675,29 @@ def drawing_edges(view, bbox):
             axis = record['axis']
             if space == 'view':
                 axis = tuple((sum((axis[j] * matrix[3 * i + j] for j in range(3))) for i in range(3)))
-            record['face_on'] = abs(abs(axis[drop]) - 1) <= 1e-06
+            size = math.sqrt(sum((c * c for c in axis)))
+            if abs(size - 1) > 1e-06:
+                record['face_on'] = None
+            elif abs(abs(axis[drop]) - 1) <= 1e-06:
+                record['face_on'] = True
+            elif abs(axis[drop]) <= 1e-06:
+                record['face_on'] = False
+            else:
+                record['face_on'] = None
             record['flat_axis'] = flat(axis, drop)
     return (found, drop, space)
 
 def dimension_plan(records, first, second):
     """The one or two edges whose selection makes SolidWorks measure the distance between two points
-    (flattened, metres): a line whose two ends are the points (its length); a circle seen face-on whose
-    diameter the points are the ends of (a circle selected alone gets a diameter dimension, IModelDoc2.AddDimension2
-    in the SolidWorks API help); else two references, each a circle seen face-on and centred on its point (two
-    circles: centre to centre), a circle seen edge-on whose straight projection passes through its point
-    perpendicular to the measuring direction (SolidWorks dimensions two such circular edges between their
-    centres, which is the distance between the lines they show), or a line through the point that is
-    perpendicular to the measuring direction. None when the view cannot show it."""
+    (flattened, metres): a line whose two ends are the points (its length), else two references, each a
+    circle centred on its point or a line through it that is perpendicular to the measuring direction.
+    None when the view cannot show it. This is the plan D05a has always made, and it is tried first.
+
+    Only when it finds nothing, two more forms are tried (their records are copies marked with `rung`, the mitigation name; the axis of a
+    circle, ICurve.CircleParams[3:6], decides: a zero or non-unit axis is unknown and no circle is taken for either):
+    a circle seen face-on whose diameter the points are the ends of (selected alone, IModelDoc2.AddDimension2 adds a diameter dimension),
+    and circles seen edge-on, each the straight line through its centre 2 x radius long, as references (SolidWorks dimensions two circle
+    edges between their centres, which is the distance between the lines they show)."""
     delta = (second[0] - first[0], second[1] - first[1])
     length = math.hypot(*delta)
     if length < 1e-09:
@@ -1698,22 +1708,8 @@ def dimension_plan(records, first, second):
         a, b = record['flat']
         if near(a, first) and near(b, second) or (near(a, second) and near(b, first)):
             return [record]
-    for record in records:
-        if record['kind'] == 'circle' and record.get('face_on') and (abs(2 * record['radius'] - length) <= 1e-06) and near(record['flat'][0], ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)):
-            return [record]
 
-    def reference(point):
-        for record in records:
-            if record['kind'] == 'circle' and record.get('face_on', True) and near(record['flat'][0], point):
-                return record
-        for record in records:
-            if record['kind'] == 'circle' and (not record.get('face_on', True)):
-                centre = record['flat'][0]
-                run = (point[0] - centre[0], point[1] - centre[1])
-                axis = record['flat_axis']
-                direction = (-axis[1], axis[0])
-                if abs(direction[0] * unit[0] + direction[1] * unit[1]) <= 1e-06 and abs(run[0] * axis[0] + run[1] * axis[1]) <= 1e-06 and (abs(run[0] * direction[0] + run[1] * direction[1]) <= record['radius'] + 1e-09):
-                    return record
+    def line_reference(point):
         for record in lines:
             a, b = record['flat']
             run = (b[0] - a[0], b[1] - a[1])
@@ -1725,8 +1721,33 @@ def dimension_plan(records, first, second):
             if -1e-09 <= along <= 1 + 1e-09 and off <= 1e-06:
                 return record
         return None
+
+    def reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and near(record['flat'][0], point):
+                return record
+        return line_reference(point)
     one, two = (reference(first), reference(second))
-    return [one, two] if one is not None and two is not None and (one is not two) else None
+    if one is not None and two is not None and (one is not two):
+        return [one, two]
+    for record in records:
+        if record['kind'] == 'circle' and record.get('face_on') is True and (abs(2 * record['radius'] - length) <= 1e-06) and near(record['flat'][0], ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)):
+            return [dict(record, rung='drawing-dimension-circle-diameter')]
+
+    def rim_reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and record.get('face_on') is False:
+                centre, axis = (record['flat'][0], record['flat_axis'])
+                run = (point[0] - centre[0], point[1] - centre[1])
+                if abs(-axis[1] * unit[0] + axis[0] * unit[1]) <= 1e-06 and abs(run[0] * axis[0] + run[1] * axis[1]) <= 1e-06 and (abs(-run[0] * axis[1] + run[1] * axis[0]) <= record['radius'] + 1e-09):
+                    return dict(record, rung='drawing-dimension-edge-on-circles')
+        return None
+    one, two = (rim_reference(first), rim_reference(second))
+    if one is None and two is None:
+        return None
+    one = one or reference(first)
+    two = two or reference(second)
+    return [one, two] if one is not None and two is not None and (one['entity'] is not two['entity']) else None
 
 def drawing_dimension_values(drawing):
     """Every display dimension in the drawing, read from the drawing itself: (view name, millimetres)."""

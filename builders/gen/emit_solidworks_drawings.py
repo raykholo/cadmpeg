@@ -342,14 +342,22 @@ def sheet_properties(sheet):
 
 
 def dimension_rung(plan):
-    """The mitigation name of a dimension made by one of the two selection forms D05a never needs, or '' for the ordinary ones (a line, or two
-    references). One circle seen face-on is selected alone: IModelDoc2.AddDimension2 then adds a diameter dimension. Two circles of which one is
-    seen edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centres."""
-    if len(plan) == 1 and plan[0]['kind'] == 'circle':
-        return 'drawing-dimension-circle-diameter'
-    if len(plan) == 2 and any(r['kind'] == 'circle' and not r.get('face_on', True) for r in plan):
-        return 'drawing-dimension-edge-on-circles'
-    return ''
+    """The mitigation name of a dimension made by one of the two forms D05a's plan does not make ('' for a line, or two references): the
+    plan's records carry it (dimension_plan tries D05a's own plan first and these forms only when it finds nothing, so the first way did fail
+    when a name is here). One circle seen face-on is selected alone: IModelDoc2.AddDimension2 then adds a diameter dimension. Circles seen
+    edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centres."""
+    return next((r['rung'] for r in plan if r.get('rung')), '')
+
+
+def last_dimension_type(view):
+    """swDimensionType_e of the view's last display dimension (IDisplayDimension.GetType), for the log; never a failure on its own."""
+    try:
+        display, last = view.GetFirstDisplayDimension5(), None
+        while display is not None:
+            last, display = display, display.GetNext3()
+        return str(int(last.GetType()))
+    except Exception as exc:
+        return 'unreadable (%s)' % safe_error(exc)
 
 
 class PackageBuilder:
@@ -563,9 +571,21 @@ class PackageBuilder:
         rung = dimension_rung(plan)
         if rung:
             record_mitigation(rung, primary_failed=True, always=True)
-        measured = self.drawing_dimension(view, plan, position, float(value), 'dimension %d' % (index + 1))
+        try:
+            measured = self.drawing_dimension(view, plan, position, float(value), 'dimension %d' % (index + 1))
+        except RuntimeError as exc:
+            found = re.search(r'measured (-?[\d.]+) mm, not', str(exc))
+            if rung == 'drawing-dimension-edge-on-circles' and found:
+                raise RuntimeError('edge-on circles: SolidWorks measured %s mm, not centre to centre (%g mm): %s' % (found.group(1), value, exc)) from exc
+            raise
         if rung:
             mitigations[rung]['fallback_ok'] += 1
+        if rung == 'drawing-dimension-edge-on-circles':
+            # What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (centre, axis, radius), how many
+            # edges were selected and the type of the dimension SolidWorks made.
+            self.log('edge-on circles: %s; %d edges selected; dimension type (swDimensionType_e) %s' % (
+                '; '.join('circle %d CircleParams %s' % (i + 1, ', '.join('%.9g' % v for v in r['raw'])) for i, r in enumerate(plan) if r['kind'] == 'circle'),
+                len(plan), last_dimension_type(view)))
         self.values.append(float(value))
         self.log('drawing dimension %g: %s view %s, %s, entity coordinates were %s coordinates, measured %.6f mm'
                  % (value, label, view.GetName2(), ' + '.join(r['kind'] for r in plan), space, measured))
@@ -1502,22 +1522,35 @@ Private Function PackageTryPlan(ByVal records As Collection, ByVal first As Vari
 End Function
 
 Private Function PackageRung(ByVal plan As Collection) As String
-    ' The mitigation name of a dimension made by one of the two selection forms D05a never needs (see dimension_rung in the Python twin).
+    ' The mitigation name of a dimension made by a plan form D05a's plan does not make: the plan's records carry it (see dimension_rung in the Python twin).
     Dim k As Long
-    If plan.Count = 1 Then
-        If plan(1)("kind") = "circle" Then PackageRung = "drawing-dimension-circle-diameter"
-    ElseIf plan.Count = 2 Then
-        For k = 1 To 2
-            If plan(k)("kind") = "circle" Then
-                If Not plan(k)("faceOn") Then PackageRung = "drawing-dimension-edge-on-circles"
-            End If
-        Next k
-    End If
+    For k = 1 To plan.Count
+        If plan(k).Exists("rung") Then
+            PackageRung = plan(k)("rung")
+            Exit Function
+        End If
+    Next k
+End Function
+
+Private Function PackageLastDimensionType(ByVal view As Object) As String
+    ' swDimensionType_e of the view's last display dimension (IDisplayDimension.GetType), for the log; never a failure on its own.
+    Dim display As Object, last As Object, failure As Long
+    On Error Resume Next
+    Set display = view.GetFirstDisplayDimension5()
+    Do While Not display Is Nothing
+        Set last = display
+        Set display = display.GetNext3()
+    Loop
+    If Not last Is Nothing Then PackageLastDimensionType = CStr(last.GetType())
+    failure = Err.Number
+    Err.Clear
+    On Error GoTo 0
+    If failure <> 0 Or last Is Nothing Then PackageLastDimensionType = "unreadable"
 End Function
 
 Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, ByVal secondMm As Variant)
     Dim first As Variant, second As Variant, labels As Variant, k As Long, key As String, plan As Collection, chosen As String
-    Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long, rung As String
+    Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long, rung As String, failure As String, failureNumber As Long, found As Long
     index = packageDimCount
     packageDimCount = packageDimCount + 1
     If index = 0 Then
@@ -1548,8 +1581,29 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
     outline = activeView.GetOutline()
     rung = PackageRung(plan)
     If Len(rung) > 0 Then RecordMitigation rung, True, True
+    On Error Resume Next
     measured = AddDrawingDimension(activeView, plan, IIf(outline(0) > outline(2), outline(0), outline(2)) + PACKAGE_TEXT_STEP * (index + 1), IIf(outline(1) > outline(3), outline(1), outline(3)) + PACKAGE_TEXT_STEP * (index + 1), valueMm, "dimension " & CStr(index + 1))
+    failureNumber = Err.Number
+    failure = Err.Description
+    Err.Clear
+    On Error GoTo 0
+    If failureNumber <> 0 Then
+        found = InStr(1, failure, "measured ", vbTextCompare)
+        If rung = "drawing-dimension-edge-on-circles" And found > 0 Then
+            Err.Raise failureNumber, , "edge-on circles: SolidWorks measured " & Mid$(failure, found + 9, InStr(found, failure, " mm, not", vbTextCompare) - found - 9) & " mm, not centre to centre (" & NumberList(Array(valueMm)) & " mm): " & failure
+        End If
+        Err.Raise failureNumber, , failure
+    End If
     If Len(rung) > 0 Then fallbackSuccesses(rung) = fallbackSuccesses(rung) + 1
+    If rung = "drawing-dimension-edge-on-circles" Then
+        ' What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (centre, axis, radius), how many edges were
+        ' selected and the type of the dimension SolidWorks made.
+        For k = 1 To plan.Count
+            If plan(k)("kind") = "circle" Then text = text & "; circle " & CStr(k) & " CircleParams " & NumberList(plan(k)("raw"))
+        Next k
+        AppendLog currentFolder, currentIdentity, "option", 0, 0, "edge-on circles: " & Mid$(text, 3) & "; " & CStr(plan.Count) & " edges selected; dimension type (swDimensionType_e) " & PackageLastDimensionType(activeView)
+        text = ""
+    End If
     For k = 0 To plan.Count - 1
         If k > 0 Then text = text & " + "
         text = text & plan(k + 1)("kind")
