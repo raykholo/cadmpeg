@@ -2,6 +2,7 @@
 import copy
 from html.parser import HTMLParser
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -222,7 +223,7 @@ class SpecTests(unittest.TestCase):
                 expected = (len(emitter.design_ids(self.specs[app])) if hasattr(emitter, 'design_ids')
                             else len(list(core.iter_recipes(self.specs[app]))))
                 # Solid Edge also emits the common S, X, E, F and D designs its capability table selects (101).
-                expected += 101 if app == 'solidedge' else 0
+                expected += 111 if app == 'solidedge' else 0
                 self.assertEqual(counts['designs'], expected)
                 self.assertEqual(counts['designs'], counts['scripted']+counts['not_yet'])
                 self.assertIn(f"| {counts['designs']} | {counts['scripted']} | {counts['not_yet']} |", table)
@@ -256,6 +257,140 @@ class SpecTests(unittest.TestCase):
             with patch.object(core,'load_emitter',return_value=Emitter()):
                 with self.assertRaisesRegex(ValueError,'unsafe'):
                     generate(folder)
+
+    COMPANIONS = dict(D10='F04a', D11='D04a', D12='D06a', D13='P03a', D14='P03b', D15='P07a', D16='P08a', D17='P06a', D18='P06b', D19='F10a')
+
+    def test_drawing_companions_follow_the_schema_rules_and_the_parts_geometry(self):
+        """D10 to D19: one A4 landscape ISO mm sheet, five or six views, 4 to 6 linear dimensions that read what the part's own recipe says."""
+        by_model = {}
+        for app in ('inventor', 'fusion'):
+            for d in core.iter_recipes(self.specs[app]):
+                by_model.setdefault(d['id'], d)
+        expected = json.loads((ROOT/'expect.json').read_text())['files']
+        found = {}
+        for app, spec in self.specs.items():
+            for recipe in spec['recipes']:
+                if recipe['id'] in self.COMPANIONS:
+                    found.setdefault(recipe['id'], []).append(app)
+                    ops = recipe['variants']['a']['ops']
+                    self.assertEqual(len(ops), 1)
+                    self.assertEqual(list(recipe['variants']), ['a'])
+                    self.check_companion(recipe['id'], ops[0], by_model[self.COMPANIONS[recipe['id']]], expected)
+        self.assertEqual(sorted(found), sorted(self.COMPANIONS))
+        self.assertEqual(found['D10'], ['fusion'])
+        self.assertEqual(found['D19'], ['fusion'])
+        self.assertEqual(found['D12'], ['inventor'])
+        self.assertEqual(found['D13'], ['inventor', 'solidworks'])
+
+    @staticmethod
+    def hole_centres(ops):
+        """x, y of every hole of a part recipe (the rectangular and circular patterns expanded)."""
+        centres = []
+        for o in ops:
+            if o['type'] != 'hole':
+                continue
+            x, y = o['at'][0], o['at'][1]
+            patterns = [p for p in ops if p['type'] in ('pattern_rect', 'pattern_circ') and p.get('feature') == o.get('name')]
+            if not patterns:
+                centres.append((x, y))
+            for p in patterns:
+                if p['type'] == 'pattern_rect':
+                    for i in range(p['dir1']['count']):
+                        for j in range(p['dir2']['count']):
+                            centres.append((x + i*p['dir1']['spacing'], y + j*p['dir2']['spacing']))
+                else:
+                    r = (x*x + y*y) ** 0.5
+                    for i in range(p['count']):
+                        a = 2*math.pi*i/p['count']
+                        centres.append((round(r*math.cos(a), 6), round(r*math.sin(a), 6)))
+        return centres
+
+    def check_companion(self, rid, op, model, expected):
+        X = self.COMPANIONS[rid]
+        self.assertEqual((op['type'], op['model']), ('drawing', X), rid)
+        self.assertNotIn('file', op, rid)
+        self.assertEqual((op['standard'], op['units'], op['sheet'], op['orientation']), ('ISO', 'mm', 'A4', 'landscape'), rid)
+        self.assertEqual(op['title_block'], {'title': X + ' drawing', 'designer': 'Fixture Builder'}, rid)
+        self.assertEqual(op['export']['format'], 'DXF', rid)
+        self.assertTrue(op['export']['pdf'], rid)
+        views = op['views']
+        self.assertEqual([(v['type'], v.get('orientation')) for v in views[:3]], [('base', 'Front'), ('projected', 'Right'), ('projected', 'Top')], rid)
+        self.assertEqual(views[0]['scale'], '1:1', rid)
+        self.assertEqual((views[3]['type'], views[3]['scale']), ('iso', '1:2'), rid)
+        bbox = (expected.get(X) or {}).get('bbox') or [[-10, -15, 0], [10, 15, 30]]    # F10a: the block and the pin standing on it
+        ops = model['ops']
+        holes = self.hole_centres(ops)
+        sections = [v for v in views if v['type'] == 'section']
+        if X == 'F10a':
+            self.assertEqual(sections, [], rid)
+            self.assertEqual(op['parts_list'], {'placement': 'top_right'}, rid)
+        else:
+            self.assertEqual(len(sections), 1, rid)
+            self.assertEqual(sections[0]['label'], 'A-A', rid)
+            line = sections[0]['line']
+            self.assertEqual(line['direction'], 'vertical', rid)
+            # through a hole's centre, or through the centre of the pocket of a shell
+            if holes:
+                self.assertIn(line['x'], [x for x, _ in holes], rid)
+            else:
+                self.assertEqual(line['x'], (bbox[0][0] + bbox[1][0]) / 2, rid)
+        self.assertTrue(4 <= len(op['dimensions']) <= 6, rid)
+        for d in op['dimensions']:
+            p, q = d['between']
+            self.assertEqual((d['type'], d['value']), ('linear', d['expect']), rid)
+            apart = [abs(a - b) for a, b in zip(p, q)]
+            self.assertEqual(sum(a > 1e-9 for a in apart), 1, (rid, d))
+            self.assertAlmostEqual(max(apart), d['value'], 9, (rid, d))
+            for pt in (p, q):
+                for axis in range(3):
+                    self.assertTrue(bbox[0][axis] - 1e-9 <= pt[axis] <= bbox[1][axis] + 1e-9, (rid, d))
+        # the overall sizes are the part's bounding box, read from expect.json
+        sizes = sorted(bbox[1][i] - bbox[0][i] for i in range(3))
+        values = [d['value'] for d in op['dimensions']]
+        if X != 'P08a':
+            for size in sizes:
+                self.assertIn(size, values, (rid, 'overall size'))
+        else:
+            self.assertEqual(values[:2], [60, 5])
+        # the hole-position dimensions end at the hole's centre, read from the part's own recipe
+        if X in ('F04a', 'P03a', 'P03b'):
+            self.assertEqual([op['dimensions'][3]['between'][1][:2], op['dimensions'][4]['between'][1][:2]], [list(holes[0])] * 2, rid)
+        if X == 'D06a':
+            self.assertEqual(op['dimensions'][3]['between'][1][:2], list(holes[0]), rid)
+        if X == 'D04a':
+            self.assertEqual(op['dimensions'][3]['between'][1][:2], list(holes[0]), rid)
+        if X == 'D04a':
+            self.assertEqual(values, [40, 30, 5, 25], rid)
+        if X in ('P06a', 'P06b'):
+            wall = ops[2]['thickness']
+            self.assertEqual(values[3:], [wall, wall], rid)
+            self.assertEqual(op['dimensions'][3]['between'][1][0], -10 + wall, rid)
+        if X == 'P07a':
+            self.assertEqual(values[3:], [5, 10, 10], rid)
+        if X == 'P08a':
+            self.assertEqual(values, [60, 5, 20, 40], rid)
+            self.assertIn((-20.0, 0.0), [(round(x, 6) + 0.0, round(y, 6) + 0.0) for x, y in holes])
+
+    def test_the_booklet_lists_each_companion_after_d09_with_its_marks(self):
+        rows = {rid: (text, twins) for section, rid, rev, text, twins in self.booklet_rows_of('drawings')}
+        self.assertEqual(list(rows)[-10:], list(self.COMPANIONS))
+        for rid, model in self.COMPANIONS.items():
+            text, twins = rows[rid]
+            self.assertIn('companion drawing of ' + model + ' ', text)
+            self.assertEqual(twins, 'none')
+            self.assertIn('Save the drawing as ' + rid + 'a,', text)
+
+    @staticmethod
+    def booklet_rows_of(section_id):
+        parser = Booklet()
+        parser.feed((ROOT/'recipes.html').read_text())
+        return [r for r in parser.rows if r[0] == section_id]
+
+    def test_iso_views_pass_schema_validation_in_every_spec(self):
+        spec = json.loads(json.dumps(self.specs['inventor']))
+        spec['recipes'] = [r for r in spec['recipes'] if r['id'] == 'D13']
+        self.assertEqual([v['type'] for v in spec['recipes'][0]['variants']['a']['ops'][0]['views']], ['base', 'projected', 'projected', 'iso', 'section'])
+        self.assertEqual(core.validate_spec(spec), spec)
 
 
 if __name__ == '__main__':

@@ -3984,8 +3984,10 @@ def prepare_topology(scope, app):
     app.geometry = lambda: geometry.get(scope.get('current_identity'))
     # Round 7: the wire model of every model a drawing is of, from that recipe's own ops.
     designs = {d['id']: d for d in scope['DESIGNS']}
+    # Only a model drawn from line sketches (the D04a L bracket) has a wire model; a drawing of another model is not scripted.
     app.drawing_models = {op['model']: part_wire(designs[op['model']]) for d in scope['DESIGNS']
-                          for op in d['ops'] if op['kind'] == 'drawing' and op['model'] in designs}
+                          for op in d['ops'] if op['kind'] == 'drawing' and op['model'] in designs
+                          and any(e.get('type', 'line') == 'line' for o in designs[op['model']]['ops'] if o['kind'] == 'sketch' for e in o['entities'])}
 
 
 # Validate at dispatch entry, before legacy log normalization drops ByRef outputs

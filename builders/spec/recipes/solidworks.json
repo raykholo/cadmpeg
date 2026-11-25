@@ -7443,6 +7443,1074 @@
       "expect": {},
       "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "D04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "D04a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 25,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 40,
+                  "expect": 40,
+                  "between": [
+                    [
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      40,
+                      0,
+                      0
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 30,
+                  "expect": 30,
+                  "between": [
+                    [
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      0,
+                      0,
+                      30
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 5,
+                  "expect": 5,
+                  "between": [
+                    [
+                      40,
+                      0,
+                      0
+                    ],
+                    [
+                      40,
+                      0,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 25,
+                  "expect": 25,
+                  "between": [
+                    [
+                      0,
+                      15,
+                      5
+                    ],
+                    [
+                      25,
+                      15,
+                      5
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.How: Open D04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 25 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D04a drawing\", designer \"Fixture Builder\". Save the drawing as D11a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D11",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.How: Open D04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 25 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D04a drawing\", designer \"Fixture Builder\". Save the drawing as D11a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "P03a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "P03a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 0,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 30,
+                  "expect": 30,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      -10,
+                      15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      10,
+                      -15,
+                      0
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      -10,
+                      0,
+                      10
+                    ],
+                    [
+                      0,
+                      0,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 15,
+                  "expect": 15,
+                  "between": [
+                    [
+                      0,
+                      -15,
+                      10
+                    ],
+                    [
+                      0,
+                      0,
+                      10
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"P03a drawing\", designer \"Fixture Builder\". Save the drawing as D13a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D13",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"P03a drawing\", designer \"Fixture Builder\". Save the drawing as D13a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "P03b",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "P03b drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 0,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 30,
+                  "expect": 30,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      -10,
+                      15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      10,
+                      -15,
+                      0
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      -10,
+                      0,
+                      10
+                    ],
+                    [
+                      0,
+                      0,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 15,
+                  "expect": 15,
+                  "between": [
+                    [
+                      0,
+                      -15,
+                      10
+                    ],
+                    [
+                      0,
+                      0,
+                      10
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the counterbored hole, and keep the label A-A. Dimension the values above. Title block: title \"P03b drawing\", designer \"Fixture Builder\". Save the drawing as D14a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D14",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the counterbored hole, and keep the label A-A. Dimension the values above. Title block: title \"P03b drawing\", designer \"Fixture Builder\". Save the drawing as D14a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "P07a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "P07a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 5,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 60,
+                  "expect": 60,
+                  "between": [
+                    [
+                      0,
+                      0,
+                      5
+                    ],
+                    [
+                      60,
+                      0,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 40,
+                  "expect": 40,
+                  "between": [
+                    [
+                      0,
+                      0,
+                      5
+                    ],
+                    [
+                      0,
+                      40,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 5,
+                  "expect": 5,
+                  "between": [
+                    [
+                      60,
+                      0,
+                      0
+                    ],
+                    [
+                      60,
+                      0,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 5,
+                  "expect": 5,
+                  "between": [
+                    [
+                      0,
+                      5,
+                      5
+                    ],
+                    [
+                      5,
+                      5,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      5,
+                      5,
+                      5
+                    ],
+                    [
+                      15,
+                      5,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      5,
+                      5,
+                      5
+                    ],
+                    [
+                      5,
+                      15,
+                      5
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.How: Open P07a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 5 through the first column of holes, and keep the label A-A. Dimension the values above. Title block: title \"P07a drawing\", designer \"Fixture Builder\". Save the drawing as D15a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D15",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.How: Open P07a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 5 through the first column of holes, and keep the label A-A. Dimension the values above. Title block: title \"P07a drawing\", designer \"Fixture Builder\". Save the drawing as D15a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "P08a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "P08a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 20,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 60,
+                  "expect": 60,
+                  "between": [
+                    [
+                      -30,
+                      0,
+                      5
+                    ],
+                    [
+                      30,
+                      0,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 5,
+                  "expect": 5,
+                  "between": [
+                    [
+                      30,
+                      0,
+                      0
+                    ],
+                    [
+                      30,
+                      0,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      0,
+                      0,
+                      5
+                    ],
+                    [
+                      20,
+                      0,
+                      5
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 40,
+                  "expect": 40,
+                  "between": [
+                    [
+                      -20,
+                      0,
+                      5
+                    ],
+                    [
+                      20,
+                      0,
+                      5
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.How: Open P08a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole on the x axis, and keep the label A-A. Dimension the values above. Title block: title \"P08a drawing\", designer \"Fixture Builder\". Save the drawing as D16a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D16",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.How: Open P08a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole on the x axis, and keep the label A-A. Dimension the values above. Title block: title \"P08a drawing\", designer \"Fixture Builder\". Save the drawing as D16a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "P06a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "P06a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 0,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 30,
+                  "expect": 30,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      -10,
+                      15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      10,
+                      -15,
+                      0
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 1.5,
+                  "expect": 1.5,
+                  "between": [
+                    [
+                      -10,
+                      0,
+                      10
+                    ],
+                    [
+                      -8.5,
+                      0,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 1.5,
+                  "expect": 1.5,
+                  "between": [
+                    [
+                      0,
+                      -15,
+                      10
+                    ],
+                    [
+                      0,
+                      -13.5,
+                      10
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06a drawing\", designer \"Fixture Builder\". Save the drawing as D17a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D17",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06a drawing\", designer \"Fixture Builder\". Save the drawing as D17a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "P06b",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "P06b drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 0,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 30,
+                  "expect": 30,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      -10,
+                      15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      10,
+                      -15,
+                      0
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 2,
+                  "expect": 2,
+                  "between": [
+                    [
+                      -10,
+                      0,
+                      10
+                    ],
+                    [
+                      -8,
+                      0,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 2,
+                  "expect": 2,
+                  "between": [
+                    [
+                      0,
+                      -15,
+                      10
+                    ],
+                    [
+                      0,
+                      -13,
+                      10
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06b drawing\", designer \"Fixture Builder\". Save the drawing as D18a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D18",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06b drawing\", designer \"Fixture Builder\". Save the drawing as D18a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     }
   ]
 }

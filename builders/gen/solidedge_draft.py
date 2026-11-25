@@ -59,11 +59,17 @@ def normalize(design, lookup):
     for name in names:
         ops = models.get(name) or _model_ops(name, lookup)
         stem = design['id'] + '-' + name if name in models else name
-        model = dict(name=name, stem=stem, kind='assembly' if ops and ops[0].get('type') == 'assembly' else 'part', ops=ops,
+        bbox = None if name in models else (lookup[name].get('expect') or {}).get('bbox')
+        model = dict(name=name, stem=stem, bbox=bbox, kind='assembly' if ops and ops[0].get('type') == 'assembly' else 'part', ops=ops,
                      file=stem + ('.asm' if ops and ops[0].get('type') == 'assembly' else '.par'), parts=[dict(id=i, ops=p) for i, p in parts_of(stem, ops)])
         if model['kind'] == 'assembly':
             model['components'] = components_of(model)
         built.append(model)
+    for sheet in sheets:
+        # A section line is placed from the left edge of the base view when the model is not centred on x = 0 (the view origin is not known there).
+        bbox = next((m['bbox'] for m in built if m['name'] == sheet['model']), None)
+        if bbox and any(v['type'] == 'section' for v in sheet['views']) and abs(bbox[0][0] + bbox[1][0]) > 1e-9:
+            sheet['x_min'] = bbox[0][0]
     return dict(models=built, sheets=sheets, title_block=title_block, export=export, edit=edit, update=update)
 
 
@@ -87,12 +93,37 @@ def components_of(model):
     return out
 
 
-def supported(sheet):
+def _on_bbox_edge(p, q, bbox):
+    """True when the segment p-q is an edge of the bounding box (both ends at its corners, differing along one axis)."""
+    lo, hi = bbox
+    corner = lambda pt: all(abs(pt[i] - lo[i]) < 1e-6 or abs(pt[i] - hi[i]) < 1e-6 for i in range(3))
+    return corner(p) and corner(q) and sum(abs(p[i] - q[i]) > 1e-6 for i in range(3)) == 1
+
+
+def dimension_why(spec, model_name, bbox):
+    """'' when a dimension between two model points can be made by picking a view edge (or the measured D04a hole centre), else the reason."""
+    if 'between' not in spec or model_name == 'D04a':
+        return ''
+    p, q = spec['between']
+    if not bbox:
+        return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ': no bounding box is known for an assembly, '
+                'so this builder cannot tell whether the points are an edge of it, and it picks view edges by length only')
+    if _on_bbox_edge(p, q, bbox):
+        return ''
+    return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ' is not an edge of the part\'s bounding box: this builder picks the '
+            'view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre')
+
+
+def supported(sheet, models=()):
     """'' when the views, dimensions and extras of a sheet are ones this builder makes, else the reason."""
     for v in sheet['views']:
-        if v['type'] not in ('base', 'projected', 'section', 'detail'):
+        if v['type'] not in ('base', 'projected', 'section', 'detail', 'iso'):
             return 'drawing view type ' + str(v['type']) + ' is not made by this builder'
+    bbox = next((m.get('bbox') for m in models if m['name'] == sheet['model']), None)
     for d in sheet['dimensions']:
         if d['type'] not in ('linear', 'aligned', 'radius', 'angle'):
             return 'drawing dimension type ' + str(d['type']) + ' is not made by this builder'
+        why = dimension_why(d, sheet['model'], bbox)
+        if why:
+            return why
     return ''

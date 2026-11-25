@@ -6,10 +6,10 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Inventor | 211 | 201 | 10 |
-| SolidWorks | 152 | 141 | 11 |
-| Fusion | 391 | 318 | 73 |
-| Solid Edge | 242 | 234 | 8 |
+| Inventor | 219 | 201 | 18 |
+| SolidWorks | 159 | 141 | 18 |
+| Fusion | 401 | 318 | 83 |
+| Solid Edge | 252 | 235 | 17 |
 | Onshape | 161 | 111 | 50 |
 | Alibre Design | 141 | 82 | 59 |
 
@@ -226,6 +226,14 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
 | D07a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — | — |
+| D11a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'D04a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
+| D12a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 20 between [0, 20, 10] and [20, 20, 10] is not an edge of the part's bounding box: this builder picks t… | — | — |
+| D13a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
+| D14a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03b dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
+| D15a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P07a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 5 between [0, 5, 5] and [5, 5, 5] is not an edge of the part's bounding box: this builder picks the vie… | — | — |
+| D16a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P08a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 60 between [-30, 0, 5] and [30, 0, 5] is not an edge of the part's bounding box: this builder picks the… | — | — |
+| D17a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 1.5 between [-10, 0, 10] and [-8.5, 0, 10] is not an edge of the part's bounding box: this builder pick… | — | — |
+| D18a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06b dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 2 between [-10, 0, 10] and [-8, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
 | S02j | — | scripted | — | — | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
@@ -390,6 +398,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
 | D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D10a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
+| D19a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0]: no bounding box is known for an assembly, so this builder ca… | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |
 | M01c | — | — | scripted | — | — | — |

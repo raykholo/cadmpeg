@@ -285,6 +285,38 @@
   "scripted": false,
   "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
  },
+ "D11a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
+ "D12a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
+ "D13a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
+ "D14a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
+ "D15a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
+ "D16a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
+ "D17a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
+ "D18a": {
+  "scripted": false,
+  "why_not": "drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file"
+ },
  "E01a": {
   "scripted": true,
   "why_not": ""

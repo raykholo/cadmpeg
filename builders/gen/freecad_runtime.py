@@ -3921,6 +3921,7 @@ class DrawingBuild:
         own_scale = any(v.get('scale') and parse_scale(v['scale']) != base_scale for v in projected)
         sections = [v for v in rest if v['type'] == 'section']
         details = [v for v in rest if v['type'] == 'detail']
+        isos = [v for v in rest if v['type'] == 'iso']
         entry['base_dir'] = base_dir_lookup
         if projected and not own_scale:
             names = [self.PROJECTED_NAME.get(v.get('orientation') or v.get('direction'), 'Top') for v in projected]
@@ -3928,12 +3929,14 @@ class DrawingBuild:
                                           (centre[0] - 40, centre[1] + 10), base_scale)
             entry['group'] = g
             entry['base_view'] = g.Anchor if hasattr(g, 'Anchor') else None
+            self.layout_right_column(entry, model, sections, details, isos, centre)
             return
         if projected:
             self.free_projected(entry, model, base_spec, base_dir_lookup, projected, base_scale, w, h)
+            self.layout_right_column(entry, model, sections, details, isos, centre)
             return
         pos = centre
-        if sections or details:
+        if sections or details or isos:
             pos = (centre[0] - 55, centre[1])
         v = self.add_base(entry, model, base_spec, pos, direction=base_dir_lookup, scale=base_scale)
         entry['base_view'] = v
@@ -3941,6 +3944,25 @@ class DrawingBuild:
             self.add_section_view(entry, v, spec, model, (pos[0] + 110, pos[1]))
         for spec in details:
             self.add_detail_view(entry, v, spec, (pos[0] + 90, pos[1] + 25))
+        for spec in isos:
+            self.add_iso_view(entry, model, spec, (pos[0] + 110, pos[1] + 45))
+
+    def layout_right_column(self, entry, model, sections, details, isos, centre):
+        """Section, detail and isometric views of a sheet whose base view sits in a projection group: a column right of the group."""
+        base = entry.get('base_view')
+        for spec in sections:
+            self.add_section_view(entry, base, spec, model, (centre[0] + 75, centre[1] + 35))
+        for spec in details:
+            self.add_detail_view(entry, base, spec, (centre[0] + 90, centre[1] + 25))
+        for spec in isos:
+            self.add_iso_view(entry, model, spec, (centre[0] + 75, centre[1] - 35))
+
+    def add_iso_view(self, entry, model, spec, pos):
+        """An isometric view of the whole model at its own scale (1:2 for a drawing companion): a view of its own, not a projection of the base."""
+        v = self.add_base(entry, model, dict(spec, labels=spec.get('labels')), pos, direction='isometric',
+                          scale=parse_scale(spec.get('scale', '1:1')))
+        entry['views'][-1] = ('iso', v)
+        return v
 
     def free_projected(self, entry, model, base_spec, base_dir, projected, base_scale, w, h):
         """Projected views that carry their own scale are separate views placed in projection order."""
@@ -4058,7 +4080,8 @@ class DrawingBuild:
     def dimension_between(self, entry, model, spec, tag):
         """A linear dimension between two model points, found as vertices of whichever view of the sheet shows them."""
         p, q = spec['between']
-        views = [v for _, v in entry['views'] if self.is_part_view(v)]
+        # an isometric view foreshortens every edge, so no dimension is read from it
+        views = [v for kind, v in entry['views'] if kind != 'iso' and self.is_part_view(v)]
         for partial in (False, True):
             for view in views:
                 off = self.view_offset(view, model)
@@ -4353,7 +4376,7 @@ class DrawingBuild:
 
 
 # -- reading the finished drawing back
-EXPECTED_TYPE = {'base': 'TechDraw::DrawViewPart', 'section': 'TechDraw::DrawViewSection',
+EXPECTED_TYPE = {'base': 'TechDraw::DrawViewPart', 'iso': 'TechDraw::DrawViewPart', 'section': 'TechDraw::DrawViewSection',
                  'detail': 'TechDraw::DrawViewDetail', 'projected': 'TechDraw::DrawProjGroupItem'}
 
 

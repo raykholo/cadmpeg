@@ -17,7 +17,7 @@ import core  # noqa: E402
 import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
-FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
+FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 30, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -76,7 +76,7 @@ class EmitterTests(unittest.TestCase):
         for row in rt['RECIPES']:
             if row['id'][0] == 'D':
                 rows[row['id']] = row
-        self.assertEqual(len(rows), 20)
+        self.assertEqual(len(rows), 30)
         for rid, row in rows.items():
             if rid in ('D04a', 'D06a'):
                 self.assertEqual(row['kind'], 'part', rid)
@@ -85,6 +85,19 @@ class EmitterTests(unittest.TestCase):
             self.assertTrue(row['models'], rid)
         self.assertEqual(sorted(rows['D09b']['models']), ['D09-part'])
         self.assertEqual(sorted(rows['D08a']['models']), ['F10a'])
+
+    def test_drawing_companions_are_drawing_rows_that_show_their_part(self):
+        rt = load_runtime(self.out['builders/dist/freecad/build_freecad.py'])
+        rows = {r['id']: r for r in rt['RECIPES']}
+        companions = dict(D10='F04a', D11='D04a', D12='D06a', D13='P03a', D14='P03b', D15='P07a', D16='P08a', D17='P06a', D18='P06b', D19='F10a')
+        for rid, model in companions.items():
+            row = rows[rid + 'a']
+            self.assertTrue(row['scripted'], rid)
+            self.assertEqual((row['kind'], sorted(row['models'])), ('drawing', [model]), rid)
+            op = [o for o in row['ops'] if o['type'] == 'drawing'][0]
+            self.assertIn('iso', [v['type'] for v in op['views']], rid)
+            self.assertEqual(self.cap[rid + 'a'], {'scripted': True, 'why_not': ''}, rid)
+        self.assertEqual(rows['D19a']['ops'][0]['parts_list'], {'placement': 'top_right'})
 
     def test_the_n_family_is_scripted_except_the_lock_recipe(self):
         n_rows = {rid: row for rid, row in self.cap.items() if rid[0] == 'N'}
@@ -387,6 +400,56 @@ class DrawingHelperTests(unittest.TestCase):
         self.assertEqual(f(sheet, True), ['TechDraw::DrawProjGroupItem'] * 3)
         self.assertEqual(f(sheet, False), ['TechDraw::DrawViewPart'] * 2 + ['TechDraw::DrawViewPart'])
         self.assertEqual(f({'views': []}, False), [])
+
+    def test_an_iso_view_counts_as_a_plain_view_part_beside_a_projection_group(self):
+        sheet = {'views': [{'type': 'base'}, {'type': 'projected'}, {'type': 'projected'}, {'type': 'iso'}, {'type': 'section'}]}
+        self.assertEqual(self.rt['expected_view_types'](sheet, True),
+                         sorted(['TechDraw::DrawProjGroupItem'] * 3 + ['TechDraw::DrawViewPart', 'TechDraw::DrawViewSection']))
+
+    def drawing_stub(self):
+        b = self.rt['DrawingBuild'].__new__(self.rt['DrawingBuild'])
+        b.V = lambda *a: a
+        return b
+
+    def test_an_iso_view_looks_along_the_diagonal_at_its_own_scale_and_is_a_view_of_its_own(self):
+        b = self.drawing_stub()
+        calls = []
+
+        def add_base(entry, model, spec, pos, direction=None, scale=None):
+            v = mock.MagicMock(name='iso')
+            calls.append((pos, direction, scale))
+            entry['views'].append(('base', v))
+            return v
+        b.add_base = add_base
+        entry = {'views': [('group', 'g')]}
+        v = b.add_iso_view(entry, {}, {'type': 'iso', 'scale': '1:2'}, (10.0, 20.0))
+        self.assertEqual(calls, [((10.0, 20.0), 'isometric', 0.5)])
+        self.assertEqual(entry['views'][-1], ('iso', v))
+        self.assertEqual(self.rt['VIEW_AXES']['isometric'][0], (1, -1, 1))
+
+    def test_a_sheet_with_a_projection_group_puts_section_and_iso_views_in_a_column_to_its_right(self):
+        b = self.drawing_stub()
+        placed = []
+        b.add_section_view = lambda entry, base, spec, model, pos: placed.append(('section', base, pos))
+        b.add_iso_view = lambda entry, model, spec, pos: placed.append(('iso', pos))
+        b.add_detail_view = lambda entry, base, spec, pos: placed.append(('detail', pos))
+        entry = {'base_view': 'anchor'}
+        b.layout_right_column(entry, {}, [{'type': 'section'}], [], [{'type': 'iso'}], (148.5, 127.0))
+        self.assertEqual(placed, [('section', 'anchor', (223.5, 162.0)), ('iso', (223.5, 92.0))])
+
+    def test_no_dimension_is_read_from_an_iso_view(self):
+        b = self.drawing_stub()
+        iso, base = mock.MagicMock(TypeId='TechDraw::DrawViewPart', name='iso'), mock.MagicMock(TypeId='TechDraw::DrawViewPart', name='base')
+        b.view_offset = lambda view, model: (0.0, 0.0)
+        b.project_point = lambda view, model, p: (p[0], p[2])
+        b.find_vertex = lambda view, pt, axis=None: 'Vertex1'
+        made = []
+        b.add_dimension = lambda entry, view, kind, refs, value, tag: made.append((view, kind, value)) or 'dim'
+        entry = {'views': [('iso', iso), ('base', base)], 'dimdraw': []}
+        b.dimension_between(entry, {}, {'between': [[0, 0, 0], [40, 0, 0]], 'value': 40}, 'tag')
+        self.assertEqual(made, [(base, 'DistanceX', 40)])
+        with self.assertRaisesRegex(RuntimeError, 'no view of the sheet'):
+            b.dimension_between({'views': [('iso', iso)], 'dimdraw': []}, {}, {'between': [[0, 0, 0], [40, 0, 0]], 'value': 40}, 'tag')
 
     def test_drawing_rows_carry_their_model_and_all_dimensions(self):
         rows = {r['id']: r for r in self.rt['RECIPES']}

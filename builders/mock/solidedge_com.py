@@ -1119,7 +1119,7 @@ def draft_run(d, app, folder, row):
         app.record('Sheets.Add' if n>1 else 'Sheets.ActiveSheet',n)
         app.record('SheetSetup.SheetSizeOption',sheet['size'],sheet['orientation'])
         for view in sheet['views']:
-            app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView'}[view['type']],n,view.get('scale'))
+            app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView','iso':'AddPartView'}[view['type']],n,view.get('scale'))
         for dim in sheet['dimensions']:app.record('Dimensions.'+dim['type'],n,dim.get('value'))
         if sheet.get('note'):app.record('Balloons.AddByTerminator',n,sheet['note']['text'])
         if sheet.get('parts_list'):app.record('PartsLists.Add',n,len(sheet.get('balloons') or []))

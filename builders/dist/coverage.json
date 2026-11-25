@@ -1,23 +1,23 @@
 {
   "inventor": {
-    "designs": 211,
+    "designs": 219,
     "scripted": 201,
-    "not_yet": 10
+    "not_yet": 18
   },
   "solidworks": {
-    "designs": 152,
+    "designs": 159,
     "scripted": 141,
-    "not_yet": 11
+    "not_yet": 18
   },
   "fusion": {
-    "designs": 391,
+    "designs": 401,
     "scripted": 318,
-    "not_yet": 73
+    "not_yet": 83
   },
   "solidedge": {
-    "designs": 242,
-    "scripted": 234,
-    "not_yet": 8
+    "designs": 252,
+    "scripted": 235,
+    "not_yet": 17
   },
   "onshape": {
     "designs": 161,

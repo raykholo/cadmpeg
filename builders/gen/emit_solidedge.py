@@ -40,7 +40,8 @@ def check_version_date(version=None, today=None, last_published=None):
 # is emitted; a design Solid Edge cannot express exactly is listed in NOT_EXPRESSIBLE with a plain reason and is
 # reported as not scripted. The answer keys come with the definition unchanged.
 COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08 X09 X10 X11 X12 X13 X14 X15 E01 E02 E03 D04 D05 D06 D07'.split()] +
-                      [(r, 'fusion') for r in 'F01 F04 F10 D01 D02 D03 D08 D09'.split()] +
+                      [(r, 'fusion') for r in 'F01 F04 F10 D01 D02 D03 D08 D09 D10 D19'.split()] +
+                      [(r, 'inventor') for r in 'D11 D12 D13 D14 D15 D16 D17 D18'.split()] +
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
 _R_SPIRAL = ('Only the flat spiral about +Y with no taper is measured on Solid Edge 2026 (z87, 2026-11-24: Constructions.HelicalCurves.'
@@ -113,7 +114,7 @@ def draft_reason(design):
     except ValueError as ex:
         return str(ex)
     for sheet in data['sheets']:
-        why = solidedge_draft.supported(sheet)
+        why = solidedge_draft.supported(sheet, data['models'])
         if why:return why
     if design['id'] in DRAFT_NOT_SCRIPTED:return DRAFT_NOT_SCRIPTED[design['id']]
     for model in data['models']:
