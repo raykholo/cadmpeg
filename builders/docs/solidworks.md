@@ -76,6 +76,16 @@ The first real run showed six things; the builder now says what it did about eac
 - **`locate` (A24).** The pin to drag is found through the top assembly: the instance's children, the instance found again by name, `GetComponentByName` with the path form (`pair2-1/pin-1`), the top assembly's component tree. Each handle's `GetTotalTransform`, `Transform2` and box centre are logged before the move, with whether it reads where the top assembly has the part. A route other than the first is `flexible-child-from-top-instance`. After each try a `kept handle` line shows what the handle the move was made on reads.
 - **A20.** `Name2` reads on component handles are guarded: a handle whose name cannot be read, an empty answer or a 1-based array no longer ends the recipe with Err 9; the handle is skipped and logged (`have no readable Name2`).
 
+### New log lines in 2026.11.25.1
+
+A SolidWorks 2023 run of 2026.11.24.6 made 142 recipes and failed six (A05a, A20a, b, c, A24a, b). What the builder says and does about each now:
+
+- **Every step names its procedure.** A failing step used to read `A20a: Name2`, and many helpers read a name, so the line could not say where. It reads `A20a: ComponentNames Name2` now (the procedure, then the call).
+- **`mirror <name>: <part> about X = 20 mm, N top-level component(s) before, M orientation(s) to try` and `MirrorComponents3 form N (...): calling` (A20).** The two lines before the first mirror call, which the failed run did not have. The typed empty arrays of one form of the call are no longer made with a zero-length `ReDim` (VBA raises Err 9 on it, which is what the failed run's error fits); where an array of the answer is empty, 1-based or short the builder logs it and carries on.
+- **`move ... IDragOperator: AddComponent returned ..., BeginDrag returned ..., Drag returned ..., EndDrag called` (A24).** The first way the pin is dragged is now the assembly's drag operator (`flexible-move-drag-operator`); on 2023 every `SetTransformAndSolve2` answered True and moved nothing. After every way the builder finds the pin again through the top assembly and judges from that, never from the handle it held before the move; the `kept handle of ...` line still shows what the old handle reads.
+- **`locate ... it should read (50,0,10) mm` (A24).** Where the pin must be is the instance's position carried onto the pin's own position in its subassembly. The 2023 run added the instance's position twice (100 mm) and called every handle wrong.
+- **`mate-align-retry: AddMate5 with Align N answered error E` (A05a).** On 2023 the edge coincident mate was refused with error 5 for the anti-aligned form. On error 3, 4 or 5 the builder asks again with Align closest, then aligned, selecting both edges again each time, and counts `mate-align-retry`.
+
 ## Making S04d and S04e by hand
 
 The builder can't script these two hems, because the SolidWorks API has no way to create a Teardrop or Rolled hem with its default values. Each takes about 5 minutes by hand in SolidWorks. You start from the S02a part the builder already made, so you don't draw anything new. (S02i and S04c are skipped in SolidWorks; no file is needed for them.)
