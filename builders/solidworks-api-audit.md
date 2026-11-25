@@ -1221,7 +1221,7 @@ field note says the translation is the sheet position, and the package refuses t
 letter alone (`A`, not `A-A`) and returns a view whose transform looks along the cut normal; the answer of `ISheet.TitleBlock` on a template without a
 title block (the package treats an error or Nothing alike); what `INote.GetText` returns for a note that links a property (the link text, probably).
 
-Companion recipes D11a and D13a to D18a (D10a, D12a and D19a are not in the SolidWorks spec): every dimension is made from the model edges a view lists
+Companion recipes D10a to D18a (D19a, the parts list, is not in the SolidWorks spec; D10a and D12a are the plates of F04a and D06a): every dimension is made from the model edges a view lists
 (`GetVisibleEntities2` gives edges, never a cylinder's silhouette), by the same plan as D05a's: a line whose ends are the two points, an edge to a hole's
 centre, two circles centre to centre, two parallel edges (a wall's thickness), and the two forms above. Unverified on hardware: that a lone circle edge
 selected in a view makes `AddDimension2` add a diameter dimension (not a radius) in every drawing template; that two circle edges seen edge-on make a linear

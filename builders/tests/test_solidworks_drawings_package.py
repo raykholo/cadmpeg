@@ -4,8 +4,8 @@ Run with TMPDIR set to this lane's scratch directory; no CAD or pywin32 needed. 
 package") checks dispatch signatures, enums and call order; with app.sheet_space_views its views carry sheet-space transforms and outlines. Where a
 test needs SolidWorks to misbehave it injects exactly that (a knob on the application), one knob per ladder rung.
 
-THE STEPS are the SolidWorks spec's own companion drawing recipes D11a, D13a to D18a (booklet v1.82, builders/spec/recipes/solidworks.json), read by
-drawing_package_steps(). Most tests run D11a alone (the L bracket, D04a: it is the default `steps`); pass steps='spec' for all seven. D11a's geometry:
+THE STEPS are the SolidWorks spec's own companion drawing recipes D10a to D18a (booklet v1.82, builders/spec/recipes/solidworks.json), read by
+drawing_package_steps(). Most tests run D11a alone (the L bracket, D04a: it is the default `steps`); pass steps='spec' for all nine. D11a's geometry:
   D04a is the L of recipes D04: on XZ the profile (0,0) (40,0) (40,5) (5,5) (5,30) (0,30), extruded 30 along Y, with a hole of diameter 6 at (25, 15) through
   the base (z 0..5); expect.json bbox [[0,0,0],[40,30,30]]. The L is seen along model Y with X to the right and Z up, which is SolidWorks' *Bottom (D05a's *Top shows Z pointing down), so the booklet name of that
   view is Front (recipe world, Z up: Front looks along Y; SolidWorks' Top plane is the recipe's XZ plane): base orientation "Front", scale 1:1.
@@ -62,8 +62,8 @@ def entry(**changes):
 
 
 DEFAULT_STEPS = {'D11a': entry()}
-COMPANIONS = ['D11a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a']
-MODELS = {'D11a': 'D04a', 'D13a': 'P03a', 'D14a': 'P03b', 'D15a': 'P07a', 'D16a': 'P08a', 'D17a': 'P06a', 'D18a': 'P06b'}
+COMPANIONS = ['D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a']
+MODELS = {'D10a': 'F04a', 'D11a': 'D04a', 'D12a': 'D06a', 'D13a': 'P03a', 'D14a': 'P03b', 'D15a': 'P07a', 'D16a': 'P08a', 'D17a': 'P06a', 'D18a': 'P06b'}
 
 
 def resolve(steps):
@@ -147,9 +147,9 @@ class StepSourceTests(unittest.TestCase):
         self.assertNotIn('INTERIM', text)
         self.assertNotIn('drawing_package.json', text)
         self.assertFalse((ROOT / 'builders/spec/drawing_package.json').exists())
-        # Only the ids the builder never makes (D10a..D19a) are read, one drawing op each; the spec has seven of the ten.
+        # Only the ids the builder never makes (D10a..D19a) are read, one drawing op each; the spec has nine of the ten (D19a, the parts list, is not in it).
         self.assertEqual(set(steps) - drawings.PACKAGE_IDS, set())
-        self.assertEqual(sorted(drawings.PACKAGE_IDS - set(steps)), ['D10a', 'D12a', 'D19a'])
+        self.assertEqual(sorted(drawings.PACKAGE_IDS - set(steps)), ['D19a'])
         for recipe_id, op in steps.items():
             with self.subTest(recipe=recipe_id):
                 self.assertEqual(op['type'], 'drawing')
@@ -181,13 +181,13 @@ class StepSourceTests(unittest.TestCase):
         self.assertEqual(op['export'], {'format': 'DXF', 'pdf': True, 'version': [2018, 2000], 'scale': '1:1', 'text': 'not_exploded'})
 
     def test_the_table_says_what_each_entry_becomes(self):
-        steps = {'D10a': entry(model='F04a'), 'D11a': entry(), 'D12a': entry(model='D06a'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'}),
+        steps = {'D10a': entry(model='F04z'), 'D11a': entry(), 'D12a': entry(model='D06z'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'}),
                  'D13a': entry(model='D04z', views=[{'type': 'base', 'orientation': 'Front', 'scale': '1:1'}, {'type': 'detail'}])}
         table = drawings.package_table(SPEC, steps, ALL_DESIGNS)
         self.assertEqual([(p, e['state'], e['model']) for p, e in table.items()],
-                         [('D10a', 'not_scripted', 'F04a'), ('D11a', 'plan', 'D04a'), ('D12a', 'not_scripted', 'D06a'), ('D19a', 'not_scripted', 'F10a'),
+                         [('D10a', 'not_scripted', 'F04z'), ('D11a', 'plan', 'D04a'), ('D12a', 'not_scripted', 'D06z'), ('D19a', 'not_scripted', 'F10a'),
                           ('D13a', 'not_scripted', 'D04z')])
-        self.assertEqual(table['D10a']['reason'], 'drawing: the model F04a is not a SolidWorks builder recipe')
+        self.assertEqual(table['D10a']['reason'], 'drawing: the model F04z is not a SolidWorks builder recipe')
         self.assertEqual(table['D19a']['reason'], 'drawing: the model F10a is not a SolidWorks builder recipe, and the drawing needs a parts list, which is not scripted yet')
         self.assertIn('detail views are not scripted yet', table['D13a']['reason'])
 
@@ -441,11 +441,11 @@ class SkipAndIsolationTests(PackageBase):
         self.assertEqual(self.finish.splitlines()[0], '1 drawing: 0 made, 0 failed, 0 not scripted, 1 skipped (details in FixtureDrawings.log).')
 
     def test_a_model_the_builder_does_not_make_is_not_scripted_with_that_reason(self):
-        steps = {'D10a': entry(model='F04a'), 'D11a': entry(), 'D12a': entry(model='D06a'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'})}
+        steps = {'D10a': entry(model='F04z'), 'D11a': entry(), 'D12a': entry(model='D06z'), 'D19a': entry(model='F10a', parts_list={'placement': 'top_right'})}
         rows, app, out, entries, run = self.run_package(steps)
         self.assertEqual([(r['id'], r['status'], r['error']) for r in rows],
-                         [('D10a', 'not_scripted', 'drawing: the model F04a is not a SolidWorks builder recipe'), ('D11a', 'ok', ''),
-                          ('D12a', 'not_scripted', 'drawing: the model D06a is not a SolidWorks builder recipe'),
+                         [('D10a', 'not_scripted', 'drawing: the model F04z is not a SolidWorks builder recipe'), ('D11a', 'ok', ''),
+                          ('D12a', 'not_scripted', 'drawing: the model D06z is not a SolidWorks builder recipe'),
                           ('D19a', 'not_scripted', 'drawing: the model F10a is not a SolidWorks builder recipe, and the drawing needs a parts list, which is not scripted yet')])
         self.assertEqual(len(self.calls(app, 'NewDocument')), 1)
         self.assertEqual(sorted(p.name for p in out.iterdir()), sorted(D11A_FILES + ['FixtureDrawings.log', 'results.json']))
@@ -780,14 +780,14 @@ class TwinTests(PackageBase):
                 self.assertIn(phrase.lower(), twin.lower())
 
     def test_the_vba_data_matches_the_table_for_every_kind_of_entry(self):
-        steps = {'D10a': entry(model='F04a'), 'D11a': entry(), 'D13a': entry(model='D04z', parts_list={'placement': 'top_right'})}
+        steps = {'D10a': entry(model='F04z'), 'D11a': entry(), 'D13a': entry(model='D04z', parts_list={'placement': 'top_right'})}
         vb = re.sub(r'^\d+ ', '', self.emitted(steps)[BAS], flags=re.M)
         self.assertIn('PackageCount = 3', vb)
         self.assertIn('Case 0: PackageId = "D10a"', vb)
         self.assertIn('Case 1: PackageModel = "D04a"', vb)
         self.assertIn('Case 0: PackageState = 1', vb)
         self.assertIn('Case 1: PackageState = 0', vb)
-        self.assertIn('Case 0: PackageReason = "drawing: the model F04a is not a SolidWorks builder recipe"', vb)
+        self.assertIn('Case 0: PackageReason = "drawing: the model F04z is not a SolidWorks builder recipe"', vb)
         self.assertIn('Case 1: BuildPackage1', vb)
         self.assertNotIn('BuildPackage0()', vb)
         self.assertIn('message = "the part file is not in this folder"', vb)
@@ -872,7 +872,7 @@ class MacroLintTests(PackageBase):
 
 class BuilderExclusionTests(unittest.TestCase):
     def test_the_builder_never_tries_the_companion_drawings(self):
-        # D11a and D13a to D18a are in solidworks.json; the builder lists them as not scripted with this reason and never builds them.
+        # D10a to D18a are in solidworks.json; the builder lists them as not scripted with this reason and never builds them.
         reason = 'made by the drawings package (FixtureDrawings.bas)'
         spec = SPEC
         artifacts = builder_emitter.emit(spec)
@@ -921,7 +921,7 @@ class DocsTests(unittest.TestCase):
         for text in ('FixtureDrawings.bas', 'main', 'FixtureDrawings-SolidWorks-', 'never changes', 'drawing-projection-opposite-side', 'title-block-property-only',
                      'drawing-view-scale-explicit', 'drawing-select-entity-via-view', 'drawing-section-line-reselect', 'drawing-sheet-size-set', 'drawing-standard-set',
                      'drawing-units-set', 'drawing-sheet-scale-from-views', 'drawing-dimension-circle-diameter', 'drawing-dimension-edge-on-circles',
-                     'D11a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'P03a', 'P03b', 'P07a', 'P08a', 'P06a', 'P06b'):
+                     'D10a', 'D11a', 'D12a', 'D13a', 'D14a', 'D15a', 'D16a', 'D17a', 'D18a', 'F04a', 'D06a', 'P03a', 'P03b', 'P07a', 'P08a', 'P06a', 'P06b'):
             with self.subTest(text=text):
                 self.assertIn(text, section)
         self.assertRegex(section, r'(?m)^1\. ')
@@ -936,6 +936,8 @@ class DocsTests(unittest.TestCase):
 
 # Every dimension of every companion recipe: (value, the view it is made in, the selection), as the mock's model edges allow. The views are the package's
 # labels: base = Front (looks along Y), vertical = Top (looks along Z), beside = Right (looks along X). Derived by hand from each part's edges:
+# D10a (F04a) is D13a's block and hole, so the same five; D12a (D06a) is the plate on XY with a sloped corner: its 20 along Y is the straight right edge
+# (60, 0)-(60, 20), a line in the Right view; its hole's 20 from the left face is read in the Top view.
 #   line               a line whose two ends are the recipe's two points (its length);
 #   line + circle      an edge and a circle seen face-on: the edge to the circle's centre (the hole);
 #   line + line        two parallel edges (a shell's outer and inner wall: the wall thickness);
@@ -943,6 +945,8 @@ class DocsTests(unittest.TestCase):
 #   circle             one circle seen face-on, selected alone: a diameter dimension (the disc, 60);
 #   circle + circle    in the Front view for D16's 5: the disc's two rims seen edge-on (they show as two parallel lines).
 SELECTIONS = {
+    'D10a': [(20, 'base', 'line'), (30, 'beside', 'line'), (10, 'base', 'line'), (10, 'vertical', 'line + circle'), (15, 'vertical', 'line + circle')],
+    'D12a': [(60, 'base', 'line'), (40, 'beside', 'line'), (10, 'base', 'line'), (20, 'vertical', 'line + circle'), (20, 'beside', 'line')],
     'D11a': [(40, 'base', 'line'), (30, 'base', 'line'), (5, 'base', 'line'), (25, 'vertical', 'line + circle')],
     'D13a': [(20, 'base', 'line'), (30, 'beside', 'line'), (10, 'base', 'line'), (10, 'vertical', 'line + circle'), (15, 'vertical', 'line + circle')],
     'D14a': [(20, 'base', 'line'), (30, 'beside', 'line'), (10, 'base', 'line'), (10, 'vertical', 'line + circle'), (15, 'vertical', 'line + circle')],
@@ -1020,13 +1024,13 @@ class CompanionRecipeTests(PackageBase):
                 hole = next((o for o in design['ops'] if o['kind'] == 'hole'), None)
                 box = design['expect']['bbox']
                 self.assertEqual(line['direction'], 'vertical')
-                if recipe == 'D11a':
-                    self.assertEqual(line['x'], hole['at'][0])              # through the hole's centre
+                if recipe in ('D11a', 'D12a'):
+                    self.assertEqual(line['x'], hole['at'][0])              # through the hole's centre (D06a's: x = 20, the plate's sloped corner is at x = 40..60)
                 elif recipe == 'D15a':
                     self.assertEqual(line['x'], hole['at'][0])              # the first column of the 3 x 2 pattern (x = 5, 15, 25)
                 elif recipe == 'D16a':
                     self.assertEqual(line['x'], hole['at'][0])              # the hole on the x axis (20, 0)
-                elif recipe in ('D13a', 'D14a'):
+                elif recipe in ('D10a', 'D13a', 'D14a'):
                     self.assertEqual((line['x'], hole['at'][0]), (0, 0))     # the hole at the centre of the block
                 else:
                     self.assertEqual(line['x'], (box[0][0] + box[1][0]) / 2)  # the shell's pocket is centred
@@ -1094,7 +1098,7 @@ class CompanionRecipeTests(PackageBase):
         parts = tuple(p for p in MODELS.values() if p != 'P08a')
         rows, app, out, entries, run = self.run_package('spec', parts=parts)
         self.assertEqual([(r['id'], r['status']) for r in rows], [(r, 'skipped' if r == 'D16a' else 'ok') for r in COMPANIONS])
-        self.assertEqual(self.finish.splitlines()[0], '7 drawings: 6 made, 0 failed, 0 not scripted, 1 skipped (details in FixtureDrawings.log).')
+        self.assertEqual(self.finish.splitlines()[0], '9 drawings: 8 made, 0 failed, 0 not scripted, 1 skipped (details in FixtureDrawings.log).')
         self.assertTrue(all('kind' not in r for r in rows))
         self.assertEqual(set(steps), set(COMPANIONS))
 
@@ -1150,6 +1154,21 @@ class MockGeometryTests(unittest.TestCase):
         self.assertEqual(len(lines('P06a', '*Right')), 5)
         # 2 mm walls: the same edges, the rim 2 mm in.
         self.assertTrue(any(abs(l[0] + 8.0) < 1e-9 for l in lines('P06b', '*Front')))
+
+    def test_f04a_is_p03a_and_d06a_is_a_five_line_plate_with_a_hole(self):
+        # F04a: the 20 x 30 centred rectangle extruded 10 with a 5 mm through hole at the centre, the same edges as P03a in every view.
+        for orientation in ('*Front', '*Top', '*Right', '*Bottom', '*Back'):
+            self.assertEqual(self.summary('F04a', orientation), self.summary('P03a', orientation), orientation)
+        self.assertEqual(sorted(round(e.circle[6] * 1000, 6) for e in self.edges('F04a', '*Front') if e.kind_of_edge == 'circle'), [2.5])
+        # D06a: five profile lines on XY (60 x 40 with the corner cut from (60, 20) to (40, 40)), extruded 10: 5 + 5 + 5 edges, and the 10 mm hole at (20, 20).
+        wire = sw.part_wire(next(d for d in ALL_DESIGNS if d['id'] == 'D06a'))
+        self.assertEqual(len(wire['segments']), 15)
+        self.assertEqual([(tuple(round(c * 1000, 6) for c in centre), round(r * 1000, 6)) for centre, _, r in wire['circles']],
+                         [((20.0, 20.0, 10.0), 5.0), ((20.0, 20.0, 0.0), 5.0)])
+        top = self.edges('D06a', '*Front')
+        self.assertEqual(sorted(e.kind_of_edge for e in top).count('circle'), 1)
+        self.assertEqual(sorted(e.kind_of_edge for e in top).count('line'), 5)
+
 
 
 def math_cos(degrees):
