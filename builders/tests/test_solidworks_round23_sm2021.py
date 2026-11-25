@@ -16,8 +16,11 @@ What the mock now models (flags on the app, all under sw2021_sheet_metal):
 The new rungs, in order: baseflange-insert-verified-form, baseflange-insert-verified-form-no-allowance, baseflange-insert-v1 (revisions before 30 only), then after the
 existing ladder sheetmetal-kfactor-gauge-off and baseflange-kfactor-members-modify, and kfactor-continue-diagnostic (the recipe carries on, nothing saved).
 """
+import hashlib
+import json
 import re
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from builders.mock import solidworks_com as sw
@@ -28,7 +31,7 @@ from builders.tests.test_solidworks_round4 import Round4Base
 
 REVISION = '29.5.1'
 FIELD = dict(sw2021_sheet_metal=True)
-VERIFIED = (0.002, False, 0.001, 0.02, 0.01, False, 0, 0, 1, 'KFactor', False, 2, 0.0001, 0.0001, 0.5, True, False, True, True)
+VERIFIED = (0.002, False, 0.001, 0.01, 0.0, False, 0, 0, 1, 'KFactor', False, 2, 0.0001, 0.0001, 0.5, True, False, True, True)
 
 
 def vba_body(macro, name):
@@ -110,7 +113,7 @@ class VerifiedForm(Base2021):
         self.assertEqual(len(inserts), 2)
         # (Thickness, ThickenDir, Radius, ExtrudeDist1, ExtrudeDist2, FlipExtruDir, EndCondition1, EndCondition2, DirToUse, PCBA, UseDefaultRelief, ReliefType,
         #  ReliefWidth, ReliefDepth, ReliefRatio, UseReliefRatio, Merge, UseFeatScope, UseAutoSelect)
-        self.assertEqual(inserts[0][1:], (0.002, False, 0.001, 0.02, 0.01, False, 0, 0, 1, ('KFactor', 2, 0.44), False, 2, 0.0001, 0.0001, 0.5, True, False, True, True))
+        self.assertEqual(inserts[0][1:], (0.002, False, 0.001, 0.01, 0.0, False, 0, 0, 1, ('KFactor', 2, 0.44), False, 2, 0.0001, 0.0001, 0.5, True, False, True, True))
         self.assertNotIn(('CreateDefinition', 34), app.calls)  # no base flange feature data (S02a's edge flange asks for 37)
         self.assertEqual(self.attempts(entries), [e for e in self.attempts(entries) if 'corrected call' in e])
 
@@ -140,7 +143,7 @@ class VerifiedForm(Base2021):
         self.assertEqual(mitigations['baseflange-insert-verified-form-no-allowance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
         self.assertNotIn('baseflange-featuredata', mitigations)
         (call,) = self.calls(app, 'InsertSheetMetalBaseFlange')
-        self.assertEqual(call[1:], (0.002, False, 0.001, 0.02, 0.01, False, 0, 0, 1, ('KFactor', 2, 0.44), False, 2, 0.0001, 0.0001, 0.5, True))
+        self.assertEqual(call[1:], (0.002, False, 0.001, 0.01, 0.0, False, 0, 0, 1, ('KFactor', 2, 0.44), False, 2, 0.0001, 0.0001, 0.5, True))
         self.assertEqual(len(self.calls(app, 'InsertSheetMetalBaseFlange2')), 3)
         lines = self.attempts(entries)
         self.assertEqual(len(lines), 3, lines)
@@ -198,7 +201,10 @@ class GaugeTable(Base2021):
                                  'UseMaterialSheetMetalParameters=False BendRadius=0.001 Thickness=0.002'])
         self.assertIn('sheetmetal-kfactor-gauge-off: SetUseGaugeTable(False) returned 0', lines)
         self.assertIn('sheetmetal-kfactor-gauge-off: UseMaterialSheetMetalParameters=False returned None', lines)
-        self.assertEqual(lines[-1], 'sheetmetal-kfactor-gauge-off: read back Type=2 KFactor=0.44')
+        self.assertIn('sheetmetal-kfactor-gauge-off: read back Type=2 KFactor=0.44', lines)
+        # the part is saved with the gauge table off, and the log says so
+        self.assertEqual(lines[-1], 'sheetmetal-kfactor-gauge-off: the K-factor 0.44 took with the gauge table off and UseMaterialSheetMetalParameters False; '
+                                    'the part is saved with the gauge table off')
         self.assertIn(('SetUseGaugeTable', False), app.calls)
         for owner, member, args, access in app.dispatch_calls:
             if access == 'method':
@@ -291,6 +297,96 @@ class CarryOnDiagnostic(Base2021):
             self.assertEqual(rows[recipe]['error'].count('did not take on the Sheet-Metal feature'), 1, rows[recipe]['error'])
 
 
+class ReviewFixes(Base2021):
+    def test_a_new_insert_that_raises_does_not_end_the_ladder(self):
+        for raises in ('verified', 'v1', 'both'):
+            with self.subTest(raises=raises):
+                rows, app, entries = self.build(('S01a',), REVISION, **dict(FIELD, sw2021_insert_raises=raises))
+                self.assertEqual(rows['S01a']['status'], 'ok', rows['S01a'])
+                self.assertEqual(rows['S01a']['mitigations']['baseflange-featuredata']['fallback_ok'], 1)
+                text = ' '.join(self.attempts(entries))
+                if raises in ('verified', 'both'):
+                    self.assertIn('InsertSheetMetalBaseFlange2 (baseflange-insert-verified-form) raised AttributeError: Object doesn\'t support this property or method', text)
+                    self.assertIn('InsertSheetMetalBaseFlange2 (baseflange-insert-verified-form-no-allowance) raised AttributeError', text)
+                if raises in ('v1', 'both'):
+                    self.assertIn('InsertSheetMetalBaseFlange (baseflange-insert-v1) raised TypeError: Type mismatch', text)
+
+    def test_a_raising_verified_form_still_reaches_the_older_method(self):
+        rows, app, entries = self.build(('S01a',), REVISION, **dict(FIELD, sw2021_insert_form='v1', sw2021_insert_raises='verified'))
+        self.assertEqual(rows['S01a']['status'], 'ok', rows['S01a'])
+        self.assertEqual(rows['S01a']['mitigations']['baseflange-insert-v1'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+        self.assertNotIn('baseflange-featuredata', rows['S01a']['mitigations'])
+
+    def test_when_every_way_raises_or_fails_the_error_carries_the_raised_texts(self):
+        rows, app, entries = self.build(('S01a',), REVISION, **dict(FIELD, sw2021_insert_raises='both', basefeature_nothing=True, sketch_select_by_id2_fails=True))
+        self.assertEqual(rows['S01a']['status'], 'failed')
+        self.assertIn('base flange failed seven ways', rows['S01a']['error'])
+        self.assertIn('InsertSheetMetalBaseFlange (baseflange-insert-v1) raised TypeError', rows['S01a']['error'])
+
+    def test_revision_30_runs_neither_new_k_factor_step_nor_the_members_on_the_data(self):
+        rows, app, entries = self.build(('S01a',), '30.1.0', **dict(FIELD, kfactor_takes='none'))
+        row = rows['S01a']
+        self.assertEqual(row['status'], 'failed')
+        for name in ('sheetmetal-kfactor-gauge-off', 'baseflange-kfactor-members-modify', 'baseflange-insert-verified-form', 'baseflange-insert-v1'):
+            self.assertNotIn(name, row['mitigations'])
+        self.assertIn('kfactor-continue-diagnostic', row['mitigations'])  # on every revision: nothing is saved and the row fails
+        self.assertEqual(row['files'], [])
+        self.assertFalse([l for l in self.lines(entries) if 'OverrideKFactor' in l or 'Sheet-Metal feature state' in l])
+        self.assertEqual(self.calls(app, 'InsertSheetMetalBaseFlange'), [])
+
+    def test_revision_34_refuses_a_wrong_side_exactly_as_before(self):
+        original = self.scope['Builder'].base_flange_feature
+
+        def never_reversed(self, profile, t, r, k, reverse, member='ReverseThickness'):
+            return original(self, profile, t, r, k, False, member)
+
+        with patch.object(self.scope['Builder'], 'base_flange_feature', never_reversed):
+            rows, app, entries = self.build(('S01a',), '34.4.0', thicken_wrong_first=True)
+        row = rows['S01a']
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('base flange thickness is not on the +Z side of its sketch', row['error'])
+        self.assertNotIn('ModifyDefinition toggle', row['error'])
+        self.assertIn('baseflange-thicken-reverse', row['mitigations'])
+        self.assertNotIn('baseflange-modify-reverse', row['mitigations'])
+        self.assertEqual(self.calls(app, 'EditUndo2'), [('EditUndo2', 1)])
+
+    def test_the_call_sequence_of_every_sheet_metal_recipe_is_the_one_origin_main_made(self):
+        pinned = json.loads((Path(__file__).parent / 'fixtures_solidworks_sm_calls_main.json').read_text())
+        by_id = {d['id']: d for d in self.designs}
+        for revision, recipes in pinned.items():
+            ids = tuple(sorted(recipes))
+            for design_id in ids:
+                with self.subTest(revision=revision, recipe=design_id):
+                    rows, app, entries = self.build((design_id,), revision)
+                    calls = hashlib.sha256(repr(list(app.calls)).encode()).hexdigest()[:16]
+                    mitigations = hashlib.sha256(json.dumps(rows[design_id]['mitigations'], sort_keys=True).encode()).hexdigest()[:16]
+                    self.assertEqual({'status': rows[design_id]['status'], 'calls': calls, 'n': len(app.calls), 'mitigations': mitigations}, recipes[design_id])
+        self.assertTrue(all(i in by_id for i in ids))
+
+    def test_a_later_not_scripted_keeps_the_k_factor_text_and_fails_the_row(self):
+        # The later outcome is NotScripted (a feature the adapter cannot build): it used to turn the row not_scripted and drop the K-factor text.
+        def not_scripted(self, p):
+            raise self_scope['NotScripted']('the later feature is not scripted')
+
+        self_scope = self.scope
+        with patch.object(self.scope['Builder'], 'edge_flange', not_scripted):
+            rows, app, entries = self.build(('S02a',), REVISION, **dict(FIELD, kfactor_takes='none'))
+            row = rows['S02a']
+            self.assertEqual(row['status'], 'failed', row)
+            self.assertTrue(row['error'].startswith('the K-factor 0.44 did not take on the Sheet-Metal feature'), row['error'])
+            self.assertTrue(row['error'].endswith('; S02a: the later feature is not scripted') or 'the later feature is not scripted' in row['error'], row['error'])
+            self.assertEqual(row['files'], [])
+            # without the K-factor failure the same NotScripted still gives not_scripted
+            rows, app, entries = self.build(('S02a',), REVISION, **dict(FIELD, sw2021_insert_form='verified'))
+            self.assertEqual(rows['S02a']['status'], 'not_scripted', rows['S02a'])
+
+    def test_the_extrude_distances_are_the_corrected_calls_own(self):
+        rows, app, entries = self.build(('S01a',), REVISION, **dict(FIELD, sw2021_insert_form='verified'))
+        corrected, verified = self.calls(app, 'InsertSheetMetalBaseFlange2')
+        self.assertEqual(corrected[4:6], verified[4:6])  # ExtrudeDist1, ExtrudeDist2
+        self.assertEqual(verified[4:6], (0.01, 0.0))
+
+
 class Vba2021Round23(Round4Base):
     def macro(self):
         return self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
@@ -307,14 +403,14 @@ class Vba2021Round23(Round4Base):
         self.assertIn('Private Const BASEFLANGE_INITIALIZE_FROM As Long = 30', macro)
         body = vba_body(macro, 'Function BaseFlangeVerifiedForm(')
         for text in ('"baseflange-insert-verified-form"', '"baseflange-insert-verified-form-no-allowance"', 'RecordMitigation rungName, True, True',
-                     'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)',
-                     'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, Nothing, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)',
+                     'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)',
+                     'InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, Nothing, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)',
                      'SetSheetKFactor kFactor, rungName & " base flange"', 'NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") returned no feature: "'):
             self.assertIn(text, body)
         self.assertIn('Private Const swSheetMetalReliefTear As Long = 2', macro)
         older = vba_body(macro, 'Function BaseFlangeOlderMethod(')
         for text in ('RecordMitigation "baseflange-insert-v1", True, True',
-                     'InsertSheetMetalBaseFlange(thickness, reverseSide, radius, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)',
+                     'InsertSheetMetalBaseFlange(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)',
                      'SetSheetKFactor kFactor, "baseflange-insert-v1 base flange"', 'InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: '):
             self.assertIn(text, older)
 
@@ -357,7 +453,23 @@ class Vba2021Round23(Round4Base):
         self.assertIn('If baseRoute = "featuredata" Then', body)
         self.assertLess(body.index('If baseRoute = "featuredata" Then'), body.index('RecordMitigation "baseflange-reverse-direction", True, True'))
         self.assertLess(body.index('RecordMitigation "baseflange-reverse-direction", True, True'), body.index('If verdict = "wrong" Then', body.index('Step 3') - 600))
-        self.assertNotIn('baseRoute <> "featuredata"', body)
+        # revisions of 30 or more refuse an insert-route wrong side exactly as before
+        self.assertIn('ElseIf verdict = "other" Or (baseRoute <> "featuredata" And swMajor >= BASEFLANGE_INITIALIZE_FROM) Then', body)
+
+    def test_the_new_insert_rungs_and_steps_are_guarded_and_gated_in_the_macro(self):
+        macro = self.macro()
+        for function in ('Function BaseFlangeVerifiedForm(', 'Function BaseFlangeOlderMethod('):
+            body = vba_body(macro, function)
+            self.assertLess(body.index('On Error GoTo Failed'), body.index('doc.FeatureManager.InsertSheetMetalBaseFlange'), function)
+            self.assertIn('Failed:', body)
+            self.assertIn(') raised " & errText', body)
+        ladder = vba_body(macro, 'Sub SetSheetKFactor(')
+        self.assertLess(ladder.index('If swMajor < BASEFLANGE_INITIALIZE_FROM Then'), ladder.index('RecordMitigation "sheetmetal-kfactor-gauge-off", True, True'))
+        self.assertLess(ladder.index('RecordMitigation "baseflange-kfactor-members-modify", True, True'), ladder.index('RecordMitigation "kfactor-continue-diagnostic", True, True'))
+        self.assertIn('the part is saved with the gauge table off', ladder)
+        self.assertIn('If swMajor < BASEFLANGE_INITIALIZE_FROM Then', vba_body(macro, 'Function KFactorOnData('))
+        self.assertIn('Or (baseRoute <> "featuredata" And swMajor >= BASEFLANGE_INITIALIZE_FROM) Then', vba_body(macro, 'Function BaseFlange('))
+        self.assertNotIn('0.02', vba_body(macro, 'Function BaseFlangeVerifiedForm(') + vba_body(macro, 'Function BaseFlangeOlderMethod('))
 
     def test_the_macro_still_lints_and_dispatches(self):
         lint_vba(self.macro())

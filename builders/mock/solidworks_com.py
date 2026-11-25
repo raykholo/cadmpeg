@@ -540,7 +540,8 @@ def kfactor_route(app):
     'none'. Round 23 adds app.sw2021_gauge_table (the Sheet-Metal feature has a gauge table in force: every K-factor change reaches ModifyDefinition and is
     dropped, unless the same ModifyDefinition also has the gauge table off with SetUseGaugeTable(False)) and app.sw2021_insert_form ('verified': the
     insert answers Nothing unless it is called in the form the Help examples and the field-verified calls use; 'v1': only the older 16-argument
-    InsertSheetMetalBaseFlange builds; None: no insert builds)."""
+    InsertSheetMetalBaseFlange builds; None: no insert builds) and app.sw2021_insert_raises ('verified', 'v1' or 'both': that call raises instead of
+    answering)."""
     if not getattr(app, 'sw2021_sheet_metal', False):
         return None
     return getattr(app, 'kfactor_takes', 'allowance_object')
@@ -1727,6 +1728,9 @@ class FeatureManager:
         # SolidWorks 2021 (revision 29, field 2026.11.24.3): a profile selected with IFeature.Select2 gives no base flange;
         # the same sketch selected with SelectByID2 does.
         if getattr(self.app, 'sw2021_sheet_metal', False):
+            if getattr(self.app, 'sw2021_insert_raises', None) in ('verified', 'both') and args[8] == 1 and args[10] is False and args[16] is False:
+                # Round 23: the verified form raises (a COM error) instead of answering Nothing.
+                raise AttributeError("Object doesn't support this property or method: InsertSheetMetalBaseFlange2")
             if getattr(self.app, 'sw2021_insert_form', None) == 'verified':
                 # Round 23: only the form of the Help example and of the calls verified in the wild builds: DirToUse 1 (one direction), the default
                 # relief off with explicit relief values, Merge off, and UseFeatScope / UseAutoSelect on.
@@ -1742,6 +1746,8 @@ class FeatureManager:
         allowance = args[9]
         shown = ('KFactor', allowance.Type, allowance.KFactor) if allowance is not None else None
         self.feature('InsertSheetMetalBaseFlange', args[:9] + (shown,) + args[10:], 16)
+        if getattr(self.app, 'sw2021_insert_raises', None) in ('v1', 'both'):
+            raise TypeError('Type mismatch')  # round 23: the 16-argument method has never run on real SolidWorks
         if getattr(self.app, 'sw2021_sheet_metal', False) and (getattr(self.app, 'sw2021_insert_form', None) != 'v1' or args[8] != 1 or args[10] is not False):
             return None
         return self._build_base_flange(args[0], args[2], allowance, args[1], True)

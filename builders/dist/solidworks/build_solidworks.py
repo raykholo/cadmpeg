@@ -3112,7 +3112,9 @@ class Builder:
         if ok:
             return
         tried = []
-        steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)), ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)), ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)), ('sheetmetal-kfactor-gauge-off', 'sheetmetal-kfactor-gauge-off', lambda label: self.modify_sheet_gauge_off(tried, label, k)), ('baseflange-kfactor-members-modify', 'baseflange-kfactor-members-modify', lambda label: self.modify_flange_members(tried, label, k)))
+        steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)), ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)), ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)))
+        if sw_major < BASEFLANGE_INITIALIZE_FROM:
+            steps += (('sheetmetal-kfactor-gauge-off', 'sheetmetal-kfactor-gauge-off', lambda label: self.modify_sheet_gauge_off(tried, label, k)), ('baseflange-kfactor-members-modify', 'baseflange-kfactor-members-modify', lambda label: self.modify_flange_members(tried, label, k)))
         for label, mitigation, run in steps:
             if mitigation:
                 record_mitigation(mitigation, primary_failed=True, always=True)
@@ -3125,6 +3127,8 @@ class Builder:
             if done:
                 if mitigation:
                     mitigations[mitigation]['fallback_ok'] += 1
+                if mitigation == 'sheetmetal-kfactor-gauge-off':
+                    self.k_note('sheetmetal-kfactor-gauge-off: the K-factor %.6g took with the gauge table off and UseMaterialSheetMetalParameters False; the part is saved with the gauge table off' % k)
                 return
         record_mitigation('kfactor-continue-diagnostic', primary_failed=True, always=True)
         self.k_failure = 'the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs)
@@ -3179,10 +3183,14 @@ class Builder:
         if sw_major < BASEFLANGE_INITIALIZE_FROM:
             for name, with_allowance in (('baseflange-insert-verified-form', True), ('baseflange-insert-verified-form-no-allowance', False)):
                 record_mitigation(name, primary_failed=True, always=True)
-                allowance = prepare(with_allowance)
-                call_inputs = base + ' verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 PCBA=%s UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True' % ('K-factor allowance' if with_allowance else 'Nothing')
-                set_step('InsertSheetMetalBaseFlange2', 'base_flange_feature')
-                feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+                call_inputs = base + ' verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=%s UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True' % ('K-factor allowance' if with_allowance else 'Nothing')
+                try:
+                    allowance = prepare(with_allowance)
+                    set_step('InsertSheetMetalBaseFlange2', 'base_flange_feature')
+                    feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+                except Exception as exc:
+                    self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) raised %s: %s (%s)' % (name, type(exc).__name__, exc, call_inputs) + self.profile_note(profile))
+                    continue
                 if feature is not None:
                     mitigations[name]['fallback_ok'] += 1
                     self.set_sheet_k_factor(k, name + ' base flange')
@@ -3191,16 +3199,21 @@ class Builder:
                 self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) returned no feature: ' % name + call_inputs + selection_summary(doc) + self.profile_note(profile))
             ways = 7
             record_mitigation('baseflange-insert-v1', primary_failed=True, always=True)
-            allowance = prepare()
-            call_inputs = base + ' older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True'
-            set_step('InsertSheetMetalBaseFlange', 'base_flange_feature')
-            feature = fm.InsertSheetMetalBaseFlange(t, reverse, r, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+            call_inputs = base + ' older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True'
+            try:
+                allowance = prepare()
+                set_step('InsertSheetMetalBaseFlange', 'base_flange_feature')
+                feature = fm.InsertSheetMetalBaseFlange(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+            except Exception as exc:
+                self.note_attempt(failures, 'InsertSheetMetalBaseFlange (baseflange-insert-v1) raised %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + self.profile_note(profile))
+                feature = None
             if feature is not None:
                 mitigations['baseflange-insert-v1']['fallback_ok'] += 1
                 self.set_sheet_k_factor(k, 'baseflange-insert-v1 base flange')
                 self.base_route = 'insert'
                 return feature
-            self.note_attempt(failures, 'InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+            if not failures[-1].startswith('InsertSheetMetalBaseFlange (baseflange-insert-v1) raised'):
+                self.note_attempt(failures, 'InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         record_mitigation('baseflange-doc-example', primary_failed=True, always=True)
         prepare(False)
         call_inputs = base + ' doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True'
@@ -3248,9 +3261,10 @@ class Builder:
                 on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
                 set_step('Type', 'base_flange_feature')
                 self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance', lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
-                override_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.OverrideKFactor', lambda: setattr(data, 'OverrideKFactor', True))
-                factor_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.KFactor', lambda: setattr(data, 'KFactor', k))
-                on_data_ok = on_data_ok or (override_ok and factor_ok)
+                if sw_major < BASEFLANGE_INITIALIZE_FROM:
+                    override_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.OverrideKFactor', lambda: setattr(data, 'OverrideKFactor', True))
+                    factor_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.KFactor', lambda: setattr(data, 'KFactor', k))
+                    on_data_ok = on_data_ok or (override_ok and factor_ok)
             set_step('ReverseThickness', 'base_flange_feature')
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
             set_step('CreateFeature', 'base_flange_feature')
@@ -3349,7 +3363,7 @@ class Builder:
             verdict, near, far = judge()
             if verdict == 'ok':
                 mitigations['baseflange-thicken-reverse']['fallback_ok'] += 1
-            elif verdict == 'other':
+            elif verdict == 'other' or (self.base_route != 'featuredata' and sw_major >= BASEFLANGE_INITIALIZE_FROM):
                 refuse(near, far)
             else:
                 if self.base_route == 'featuredata':
@@ -6640,8 +6654,6 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         for op in design['ops']:
                             try:
                                 builder.apply(op)
-                            except NotScripted:
-                                raise
                             except Exception as exc:
                                 if builder.k_failure is None:
                                     raise
