@@ -109,3 +109,55 @@ types and may carry a `name`; `mate` + `suppressed` suppresses that named mate; 
 are specified for every program; a program that has no emitter for one marks the design `scripted: false` with `why_not`.
 The answer key (expect.json `assemblies`) is not copied into the spec: `expect` stays empty for A11 and up, and an emitter
 that checks placements reads expect.json when it generates.
+
+## Drawing ops and drawing companions
+
+A `drawing` op shows the model recipe named by `model` (`F04a`, `D04a`, `P03a`, ...). Keys: `standard` (ISO), `units` (mm),
+`sheet` (A4, A3, Letter), `orientation` (landscape or portrait), `title_block` (`"default"` or `{title, part_number, designer}`),
+`views[]`, `dims`, `dimensions[]`, `parts_list`, `balloons`, `centerlines`, `export`, and `sheets[]` for several sheets (each
+sheet then carries its own `size`, `orientation`, `views`, `dimensions`). `file` (optional) is the stem of the drawing's output
+files: `<file>.<native ext>`, `<file>.pdf`, `<file>.dxf` (default: the recipe id).
+
+View `type`: `base`, `projected`, `section`, `detail` and `iso`.
+- `base`: `orientation` (Front, Top, ...) and `scale` ("1:1").
+- `projected`: `orientation` (Right, Top, ...) or `direction` (`vertical`, `beside`), optional `scale` (it follows the base view's).
+- `iso`: an isometric view of the whole model, `scale` its own (the companions use "1:2"). Unlike a projected view it is not
+  folded from the base view: it is a view of its own, placed in a free spot of the sheet, and no dimension is read from it
+  (an isometric view foreshortens every edge). Every program's schema validation accepts it; Inventor, Fusion and SolidWorks
+  still answer NotScripted for the drawing as a whole.
+- `section`: `label` ("A-A", the section symbol is the part before the dash) and `line: {x, direction}`: a cut line at model
+  x (mm) on the Front view, `direction: "vertical"`.
+- `detail`: `center`, `diameter`, `scale`.
+
+Dimension `type`: `linear`, `aligned`, `radius`, `angle`. A linear dimension may carry `between: [[x, y, z], [x, y, z]]`
+(two model points, world mm, on a straight edge or between two vertices or circle centres shown by a view) and `value`, the
+reading the builder checks (mm). A companion dimension also repeats the value as `expect`; the two are equal (a test holds
+them to it) and `value` is the key the builders read.
+
+`export`: `{format: "DXF", pdf: true, version: [2018, 2000], scale: "1:1", text: "not_exploded", all_sheets?}`. The PDF of a sheet is
+always written; `pdf: true` states that the recipe asks for it.
+
+### Drawing companions
+
+A drawing companion gives a part recipe `X` a standard drawing, so a drawings converter gets a test file for each part. It is a
+recipe of its own, in the booklet's Drawings table, with the next free `D` id from D10 (D10 F04a, D11 D04a, D12 D06a, D13 P03a,
+D14 P03b, D15 P07a, D16 P08a, D17 P06a, D18 P06b, D19 F10a). The id is a distinct recipe id because `D<nn>a` is the id the
+booklet table, the portal and every builder's file names and results key on; the companion's output files are named from `X`
+instead, through the drawing op's `file`: `<X>-drawing.<ext>` (`F04a-drawing.f3z/.FCStd/.dft`, `F04a-drawing.pdf`,
+`F04a-drawing.dxf`). So a results row has `id: "D10a"`, `kind: "drawing"`, and `files` named `F04a-drawing.*`; the model it
+shows is `X` (the op's `model`).
+
+A companion's drawing op has exactly:
+- `model: X`, `file: "<X>-drawing"`, `standard: "ISO"`, `units: "mm"`, `sheet: "A4"`, `orientation: "landscape"` (one sheet);
+- `title_block: {title: "<X> drawing", designer: "Fixture Builder"}`;
+- views, all at scale 1:1 except the isometric (1:2; use 1:2 for every view of a part larger than about 120 mm, none of the
+  first ten is): a Front `base`, two `projected` views (Right, Top), an `iso` view at 1:2 and, when the part has a hole or a
+  pocket, a `section` "A-A" with `line: {x: <the hole or pocket centre's x>, direction: "vertical"}`;
+- `dimensions`: 4 to 6 `linear` dimensions, each with `between` points in model mm, `value` and `expect` in mm; the expected
+  values are read from the part's recipe and `expect.json` (bounding box, hole position, wall thickness), never guessed;
+- `export: {format: "DXF", pdf: true, ...}`: a PDF and a DXF;
+- an assembly (F10a) also carries `parts_list: {placement: "top_right"}`, as D08 does.
+
+A companion is in the spec of the programs whose spec has the model recipe: Inventor and SolidWorks for the P and D04 models
+(D12, of D06a, only Inventor), Fusion for F04a and F10a. FreeCAD and Solid Edge have no spec of their own for these: FreeCAD
+takes the rows of the Inventor and Fusion specs, and Solid Edge lists them in `COMMON_RECIPES` (emit_solidedge.py), as for D01 to D09.

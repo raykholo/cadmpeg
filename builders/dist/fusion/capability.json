@@ -347,6 +347,46 @@
   "scripted": false,
   "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
  },
+ "D10a": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
+ "D11a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D12a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D13a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D14a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D15a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D16a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D17a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D18a": {
+  "scripted": false,
+  "why_not": "Not yet assessed for Fusion"
+ },
+ "D19a": {
+  "scripted": false,
+  "why_not": "Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet"
+ },
  "E01a": {
   "scripted": true,
   "why_not": ""

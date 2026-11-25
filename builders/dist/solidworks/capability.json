@@ -275,6 +275,34 @@
   "scripted": true,
   "why_not": ""
  },
+ "D11a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'D04a drawing', 'designer': 'Fixture Builder'}"
+ },
+ "D13a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03a drawing', 'designer': 'Fixture Builder'}"
+ },
+ "D14a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03b drawing', 'designer': 'Fixture Builder'}"
+ },
+ "D15a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P07a drawing', 'designer': 'Fixture Builder'}"
+ },
+ "D16a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P08a drawing', 'designer': 'Fixture Builder'}"
+ },
+ "D17a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06a drawing', 'designer': 'Fixture Builder'}"
+ },
+ "D18a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06b drawing', 'designer': 'Fixture Builder'}"
+ },
  "P01a": {
   "scripted": true,
   "why_not": ""
