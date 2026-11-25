@@ -6513,7 +6513,54 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
             failed(exc)
 
 
-def run(app, output, run_mode='left', previous=None):
+class PersonalPathError(RuntimeError):
+    """The output folder would put a personal path inside every assembly and drawing; nothing is built."""
+
+
+def environment_value(name):
+    """The one place the twin reads the environment (the VBA reads it with Environ$); tests replace it."""
+    return os.environ.get(name, '').strip()
+
+
+def _backslashes(text):
+    return str(text).strip().replace('/', '\\').lower().rstrip('\\')
+
+
+def default_output_root():
+    public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
+    return public + '\\Documents\\FixtureBuilder' if public else 'C:\\FixtureBuilder'
+
+
+def personal_path_refusal(path, why):
+    return ('Output folder refused: ' + str(path).strip() + '\nIt is not used because ' + why + '. '
+            "SolidWorks stores this folder's path inside every assembly and drawing it saves, so the files you send would show it. "
+            'Choose a neutral folder instead, for example ' + default_output_root() + '. Nothing was built.')
+
+
+def personal_path_reason(path):
+    """'' when the folder is neutral, else the refusal text. Same rules and order as PersonalPathReason in the VBA."""
+    p = _backslashes(path)
+    profile = _backslashes(environment_value('USERPROFILE'))
+    user = environment_value('USERNAME').lower()
+    parts = p.split('\\')
+    why = ''
+    if profile and (p == profile or p.startswith(profile + '\\')):
+        why = 'it is inside your user profile folder'
+    if not why and user and user in parts:
+        why = 'a folder in its path is named after your Windows user name'
+    if not why and any('onedrive' in part for part in parts):
+        why = 'a folder in its path is a OneDrive folder'
+    if not why and any(part == 'users' and following and following != 'public' for part, following in zip(parts, parts[1:])):
+        why = 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return personal_path_refusal(path, why) if why else ''
+
+
+def run(app, output=None, run_mode='left', previous=None):
+    # An empty output is the default root; the folder is checked before a preference is touched or anything is built.
+    output = output or default_output_root()
+    reason = personal_path_reason(output)
+    if reason:
+        raise PersonalPathError(reason)
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
         app.SetUserPreferenceToggle(swInputDimValOnCreate, False)
@@ -6555,7 +6602,7 @@ def new_output_folder(parent):
 def log_setup(folder, revision):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup',
                  step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description':
-                 'SolidWorks revision %s; output folder %s' % (revision, folder)})
+                 'SolidWorks revision %s; output folder %s; personal-path check: passed' % (revision, folder)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -6970,7 +7017,8 @@ Private Const BUILDER_VERSION As String = "@@BUILDER_VERSION@@"
 Private Const TEMPLATE_PART As String = ""
 Private Const TEMPLATE_ASSEMBLY As String = ""
 Private Const TEMPLATE_DRAWING As String = ""
-' Output parent folder; empty uses Documents\\FixtureBuilder (created if missing). No prompts during a run.
+' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder), a folder without a user name in it
+' (created if missing). A folder inside a user profile or a OneDrive folder is refused: see PersonalPathReason. No prompts during a run.
 Private Const OUTPUT_FOLDER As String = ""
 ' Metres: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
@@ -7098,6 +7146,11 @@ Public Sub main()
     Dim finishText As String, launched As Boolean, zipMade As Boolean
     On Error GoTo Fatal
     currentIdentity = "setup"
+    ' First of all, before a preference is touched or a folder made: an output folder that carries a personal path is refused.
+    target = OUTPUT_FOLDER
+    If Len(target) = 0 Then target = DefaultOutputRoot()
+    finalMessage = PersonalPathReason(target)
+    If Len(finalMessage) > 0 Then GoTo Cleanup
     Set app = Application.SldWorks
     ' The launcher sets LaunchedBy first and shows the finish text itself, so the builder stays quiet then.
     launched = (GetSetting("DutchmanFixtures", "SolidWorksBuilder", "LaunchedBy", "") = "launcher")
@@ -7132,13 +7185,9 @@ Public Sub main()
             build = build & "-" & pieces(i)
         Next i
     End If
-    target = OUTPUT_FOLDER
     Set fs = CreateObject("Scripting.FileSystemObject")
-    If Len(target) = 0 Then
-        ' SolidWorks' working directory is often its install folder, which is not writable.
-        target = fs.BuildPath(CreateObject("WScript.Shell").SpecialFolders("MyDocuments"), "FixtureBuilder")
-        If Not fs.FolderExists(target) Then fs.CreateFolder target
-    End If
+    ' SolidWorks' working directory is often its install folder, which is not writable; the default root is made when missing.
+    EnsureFolder fs, target
     ' Always a NEW folder: FixtureBuilder-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
     root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION
     folder = fs.BuildPath(target, root)
@@ -7154,7 +7203,7 @@ Public Sub main()
     If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
-    AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
+    AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder & "; personal-path check: passed"
     Set skipBuilt = CreateObject("Scripting.Dictionary")
     runBuild = build
     runVersion = version
@@ -7224,6 +7273,16 @@ End Sub
 Private Function IsUnattended() As Boolean
     IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
 End Function
+
+Private Sub EnsureFolder(ByVal fs As Object, ByVal path As String)
+    Dim parent As String
+    If fs.FolderExists(path) Then Exit Sub
+    parent = fs.GetParentFolderName(path)
+    If Len(parent) > 0 Then EnsureFolder fs, parent
+    fs.CreateFolder path
+End Sub
+
+PERSONAL_PATH_FUNCTIONS
 
 Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String, ByVal zipMade As Boolean, ByVal folder As String) As String
     Dim noun As String, earlier As String, counts As String
@@ -15088,6 +15147,10 @@ def emit(spec):
         from .solidworks_diagnostics import instrument_python, instrument_vba
     except ImportError:
         from solidworks_diagnostics import instrument_python, instrument_vba
+    try:
+        from .solidworks_privacy import PERSONAL_PATH_VBA
+    except ImportError:
+        from solidworks_privacy import PERSONAL_PATH_VBA
     check_version_date()
     python_runtime = instrument_python(PY_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION))
     exec(python_runtime, scope)
@@ -15110,6 +15173,7 @@ def emit(spec):
         bodies.append('        Case %d: Build%d' % (i, i))
     ids = '\n'.join('        Case %d: DesignId = %s' % (i,_vb(d['id'])) for i,d in enumerate(designs))
     vb = VB_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION).replace('DESIGN_COUNT', str(len(designs)))
+    vb = vb.replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
     vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'

@@ -6377,7 +6377,45 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
         except Exception as exc:
             failed(exc)
 
-def run(app, output, run_mode='left', previous=None):
+class PersonalPathError(RuntimeError):
+    """The output folder would put a personal path inside every assembly and drawing; nothing is built."""
+
+def environment_value(name):
+    """The one place the twin reads the environment (the VBA reads it with Environ$); tests replace it."""
+    return os.environ.get(name, '').strip()
+
+def _backslashes(text):
+    return str(text).strip().replace('/', '\\').lower().rstrip('\\')
+
+def default_output_root():
+    public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
+    return public + '\\Documents\\FixtureBuilder' if public else 'C:\\FixtureBuilder'
+
+def personal_path_refusal(path, why):
+    return 'Output folder refused: ' + str(path).strip() + '\nIt is not used because ' + why + ". SolidWorks stores this folder's path inside every assembly and drawing it saves, so the files you send would show it. Choose a neutral folder instead, for example " + default_output_root() + '. Nothing was built.'
+
+def personal_path_reason(path):
+    """'' when the folder is neutral, else the refusal text. Same rules and order as PersonalPathReason in the VBA."""
+    p = _backslashes(path)
+    profile = _backslashes(environment_value('USERPROFILE'))
+    user = environment_value('USERNAME').lower()
+    parts = p.split('\\')
+    why = ''
+    if profile and (p == profile or p.startswith(profile + '\\')):
+        why = 'it is inside your user profile folder'
+    if not why and user and (user in parts):
+        why = 'a folder in its path is named after your Windows user name'
+    if not why and any(('onedrive' in part for part in parts)):
+        why = 'a folder in its path is a OneDrive folder'
+    if not why and any((part == 'users' and following and (following != 'public') for part, following in zip(parts, parts[1:]))):
+        why = 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return personal_path_refusal(path, why) if why else ''
+
+def run(app, output=None, run_mode='left', previous=None):
+    output = output or default_output_root()
+    reason = personal_path_reason(output)
+    if reason:
+        raise PersonalPathError(reason)
     set_step('GetUserPreferenceToggle', 'run')
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
@@ -6426,7 +6464,7 @@ def new_output_folder(parent):
             number += 1
 
 def log_setup(folder, revision):
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; output folder %s' % (revision, folder)})
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; output folder %s; personal-path check: passed' % (revision, folder)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 OUTPUT_PREFIX = 'FixtureBuilder-SolidWorks-'

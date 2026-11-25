@@ -8,6 +8,11 @@ BUILDER_VERSION lives in emit_solidworks.py; generate.py passes it in, so it is 
 import hashlib
 import json
 
+try:
+    from .solidworks_privacy import PERSONAL_PATH_VBA
+except ImportError:
+    from solidworks_privacy import PERSONAL_PATH_VBA
+
 BASE_URL = 'https://fixtures.dutchmancad.xyz/builders/solidworks/'
 BAS_URL = BASE_URL + 'FixtureBuilder.bas'
 MANIFEST_URL = BASE_URL + 'latest.json'
@@ -23,7 +28,8 @@ def manifest(bas_text, version):
 def emit(bas_text, version):
     """Extra dist files for the SolidWorks app, given the emitted FixtureBuilder.bas text and BUILDER_VERSION."""
     launcher = (LAUNCHER_VBA.replace('@@MANIFEST_URL@@', MANIFEST_URL).replace('@@BAS_URL@@', BAS_URL)
-                .replace('@@LAUNCHER_VERSION@@', LAUNCHER_VERSION))
+                .replace('@@LAUNCHER_VERSION@@', LAUNCHER_VERSION)
+                .replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA))
     return {DIST + 'FixtureLauncher.bas': launcher, DIST + 'latest.json': manifest(bas_text, version)}
 
 
@@ -42,7 +48,7 @@ Private gLink As String
 Private gDir As String
 
 Public Sub main()
-    Dim basPath As String, runPath As String, outcome As Long
+    Dim basPath As String, runPath As String, outcome As Long, savedRoot As String, refusal As String
     On Error GoTo Failed
     PrepareFolder
     LogLine "---- launcher " & LAUNCHER_VERSION & " started"
@@ -50,6 +56,16 @@ Public Sub main()
         " OutputRoot=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", "(default)") & _
         " UploadConsent=" & GetSetting(SETTINGS_APP, SETTINGS_SECTION, "UploadConsent", "no") & _
         " UploadLink=" & MaskToken(LoadLink())
+    ' A saved output folder that carries a personal path (profile, user name, OneDrive) is refused before anything is downloaded or built.
+    savedRoot = Trim$(GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))
+    If Len(savedRoot) > 0 Then
+        refusal = PersonalPathReason(savedRoot)
+        If Len(refusal) > 0 Then
+            LogLine "personal-path check: the saved OutputRoot is refused; nothing was built"
+            MsgBox refusal & vbLf & "Run settings and type a neutral folder, or leave it empty for " & DefaultOutputRoot() & ".", vbExclamation, "Dutchman Fixtures"
+            Exit Sub
+        End If
+    End If
     basPath = FetchBuilder()
     If Len(basPath) = 0 Then Exit Sub
     runPath = PatchOutputRoot(basPath)
@@ -70,15 +86,26 @@ End Sub
 Public Sub settings()
     On Error GoTo Failed
     PrepareFolder
-    Dim answer As String
+    Dim answer As String, refusal As String
     SaveSetting SETTINGS_APP, SETTINGS_SECTION, "RunMode", "left"
     answer = InputBox("Run mode. Type left (the recipes still to do, the usual choice) or full (everything).", "Dutchman Fixtures", _
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "RunMode", "left"))
     answer = LCase$(Trim$(answer))
     If answer = "left" Or answer = "full" Then SaveSetting SETTINGS_APP, SETTINGS_SECTION, "RunMode", answer
-    answer = InputBox("Folder for the builder's output. Leave empty for Documents\FixtureBuilder.", "Dutchman Fixtures", _
+    answer = InputBox("Folder for the builder's output. Leave empty for " & DefaultOutputRoot() & "." & vbLf & _
+        "SolidWorks keeps the full path of the files it references inside every assembly and drawing it saves, so a folder in your user profile or OneDrive would put your user name in the files you send. Those folders are refused.", "Dutchman Fixtures", _
         GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))
-    SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", Trim$(answer)
+    answer = Trim$(answer)
+    refusal = ""
+    If Len(answer) > 0 Then refusal = PersonalPathReason(answer)
+    If Len(refusal) > 0 Then
+        ' Refused: the answer is not saved. A saved folder that is itself personal is cleared, so the default root is used.
+        If Len(PersonalPathReason(GetSetting(SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""))) > 0 Then SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", ""
+        LogLine "settings: the output folder answer was refused by the personal-path check"
+        MsgBox refusal & vbLf & "The output folder was not changed. Run settings again to choose another.", vbExclamation, "Dutchman Fixtures"
+    Else
+        SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", answer
+    End If
     ChooseUpload
     LogLine "settings changed"
     Exit Sub
@@ -411,6 +438,8 @@ Private Function PatchOutputRoot(ByVal basPath As String) As String
     LogLine "OutputRoot applied: " & root
     PatchOutputRoot = target
 End Function
+
+PERSONAL_PATH_FUNCTIONS
 
 ' ---------------------------------------------------------------- step 3: load and run
 

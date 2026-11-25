@@ -1309,3 +1309,21 @@ that something is (a gauge table, the material's sheet-metal parameters, or a ba
 example is from 2016, the verified record is not dated); that the older 16-argument method builds there; that `OverrideKFactor` and `KFactor` exist and take on 2021
 (2017 member list, name only); that `GetUseGaugeTable` accepts late-bound typed ByRef variables; that `UseMaterialSheetMetalParameters` can be set on a base flange's
 Sheet-Metal feature; that the 2021 Help (which could not be read) does not differ from the 2022 copies used here.
+
+## Privacy: the output folder's path is stored inside the files (builder 2026.11.25.3)
+
+A SolidWorks assembly (.sldasm) and drawing (.slddrw) keep the absolute path of every file they reference, in their compressed streams. Real
+volunteer files held `C:\Users\<Windows user name>\Documents\FixtureBuilder\FixtureBuilder-SolidWorks-<version>\<part>.SLDPRT`; on one machine
+the path went through a company OneDrive folder, so the employer's name was in the files too. No API call changes this: the path of a saved
+referenced document is what the file stores, so the only control is where the builder saves.
+
+| Behaviour | Where |
+|---|---|
+| Default output root `%PUBLIC%\Documents\FixtureBuilder` (`C:\Users\Public\Documents\FixtureBuilder`), `C:\FixtureBuilder` when `PUBLIC` is empty; made when missing | `DefaultOutputRoot`, `EnsureFolder`; twin `default_output_root` |
+| An output folder is refused before a preference is touched or a folder made: inside `%USERPROFILE%`; a folder named `%USERNAME%` (whole name only); a folder whose name contains `OneDrive`; under `\Users\<name>` other than Public. All case-insensitive | `PersonalPathReason`; twin `personal_path_reason` |
+| The launcher refuses a saved `OutputRoot` that fails the check, and `settings` refuses such an answer | `FixtureLauncher.bas` |
+| The first log line says `personal-path check: passed`; a refused path is never written to the log or the zip, because nothing is built then | `AppendLog` setup line |
+
+Unverified on hardware: the values of `Environ$("USERPROFILE")`, `Environ$("USERNAME")` and `Environ$("PUBLIC")` on a locked-down or
+domain machine (a redirected profile, a missing `PUBLIC`); that `C:\Users\Public\Documents` is writable for every account; that SolidWorks
+stores the path as it was when the file was saved (a file saved here and opened elsewhere keeps this path).
