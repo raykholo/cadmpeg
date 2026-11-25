@@ -4745,3 +4745,14 @@ for _class, _owners in (
     (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_properties(_class, _owners)
+
+
+class Environment:
+    """The Windows environment variables the builder reads (USERPROFILE, USERNAME, PUBLIC): a callable that stands in for the twin's
+    environment_value(name) and for Environ$ in the VBA. Names are case-insensitive, as on Windows; an unset one reads as ''."""
+
+    def __init__(self, **values):
+        self.values = {name.upper(): value for name, value in values.items()}
+
+    def __call__(self, name):
+        return self.values.get(name.upper(), '').strip()
