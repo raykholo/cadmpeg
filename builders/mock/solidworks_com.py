@@ -2293,6 +2293,8 @@ class Component:
         self.app.record('SetTransformAndSolve2', self.name, tuple(transform.ArrayData))
         if self.parent is None or self.parent._solving != 1:
             return False        # a part of a rigid subassembly is not moved
+        if self.app.flexible_solve_ignored:
+            return True         # Round 22 (field 2026.11.24.6, SolidWorks 2023): answers True and moves nothing
         if not self.app.set_transform_ignored:
             # Round 20 (field 2026.11.24.3, A24): the transform of a child of a flexible instance is a WORLD (top assembly) transform: the old
             # model took it as the child's own local one (app.flexible_child_takes_local), which put the pin at the local value in the world.
@@ -2369,6 +2371,9 @@ class Component:
 
     @property
     def Transform2(self):
+        if self.alive().parent is not None and self.app.child_transform2_world:
+            # Round 22 (field 2026.11.24.6, SolidWorks 2023): the Transform2 of a part found through the top assembly reads its WORLD pose.
+            return MathTransform(self.app, self.total())
         return self.alive().transform
 
     @Transform2.setter
@@ -2376,6 +2381,8 @@ class Component:
         self.app.record('Transform2', self.name, tuple(value.ArrayData))
         if self.parent is not None and self.parent._solving != 1:
             return              # a part of a rigid subassembly cannot be placed on its own
+        if self.parent is not None and self.app.flexible_solve_ignored:
+            return              # Round 22: the part does not follow it either (the field's Transform2 put and rebuild)
         self.transform = value
 
     @property
@@ -2397,6 +2404,45 @@ class Component:
         if status == 2:
             self.state.suppressed[(self.state.active, self.Name2)] = state == 0
         return status
+
+
+class DragOperator:
+    """Round 22: IDragOperator (A24 on SolidWorks 2023). AddComponent, BeginDrag, Drag(transform), EndDrag: the transform is a RELATIVE one (the
+    drag's step); the parts added are moved by its translation in the top assembly, whatever the solve of their own SetTransformAndSolve2 does.
+    app.drag_operator_ignored makes Drag answer True and move nothing; app.drag_operator_collision makes it answer False (a collision)."""
+    def __init__(self, app, state):
+        self.app, self.state = app, state
+        self.components, self.dragging = [], False
+        self.CollisionDetectionEnabled, self.DragMode, self.TransformType = True, 0, 2
+
+    def AddComponent(self, component, rigid):
+        self.app.record('DragOperatorAddComponent', component.name, rigid)
+        # The operator takes the component itself, whichever handle it was given (a handle of the subassembly document's own tree is the same part).
+        self.components.append(getattr(component, 'real', component))
+        return True
+
+    def BeginDrag(self):
+        self.app.record('DragOperatorBeginDrag', self.DragMode, self.TransformType, self.CollisionDetectionEnabled)
+        self.dragging = bool(self.components)
+        return self.dragging
+
+    def Drag(self, transform):
+        values = tuple(transform.ArrayData)
+        self.app.record('DragOperatorDrag', values[9:12])
+        if not self.dragging or self.app.drag_operator_collision:
+            return False
+        if self.TransformType == 0 and not self.app.drag_operator_ignored:
+            for component in self.components:
+                total = list(component.total())
+                for k in range(3):
+                    total[9 + k] += values[9 + k]
+                component.transform = MathTransform(self.app, compose_transforms(tuple(total), invert_transform(component.parent.total())) if component.parent is not None else tuple(total))
+                component._moved_by_solve = False
+        return True
+
+    def EndDrag(self):
+        self.app.record('DragOperatorEndDrag')
+        self.dragging = False
 
 
 class LocalChildHandle(Component):
@@ -2608,6 +2654,14 @@ class Document:
         if not self.app.compconfig_ignored:
             target._solving = solving
         return True
+
+    def GetDragOperator(self):
+        """Round 22: IAssemblyDoc.GetDragOperator. The default model has none (app.drag_operator_available False: the call answers Nothing, so the
+        builder's earlier rungs are what the older tests exercise); with the flag set it answers a DragOperator that moves the parts added to it."""
+        self.app.record('GetDragOperator')
+        if not self.app.drag_operator_available:
+            return None
+        return DragOperator(self.app, self.state)
 
     def GetComponentByName(self, name):
         self.app.record('GetComponentByName', name)
@@ -3612,6 +3666,12 @@ class Application:
         # Round 20: A24: a child of a flexible instance takes its SetTransformAndSolve2 transform as a local one (the earlier model); a dragged
         # child's GetTotalTransform reads its local transform (the field's misreport; the box is right).
         self.flexible_child_takes_local = self.flexible_total_misreads = False
+        # Round 22 (field 2026.11.24.6, SolidWorks 2023, A24): SetTransformAndSolve2 answers True for a child of a flexible instance and moves nothing, a
+        # Transform2 put does not move it either (flexible_solve_ignored); a child's Transform2 reads its WORLD pose (child_transform2_world); the
+        # assembly's drag operator exists (drag_operator_available) and moves it, unless it is made to ignore the drag (drag_operator_ignored) or to
+        # answer False for a collision (drag_operator_collision).
+        self.flexible_solve_ignored = self.child_transform2_world = False
+        self.drag_operator_available = self.drag_operator_ignored = self.drag_operator_collision = False
         # Round 20: A26: dimension handles go stale after a configuration switch (reads the last value written); a stale handle's write for this
         # configuration is lost; SetSystemValue3 for this configuration changes every configuration.
         self.stale_dimension_handles = self.stale_handle_writes_ignored = self.this_configuration_writes_all = False
@@ -3956,7 +4016,7 @@ for _class, _owners in (
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)),
     (DrawingDocument, ('IModelDoc2', 'IDrawingDoc')), (DrawingView, ('IView',)), (Sheet, ('ISheet',)),
     (DrawingDisplayDimension, ('IDisplayDimension',)), (DrawingEdge, ('IEdge', 'IEntity')), (ViewCurve, ('ICurve',)),
-    (PartDimension, ('IDimension',)),
+    (PartDimension, ('IDimension',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_dispatch(_class, _owners)
 
@@ -4021,6 +4081,6 @@ for _class, _owners in (
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)),
     (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
-    (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)),
+    (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_properties(_class, _owners)

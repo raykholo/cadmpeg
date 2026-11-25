@@ -29,7 +29,7 @@ RECEIVERS = {
     'manager': ('ICustomPropertyManager',), 'body': ('IBody2',), 'massProperty': ('IMassProperty2',),
     'entity': ('IFace2', 'IEdge', 'IEntity'), 'curve': ('ICurve',),
     'vertex': ('IVertex', 'IEntity'), 'edge': ('IEdge', 'IEntity'), 'face': ('IFace2', 'IEntity'),
-    'component': ('IComponent2',), 'model': ('IModelDoc2',),
+    'component': ('IComponent2',), 'model': ('IModelDoc2',), 'dragOperator': ('IDragOperator',),
     'support': ('IPartDoc', 'IFace2', 'IComponent2'), 'point': ('IMathPoint',),
     'axis1': ('IFeature',), 'axis2': ('IFeature',),
     # Round 4 (sheet metal and expect.json checks).

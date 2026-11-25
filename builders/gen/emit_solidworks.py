@@ -92,6 +92,10 @@ SW_CONSTANTS = {
     'swComponentRigidSolving': 0, 'swComponentFlexibleSolving': 1, 'swComponentFullyResolved': 2,
     'swSetValue_InThisConfiguration': 1, 'swSetValue_InSpecificConfigurations': 3,
     'swMirrorNameSuffix': 1, 'swMirrorNameCustom': 2, 'swFmLocalLPattern': 108, 'swFmLocalCirPattern': 109,
+    # Round 22: IDragOperator.TransformType (0 translation only, 1 axial rotation only, 2 general) and IDragOperator.DragMode (0 minimum move, 1 maximum
+    # move, 2 relaxation, 3 no propagation): the values of the API Help pages of IDragOperator.TransformType / DragMode and of its Drag example
+    # (help.solidworks.com, 2019 to 2023). The drag moves a part in translation only, by the least displacement of the others.
+    'swDragTransformTranslation': 0, 'swDragModeMinimumMove': 0,
 }
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "fillet", "chamfer", "shell", "loft", "sweep", "hole", "fillet_variable", "pattern_rect", "pattern_circ", "app_specific", "assembly", "sheetmetal", "drawing"})
@@ -2319,7 +2323,7 @@ class Builder:
         self.diag = {}
         self.circle_radius = 0.0
         # Round 19 (A11 and up): the pose each component was inserted at (the ArrayData it was given), the subassembly file of a
-        # component that is one, the local instance names of every subassembly built (trees[file] = {label: (Name2, file or None)}),
+        # component that is one, the local instance names of every subassembly built (trees[file] = {label: (Name2, file or None, the pose it was inserted at)}),
         # the sub files written beside the top file, named mates, and the read-back report.
         self.poses, self.files, self.trees, self.extra_files = {}, {}, {}, []
         self.mate_features, self.wanted_mates = {}, set()
@@ -4457,7 +4461,8 @@ class Builder:
             privacy(sub_doc)
             save(sub_doc, self.folder / (file + '.sldasm'))
             # Everything the top needs is read while the document is open: a component of a closed document is gone.
-            tree = {label: (str(c.Name2), inner.files.get(label)) for label, c in inner.components.items()}
+            # Round 22: and the pose each was inserted at in this document (ArrayData, metres): a part's pose in its subassembly document.
+            tree = {label: (str(c.Name2), inner.files.get(label), inner.poses.get(label)) for label, c in inner.components.items()}
         finally:
             for title in [sub_doc.GetTitle()] + inner.loaded:
                 self.app.CloseDoc(title)
@@ -4724,7 +4729,8 @@ class Builder:
             component = check(self.components.get(first), 'no component %r in the assembly' % first)
         file = self.files.get(first)
         for label in labels[1:]:
-            local, child_file = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
+            entry = check(self.trees.get(file, {}).get(label), 'subassembly %r has no component %r' % (file, label))
+            local, child_file = entry[0], entry[1]
             matches = self.find_children(component, local, route)
             if len(matches) != 1:
                 raise RuntimeError('%d children of %s are named %s' % (len(matches), component.Name2, local))
@@ -4912,6 +4918,19 @@ class Builder:
         except Exception:
             return None
 
+    def inserted_poses(self, path):
+        """The pose (ArrayData, metres) each part on `path` below the top-level instance was inserted at in its own subassembly document, or None
+        where one is not known."""
+        labels = path.split('/')
+        file, poses = self.files.get(labels[0].partition('#')[0]), []
+        for label in labels[1:]:
+            entry = self.trees.get(file, {}).get(label)
+            if entry is None or len(entry) < 3 or entry[2] is None:
+                return None
+            poses.append(entry[2])
+            file = entry[1]
+        return poses
+
     def child_check(self, path, child, route=0):
         """(True when `child` is the part as the top assembly has it, the text for the log, its GetTotalTransform and where its instance puts it, mm). Read BEFORE the part is moved: its GetTotalTransform
         must be its instance's world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50); that alone
@@ -4920,12 +4939,19 @@ class Builder:
         total = pose_of(child.GetTotalTransform(True).ArrayData)[0]
         local = pose_of(child.Transform2.ArrayData)[0]
         # Where the top assembly puts the part: the top-level instance's world transform (a top assembly component, right whatever the route),
-        # carried down the path by the Transform2 of every handle on it (each found by the route being tested; the leaf is `child`).
+        # carried down the path by the pose each part has in its own subassembly document (the pose it was inserted at). Round 22 (field
+        # 2026.11.24.6, SolidWorks 2023): the Transform2 of a handle found through the top assembly already reads the WORLD pose (50,0,10, not the
+        # local 0,0,10), so carrying the instance onto it counted the instance twice (100,0,10) and every handle was called wrong. Only where
+        # no inserted pose is known is the Transform2 of the handle used, as before.
         labels = path.split('/')
         expected, rotation = pose_of(self.locate(labels[0]).GetTotalTransform(True).ArrayData)
+        inserted = self.inserted_poses(path)
         for depth in range(2, len(labels) + 1):
-            step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
-            step_t, step_r = pose_of(step.Transform2.ArrayData)
+            if inserted is not None:
+                step_t, step_r = pose_of(inserted[depth - 2])
+            else:
+                step = child if depth == len(labels) else self.locate('/'.join(labels[:depth]), route)
+                step_t, step_r = pose_of(step.Transform2.ArrayData)
             expected = [expected[i] + sum(rotation[i][j] * step_t[j] for j in range(3)) for i in range(3)]
             rotation = [[sum(rotation[i][m] * step_r[m][j] for m in range(3)) for j in range(3)] for i in range(3)]
         box = self.box_centre(child)
@@ -4995,15 +5021,21 @@ class Builder:
     def drag_component(self, p, route):
         """Drag a part of a flexible subassembly in the top assembly (A24). Where the part ends up is read from IComponent2.GetBox, which the
         field run showed to be the truth when GetTotalTransform disagrees (2026.11.24.3: SetTransformAndSolve2 returned True, GetTotalTransform read
-        the pin's unmoved LOCAL position). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
+        the pin's unmoved LOCAL position). The ladder: 0 the assembly's drag operator (IAssemblyDoc.GetDragOperator: AddComponent, BeginDrag, Drag with a
+        translation, EndDrag; flexible-move-drag-operator; round 22, field 2026.11.24.6 on SolidWorks 2023, where SetTransformAndSolve2 answered True
+        for every handle and moved nothing), 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by `by`,
         flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by `by`), 3 Transform2 put and
-        the assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read; Transform2, GetTotalTransform
-        and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is not turned)."""
+        the assembly rebuilt (2 and 3 are flexible-move-transform2). After EVERY rung "moved" is judged from a part found again through the top
+        assembly (fresh_child), never from the handle kept from before the move (it goes stale: the field read (0,0,10) on it); Transform2,
+        GetTotalTransform and the box centre are logged after every try. The move is by `by` in the top assembly's axes (A24: the subassembly is
+        not turned)."""
         path, by = p['component'], p['by']
         self.child_routes[path] = route
         child = self.locate(path)
-        before = pose_of(child.GetTotalTransform(True).ArrayData)[0]
-        box_before = self.box_centre(child)
+        # Round 22: the starting pose and box are those of the part found through the top assembly (fresh_child), not of the handle the moves are made on.
+        start = self.fresh_child(path)
+        before = pose_of(start.GetTotalTransform(True).ArrayData)[0]
+        box_before = self.box_centre(start)
         if box_before is not None:
             self.moved[path] = (before, box_before)
         wanted = [b + v for b, v in zip(before, by)]
@@ -5012,10 +5044,10 @@ class Builder:
             for i in range(3):
                 transform[9 + i] += by[i] * MM
             return check(self.app.GetMathUtility().CreateTransform(double_array(transform)), 'component transform creation failed')
-        world = moved_by(child.GetTotalTransform(True).ArrayData)
+        world = moved_by(start.GetTotalTransform(True).ArrayData)
         local = moved_by(child.Transform2.ArrayData)
         def read(label):
-            fresh = self.locate(path)
+            fresh = self.fresh_child(path)
             total = pose_of(fresh.GetTotalTransform(True).ArrayData)[0]
             box = self.box_centre(fresh)
             by_total = max(abs(a - b) for a, b in zip(total, wanted)) <= 0.01
@@ -5035,6 +5067,11 @@ class Builder:
             except Exception as exc:
                 self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return total, (by_total if by_box is None else by_box)
+        record_mitigation('flexible-move-drag-operator')
+        dragged = self.drag_operator_move(child, moved_by([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0]))
+        now, ok = read(dragged)
+        if ok:
+            return self.locate(path)
         record_mitigation('flexible-move-world-transform')
         solved_world = child.SetTransformAndSolve2(world)
         now, ok = read('SetTransformAndSolve2 with the world transform returned %s' % solved_world)
@@ -5048,11 +5085,50 @@ class Builder:
             check(self.doc.EditRebuild3(), 'rebuild after moving the component failed')
             now, ok = read('Transform2 put and the assembly rebuilt')
             if not ok:
-                raise RuntimeError('the part %s did not move by %s mm: SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, '
+                raise RuntimeError('the part %s did not move by %s mm: %s; SetTransformAndSolve2 returned %s with the world transform and %s with the local transform, '
                                    'it stayed at (%s) and after Transform2 it is at (%s), wanted (%s); is its subassembly flexible?' % (
-                                       path, by, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
+                                       path, by, dragged, solved_world, solved_local, mm_list(before), mm_list(now), mm_list(wanted)))
         mitigations['flexible-move-transform2']['fallback_ok'] += 1
         return self.locate(path)
+
+    def fresh_child(self, path):
+        """The part found again through the top assembly (the component tree, route 3; else by the route it was found by): what a move is judged from.
+        A handle kept from before the move goes stale (field 2026.11.24.6: it read the old pose after the part had moved)."""
+        try:
+            return self.locate(path, 3) if '/' in path else self.locate(path)
+        except Exception:
+            return self.locate(path)
+
+    def drag_operator_move(self, child, translation):
+        """The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off,
+        DragMode minimum move, TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the handle the route found (`child`). The text says what every call answered (it goes
+        into the log and the error); a failure of any call is not raised, the next rung is tried."""
+        steps, began, operator = [], False, None
+        try:
+            operator = api_interface(self.doc, 'AssemblyDoc').GetDragOperator()
+            if operator is None:
+                return 'GetDragOperator returned Nothing'
+            steps.append('AddComponent returned %s' % operator.AddComponent(child, False))
+            try:
+                operator.CollisionDetectionEnabled = False
+                steps.append('CollisionDetectionEnabled = False')
+            except Exception as exc:
+                steps.append('CollisionDetectionEnabled raised (%s)' % diagnostic_error(exc))
+            operator.DragMode = swDragModeMinimumMove
+            operator.TransformType = swDragTransformTranslation
+            began = operator.BeginDrag()
+            steps.append('BeginDrag returned %s' % began)
+            if began:
+                steps.append('Drag returned %s' % operator.Drag(translation))
+        except Exception as exc:
+            steps.append('raised (%s)' % diagnostic_error(exc))
+        if began:
+            try:
+                operator.EndDrag()
+                steps.append('EndDrag called')
+            except Exception as exc:
+                steps.append('EndDrag raised (%s)' % diagnostic_error(exc))
+        return 'IDragOperator: ' + ', '.join(steps)
 
     def make_virtual(self, label):
         """Make Virtual on a placed part (A23b): IComponent2.MakeVirtual2; if no component is virtual afterwards, the component is selected and
@@ -7902,10 +7978,11 @@ End Function
 Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal kept As Object, ByRef total As Variant) As Boolean
     ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box centre are logged; the box is the
     ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
-    Dim fresh As Object, localValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
-    Set fresh = LocateComponent(path)
+    Dim fresh As Object, localValues As Variant, freshValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
+    Set fresh = FreshChild(path)
     localValues = fresh.Transform2.ArrayData
-    total = WorldPosition(path)
+    freshValues = fresh.GetTotalTransform(True).ArrayData
+    total = Array(CDbl(freshValues(9)) * 1000#, CDbl(freshValues(10)) * 1000#, CDbl(freshValues(11)) * 1000#)
     byTotal = SamePoint(total, wanted, 0.01)
     centre = BoxCentre(fresh)
     boxText = "unreadable"
@@ -7943,17 +8020,21 @@ End Function
 
 Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal route As Long, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
     ' True when `child` is the part as the top assembly has it, text for the log, its GetTotalTransform and where its instance puts it (mm). Read BEFORE the part is moved: its GetTotalTransform must be its instance's
-    ' world transform carried onto its own Transform2 (the instance of A24 is at X=50 mm, so the pin reads X=50). The box centre is NOT required
-    ' to sit over the origin (a part whose origin is at a corner): it is logged as evidence only. The parent is found by the same route.
+    ' world transform carried onto the pose the part has in its own subassembly document (the pose it was inserted at; the instance of A24 is at X=50 mm, so the pin reads X=50).
+    ' Round 22 (field 2026.11.24.6, SolidWorks 2023): the Transform2 of a handle found through the top assembly already reads the WORLD pose (50,0,10, not the
+    ' local 0,0,10), so carrying the instance onto it counted the instance twice (100,0,10) and every handle was called wrong; the inserted pose is used
+    ' (Transform2 of the handle only where none is known). The box centre is NOT required to sit over the origin (a part whose origin is at a corner): it is logged as evidence only.
     Dim totalValues As Variant, localValues As Variant, parentValues As Variant, centre As Variant, expected(2) As Double, total(2) As Double
-    Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String
+    Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String, file As String, topLabel As String, key As String
     Dim labels As Variant, stepComponent As Object, stepValues As Variant, rotation(8) As Double, turned(8) As Double, moved(2) As Double
     totalValues = child.GetTotalTransform(True).ArrayData
     localValues = child.Transform2.ArrayData
-    ' Where the top assembly puts the part: the top-level instance's world transform carried down the path by the Transform2 of every handle on it
-    ' (each found by the route being tested; the leaf is `child`).
+    ' Where the top assembly puts the part: the top-level instance's world transform carried down the path by the pose each part has in its subassembly.
     labels = Split(path, "/")
     parentValues = LocateComponent(CStr(labels(0))).GetTotalTransform(True).ArrayData
+    topLabel = CStr(labels(0))
+    If InStr(topLabel, "#") > 0 Then topLabel = Left$(topLabel, InStr(topLabel, "#") - 1)
+    If fileOfLabel.Exists("|" & topLabel) Then file = fileOfLabel("|" & topLabel)
     For i = 0 To 2
         expected(i) = CDbl(parentValues(9 + i)) * 1000#
         For j = 0 To 2
@@ -7961,16 +8042,22 @@ Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal r
         Next j
     Next i
     For depth = 2 To UBound(labels) + 1
-        If depth = UBound(labels) + 1 Then
-            Set stepComponent = child
+        key = file & "|" & CStr(labels(depth - 1))
+        If poses.Exists(key) Then
+            stepValues = poses(key)
         Else
-            parentPath = labels(0)
-            For i = 1 To depth - 1
-                parentPath = parentPath & "/" & labels(i)
-            Next i
-            Set stepComponent = LocateComponent(parentPath, route)
+            If depth = UBound(labels) + 1 Then
+                Set stepComponent = child
+            Else
+                parentPath = labels(0)
+                For i = 1 To depth - 1
+                    parentPath = parentPath & "/" & labels(i)
+                Next i
+                Set stepComponent = LocateComponent(parentPath, route)
+            End If
+            stepValues = stepComponent.Transform2.ArrayData
         End If
-        stepValues = stepComponent.Transform2.ArrayData
+        If fileOfLabel.Exists(key) Then file = fileOfLabel(key) Else file = ""
         For i = 0 To 2
             moved(i) = expected(i)
             For j = 0 To 2
@@ -8121,18 +8208,26 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
     ' The ladder of one drag, on the handle the route in childRoutes finds (A24). Where it ends up is read from IComponent2.GetBox, the truth when GetTotalTransform
     ' disagrees (field 2026.11.24.3). The ladder: 1 SetTransformAndSolve2 with the WORLD transform (GetTotalTransform moved by the shift,
     ' flexible-move-world-transform), 2 SetTransformAndSolve2 with the child's local transform (Transform2 moved by the shift), 3 Transform2 put and the
-    ' assembly rebuilt (2 and 3 are flexible-move-transform2). The component is found again before every read.
+    ' assembly rebuilt (2 and 3 are flexible-move-transform2). Round 22 (field 2026.11.24.6, SolidWorks 2023: SetTransformAndSolve2 answered True for every
+    ' handle and moved nothing): rung 0 is the assembly's drag operator (DragOperatorMove, flexible-move-drag-operator). After EVERY rung "moved" is judged from a
+    ' part found again through the top assembly (FreshChild), never from the handle kept from before the move (it goes stale).
     Dim component As Object, kept As Object, before As Variant, current As Variant, wanted As Variant, boxBefore As Variant, worldTransform As Object, localTransform As Object
-    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String
+    Dim solvedWorld As Boolean, solvedLocal As Boolean, shiftText As String, dragText As String, start As Object, startValues As Variant
     Set component = LocateComponent(path)
     Set kept = component
-    before = WorldPosition(path)
-    boxBefore = BoxCentre(component)
+    ' Round 22: the starting pose and box are those of the part found through the top assembly (FreshChild), not of the handle the moves are made on.
+    Set start = FreshChild(path)
+    startValues = start.GetTotalTransform(True).ArrayData
+    before = Array(CDbl(startValues(9)) * 1000#, CDbl(startValues(10)) * 1000#, CDbl(startValues(11)) * 1000#)
+    boxBefore = BoxCentre(start)
     If IsArray(boxBefore) Then movedParts(path) = Array(before, boxBefore)
     wanted = Array(CDbl(before(0)) + shiftX, CDbl(before(1)) + shiftY, CDbl(before(2)) + shiftZ)
     shiftText = "[" & NoteNumber(shiftX) & ", " & NoteNumber(shiftY) & ", " & NoteNumber(shiftZ) & "]"
-    Set worldTransform = MovedTransform(component.GetTotalTransform(True).ArrayData, shiftX, shiftY, shiftZ)
+    Set worldTransform = MovedTransform(startValues, shiftX, shiftY, shiftZ)
     Set localTransform = MovedTransform(component.Transform2.ArrayData, shiftX, shiftY, shiftZ)
+    RecordMitigation "flexible-move-drag-operator"
+    dragText = DragOperatorMove(component, shiftX, shiftY, shiftZ)
+    If MoveRead(path, dragText, shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
     RecordMitigation "flexible-move-world-transform"
     solvedWorld = component.SetTransformAndSolve2(worldTransform)
     If MoveRead(path, "SetTransformAndSolve2 with the world transform returned " & CStr(solvedWorld), shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then Exit Sub
@@ -8144,11 +8239,73 @@ Private Sub DragComponent(ByVal path As String, ByVal shiftX As Double, ByVal sh
         Set component.Transform2 = localTransform
         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild after moving the component failed"
         If Not MoveRead(path, "Transform2 put and the assembly rebuilt", shiftText, wanted, boxBefore, shiftX, shiftY, shiftZ, kept, current) Then
-            Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
+            Err.Raise 5, , "The part " & path & " did not move by " & shiftText & " mm: " & dragText & "; SetTransformAndSolve2 returned " & CStr(solvedWorld) & " with the world transform and " & CStr(solvedLocal) & " with the local transform, it stayed at (" & NoteList(before) & ") and after Transform2 it is at (" & NoteList(current) & "), wanted (" & NoteList(wanted) & "); is its subassembly flexible?"
         End If
     End If
     fallbackSuccesses("flexible-move-transform2") = fallbackSuccesses("flexible-move-transform2") + 1
 End Sub
+
+Private Function FreshChild(ByVal path As String) As Object
+    ' The part found again through the top assembly (the component tree, route 3; else by the route it was found by): what a move is judged from. A handle
+    ' kept from before the move goes stale (field 2026.11.24.6: it read the old pose after the part had moved).
+    Dim found As Object
+    If InStr(path, "/") > 0 Then
+        On Error Resume Next
+        Set found = LocateComponent(path, 3)
+        If Err.Number <> 0 Then Set found = Nothing
+        Err.Clear
+        On Error GoTo 0
+    End If
+    If found Is Nothing Then Set found = LocateComponent(path)
+    Set FreshChild = found
+End Function
+
+Private Function DragOperatorMove(ByVal component As Object, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double) As String
+    ' The first rung of a drag (flexible-move-drag-operator): IAssemblyDoc.GetDragOperator, AddComponent(part, False), collision detection off, DragMode minimum move,
+    ' TransformType translation, BeginDrag, Drag(translation) and EndDrag, on the handle the route found. The text says what every call answered (it goes into the log
+    ' and the error); a failure of any call is not raised, the next rung is tried.
+    Dim dragOperator As Object, translation As Object, steps As String, began As Boolean, answer As Boolean
+    On Error GoTo Failed
+    Set dragOperator = AssemblyDocument(doc).GetDragOperator()
+    If dragOperator Is Nothing Then
+        DragOperatorMove = "GetDragOperator returned Nothing"
+        Exit Function
+    End If
+    answer = dragOperator.AddComponent(component, False)
+    steps = "AddComponent returned " & CStr(answer)
+    On Error Resume Next
+    dragOperator.CollisionDetectionEnabled = False
+    If Err.Number <> 0 Then
+        steps = steps & ", CollisionDetectionEnabled raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Else
+        steps = steps & ", CollisionDetectionEnabled = False"
+    End If
+    Err.Clear
+    On Error GoTo Failed
+    dragOperator.DragMode = swDragModeMinimumMove
+    dragOperator.TransformType = swDragTransformTranslation
+    Set translation = MovedTransform(Array(1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#, 1#, 0#, 0#, 0#), shiftX, shiftY, shiftZ)
+    began = dragOperator.BeginDrag()
+    steps = steps & ", BeginDrag returned " & CStr(began)
+    If began Then
+        answer = dragOperator.Drag(translation)
+        steps = steps & ", Drag returned " & CStr(answer)
+        dragOperator.EndDrag
+        steps = steps & ", EndDrag called"
+    End If
+    DragOperatorMove = "IDragOperator: " & steps
+    Exit Function
+Failed:
+    steps = steps & ", raised (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    If began Then
+        On Error Resume Next
+        dragOperator.EndDrag
+        Err.Clear
+        On Error GoTo 0
+    End If
+    DragOperatorMove = "IDragOperator: " & steps
+End Function
 
 Private Function VirtualComponent() As Object
     ' The one virtual top-level component, or Nothing.
