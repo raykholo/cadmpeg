@@ -6,7 +6,7 @@ SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.<interface>~<member>.htm
 The audit and version decisions are in builders/solidworks-api-audit.md.
 Types: B=Boolean, I=Long/Integer/Short, D=Double, S=String, O=COM object/
 VARIANT (including Nothing/Empty), A=SAFEARRAY(double), L=ByRef Long,
-R=ByRef Double.
+R=ByRef Double, Y=ByRef Boolean, T=ByRef String.
 Round 4 (sheet metal) entries were also checked against the member lists of the
 SolidWorks.Interop.sldworks 25.5.0 (SolidWorks 2017) and 32.1.0 (2024)
 assemblies; every round-4 member exists in both.
@@ -215,8 +215,12 @@ METHODS = {
     # SetCustomBendAllowance(CustomBendAllowance) -> Void exist in both interop assemblies (25.5.0 and 32.1.0).
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO', 'SetCustomBendAllowance': 'O', 'GetCustomBendAllowance': ''},
     # Round 21: ISheetMetalFeatureData.SetCustomBendAllowance(CustomBendAllowance) -> Void puts the allowance back after GetCustomBendAllowance;
-    # IBaseFlangeFeatureData has the same two (tried under a guard on SolidWorks 2021, where the Sheet-Metal members did not take the K-factor).
-    'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'SetCustomBendAllowance': 'O', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
+    # IBaseFlangeFeatureData.SetCustomBendAllowance is NOT in the Help's member list (only GetCustomBendAllowance, since 2022 FCS); the builder tries it
+    # under a guard, and Err 438 on SolidWorks 2021 is what the Help predicts (round 23).
+    # Round 23: GetUseGaugeTable(ByRef UseGaugeTable As Boolean, ByRef GaugeTableFile As String) and SetUseGaugeTable(UseGaugeTable, GaugeTableFile) ->
+    # swSheetMetalModifierError_e (Help: ISheetMetalFeatureData members; the gauge table is a method pair there, not a property).
+    'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'SetCustomBendAllowance': 'O', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': '',
+                               'GetUseGaugeTable': 'YT', 'SetUseGaugeTable': 'BS'},
     # Round 5. IBaseFlangeFeatureData.Initialize(UseMaterialSheetMetalParameters,
     # OverrideDefaultBendAllowance, CustomBendAllowance, OverrideDefaultBendRelief,
     # ReliefType, UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth) (9), Void.
@@ -295,9 +299,12 @@ PROPERTIES = {
                        'Volume': ('', None)},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
     'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
-                               'KFactor': ('', 'D')},
+                               'KFactor': ('', 'D'), 'UseMaterialSheetMetalParameters': ('', 'B')},
+    # Round 23: OverrideKFactor, KFactor, OverrideRadius and OverrideThickness are in the 2017 member list of IBaseFlangeFeatureData (the members
+    # before the 2022 Initialize); UseGaugeTable is read from the 2024 Help.
     'IBaseFlangeFeatureData': {'Thickness': ('', 'D'), 'ReverseThickness': ('', 'B'), 'BendRadius': ('', 'D'),
-                               'UseGaugeTable': ('', 'B'), 'ReverseDirection': ('', 'B')},
+                               'UseGaugeTable': ('', 'B'), 'ReverseDirection': ('', 'B'), 'OverrideKFactor': ('', 'B'), 'KFactor': ('', 'D'),
+                               'OverrideRadius': ('', 'B'), 'OverrideThickness': ('', 'B')},
     # Variable-radius fillet through ISimpleFilletFeatureData2 (Type is read-only; Initialize sets it).
     'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None),
                                   'IsMultipleRadius': ('', 'B'), 'Type': ('', None)},
@@ -348,6 +355,8 @@ def validate_call(interface, member, args, access='method'):
         elif typ == 'S': valid = isinstance(value, str)
         elif typ == 'L': valid = hasattr(value, 'value') and type(value.value) is int
         elif typ == 'R': valid = hasattr(value, 'value') and type(value.value) is float
+        elif typ == 'Y': valid = hasattr(value, 'value') and type(value.value) is bool
+        elif typ == 'T': valid = hasattr(value, 'value') and isinstance(value.value, str)
         elif typ == 'A': valid = getattr(value, 'kind', None) == 8197
         if not valid:
             raise TypeError('%s.%s argument %d requires %s, got %r' %

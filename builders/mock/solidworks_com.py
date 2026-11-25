@@ -454,6 +454,11 @@ class Feature:
             target = self.sheet_feature.definition
             target.allowance = data.allowance
             target._members = [data.allowance.Type, data.allowance.KFactor]
+        if self.kind == 'SMBaseFlange' and kfactor_route(self.app) == 'baseflange_members' and getattr(data, 'k_members', {}).get('OverrideKFactor'):
+            target = self.sheet_feature.definition
+            target.allowance = CustomBendAllowance(self.app)
+            target.allowance.Type, target.allowance.KFactor = 2, data.k_members['KFactor']
+            target._members = [target.allowance.Type, target.allowance.KFactor]
         if getattr(self, 'side_mode', None) and hasattr(data, 'settings'):
             self.definition.settings = dict(data.settings)
             base_flange_side(self.app, self)  # the feature regenerates from the modified definition
@@ -528,7 +533,11 @@ def kfactor_route(app):
     None on every other revision (the members of the Sheet-Metal data work). With sw2021_sheet_metal the members are IGNORED (ModifyDefinition
     returns True and the Sheet-Metal feature keeps the default 0.5) and app.kfactor_takes names the one place that works:
     'allowance_object' (the default: ISheetMetalFeatureData.SetCustomBendAllowance), 'data' (IBaseFlangeFeatureData.SetCustomBendAllowance
-    before CreateFeature), 'baseflange_modify' (the base flange feature's own definition and ModifyDefinition) or 'none'."""
+    before CreateFeature), 'baseflange_modify' (the base flange feature's own definition and ModifyDefinition), 'baseflange_members' (round 23: the pre-2022 members
+    OverrideKFactor and KFactor of IBaseFlangeFeatureData, put on the data before CreateFeature or on the built flange before its ModifyDefinition) or
+    'none'. Round 23 adds app.sw2021_gauge_table (the Sheet-Metal feature has a gauge table in force: every K-factor change reaches ModifyDefinition and is
+    dropped, unless the same ModifyDefinition also has the gauge table off with SetUseGaugeTable(False)) and app.sw2021_insert_form ('verified': the
+    insert answers Nothing unless it is called in the form the Help examples and the field-verified calls use; None: it never builds)."""
     if not getattr(app, 'sw2021_sheet_metal', False):
         return None
     return getattr(app, 'kfactor_takes', 'allowance_object')
@@ -541,6 +550,9 @@ class SheetMetalFeatureData:
         self.allowance = allowance if allowance is not None else CustomBendAllowance(app)
         self._members = [self.allowance.Type, self.allowance.KFactor]
         self._staged, self._staged_allowance = {}, None
+        # Round 23: a gauge table in force (app.sw2021_gauge_table) and the material's sheet-metal parameters; see commit().
+        self._gauge, self._staged_gauge = bool(getattr(app, 'sw2021_gauge_table', False)), None
+        self.UseMaterialSheetMetalParameters = False
 
     # Round 21: member writes are staged on the data object and become the feature's values when ModifyDefinition accepts them (a refused
     # ModifyDefinition keeps the old ones); GetCustomBendAllowance reads the feature's committed values.
@@ -565,6 +577,12 @@ class SheetMetalFeatureData:
             self._staged[1] = value
 
     def commit(self):
+        gauge = self._gauge if self._staged_gauge is None else self._staged_gauge
+        if gauge:
+            # Round 23 (SolidWorks 2021): while a gauge table is in force the K-factor is the table's; the change is accepted and dropped.
+            self._staged.clear()
+            self._staged_allowance = None
+        self._gauge, self._staged_gauge = gauge, None
         for index, value in self._staged.items():
             self._members[index] = value
         self._staged.clear()
@@ -572,6 +590,18 @@ class SheetMetalFeatureData:
             self.allowance = self._staged_allowance
             self._members = [self.allowance.Type, self.allowance.KFactor]
             self._staged_allowance = None
+
+    def GetUseGaugeTable(self, use, file):
+        """Round 23: ISheetMetalFeatureData.GetUseGaugeTable(ByRef UseGaugeTable, ByRef GaugeTableFile) -> swSheetMetalModifierError_e (0 none)."""
+        self.app.record('GetUseGaugeTable')
+        use.value = self._gauge
+        file.value = 'gauge.xls' if self._gauge else ''
+        return 0
+
+    def SetUseGaugeTable(self, use, file):
+        self.app.record('SetUseGaugeTable', use)
+        self._staged_gauge = use
+        return 0
 
     def GetCustomBendAllowance(self):
         if kfactor_route(self.app) is not None:
@@ -602,6 +632,9 @@ class BaseFlangeFeatureData:
         self.app = app
         self.settings = {}
         self.allowance = None
+        # Round 23: the members of the releases before 2022 (interop 25.5.0): KFactor with OverrideKFactor, and the gauge-table overrides. They are kept
+        # apart from `settings` (what CreateFeature records and the existing tests compare).
+        self.k_members = {'OverrideKFactor': False, 'KFactor': 0.5, 'OverrideRadius': False, 'OverrideThickness': False}
 
     def Initialize(self, use_material, override_allowance, allowance, override_relief, relief_type, use_ratio, ratio, width, depth):
         if getattr(self.app, 'sw2021_sheet_metal', False):
@@ -641,6 +674,14 @@ for _name in ('Thickness', 'ReverseThickness', 'BendRadius', 'UseGaugeTable', 'R
         default = False if name.startswith('Reverse') else None
         return property(lambda self: self.settings.get(name, default), put)
     setattr(BaseFlangeFeatureData, _name, _bf_property())
+
+
+for _name in ('OverrideKFactor', 'KFactor', 'OverrideRadius', 'OverrideThickness'):
+    def _bf_k_property(name=_name):
+        def put(self, value):
+            self.k_members[name] = value
+        return property(lambda self: self.k_members[name], put)
+    setattr(BaseFlangeFeatureData, _name, _bf_k_property())
 
 
 class SimpleFilletFeatureData2:
@@ -1679,8 +1720,14 @@ class FeatureManager:
             return None
         # SolidWorks 2021 (revision 29, field 2026.11.24.3): a profile selected with IFeature.Select2 gives no base flange;
         # the same sketch selected with SelectByID2 does.
-        if getattr(self.app, 'sw2021_sheet_metal', False) and getattr(self.app, 'sketch_select_route', 'Select2') != 'SelectByID2':
-            return None
+        if getattr(self.app, 'sw2021_sheet_metal', False):
+            if getattr(self.app, 'sw2021_insert_form', None) == 'verified':
+                # Round 23: only the form of the Help example and of the calls verified in the wild builds: DirToUse 1 (one direction), the default
+                # relief off with explicit relief values, Merge off, and UseFeatScope / UseAutoSelect on.
+                if args[8] != 1 or args[10] is not False or args[16] is not False or args[17] is not True or args[18] is not True:
+                    return None
+            elif getattr(self.app, 'sketch_select_route', 'Select2') != 'SelectByID2':
+                return None
         return self._build_base_flange(args[0], args[2], allowance, args[1], True)
 
     def CreateDefinition(self, kind):
@@ -1714,6 +1761,9 @@ class FeatureManager:
                 return None
             # Round 21: on route 'baseflange_modify' an allowance put on the data before CreateFeature is not taken.
             allowance = None if kfactor_route(self.app) == 'baseflange_modify' else data.allowance
+            if kfactor_route(self.app) == 'baseflange_members' and data.k_members['OverrideKFactor']:
+                allowance = CustomBendAllowance(self.app)
+                allowance.Type, allowance.KFactor = 2, data.k_members['KFactor']
             return self._build_base_flange(data.settings['Thickness'], data.settings.get('BendRadius'), allowance,
                                            data.settings.get('ReverseThickness'), False, data)
         if isinstance(data, VariableFilletFeatureData2):
