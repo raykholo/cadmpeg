@@ -246,18 +246,22 @@
             Else
                 ' an edge of the model: pick the horizontal / vertical edge of that length, in the view that shows it
                 Dim horizontal As Boolean = (dx > dz)
-                Dim length As Double = Math.Max(dx, dz) / 1000
+                Dim length As Double = Math.Max(Math.Max(dx, dy), dz) / 1000
                 Dim pickView As Object = view
                 Dim index As Integer = 0
                 For Each candidate As Object In views
-                    Try
-                        index = DLineIndex(candidate, horizontal, length, If(horizontal, "min", If(dz > 0 AndAlso Math.Abs(DNum(p0(0))) < 0.001, "min", "max")))
-                        pickView = candidate
-                        Exit For
-                    Catch
-                    End Try
+                    ' the view that shows the edge: a length along y is a horizontal or vertical edge of the top or right view
+                    For Each orient As Boolean In New Boolean() {horizontal, Not horizontal}
+                        Try
+                            index = DLineIndex(candidate, orient, length, If(orient, "min", If(dz > 0 AndAlso Math.Abs(DNum(p0(0))) < 0.001, "min", "max")))
+                            pickView = candidate
+                            Exit For
+                        Catch
+                        End Try
+                    Next
+                    If index <> 0 Then Exit For
                 Next
-                If index = 0 Then Throw New Exception("no view shows an edge of " & CStr(Math.Max(dx, dz)) & " mm")
+                If index = 0 Then Throw New Exception("no view shows an edge of " & CStr(Math.Max(Math.Max(dx, dy), dz)) & " mm")
                 d = sh.Dimensions.AddLength(pickView.DVLines2d.Item(index))
             End If
         Else
@@ -286,7 +290,9 @@
         Return record
     End Function
 
-    Private Sub DDraftRun(ByVal app As Object, ByVal id As String, ByVal data As Dictionary(Of String, Object), ByVal row As Dictionary(Of String, Object))
+    Private Sub DDraftRun(ByVal app As Object, ByVal runId As String, ByVal data As Dictionary(Of String, Object), ByVal row As Dictionary(Of String, Object))
+        ' The files are named by the drawing's own file stem when it has one (a drawing companion: F04a-drawing), else by the recipe id.
+        Dim id As String = If(DHas(data, "file"), CStr(data("file")), runId)
         Dim notes As New List(Of String)()
         Dim models As New Dictionary(Of String, Dictionary(Of String, Object))()
         For Each m As Object In DList(data("models"))
@@ -372,14 +378,19 @@
                         dv.Range(x0, y0, x1, y1)
                         bw = x1 - x0
                         bh = y1 - y0
-                    ElseIf t = "projected" Then
+                    ElseIf t = "projected" OrElse t = "iso" Then
                         If baseView Is Nothing Then Throw New Exception("a projected view needs a base view")
                         Dim ratio As Double = scale / baseScale
                         Dim fold As Integer
                         Dim px As Double, py As Double
-                        Dim dir As String = If(DHas(v, "direction"), CStr(v("direction")), If(CStr(v("orientation")) = "Top", "vertical", If(CStr(v("orientation")) = "Right", "beside", "iso")))
+                        Dim dir As String = If(t = "iso", "iso", If(DHas(v, "direction"), CStr(v("direction")), If(CStr(v("orientation")) = "Top", "vertical", If(CStr(v("orientation")) = "Right", "beside", "iso"))))
                         If dir = "iso" Then
-                            dv = sh.DrawingViews.AddPartView(ml, 9, scale, w * 0.75, h * 0.62, 0)
+                            ' the isometric view (view orientation 9) of the whole model, at its own scale, a view of its own beside the others
+                            If isAssembly Then
+                                dv = sh.DrawingViews.AddAssemblyView(ml, 9, scale, w * 0.75, h * 0.62, 0, "", False, 0)
+                            Else
+                                dv = sh.DrawingViews.AddPartView(ml, 9, scale, w * 0.75, h * 0.62, 0)
+                            End If
                         Else
                             Dim wantTop As Boolean = (dir = "vertical")
                             If wantTop Then
@@ -401,6 +412,12 @@
                         Dim bx0, by0 As Double
                         baseView.GetOrigin(bx0, by0)
                         Dim lx As Double = bx0 + DNum(DDict(v("line"))("x")) / 1000 * baseScale
+                        If DHas(sd, "x_min") Then
+                            ' A part not centred on x = 0: measure the cut from the left edge of the base view, which is the part's lowest x.
+                            Dim rx0, ry0, rx1, ry1 As Double
+                            baseView.Range(rx0, ry0, rx1, ry1)
+                            lx = rx0 + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale
+                        End If
                         cp.Profile.Lines2d.AddBy2Points(lx, by0 - bh / 2 - 0.01, lx, by0 + bh / 2 + 0.01)
                         cp.Caption = "A"
                         dv = cp.CreateView(0)

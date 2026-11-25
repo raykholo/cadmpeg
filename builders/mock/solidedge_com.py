@@ -1103,7 +1103,7 @@ def draft_dimension_values(d):
 
 def draft_run(d, app, folder, row):
     """Recording oracle for the drawing path of the emitted builder: models, sheets, views, dimensions, saves and the reopen."""
-    data=d['draft'];notes=[];files=[]
+    data=d['draft'];notes=[];files=[];stem=data.get('file',d['id'])
     for model in data['models']:
         for part in model['parts']:
             path=folder/(part['id']+'.par')
@@ -1119,7 +1119,7 @@ def draft_run(d, app, folder, row):
         app.record('Sheets.Add' if n>1 else 'Sheets.ActiveSheet',n)
         app.record('SheetSetup.SheetSizeOption',sheet['size'],sheet['orientation'])
         for view in sheet['views']:
-            app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView'}[view['type']],n,view.get('scale'))
+            app.record('DrawingViews.'+{'base':'AddPartView','projected':'AddByFold','section':'CuttingPlane.CreateView','detail':'AddDetailView','iso':'AddPartView'}[view['type']],n,view.get('scale'))
         for dim in sheet['dimensions']:app.record('Dimensions.'+dim['type'],n,dim.get('value'))
         if sheet.get('note'):app.record('Balloons.AddByTerminator',n,sheet['note']['text'])
         if sheet.get('parts_list'):app.record('PartsLists.Add',n,len(sheet.get('balloons') or []))
@@ -1128,24 +1128,24 @@ def draft_run(d, app, folder, row):
     if data.get('edit'):
         part=folder/data['models'][0]['file']
         app.record('ExtrudedProtrusion.Depth',data['edit']['distance']);app.record('SaveAs',str(part.with_suffix('.step')));app.record('DraftDocument.UpdateAll',True)
-    (folder/(d['id']+'.dft')).write_bytes(b'dft '+json.dumps(data['sheets']).encode());files.append(d['id']+'.dft')
-    (folder/(d['id']+'.pdf')).write_bytes(b'%PDF-1.4 '+b'x'*700);files.append(d['id']+'.pdf')
-    app.record('SaveAs',str(folder/(d['id']+'.pdf')))
+    (folder/(stem+'.dft')).write_bytes(b'dft '+json.dumps(data['sheets']).encode());files.append(stem+'.dft')
+    (folder/(stem+'.pdf')).write_bytes(b'%PDF-1.4 '+b'x'*700);files.append(stem+'.pdf')
+    app.record('SaveAs',str(folder/(stem+'.pdf')))
     if data.get('export'):
         if len(data['sheets'])>1:
-            with zipfile.ZipFile(folder/(d['id']+'.zip'),'w') as z:
-                for n in range(1,len(data['sheets'])+1):z.writestr(f"{d['id']}-sheet{n}.dxf",'0\nSECTION')
-            files.append(d['id']+'.zip')
+            with zipfile.ZipFile(folder/(stem+'.zip'),'w') as z:
+                for n in range(1,len(data['sheets'])+1):z.writestr(f"{stem}-sheet{n}.dxf",'0\nSECTION')
+            files.append(stem+'.zip')
         else:
-            (folder/(d['id']+'.dxf')).write_text('0\nSECTION');files.append(d['id']+'.dxf')
-    app.record('Documents.Open',str(folder/(d['id']+'.dft')))
+            (folder/(stem+'.dxf')).write_text('0\nSECTION');files.append(stem+'.dxf')
+    app.record('Documents.Open',str(folder/(stem+'.dft')))
     reread=app.readback_override.get('draft',lambda m:m)(dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d)))
     problems=[]
     if reread['sheets']!=len(data['sheets']):problems.append(f"sheets: read back {reread['sheets']}, expected {len(data['sheets'])}")
     for n,s in enumerate(data['sheets']):
         if reread['views'][n]!=len(s['views']):problems.append(f"sheet {n+1} views: read back {reread['views'][n]}, expected {len(s['views'])}")
     if reread['dimensions']!=draft_dimension_values(d):problems.append(f"dimension values: read back {reread['dimensions']}, expected {draft_dimension_values(d)}")
-    row['measured']=dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d),pdf_bytes=(folder/(d['id']+'.pdf')).stat().st_size)
+    row['measured']=dict(sheets=len(data['sheets']),views=[len(s['views']) for s in data['sheets']],dimensions=draft_dimension_values(d),pdf_bytes=(folder/(stem+'.pdf')).stat().st_size)
     row['observations']=notes
     if problems:
         row['status']='fail';row['mismatches']=problems
@@ -1243,6 +1243,7 @@ def run(designs, app, output):
                     row['files'] = []
                     for suffix in (d.get('suffix','.par'), '.step', '.pdf', '.dxf', '.zip'):
                         (folder/(d['id']+suffix)).unlink(missing_ok=True)
+                        (folder/(d.get('draft',{}).get('file',d['id'])+suffix)).unlink(missing_ok=True)
                 row['seconds'] = time.monotonic()-start
                 rows.append(row)
                 (folder/'results.json').write_text(json.dumps(rows))
