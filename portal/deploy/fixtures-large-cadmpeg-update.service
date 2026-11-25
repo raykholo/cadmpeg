@@ -1,11 +1,13 @@
 [Unit]
-Description=Check and install the large-file worker's staged cadmpeg candidate
+Description=Move the large-file worker's cadmpeg to the version the portal VM reports
 
 [Service]
 Type=oneshot
+EnvironmentFile=%h/.config/fixture-portal/large-check.env
+Environment=FIXTURE_LARGE_CHECK_TOKEN_FILE=%h/.config/fixture-portal/large-check.token
 Environment=CADMPEG_BIN_DIR=%h/.local/lib/fixtures-large
 StateDirectory=cadmpeg-update-large
-ExecStart=/bin/bash %h/Documents/cad-fixture-recipes-creo/portal/deploy/cadmpeg-update.sh %h/.local/state/cadmpeg-update-large/candidate
+ExecStart=/bin/bash %h/Documents/cad-fixture-recipes-creo/portal/deploy/large-follow-vm.sh cadmpeg
 ExecStartPost=/bin/sh -c 'if [ -e %h/.local/state/cadmpeg-update-large/recheck ]; then systemctl --user start --no-block fixtures-large-check.service && rm -f %h/.local/state/cadmpeg-update-large/recheck; fi'
 TimeoutStartSec=2h
 Nice=10

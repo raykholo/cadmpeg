@@ -507,6 +507,24 @@ With `--out-dir DIR` it also writes `result.json` and attempts `preview.png` bes
 an output directory it logs that the preview is skipped. Preview failures remain nonfatal.
 Never use private submissions for local analysis outside the server.
 
+## The large-file worker follows the VM's tool versions
+
+`fixture-check` refuses to run when its solidcraft-cli or cadmpeg differs from the VM's. The VM's
+updaters move to a new release within the hour, so a worker that also moves to "latest" can land
+on a release the VM has not installed yet and fail every check until the VM catches up. The large
+worker therefore never runs ahead: `fixtures-large-cli-update.service` and
+`fixtures-large-cadmpeg-update.service` run `portal/deploy/large-follow-vm.sh cli|cadmpeg`, which
+reads `pairs.versions` from the portal's checker list API and installs exactly that.
+
+- `cli`: `solidcraft-cli-update.sh --version X.Y.Z`, which switches to a kept
+  `solidcraft-cli.X.Y.Z` copy at once, or else downloads and checks that exact release. The VM's
+  own unit runs the script bare and still follows the latest release.
+- `cadmpeg`: installs, through `cadmpeg-update.sh`, the staged candidate or a kept `cadmpeg-*`
+  copy whose `--version` line equals the VM's. cadmpeg is built from source, so with no such copy
+  the unit fails with the VM's commit named: stage a build of it as the candidate.
+- `large-follow-vm.sh --dry-run cli|cadmpeg` prints what would happen. `tests/large-follow-vm.sh`
+  covers the logic offline.
+
 ## Updating cadmpeg
 
 The only way to install cadmpeg on the portal VM or fleet's large-file worker is
