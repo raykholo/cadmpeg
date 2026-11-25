@@ -437,6 +437,47 @@ class DrawingHelperTests(unittest.TestCase):
         b.layout_right_column(entry, {}, [{'type': 'section'}], [], [{'type': 'iso'}], (148.5, 127.0))
         self.assertEqual(placed, [('section', 'anchor', (223.5, 162.0)), ('iso', (223.5, 92.0))])
 
+    def test_a_projection_groups_items_are_read_back_sorted_with_the_other_views(self):
+        """Real FreeCAD lists the iso and section views before the group's items; the comparison must not depend on that order."""
+        T = lambda t, **k: mock.MagicMock(TypeId=t, **k)
+        group = T('TechDraw::DrawProjGroup', Views=[T('TechDraw::DrawProjGroupItem') for _ in range(3)])
+        page = mock.MagicMock(Views=[T('TechDraw::DrawViewPart'), T('TechDraw::DrawViewSection'), group,
+                                     T('TechDraw::DrawViewDimension')])
+        sheet = {'views': [{'type': 'base'}, {'type': 'projected'}, {'type': 'projected'}, {'type': 'iso'}, {'type': 'section'}]}
+        self.assertEqual(self.rt['sheet_view_types'](page), self.rt['expected_view_types'](sheet, True))
+
+    def test_a_dimension_to_a_silhouette_point_without_a_vertex_gets_a_cosmetic_vertex(self):
+        """The far side of a cylinder seen side-on is an outline with no vertex: the dimension makes one there (D16a on FreeCAD 1.1)."""
+        b = self.drawing_stub()
+        view = mock.MagicMock(TypeId='TechDraw::DrawViewPart', name='front')
+        vertices = {(30.0, 5.0): 'Vertex1'}
+        made = []
+        b.view_offset = lambda v, model: (0.0, 0.0)
+        b.project_point = lambda v, model, p: (p[0], p[2])
+        b.doc = mock.MagicMock()
+        b.find_vertex = lambda v, pt, axis=None, tol=1e-3: vertices.get((float(pt[0]), float(pt[1])))
+        view.makeCosmeticVertex.side_effect = lambda pt: vertices.__setitem__((pt[0], pt[1]), 'Vertex9')
+        b.add_dimension = lambda entry, v, kind, refs, value, tag: made.append((kind, refs, value)) or 'dim'
+        entry = {'views': [('base', view)], 'dimdraw': []}
+        b.dimension_between(entry, {}, {'between': [[-30, 0, 5], [30, 0, 5]], 'value': 60}, 'tag')
+        self.assertEqual(made, [('DistanceX', ['Vertex9', 'Vertex1'], 60)])
+
+    def test_a_projection_group_whose_side_view_crosses_the_sheet_edge_moves_right(self):
+        b = self.drawing_stub()
+        V = lambda x: mock.MagicMock(X=x)
+        edge = lambda *xs: mock.MagicMock(Vertexes=[V(x) for x in xs])
+        views = {'front': (0.0, (-30.0, 30.0)), 'right': (-75.0, (-30.0, 30.0))}
+        items = [mock.MagicMock(X=x) for x, _ in views.values()]
+        spans = dict(zip(map(id, items), (s for _, s in views.values())))
+        b.view_edges = lambda item: [(0, edge(*spans[id(item)]))]
+        b.doc = mock.MagicMock()
+        group = mock.MagicMock(X=108.5, Views=items)
+        b.keep_group_inside(group)
+        self.assertEqual(group.X, 125.0)          # the right view's left edge was at 3.5 mm, now 20 mm
+        group = mock.MagicMock(X=180.0, Views=items)
+        b.keep_group_inside(group)
+        self.assertEqual(group.X, 180.0)          # a group already inside stays where it is
+
     def test_no_dimension_is_read_from_an_iso_view(self):
         b = self.drawing_stub()
         iso, base = mock.MagicMock(TypeId='TechDraw::DrawViewPart', name='iso'), mock.MagicMock(TypeId='TechDraw::DrawViewPart', name='base')
