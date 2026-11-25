@@ -101,6 +101,11 @@ ENUMS = {
                                     'swSetValue_InAllConfigurations': 2, 'swSetValue_InSpecificConfigurations': 3},
     'swMirrorComponentNameModifier_e': {'swMirrorNamePrefix': 0, 'swMirrorNameSuffix': 1, 'swMirrorNameCustom': 2},
     'swMateAlign_e': {'swMateAlignALIGNED': 0, 'swMateAlignANTI_ALIGNED': 1, 'swMateAlignCLOSEST': 2},
+    # Round 22: IDragOperator.TransformType (0 translation, 1 axial rotation, 2 general) and DragMode (0 minimum move, 1 maximum move, 2 relaxation,
+    # 3 no propagation), as the API Help pages of the two properties and the IDragOperator.Drag example give them (help.solidworks.com 2019 to 2023). The
+    # help pages name no enum type for them, so the two group names here are this table's own.
+    'swDragOperatorTransformType': {'swDragTransformTranslation': 0},
+    'swDragOperatorDragMode': {'swDragModeMinimumMove': 0},
     'swMateWidthOptions_e': {'swMateWidth_Centered': 0},
     'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 4, 'swSumInfoComment': 5},
     'swCustomInfoType_e': {'swCustomInfoText': 30},

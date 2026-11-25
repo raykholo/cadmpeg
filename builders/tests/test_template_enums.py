@@ -108,7 +108,10 @@ class TemplateTests(unittest.TestCase):
                   'swMirrorNameSuffix': ('swMirrorComponentNameModifier_e', 'swMirrorNameSuffix'),
                   'swMirrorNameCustom': ('swMirrorComponentNameModifier_e', 'swMirrorNameCustom'),
                   'swFmLocalLPattern': ('swFeatureNameID_e', 'swFmLocalLPattern'),
-                  'swFmLocalCirPattern': ('swFeatureNameID_e', 'swFmLocalCirPattern')}
+                  'swFmLocalCirPattern': ('swFeatureNameID_e', 'swFmLocalCirPattern'),
+                  # Round 22
+                  'swDragTransformTranslation': ('swDragOperatorTransformType', 'swDragTransformTranslation'),
+                  'swDragModeMinimumMove': ('swDragOperatorDragMode', 'swDragModeMinimumMove')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
