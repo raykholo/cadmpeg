@@ -7,7 +7,32 @@ pub(super) async fn index(State(st): St) -> Result<Response, StatusCode> {
 }
 
 pub(super) async fn file(State(st): St, Path(path): Path<String>) -> Result<Response, StatusCode> {
-    serve(&st.data_dir, &path).await
+    // `<dir>/` serves `<dir>/index.html`. The joined path goes through the same checks as any file
+    // (dot and empty segments, extension allowlist, canonical path inside the root, regular file),
+    // so a symlinked or escaping folder still gives 404.
+    if let Some(dir) = path.strip_suffix('/') {
+        return serve(&st.data_dir, &format!("{dir}/index.html")).await;
+    }
+    match serve(&st.data_dir, &path).await {
+        Err(StatusCode::NOT_FOUND) => {
+            // `<dir>` without the slash redirects to `<dir>/` (so relative links resolve), but only
+            // when that folder's index page would actually be served.
+            if serve(&st.data_dir, &format!("{path}/index.html"))
+                .await
+                .is_ok()
+            {
+                let location = format!("/scoreboard/{path}/");
+                if let Ok(value) = location.parse::<header::HeaderValue>() {
+                    return Ok(
+                        (StatusCode::PERMANENT_REDIRECT, [(header::LOCATION, value)])
+                            .into_response(),
+                    );
+                }
+            }
+            Err(StatusCode::NOT_FOUND)
+        }
+        other => other,
+    }
 }
 
 async fn serve(data: &std::path::Path, path: &str) -> Result<Response, StatusCode> {

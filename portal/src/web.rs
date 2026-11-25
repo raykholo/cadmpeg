@@ -7647,6 +7647,44 @@ mod tests {
                 );
             }
         }
+        std::fs::create_dir_all(dir.join("why")).unwrap();
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        std::fs::write(dir.join("why/index.html"), "<html>Why</html>").unwrap();
+        let response = scoreboard_get(&st, "/scoreboard/why/").await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            response.headers()[header::CONTENT_TYPE],
+            "text/html; charset=utf-8"
+        );
+        assert_eq!(
+            axum::body::to_bytes(response.into_body(), 1024)
+                .await
+                .unwrap(),
+            "<html>Why</html>"
+        );
+        let response = scoreboard_get(&st, "/scoreboard/why").await;
+        assert_eq!(response.status(), StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(response.headers()[header::LOCATION], "/scoreboard/why/");
+        for path in [
+            "/scoreboard/nope/",
+            "/scoreboard/nope",
+            "/scoreboard/empty/",
+            "/scoreboard/empty",
+            "/scoreboard/assets/",
+            "/scoreboard/../",
+            "/scoreboard/%2e%2e/",
+            "/scoreboard/why/../../",
+            "/scoreboard/why//",
+            "/scoreboard/..%5c/",
+            "/scoreboard/%2f/",
+            "/scoreboard/%2fetc/",
+        ] {
+            assert_eq!(
+                scoreboard_get(&st, path).await.status(),
+                StatusCode::NOT_FOUND,
+                "{path}"
+            );
+        }
         std::fs::write(dir.join("private.txt"), "not an allowed extension").unwrap();
         std::fs::write(dir.join("script.js"), "not an allowed extension").unwrap();
         std::fs::write(st.data_dir.join("private.html"), "private data").unwrap();
@@ -7715,7 +7753,12 @@ mod tests {
         std::fs::write(private.join("index.html"), "private data").unwrap();
         symlink(private.join("index.html"), dir.join("leak.html")).unwrap();
         symlink(&private, dir.join("leak")).unwrap();
-        for path in ["/scoreboard/leak.html", "/scoreboard/leak/index.html"] {
+        for path in [
+            "/scoreboard/leak.html",
+            "/scoreboard/leak/index.html",
+            "/scoreboard/leak/",
+            "/scoreboard/leak",
+        ] {
             assert_eq!(
                 scoreboard_get(&st, path).await.status(),
                 StatusCode::NOT_FOUND
