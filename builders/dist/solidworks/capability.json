@@ -281,7 +281,7 @@
  },
  "D10a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'F04a drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D11a": {
   "scripted": false,
@@ -289,7 +289,7 @@
  },
  "D12a": {
   "scripted": false,
-  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'D06a drawing', 'designer': 'Fixture Builder'}"
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
  "D13a": {
   "scripted": false,

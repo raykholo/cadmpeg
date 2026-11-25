@@ -6,11 +6,11 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 
 | App | Designs | Scripted | Not yet |
 |---|---:|---:|---:|
-| Inventor | 219 | 211 | 8 |
-| SolidWorks | 159 | 141 | 18 |
+| Inventor | 219 | 201 | 18 |
+| SolidWorks | 166 | 146 | 20 |
 | Fusion | 401 | 318 | 83 |
 | Solid Edge | 252 | 235 | 17 |
-| Onshape | 211 | 154 | 57 |
+| Onshape | 167 | 117 | 50 |
 | Alibre Design | 141 | 82 | 59 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape | Alibre Design |
@@ -155,86 +155,90 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S14a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S15a | scripted | — | scripted | scripted | — | — |
 | S15b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| A01a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01d | scripted | scripted | scripted | scripted | scripted | scripted |
-| A01e | scripted | scripted | scripted | scripted | scripted | scripted |
-| A02a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A02b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A03a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A03b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revol… | scripted |
-| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revol… | scripted |
-| A05a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A05b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted |
-| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted |
-| A07a | scripted | scripted | scripted | scripted | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A07b | scripted | scripted | scripted | scripted | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); On… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); On… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states,… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states,… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A10a | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
-| A10b | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
-| A11a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A11b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A11c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A12a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A12b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A12c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A13a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A13b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A14a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A14b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A14c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A15a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A15b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A15c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A16a | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted |
-| A16b | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted |
-| A16c | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along t… | scripted |
-| A17a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A17b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A18a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A18b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A18c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A19a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A19b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A19c | scripted | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | scripted | scripted |
-| A20a | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
-| A20b | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
-| A20c | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
-| A21a | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21b | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21c | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22a | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22b | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A23a | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so i… | scripted |
-| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | not yet: this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking… | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
-| A23c | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scr… | scripted |
-| A24a | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A24b | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A25a | scripted | scripted | scripted | scripted | scripted | scripted |
-| A25b | scripted | scripted | scripted | scripted | scripted | scripted |
-| A25c | scripted | scripted | scripted | scripted | scripted | scripted |
-| A25d | scripted | scripted | scripted | scripted | scripted | scripted |
-| A26a | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted |
-| A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted |
+| A01a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01c | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01d | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A01e | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A02a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A02b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A03a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A03b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A05a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A05b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A07a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A07b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
+| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
+| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
+| A10a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A10b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
+| A11a | scripted | scripted | scripted | scripted | — | scripted |
+| A11b | scripted | scripted | scripted | scripted | — | scripted |
+| A11c | scripted | scripted | scripted | scripted | — | scripted |
+| A12a | scripted | scripted | scripted | scripted | — | scripted |
+| A12b | scripted | scripted | scripted | scripted | — | scripted |
+| A12c | scripted | scripted | scripted | scripted | — | scripted |
+| A13a | scripted | scripted | scripted | scripted | — | scripted |
+| A13b | scripted | scripted | scripted | scripted | — | scripted |
+| A14a | scripted | scripted | scripted | scripted | — | scripted |
+| A14b | scripted | scripted | scripted | scripted | — | scripted |
+| A14c | scripted | scripted | scripted | scripted | — | scripted |
+| A15a | scripted | scripted | scripted | scripted | — | scripted |
+| A15b | scripted | scripted | scripted | scripted | — | scripted |
+| A15c | scripted | scripted | scripted | scripted | — | scripted |
+| A16a | scripted | scripted | scripted | scripted | — | scripted |
+| A16b | scripted | scripted | scripted | scripted | — | scripted |
+| A16c | scripted | scripted | scripted | scripted | — | scripted |
+| A17a | scripted | scripted | scripted | scripted | — | scripted |
+| A17b | scripted | scripted | scripted | scripted | — | scripted |
+| A18a | scripted | scripted | scripted | scripted | — | scripted |
+| A18b | scripted | scripted | scripted | scripted | — | scripted |
+| A18c | scripted | scripted | scripted | scripted | — | scripted |
+| A19a | scripted | scripted | scripted | scripted | — | scripted |
+| A19b | scripted | scripted | scripted | scripted | — | scripted |
+| A19c | scripted | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | — | scripted |
+| A20a | scripted | scripted | scripted | scripted | — | scripted |
+| A20b | scripted | scripted | scripted | scripted | — | scripted |
+| A20c | scripted | scripted | scripted | scripted | — | scripted |
+| A21a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21c | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A23a | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
+| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
+| A23c | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
+| A24a | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A24b | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A25a | scripted | scripted | scripted | scripted | — | scripted |
+| A25b | scripted | scripted | scripted | scripted | — | scripted |
+| A25c | scripted | scripted | scripted | scripted | — | scripted |
+| A25d | scripted | scripted | scripted | scripted | — | scripted |
+| A26a | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
+| A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
-| D05a | scripted | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
-| D06a | scripted | — | scripted | scripted | — | — |
-| D07a | scripted | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — | — |
-| D11a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'D04a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
-| D12a | scripted | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 20 between [0, 20, 10] and [20, 20, 10] is not an edge of the part's bounding box: this builder picks t… | — | — |
-| D13a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
-| D14a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P03b dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
-| D15a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P07a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 5 between [0, 5, 5] and [5, 5, 5] is not an edge of the part's bounding box: this builder picks the vie… | scripted | — |
-| D16a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P08a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 60 between [-30, 0, 5] and [30, 0, 5] is not an edge of the part's bounding box: this builder picks the… | scripted | — |
-| D17a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06a dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 1.5 between [-10, 0, 10] and [-8.5, 0, 10] is not an edge of the part's bounding box: this builder pick… | scripted | — |
-| D18a | scripted | not yet: drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'P06b dr… | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 2 between [-10, 0, 10] and [-8, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
+| D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
+| D06a | scripted | scripted | scripted | scripted | — | — |
+| D07a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | — | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletP… | — | — |
+| D11a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
+| D12a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 20 between [0, 20, 10] and [20, 20, 10] is not an edge of the part's bounding box: this builder picks t… | — | — |
+| D13a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
+| D14a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
+| D15a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 5 between [0, 5, 5] and [5, 5, 5] is not an edge of the part's bounding box: this builder picks the vie… | scripted | — |
+| D16a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 60 between [-30, 0, 5] and [30, 0, 5] is not an edge of the part's bounding box: this builder picks the… | scripted | — |
+| D17a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 1.5 between [-10, 0, 10] and [-8.5, 0, 10] is not an edge of the part's bounding box: this builder pick… | scripted | — |
+| D18a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | not yet: the dimension 2 between [-10, 0, 10] and [-8, 0, 10] is not an edge of the part's bounding box: this builder picks th… | scripted | — |
 | S02j | — | scripted | — | — | — | — |
+| F04a | — | scripted | scripted | scripted | — | — |
+| F04b | — | scripted | scripted | scripted | — | — |
+| F04c | — | scripted | scripted | scripted | — | — |
+| F04e | — | scripted | scripted | scripted | — | — |
 | W01a | — | scripted | — | — | — | — |
 | W01b | — | scripted | — | — | — | — |
 | W01c | — | scripted | — | — | — | — |
@@ -243,6 +247,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | W01f | — | scripted | — | — | — | — |
 | W01g | — | scripted | — | — | — | — |
 | W01h | — | scripted | — | — | — | — |
+| D10a | — | not yet: made by the drawings package (FixtureDrawings.bas) | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
 | F01a | — | — | scripted | scripted | — | — |
 | F01b | — | — | scripted | scripted | — | — |
 | F02a | — | — | scripted | — | — | — |
@@ -251,11 +256,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F03b | — | — | scripted | — | — | — |
 | F03c | — | — | scripted | — | — | — |
 | F03d | — | — | scripted | — | — | — |
-| F04a | — | — | scripted | scripted | — | — |
-| F04b | — | — | scripted | scripted | — | — |
-| F04c | — | — | scripted | scripted | — | — |
 | F04d | — | — | scripted | scripted | — | — |
-| F04e | — | — | scripted | scripted | — | — |
 | F05a | — | — | scripted | — | — | — |
 | F05b | — | — | scripted | — | — | — |
 | F06a | — | — | scripted | — | — | — |
@@ -382,24 +383,23 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F39b | — | — | scripted | — | — | — |
 | F40a | — | — | scripted | — | — | — |
 | F41a | — | — | scripted | — | — | — |
-| D01a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01c | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01d | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01e | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01f | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01g | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D01h | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D02a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D03a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D03b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D03c | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D08a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D08b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D09a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D09b | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | scripted | — | — |
-| D10a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | not yet: the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks th… | — | — |
-| D19a | — | — | not yet: Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-sa… | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0]: no bounding box is known for an assembly, so this builder ca… | — | — |
+| D01a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01c | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01d | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01e | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01f | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01g | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D01h | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D02a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D03a | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
+| D03b | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
+| D03c | — | — | not yet: Fusion's API has no section-view call | scripted | — | — |
+| D08a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D08b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D09a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D09b | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | scripted | — | — |
+| D19a | — | — | not yet: Fusion can make drawings only from a cloud-saved design; the builder doesn't save to the cloud yet | not yet: the dimension 20 between [-10, -15, 0] and [10, -15, 0]: no bounding box is known for an assembly, so this builder ca… | — | — |
 | M01a | — | — | scripted | — | — | — |
 | M01b | — | — | scripted | — | — | — |
 | M01c | — | — | scripted | — | — | — |
