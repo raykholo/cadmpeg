@@ -24,3 +24,32 @@ Fusion's own Feature history (F15 onward) sits under `<h3 id="fusion-history">` 
 The [portal](portal/README.md) accepts design files in any format, including unknown formats,
 and records optional source program/version context. Programs and scripts are blocked by
 extension and content; unknown design formats are stored and marked `unknown` by the checker.
+
+## The fixture scoreboard: why a cell stopped
+
+The scoreboard at <https://progress.dutchmancad.xyz/scoreboard/> shows, per recipe and program, how much of a design's history Dutchman rebuilt. Since 2026-11-24 it also says **why a cell stopped**, for people and for agents.
+
+**People.** The "Top blockers" section ranks, per program, the reasons cells stop by how many cells each blocks. Each reason has an **owner**: `cadmpeg decode` (the file reader does not read it yet), `Dutchman mapping` (read, but no rule to turn it into a SolidCraft feature yet), `SolidCraft` (refused the feature or rebuilt a different shape), `builder` (the fixture file or its build is the problem), or `unclassified` (not traced yet; this bucket is shown, never hidden). Tapping a cell, in the table, the Cards view or the phone Grid sheet, shows its features (rebuilt of total), the first stop (feature number and kind), a **reason code** and a one-line explanation.
+
+**Agents: static public JSON.** Read-only files next to the page, served like the rest of `/scoreboard/`:
+
+| File | What it holds |
+|---|---|
+| `/scoreboard/blockers.json` | `programs.<program>.blockers[]`: `rank`, `code`, `owner`, `title`, `explain`, `cells`, `examples[]` (`recipe`, `cell`, `page`); also `owners`, `reasons` (every code used), `overall`, `programs_order` (NX last). Each cell counts once, under its first stop. |
+| `/scoreboard/cells/<recipe>/<program>.json` | one cell: `status`, `features {rebuilt, total}`, `matches`, `stopped`, `first_stop {kind, index}` (index 1-based; `conversion` with a null index means nothing was reached), `reason {code, owner, title, explain, text}`, `numbers_only`, `app`, `others[]`, `downloads[]`. `<program>` is `inventor`, `fusion`, `solidworks`, `creo`, `catia`, `freecad`, `solidedge`, `alibre`, `onshape` or `nx`. |
+
+```
+curl -s https://progress.dutchmancad.xyz/scoreboard/blockers.json | jq '.programs.solidworks.blockers[:3]'
+curl -s https://progress.dutchmancad.xyz/scoreboard/cells/P02a/solidworks.json
+```
+
+Reason codes are stable short names (`native-not-mapped`, `sc-replay-bodies`, `parts-missing`, ...); a code is never renamed, only added. The table lives in Dutchy (`src/fixture-reasons.json`, one rule list, first match wins).
+
+What is public, and what is not:
+
+- A cell whose file is a volunteer's CC0 contribution lists `downloads[]` (file name, URL, `sha256`, bytes, `licence: "CC0"`), the same files as `/scoreboard/public-files.json`. No other native file is ever linked.
+- Cells that come from private rounds, from our own builder outputs or from a volunteer's private file are `numbers_only: true`: numbers, a reason code, the owner and the explanation, with `reason.text` null and no download.
+- Reason text is scrubbed of paths, host names, account names, emails, document or feature names from private files (a feature kind plus its index is used instead) and internal tool names. The publish fails if any of that is found.
+- The layer is pre-built static files: no new write surface and no server code. It is served by the existing static hosting, which is already cached and rate limited; please fetch the files rather than scrape the page.
+
+**Our own sessions: private view.** On the fixtures host, `fixture-why <recipe> <program>` prints the full story of a cell (first stop with the feature name, reason code and owner, Dutchman's own reason text, the report rows, cadmpeg loss kinds, the local result and input paths) and `fixture-blockers <program>` prints the ranked blockers from the same private data (`--by-text` splits a code by Dutchman's text, to find what the `unclassified` bucket needs; `all` counts every program). That data is never published and does not leave the host; outside contributors only see the public files above.
