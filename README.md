@@ -43,7 +43,7 @@ curl -s https://progress.dutchmancad.xyz/scoreboard/blockers.json | jq '.program
 curl -s https://progress.dutchmancad.xyz/scoreboard/cells/P02a/solidworks.json
 ```
 
-Reason codes are stable short names (`native-not-mapped`, `sc-replay-bodies`, `parts-missing`, ...); a code is never renamed, only added. The table lives in Dutchy (`src/fixture-reasons.json`, one rule list, first match wins).
+Reason codes are stable short names (`native-not-mapped`, `sc-replay-bodies`, `parts-missing`, ...); a code is never renamed, only added. The table is one rule list in the scoreboard generator's source (`src/fixture-reasons.json`, first match wins).
 
 What is public, and what is not:
 
@@ -52,4 +52,4 @@ What is public, and what is not:
 - Reason text is scrubbed of paths, host names, account names, emails, document or feature names from private files (a feature kind plus its index is used instead) and internal tool names. The publish fails if any of that is found.
 - The layer is pre-built static files: no new write surface and no server code. It is served by the existing static hosting, which is already cached and rate limited; please fetch the files rather than scrape the page.
 
-**Our own sessions: private view.** On the fixtures host, `fixture-why <recipe> <program>` prints the full story of a cell (first stop with the feature name, reason code and owner, Dutchman's own reason text, the report rows, cadmpeg loss kinds, the local result and input paths) and `fixture-blockers <program>` prints the ranked blockers from the same private data (`--by-text` splits a code by Dutchman's text, to find what the `unclassified` bucket needs; `all` counts every program). That data is never published and does not leave the host; outside contributors only see the public files above.
+**Private view (for the Dutchman team's own tooling).** Two command-line tools, `fixture-why <recipe> <program>` and `fixture-blockers <program>`, show the full story behind the same cells: the first stop with the feature name, the reason code and owner, Dutchman's own reason text, the report rows and cadmpeg loss kinds. `fixture-blockers --by-text` splits a code by Dutchman's text, to find what the `unclassified` bucket needs, and `fixture-blockers all` counts every program. They read private data that is never published, so outside contributors only see the public files above.
