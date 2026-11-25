@@ -353,35 +353,35 @@
  },
  "D11a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D12a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D13a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D14a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D15a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D16a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D17a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D18a": {
   "scripted": false,
-  "why_not": "Not yet assessed for Fusion"
+  "why_not": "Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud, which this builder never does"
  },
  "D19a": {
   "scripted": false,

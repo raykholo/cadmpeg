@@ -89,6 +89,8 @@ COMMON = {
             "configuration top table as the user is restricted')"),
     # D: the shared parts and drawings.
     'D04': None, 'D05': DRAWINGS, 'D06': None, 'D07': DRAWINGS,
+    # D10 and D19 are in Fusion's own spec; D11 to D18 are the drawing companions of the P and D recipes (the drawing is not made).
+    **{'D%d' % n: DRAWINGS for n in range(11, 19)},
 }
 COMMON.update({'S%02d' % n: None for n in (1, 2, 3, 4, 5, 6, 7, 13)})
 COMMON.update({'S%02d' % n: SHEET_NOT_YET for n in (8, 9, 10, 11, 12, 14)})
