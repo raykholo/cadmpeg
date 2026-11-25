@@ -7181,6 +7181,163 @@
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
     },
     {
+      "base": "P01a",
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "hole",
+              "at": [
+                0,
+                0,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    0,
+                    0,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 5,
+              "through_all": true
+            }
+          ],
+          "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All."
+        },
+        "b": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "hole_type": "counterbore",
+                "cb_dia": 9,
+                "cb_depth": 3
+              }
+            }
+          ],
+          "source_text": "counterbore Ø9 depth 3"
+        },
+        "c": {
+          "from": "a",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "through_all": false,
+                "depth": 6,
+                "tip": "flat"
+              }
+            }
+          ],
+          "source_text": "Extents Distance, depth 6, Drill Point Flat (a blind hole)"
+        },
+        "e": {
+          "from": "c",
+          "edit": [
+            {
+              "index": 2,
+              "set": {
+                "tip": "angle",
+                "tip_angle": 118
+              }
+            }
+          ],
+          "source_text": "from c: Drill Point Angle, 118° (Fusion's default tip), depth still 6"
+        }
+      },
+      "id": "F04",
+      "rev": 2,
+      "app": "solidworks",
+      "title": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10).",
+      "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All.",
+      "expect": {
+        "a": {
+          "volume": 5803.65,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "b": {
+          "volume": 5671.7,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ]
+        },
+        "c": {
+          "volume": 5882.19,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 5803.65,
+              "text": "The hole goes all the way through. Set Extents to Distance, depth 6."
+            }
+          ]
+        },
+        "e": {
+          "volume": 5872.36,
+          "bbox": [
+            [
+              -10,
+              -15,
+              0
+            ],
+            [
+              10,
+              15,
+              10
+            ]
+          ],
+          "hints": [
+            {
+              "volume": 5901.85,
+              "text": "The 6 mm reached the drill tip rather than where the tip starts. Note on the card how Fusion measured it; we check this one by hand."
+            },
+            {
+              "volume": 5882.19,
+              "text": "The hole has a flat bottom. Set Drill Point to Angle, 118°."
+            }
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
       "base": null,
       "variants": {
         "a": {
@@ -7450,6 +7607,296 @@
         "a": {
           "ops": [
             {
+              "type": "sketch",
+              "plane": "XY",
+              "entities": [
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    60,
+                    0,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    60,
+                    0,
+                    0
+                  ],
+                  "b": [
+                    60,
+                    20,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    60,
+                    20,
+                    0
+                  ],
+                  "b": [
+                    40,
+                    40,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    40,
+                    40,
+                    0
+                  ],
+                  "b": [
+                    0,
+                    40,
+                    0
+                  ]
+                },
+                {
+                  "type": "line",
+                  "a": [
+                    0,
+                    40,
+                    0
+                  ],
+                  "b": [
+                    0,
+                    0,
+                    0
+                  ]
+                }
+              ],
+              "dims": true
+            },
+            {
+              "type": "extrude",
+              "profile": "last",
+              "distance": 10,
+              "direction": "+",
+              "op": "new",
+              "extent": "distance"
+            },
+            {
+              "type": "hole",
+              "at": [
+                20,
+                20,
+                10
+              ],
+              "on_face": {
+                "face": {
+                  "contains": [
+                    20,
+                    20,
+                    10
+                  ],
+                  "normal": "+Z"
+                }
+              },
+              "hole_type": "simple",
+              "dia": 10,
+              "through_all": true
+            }
+          ],
+          "source_text": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving."
+        }
+      },
+      "id": "D06",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.",
+      "source_text": "High priorityInventor, FreeCAD, Fusion and Solid Edge onlyA plate with one sloped corner and a hole: on XY, the profile (0, 0) → (60, 0) → (60, 20) → (40, 40) → (0, 40) and back, extruded 10 up, then a hole Ø10 through at (20, 20). It spans x 0…60, y 0…40, z 0…10.How: New part, units mm. Sketch on XY: the five lines, dimensioned from the origin: 60, 20, 40, and 40 (the sloped line runs from (60, 20) to (40, 40)). Finish the sketch. Extrude 10 up, New Solid. Hole command: a point on the top face dimensioned to (20, 20), Simple, Ø10, Through All. Check the extents above before saving.",
+      "expect": {
+        "a": {
+          "volume": 21214.6,
+          "bbox": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              60,
+              40,
+              10
+            ]
+          ]
+        }
+      },
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F04a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "F04a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 0,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 30,
+                  "expect": 30,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      10
+                    ],
+                    [
+                      -10,
+                      15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      10,
+                      -15,
+                      0
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      -10,
+                      0,
+                      10
+                    ],
+                    [
+                      0,
+                      0,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 15,
+                  "expect": 15,
+                  "between": [
+                    [
+                      0,
+                      -15,
+                      10
+                    ],
+                    [
+                      0,
+                      0,
+                      10
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"F04a drawing\", designer \"Fixture Builder\". Save the drawing as D10a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D10",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"F04a drawing\", designer \"Fixture Builder\". Save the drawing as D10a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
               "type": "drawing",
               "model": "D04a",
               "standard": "ISO",
@@ -7578,6 +8025,161 @@
       "app": "solidworks",
       "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.",
       "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.How: Open D04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 25 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D04a drawing\", designer \"Fixture Builder\". Save the drawing as D11a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "D06a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "D06a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                },
+                {
+                  "type": "section",
+                  "label": "A-A",
+                  "line": {
+                    "x": 20,
+                    "direction": "vertical"
+                  }
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 60,
+                  "expect": 60,
+                  "between": [
+                    [
+                      0,
+                      0,
+                      0
+                    ],
+                    [
+                      60,
+                      0,
+                      0
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 40,
+                  "expect": 40,
+                  "between": [
+                    [
+                      0,
+                      0,
+                      10
+                    ],
+                    [
+                      0,
+                      40,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      60,
+                      0,
+                      0
+                    ],
+                    [
+                      60,
+                      0,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      0,
+                      20,
+                      10
+                    ],
+                    [
+                      20,
+                      20,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      60,
+                      0,
+                      10
+                    ],
+                    [
+                      60,
+                      20,
+                      10
+                    ]
+                  ]
+                }
+              ],
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole centre from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.How: Open D06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D06a drawing\", designer \"Fixture Builder\". Save the drawing as D12a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D12",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole centre from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole centre from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.How: Open D06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D06a drawing\", designer \"Fixture Builder\". Save the drawing as D12a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."

@@ -291,18 +291,46 @@ class Knobs(Base):
 
 
 class FullF04(Base):
-    """The other F04 variants of the fusion spec, if the SolidWorks spec carries them: counterbore, blind and drill-tip angle build by the
-    same path; Extents To (F04d) has no SolidWorks route and says so."""
+    """F04 variants b (counterbore), c (blind 6 mm, flat tip) and e (blind, 118 degree tip) build by the same path as a, each checked against
+    its own expect block; d (Extents To a face) is not in the SolidWorks spec because it has no SolidWorks route. Where the spec carries a
+    variant d anyway it must say so precisely."""
 
-    def test_variants_b_to_e(self):
+    def test_variants_b_c_e_build_and_their_expect_is_checked(self):
         spec = make_spec(only_a=False)
-        if len(next(r for r in spec['recipes'] if r['id'] == 'F04')['variants']) < 5:
-            self.skipTest('the real SolidWorks spec carries fewer F04 variants')
-        ids = ['F04a', 'F04b', 'F04c', 'F04d', 'F04e']
-        _, _, _, rows, _ = self.build(spec, ids)
-        self.assertEqual({k: rows[k]['status'] for k in ids},
-                         {'F04a': 'ok', 'F04b': 'ok', 'F04c': 'ok', 'F04d': 'not_scripted', 'F04e': 'ok'})
-        self.assertIn('hole: only blind and through-all end conditions are implemented', rows['F04d']['error'])
+        designs = the_designs(spec, ['F04a', 'F04b', 'F04c', 'F04d', 'F04e'])
+        ids = [i for i in ['F04a', 'F04b', 'F04c', 'F04e'] if i in designs]
+        self.assertEqual(ids, ['F04a', 'F04b', 'F04c', 'F04e'])
+        _, _, app, rows, _ = self.build(spec, ids + (['F04d'] if 'F04d' in designs else []))
+        for design_id in ids:
+            with self.subTest(design=design_id):
+                self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
+                self.assertEqual(designs[design_id]['expect']['volume'], EXPECT[design_id]['volume'])
+                self.assertEqual(designs[design_id]['expect']['bbox'], EXPECT[design_id]['bbox'])
+        if 'F04d' in designs:
+            self.assertEqual(rows['F04d']['status'], 'not_scripted')
+            self.assertIn('hole: only blind and through-all end conditions are implemented', rows['F04d']['error'])
+        holes = [c for c in app.calls if c[0] == 'HoleWizard5']
+        self.assertEqual(len(holes), len(ids))
+        # a: simple through 5; b: counterbore 9 x 3 on the 5 mm hole; c and e: blind 6 mm; e's tip is the 118 degree one.
+        a, b, c, e = holes
+        self.assertEqual((a[1], a[5], a[6]), (2, 1, 0.005))                    # simple, through all, 5 mm
+        self.assertEqual((b[1], b[5], b[6]), (0, 1, 0.005))                    # counterbore, through all
+        self.assertAlmostEqual(b[9], 0.009)                                    # counterbore diameter 9 mm
+        self.assertAlmostEqual(b[10], 0.003)                                   # counterbore depth 3 mm
+        for blind in (c, e):
+            self.assertEqual((blind[1], blind[5]), (2, 0))                     # simple, blind
+            self.assertAlmostEqual(blind[7], 0.006)                            # 6 mm deep
+        self.assertAlmostEqual(c[10], math.pi)                                 # flat tip
+        self.assertAlmostEqual(e[10], math.radians(118))                       # Drill Point Angle 118
+
+    def test_a_wrong_volume_fails_each_variant(self):
+        spec = make_spec(only_a=False)
+        designs = the_designs(spec, ['F04b', 'F04c', 'F04e'])
+        for design_id, design in designs.items():
+            with self.subTest(design=design_id):
+                _, _, _, rows, _ = self.build(spec, [design_id], geometry=dict(design['expect'], volume=design['expect']['volume'] + 50))
+                self.assertEqual(rows[design_id]['status'], 'failed', rows[design_id])
+                self.assertIn('volume', rows[design_id]['error'])
 
 
 if __name__ == '__main__':

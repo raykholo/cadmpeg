@@ -275,9 +275,21 @@
   "scripted": true,
   "why_not": ""
  },
+ "D06a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "D10a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'F04a drawing', 'designer': 'Fixture Builder'}"
+ },
  "D11a": {
   "scripted": false,
   "why_not": "made by the drawings package (FixtureDrawings.bas)"
+ },
+ "D12a": {
+  "scripted": false,
+  "why_not": "drawing: only the default drawing template and its default title block are implemented, got None / {'title': 'D06a drawing', 'designer': 'Fixture Builder'}"
  },
  "D13a": {
   "scripted": false,
@@ -302,6 +314,22 @@
  "D18a": {
   "scripted": false,
   "why_not": "made by the drawings package (FixtureDrawings.bas)"
+ },
+ "F04a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F04e": {
+  "scripted": true,
+  "why_not": ""
  },
  "P01a": {
   "scripted": true,
