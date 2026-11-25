@@ -1313,11 +1313,11 @@ if ($profileDir.Length -gt 3) {
                 if ($skip -eq 0) { $out = $enc.GetBytes($clean) }
                 [IO.File]::WriteAllBytes($t.FullName, [byte[]]$out)
             } else {
-                Remove-Item -LiteralPath $t.FullName -Force
+                [IO.File]::Delete($t.FullName)
                 Write-Output ('privacy: removed ' + $t.FullName.Substring($run.Length + 1) + ', which held the path of your Windows user folder')
             }
         } catch {
-            Remove-Item -LiteralPath $t.FullName -Force -ErrorAction SilentlyContinue
+            try { [IO.File]::Delete($t.FullName) } catch { }
             Write-Output ('privacy: removed ' + $t.Name + ', which could not be checked')
         }
     }
