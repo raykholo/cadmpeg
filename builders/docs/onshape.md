@@ -7,10 +7,18 @@ The generated Python 3 script builds the recipes as native Onshape Part Studio f
 ```sh
 export ONSHAPE_ACCESS_KEY=...   # Onshape: My account, Developer, API keys
 export ONSHAPE_SECRET_KEY=...
-python3 build_onshape.py ./onshape-fixtures --only P01a P04a --max-calls 40
+python3 build_onshape.py --only P01a P04a --max-calls 40
 ```
 
+The output folder is the optional first argument. It defaults to a folder outside every user profile: `C:\Users\Public\FixtureOut` on Windows, `/Users/Shared/FixtureOut` on macOS and `/var/tmp/FixtureOut` elsewhere.
+
 Each run creates ONE new Onshape document with `isPublic: false` and one Part Studio per design. It stops before adding any feature if Onshape reports the new document as public; on a plan whose documents are always public, nothing is built. It never edits or deletes an existing document.
+
+**Privacy.** No user profile path reaches a kept file or a file you send.
+
+- The builder refuses an output folder whose resolved path is inside your home folder, has your user name (or the last folder name of your home folder) as a folder name, or contains `OneDrive` in any letter case. It prints which rule applies and the default folder, never your user name, and exits before any API call.
+- After each kept file is written (`<id>.onshape-bundle`, `<id>.step`, `<id>.pdf`, `<id>.dxf`, `<id>.drawing.json`) it scans the file: the raw bytes, every zlib and raw-deflate stream inside it, and every ZIP member, in ASCII and UTF-16LE. It looks for your home folder, your user name as a folder name, a Windows `X:\Users\` path, a `/home/<name>/` or `/Users/<name>/` path (`/Users/Shared/` is allowed), `OneDrive` and a `\\host\` network path. A file with a hit is deleted and its design fails with `privacy: <file kind> holds a user path (<pattern kinds>)`; the message names the kinds and never the matched text. The scan is bounded (64 MiB per stream or member, 256 MiB and 180 s per file); a file the scan cannot finish is deleted and fails with the kind `scan-limit`.
+- `run.log`, `results.json`, `trace.json` and the console text show your home folder as `~` (`%USERPROFILE%` for a Windows path) and your user name as a folder name the same way. `results.json` rows hold no absolute path: a run or output folder in a text reads `<run folder>` or `<output folder>`, and `output` is the run folder name.
 
 Every run writes to a new folder `build_onshape-Onshape-<builder version>` inside the output folder; if that name exists it takes the first free `-2`, `-3`, and so on. Nothing existing is deleted or overwritten. The folder holds `results.json`, `run.log` (first line: the full folder path) and `trace.json` (each added feature and Onshape's regeneration status).
 
