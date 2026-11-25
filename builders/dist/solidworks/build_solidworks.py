@@ -3139,8 +3139,9 @@ class Builder:
         route (CreateDefinition(swFmBaseFlange); without Initialize if that
         raises), and the corrected call again with the profile sketch selected
         by SelectByID2 instead of IFeature.Select2. InsertSheetMetalBaseFlange
-        (the older, non-2 method) is not tried: its argument list is not
-        documented anywhere in this repository."""
+        (the older, non-2 method; round 23: its sixteen arguments are the first
+        sixteen of the 2 method, from the Help) is tried on revisions before 30
+        only, after the corrected call and the two verified forms."""
         global call_inputs
         set_step('FeatureManager', 'base_flange_feature')
         doc, fm = (self.doc, self.doc.FeatureManager)
@@ -3176,7 +3177,6 @@ class Builder:
         self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         ways = 4
         if sw_major < BASEFLANGE_INITIALIZE_FROM:
-            ways = 6
             for name, with_allowance in (('baseflange-insert-verified-form', True), ('baseflange-insert-verified-form-no-allowance', False)):
                 record_mitigation(name, primary_failed=True, always=True)
                 allowance = prepare(with_allowance)
@@ -3189,6 +3189,18 @@ class Builder:
                     self.base_route = 'insert'
                     return feature
                 self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) returned no feature: ' % name + call_inputs + selection_summary(doc) + self.profile_note(profile))
+            ways = 7
+            record_mitigation('baseflange-insert-v1', primary_failed=True, always=True)
+            allowance = prepare()
+            call_inputs = base + ' older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True'
+            set_step('InsertSheetMetalBaseFlange', 'base_flange_feature')
+            feature = fm.InsertSheetMetalBaseFlange(t, reverse, r, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+            if feature is not None:
+                mitigations['baseflange-insert-v1']['fallback_ok'] += 1
+                self.set_sheet_k_factor(k, 'baseflange-insert-v1 base flange')
+                self.base_route = 'insert'
+                return feature
+            self.note_attempt(failures, 'InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         record_mitigation('baseflange-doc-example', primary_failed=True, always=True)
         prepare(False)
         call_inputs = base + ' doc-example shape: PCBA=Nothing DirToUse=0 UseDefaultRelief=True'
@@ -3278,7 +3290,7 @@ class Builder:
             return feature
         if not failures[-1].startswith('SelectByID2 route failed'):
             self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
-        raise RuntimeError('base flange failed %s ways: ' % {4: 'four', 6: 'six'}[ways] + '; '.join(failures))
+        raise RuntimeError('base flange failed %s ways: ' % {4: 'four', 7: 'seven'}[ways] + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,

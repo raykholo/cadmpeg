@@ -161,6 +161,8 @@ METHODS = {
         # UseDefaultRelief, ReliefType, ReliefWidth, ReliefDepth, ReliefRatio,
         # UseReliefRatio, Merge, UseFeatScope, UseAutoSelect (19).
         'InsertSheetMetalBaseFlange2': 'DBDDDBIIIOBIDDDBBBB',
+        # Round 23: the older InsertSheetMetalBaseFlange (obsolete, superseded by the 2 method) is the same list without Merge, UseFeatScope and UseAutoSelect (16).
+        'InsertSheetMetalBaseFlange': 'DBDDDBIIIOBIDDDB',
         'CreateCustomBendAllowance': '', 'CreateDefinition': 'I', 'CreateFeature': 'O',
         # InsertSheetMetalHem2: Type, Position, Reverse, DLength, DGap, DAngle, DRad,
         # DMiterGap, PCBA, UseDefaultRelief, ReliefType, ReliefTearTypes,

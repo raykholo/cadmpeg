@@ -3534,8 +3534,9 @@ class Builder:
         route (CreateDefinition(swFmBaseFlange); without Initialize if that
         raises), and the corrected call again with the profile sketch selected
         by SelectByID2 instead of IFeature.Select2. InsertSheetMetalBaseFlange
-        (the older, non-2 method) is not tried: its argument list is not
-        documented anywhere in this repository."""
+        (the older, non-2 method; round 23: its sixteen arguments are the first
+        sixteen of the 2 method, from the Help) is tried on revisions before 30
+        only, after the corrected call and the two verified forms."""
         global call_inputs
         doc, fm = self.doc, self.doc.FeatureManager
         failures = []
@@ -3576,7 +3577,6 @@ class Builder:
             # UseFeatScope True and UseAutoSelect True, DirToUse 1, ExtrudeDist1 0.02 and ExtrudeDist2 0.01. The Help example passes a real
             # ICustomBendAllowance as PCBA, so a K-factor allowance goes in first (baseflange-insert-verified-form); then PCBA Nothing, the K-factor
             # set on the Sheet-Metal feature afterwards (baseflange-insert-verified-form-no-allowance).
-            ways = 6
             for name, with_allowance in (('baseflange-insert-verified-form', True), ('baseflange-insert-verified-form-no-allowance', False)):
                 record_mitigation(name, primary_failed=True, always=True)
                 allowance = prepare(with_allowance)
@@ -3591,6 +3591,21 @@ class Builder:
                     self.base_route = 'insert'
                     return feature
                 self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) returned no feature: ' % name + call_inputs + selection_summary(doc) + self.profile_note(profile))
+            # The older method: the first sixteen arguments of the 2 method. A public record of the SolidWorks API (CADapter, solidworks/docs/SHEET_METAL.md)
+            # says the 19-argument call did nothing there and this 16-argument one built the flange.
+            ways = 7
+            record_mitigation('baseflange-insert-v1', primary_failed=True, always=True)
+            allowance = prepare()
+            call_inputs = (base + ' older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 '
+                           'PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True')
+            feature = fm.InsertSheetMetalBaseFlange(t, reverse, r, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance,
+                False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+            if feature is not None:
+                mitigations['baseflange-insert-v1']['fallback_ok'] += 1
+                self.set_sheet_k_factor(k, 'baseflange-insert-v1 base flange')
+                self.base_route = 'insert'
+                return feature
+            self.note_attempt(failures, 'InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         # Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
         # (default bend allowance, default relief, ratio 0.5, DirToUse 0). The
         # help pages were not retrievable while this was written (script-rendered);
@@ -3687,7 +3702,7 @@ class Builder:
             return feature
         if not failures[-1].startswith('SelectByID2 route failed'):
             self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
-        raise RuntimeError('base flange failed %s ways: ' % {4: 'four', 6: 'six'}[ways] + '; '.join(failures))
+        raise RuntimeError('base flange failed %s ways: ' % {4: 'four', 7: 'seven'}[ways] + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
@@ -12075,6 +12090,22 @@ Private Function BaseFlangeVerifiedForm(ByVal profileFeature As Object, ByVal th
     End If
 End Function
 
+Private Function BaseFlangeOlderMethod(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
+    ' Round 23 (SolidWorks 2021): the older InsertSheetMetalBaseFlange, the first sixteen arguments of the 2 method. A public record of the SolidWorks API
+    ' (CADapter, solidworks/docs/SHEET_METAL.md) says the 19-argument call did nothing there and this 16-argument one built the flange.
+    Dim allowance As Object
+    RecordMitigation "baseflange-insert-v1", True, True
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+    callInputs = baseInputs & " older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.02 ExtrudeDist2=0.01 DirToUse=1 PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True"
+    Set BaseFlangeOlderMethod = doc.FeatureManager.InsertSheetMetalBaseFlange(thickness, reverseSide, radius, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+    If BaseFlangeOlderMethod Is Nothing Then
+        NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Else
+        fallbackSuccesses("baseflange-insert-v1") = fallbackSuccesses("baseflange-insert-v1") + 1
+        SetSheetKFactor kFactor, "baseflange-insert-v1 base flange"
+    End If
+End Function
+
 Private Function BaseFlangeBySelectId(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
     ' Attempt 4 (SolidWorks 2021): the profile sketch selected by name with SelectByID2 instead of IFeature.Select2, then the corrected call once more.
     Dim allowance As Object, errText As String
@@ -12096,7 +12127,8 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     ' (SolidWorks 2021, field 2026.11.24.3, where IBaseFlangeFeatureData also has no Initialize: Err 438). Four attempts, each failure kept and
     ' logged as it happens: the corrected call, the API Help example's argument shape, the IBaseFlangeFeatureData route
     ' (CreateDefinition(swFmBaseFlange), without Initialize if that raises), and the corrected call with the profile selected by SelectByID2.
-    ' InsertSheetMetalBaseFlange (the older, non-2 method) is not tried: its argument list is not documented in this repository.
+    ' InsertSheetMetalBaseFlange (the older, non-2 method; round 23: its sixteen arguments are the first sixteen of the 2 method, from the Help) is tried
+    ' on revisions before 30 only.
     Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String, ways As String
     baseRoute = ""
     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
@@ -12111,15 +12143,16 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
     ways = "four"
     If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+        ways = "seven"
         ' Round 23. SolidWorks 2021 (revision 29): the corrected call and the doc-example shape both returned Nothing. Every call of this method that is
         ' known to build (the Help's "Insert Sheet Metal Base Flange" example, 2016 and later, and calls verified in the wild) has the opposite flags:
         ' UseDefaultRelief False with explicit relief values (type Tear, 0.0001 and 0.0001, ratio 0.5), Merge False, UseFeatScope True and UseAutoSelect
         ' True, DirToUse 1, ExtrudeDist1 0.02 and ExtrudeDist2 0.01. The Help example passes a real ICustomBendAllowance as PCBA, so a K-factor allowance
         ' goes in first (baseflange-insert-verified-form); then PCBA Nothing, the K-factor set on the Sheet-Metal feature afterwards
         ' (baseflange-insert-verified-form-no-allowance).
-        ways = "six"
         Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, True)
         If feature Is Nothing Then Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, False)
+        If feature Is Nothing Then Set feature = BaseFlangeOlderMethod(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
         If Not feature Is Nothing Then
             baseRoute = "insert"
             Set BaseFlangeFeature = feature

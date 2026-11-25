@@ -9,10 +9,11 @@ The field (the log lines of S01a and S02a):
 
 What the mock now models (flags on the app, all under sw2021_sheet_metal):
   sw2021_insert_form = 'verified'  the insert answers Nothing unless it is called in the form the Help example and the calls verified in the wild use
+                                   ('v1': only the older 16-argument InsertSheetMetalBaseFlange builds)
   sw2021_gauge_table               a gauge table is in force on the Sheet-Metal feature: K-factor changes are accepted and dropped, unless the same
                                    ModifyDefinition has SetUseGaugeTable(False)
   kfactor_takes                    'baseflange_members' / 'baseflange_members_modify': the pre-2022 members OverrideKFactor / KFactor of the base flange data
-The new rungs, in order: baseflange-insert-verified-form, baseflange-insert-verified-form-no-allowance (revisions before 30 only), then after the
+The new rungs, in order: baseflange-insert-verified-form, baseflange-insert-verified-form-no-allowance, baseflange-insert-v1 (revisions before 30 only), then after the
 existing ladder sheetmetal-kfactor-gauge-off and baseflange-kfactor-members-modify, and kfactor-continue-diagnostic (the recipe carries on, nothing saved).
 """
 import re
@@ -130,6 +131,30 @@ class VerifiedForm(Base2021):
         self.assertEqual(mitigations['sheetmetal-kfactor-allowance-object'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
         self.assertIn('baseflange-insert-verified-form-no-allowance base flange: the Sheet-Metal feature reads Type=1 KFactor=0.5, wanted K-factor 0.44', self.lines(entries))
 
+    def test_the_older_sixteen_argument_method_when_only_it_builds(self):
+        rows, app, entries = self.build(('S01a',), REVISION, **dict(FIELD, sw2021_insert_form='v1'))
+        self.assertEqual(rows['S01a']['status'], 'ok', rows['S01a'])
+        mitigations = rows['S01a']['mitigations']
+        self.assertEqual(mitigations['baseflange-insert-v1'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 1})
+        self.assertEqual(mitigations['baseflange-insert-verified-form'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
+        self.assertEqual(mitigations['baseflange-insert-verified-form-no-allowance'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
+        self.assertNotIn('baseflange-featuredata', mitigations)
+        (call,) = self.calls(app, 'InsertSheetMetalBaseFlange')
+        self.assertEqual(call[1:], (0.002, False, 0.001, 0.02, 0.01, False, 0, 0, 1, ('KFactor', 2, 0.44), False, 2, 0.0001, 0.0001, 0.5, True))
+        self.assertEqual(len(self.calls(app, 'InsertSheetMetalBaseFlange2')), 3)
+        lines = self.attempts(entries)
+        self.assertEqual(len(lines), 3, lines)
+        self.assertTrue(all('InsertSheetMetalBaseFlange2' in line for line in lines))
+        for owner, member, args, access in app.dispatch_calls:
+            if access == 'method':
+                validate_call(owner, member, args)
+
+    def test_every_insert_failing_ends_in_the_seven_way_error_after_the_feature_data(self):
+        rows, app, entries = self.build(('S01a',), REVISION, **dict(FIELD, basefeature_nothing=True, sketch_select_by_id2_fails=True))
+        self.assertEqual(rows['S01a']['status'], 'failed')
+        self.assertIn('base flange failed seven ways', rows['S01a']['error'])
+        self.assertIn('InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature', rows['S01a']['error'])
+
     def test_the_verified_form_is_not_tried_on_revision_30_and_later(self):
         for revision in ('30.1.0', '34.4.0'):
             with self.subTest(revision=revision):
@@ -137,6 +162,7 @@ class VerifiedForm(Base2021):
                 self.assertEqual(rows['S01a']['status'], 'ok', rows['S01a'])
                 self.assertFalse([m for m in rows['S01a']['mitigations'] if 'verified-form' in m])
                 self.assertFalse([c for c in self.calls(app, 'InsertSheetMetalBaseFlange2') if c[11] is False])
+                self.assertEqual(self.calls(app, 'InsertSheetMetalBaseFlange'), [])
 
     def test_an_insert_built_flange_on_the_wrong_side_goes_to_the_modify_step(self):
         # ThickenDir does nothing for a closed profile (field, verified calls), so both builds are on the wrong side; the insert route has no ReverseDirection
@@ -273,7 +299,8 @@ class Vba2021Round23(Round4Base):
         macro = self.macro()
         ladder = vba_body(macro, 'Function BaseFlangeFeature(')
         for text in ('If swMajor < BASEFLANGE_INITIALIZE_FROM Then', 'BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, True)',
-                     'BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, False)', 'ways = "six"',
+                     'BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, False)',
+                     'BaseFlangeOlderMethod(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)', 'ways = "seven"',
                      'Err.Raise 5, , "Base flange failed " & ways & " ways: " & failures'):
             self.assertIn(text, ladder)
         self.assertLess(ladder.index('BaseFlangeVerifiedForm('), ladder.index('RecordMitigation "baseflange-doc-example", True, True'))
@@ -285,6 +312,11 @@ class Vba2021Round23(Round4Base):
                      'SetSheetKFactor kFactor, rungName & " base flange"', 'NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") returned no feature: "'):
             self.assertIn(text, body)
         self.assertIn('Private Const swSheetMetalReliefTear As Long = 2', macro)
+        older = vba_body(macro, 'Function BaseFlangeOlderMethod(')
+        for text in ('RecordMitigation "baseflange-insert-v1", True, True',
+                     'InsertSheetMetalBaseFlange(thickness, reverseSide, radius, 0.02, 0.01, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)',
+                     'SetSheetKFactor kFactor, "baseflange-insert-v1 base flange"', 'InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: '):
+            self.assertIn(text, older)
 
     def test_the_k_factor_rungs_and_the_carry_on_in_the_macro(self):
         macro = self.macro()
@@ -334,7 +366,7 @@ class Vba2021Round23(Round4Base):
     def test_both_runtimes_name_the_same_rungs(self):
         python = self.artifacts['builders/dist/solidworks/build_solidworks.py']
         macro = self.macro()
-        for name in ('baseflange-insert-verified-form', 'baseflange-insert-verified-form-no-allowance', 'sheetmetal-kfactor-gauge-off',
+        for name in ('baseflange-insert-verified-form', 'baseflange-insert-verified-form-no-allowance', 'baseflange-insert-v1', 'sheetmetal-kfactor-gauge-off',
                      'baseflange-kfactor-members-modify', 'kfactor-continue-diagnostic'):
             self.assertIn("'%s'" % name, python, name)
             self.assertIn('"%s"' % name, macro, name)

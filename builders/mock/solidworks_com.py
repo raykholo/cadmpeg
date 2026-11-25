@@ -232,6 +232,7 @@ ENUM_ARGUMENTS = {
     'Add3': {2: 'swCustomInfoType_e', 4: 'swCustomPropertyAddOption_e'},
     'InsertSheetMetalBaseFlange2': {6: 'swEndConditions_e', 7: 'swEndConditions_e',
                                     11: 'swSheetMetalReliefTypes_e'},
+    'InsertSheetMetalBaseFlange': {6: 'swEndConditions_e', 7: 'swEndConditions_e', 11: 'swSheetMetalReliefTypes_e'},
     'CreateDefinition': {0: 'swFeatureNameID_e'},
     'InsertSheetMetalHem2': {0: 'swHemTypes_e', 1: 'swHemPositionTypes_e', 10: 'swSheetMetalReliefTypes_e',
                              11: 'swReliefTearTypes_e'},
@@ -538,7 +539,8 @@ def kfactor_route(app):
     'baseflange_members_modify' (the same members, taken only on the built flange's ModifyDefinition) or
     'none'. Round 23 adds app.sw2021_gauge_table (the Sheet-Metal feature has a gauge table in force: every K-factor change reaches ModifyDefinition and is
     dropped, unless the same ModifyDefinition also has the gauge table off with SetUseGaugeTable(False)) and app.sw2021_insert_form ('verified': the
-    insert answers Nothing unless it is called in the form the Help examples and the field-verified calls use; None: it never builds)."""
+    insert answers Nothing unless it is called in the form the Help examples and the field-verified calls use; 'v1': only the older 16-argument
+    InsertSheetMetalBaseFlange builds; None: no insert builds)."""
     if not getattr(app, 'sw2021_sheet_metal', False):
         return None
     return getattr(app, 'kfactor_takes', 'allowance_object')
@@ -1732,6 +1734,16 @@ class FeatureManager:
                     return None
             elif getattr(self.app, 'sketch_select_route', 'Select2') != 'SelectByID2':
                 return None
+        return self._build_base_flange(args[0], args[2], allowance, args[1], True)
+
+    def InsertSheetMetalBaseFlange(self, *args):
+        """Round 23: the older method, the first sixteen arguments of InsertSheetMetalBaseFlange2 (no Merge, UseFeatScope, UseAutoSelect). Under
+        sw2021_sheet_metal it builds only with app.sw2021_insert_form = 'v1', for DirToUse 1 and the default relief off."""
+        allowance = args[9]
+        shown = ('KFactor', allowance.Type, allowance.KFactor) if allowance is not None else None
+        self.feature('InsertSheetMetalBaseFlange', args[:9] + (shown,) + args[10:], 16)
+        if getattr(self.app, 'sw2021_sheet_metal', False) and (getattr(self.app, 'sw2021_insert_form', None) != 'v1' or args[8] != 1 or args[10] is not False):
+            return None
         return self._build_base_flange(args[0], args[2], allowance, args[1], True)
 
     def CreateDefinition(self, kind):
