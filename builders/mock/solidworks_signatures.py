@@ -104,22 +104,32 @@ METHODS = {
     # Round 7. IDrawingDoc.GetCurrentSheet() -> ISheet; CreateDrawViewFromModelView3(ModelName, ViewName, LocX,
     # LocY, LocZ) -> IView; CreateUnfoldedViewAt3(X, Y, Z, NotAligned) -> IView (the projected view of the
     # selected view); ActivateView(ViewName) -> Boolean; GetFirstView() -> IView (the sheet's own view first).
+    # The drawings package (interop dumps 25.5.0 and 32.1.0: every member below exists in both; doc pages SolidWorks.Interop.sldworks~<interface>~<member>):
+    # IDrawingDoc.CreateSectionViewAt5(X, Y, Z, SectionLabel, Options (swCreateSectionViewAtOptions_e flags), ExcludedComponents, SectionDepth) -> IView;
+    # the view made from the line that is selected in the active view. ISheet.GetProperties2() -> double[8] (PaperSz, Templ, Scale1, Scale2, FirstAngle,
+    # Width, Height, SameCustomPropAsSheetInDocProp); ISheet.SetProperties2 takes those 8 (PaperSz and Templ Integer, FirstAngle and Same Boolean).
+    # ISheet.TitleBlock (a property) -> ITitleBlock; ITitleBlock.GetNotes() -> INote[]; INote.GetText() -> String. IView.GetSection() -> IDrSection;
+    # IDrSection.GetLabel() -> String. IModelDocExtension.GetUserPreferenceInteger(UserPref, UserPrefOption) -> Integer, SetUserPreferenceInteger(UserPref,
+    # UserPrefOption, Value) -> Boolean. ICustomPropertyManager.Get5(FieldName, UseCached, ByRef ValOut As String, ByRef ResolvedValOut As String,
+    # ByRef WasResolved As Boolean) -> Integer (swCustomInfoGetResult_e: cached 0, not present 1, resolved 2); the three by-reference arguments are 'O' here.
     'IDrawingDoc': {'GetCurrentSheet': '', 'CreateDrawViewFromModelView3': 'SSDDD', 'CreateUnfoldedViewAt3': 'DDDB',
-                    'ActivateView': 'S', 'GetFirstView': ''},
+                    'ActivateView': 'S', 'GetFirstView': '', 'CreateSectionViewAt5': 'DDDSIOD'},
     # ISheet.SetScale(Numerator, Denominator, ScaleAnnoPosition, ScaleAnnoTextHeight) -> Boolean.
-    'ISheet': {'SetScale': 'DDBB'},
+    'ISheet': {'SetScale': 'DDBB', 'GetProperties2': '', 'SetProperties2': 'IIDDBDDB'},
+    'IDrSection': {'GetLabel': ''}, 'ITitleBlock': {'GetNotes': ''}, 'INote': {'GetText': ''},
     # IView.GetName2() -> String; GetVisibleEntities2(Component2, swViewEntityType_e) -> array of IEntity (IEdge for
     # swViewEntityType_Edge = 1); GetOutline() -> double[4] (sheet metres); SelectEntity(Entity, Append) -> Boolean;
     # GetFirstDisplayDimension5() -> IDisplayDimension; GetNextView() -> IView.
     'IView': {'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
-              'GetFirstDisplayDimension5': '', 'GetNextView': ''},
+              'GetFirstDisplayDimension5': '', 'GetNextView': '', 'GetSection': ''},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I',
                            # Round 15: CreateMassProperty2() -> IMassProperty2 (interop 32.1.0: IModelDocExtension.CreateMassProperty2).
                            'CreateMassProperty2': '',
                            # Round 7: SelectByID2(Name, Type, X, Y, Z, Append, Mark, Callout, SelectOption) -> Boolean;
                            # a drawing view is selected with Type "DRAWINGVIEW" and its name.
-                           'SelectByID2': 'SSDDDBIOI'},
+                           'SelectByID2': 'SSDDDBIOI',
+                           'GetUserPreferenceInteger': 'II', 'SetUserPreferenceInteger': 'III'},
     'ISketchManager': {'InsertSketch': 'B', 'Insert3DSketch': 'B',
         'CreateCornerRectangle': 'DDDDDD', 'CreateCircleByRadius': 'DDDD',
         'CreateLine': 'DDDDDD', 'CreateCenterLine': 'DDDDDD', 'CreatePoint': 'DDD',
@@ -185,7 +195,7 @@ METHODS = {
     # Round 19b: IDimension.SetSystemValue3(NewValue, WhichConfigurations, Config_names) -> Int32 (swSetValueReturnStatus_e).
     # Round 20: IDimension.GetSystemValue3(WhichConfigurations, Config_names) -> Variant (one value per configuration name).
     'IDimension': {'SetSystemValue3': 'DIO', 'GetSystemValue3': 'IO'},
-    'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
+    'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI', 'Get5': 'SBOOO'},
     # Round 6: GetBox(IncludeRefPlanes, IncludeSketches) -> double[6] (assembly coordinates, metres);
     # IsSuppressed() -> Boolean; SetVisibility(State, Config_opt, Config_names) is a Sub.
     # Round 19 (A11 and up; interop 25.5.0 and 32.1.0): IComponent2.GetTotalTransform(IncludePresentationXform) -> IMathTransform in
@@ -245,6 +255,7 @@ PROPERTIES = {
     'ISketch': {'ModelToSketchTransform': ('', None)},
     'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
     'IModelDocExtension': {'CustomPropertyManager': ('S', None)},
+    'ISheet': {'TitleBlock': ('', None)},
     # Round 7: ISelectData.View is the drawing view an edge is selected in.
     'ISelectData': {'Mark': ('', 'I'), 'View': ('', 'O')}, 'IFeature': {'Name': ('', None)},
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
@@ -313,7 +324,9 @@ VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDo
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
     ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'), ('IBaseFlangeFeatureData', 'ReleaseSelectionAccess'),
     ('ISimpleFilletFeatureData2', 'SetRadius'), ('IVariableFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility'), ('IEdgeFlangeFeatureData', 'SetCustomBendAllowance'),
-    ('ISheetMetalFeatureData', 'SetCustomBendAllowance'), ('IBaseFlangeFeatureData', 'SetCustomBendAllowance')}
+    ('ISheetMetalFeatureData', 'SetCustomBendAllowance'), ('IBaseFlangeFeatureData', 'SetCustomBendAllowance'),
+    # The drawings package: ISheet.SetProperties2 is a Sub (interop 25.5.0 and 32.1.0: return type void).
+    ('ISheet', 'SetProperties2')}
 
 
 def validate_call(interface, member, args, access='method'):

@@ -37,7 +37,14 @@ ENUMS = {
     # swWarnSaveUpdateErrors=329; swRebuildErrorAction=306.
     'swUserPreferenceToggle_e': {'swInputDimValOnCreate': 10, 'swShowErrorsEveryRebuild': 77, 'swWarnSaveUpdateErrors': 329},
     # Round 7: swDxfVersion = 0 (swconst 25.5.0 and 32.1.0).
-    'swUserPreferenceIntegerValue_e': {'swStepAP': 78, 'swRebuildErrorAction': 306, 'swDxfVersion': 0},
+    'swUserPreferenceIntegerValue_e': {'swStepAP': 78, 'swRebuildErrorAction': 306, 'swDxfVersion': 0,
+                                       # The drawings package (swconst 32.1.0): the document's dimensioning standard, its linear units, the sheet's projection type.
+                                       'swDetailingDimensionStandard': 13, 'swUnitsLinear': 47, 'swDrawingProjectionType': 79},
+    'swUserPreferenceOption_e': {'swDetailingNoOptionSpecified': 0},
+    # swCreateSectionViewAtOptions_e (swconst 32.1.0), flags.
+    'swCreateSectionViewAtOptions_e': {'swCreateSectionView_NotAligned': 1, 'swCreateSectionView_OffsetSection': 2, 'swCreateSectionView_ChangeDirection': 4,
+                                       'swCreateSectionView_ScaleWithModel': 8, 'swCreateSectionView_Partial': 16, 'swCreateSectionView_DisplaySurfaceCut': 32,
+                                       'swCreateSectionView_ExcludeFasteners': 64, 'swCreateSectionView_CutSurfaceBodies': 128},
     # swDxfFormat_e as of SolidWorks 2017 (swDxfFormat_R2018 = 8 exists only from 2024, so it is not allowed here).
     'swDxfFormat_e': {'swDxfFormat_R12': 0, 'swDxfFormat_R13': 1, 'swDxfFormat_R14': 2, 'swDxfFormat_R2000': 3,
                       'swDxfFormat_R2004': 4, 'swDxfFormat_R2007': 5, 'swDxfFormat_R2010': 6, 'swDxfFormat_R2013': 7},
@@ -45,10 +52,12 @@ ENUMS = {
                            'swViewEntityType_SilhouetteEdge': 4},
     'swDocumentTypes_e': {'swDocPART': 1, 'swDocASSEMBLY': 2, 'swDocDRAWING': 3},
     'swBodyType_e': {'swSolidBody': 0},
-    'swDwgPaperSizes_e': {'swDwgPaperAsize': 0},
+    'swDwgPaperSizes_e': {'swDwgPaperAsize': 0, 'swDwgPaperAsizeVertical': 1, 'swDwgPaperBsize': 2, 'swDwgPaperCsize': 3, 'swDwgPaperDsize': 4,
+                          'swDwgPaperEsize': 5, 'swDwgPaperA4size': 6, 'swDwgPaperA4sizeVertical': 7, 'swDwgPaperA3size': 8, 'swDwgPaperA2size': 9,
+                          'swDwgPaperA1size': 10, 'swDwgPaperA0size': 11, 'swDwgPapersUserDefined': 12},
     'swSaveAsVersion_e': {'swSaveAsCurrentVersion': 0},
     'swSaveAsOptions_e': {'swSaveAsOptions_Silent': 1},
-    'swOpenDocOptions_e': {'swOpenDocOptions_Silent': 1},
+    'swOpenDocOptions_e': {'swOpenDocOptions_Silent': 1, 'swOpenDocOptions_ReadOnly': 2},
     'swRebuildOnActivation_e': {'swUserDecision': 0, 'swDontRebuildActiveDoc': 1, 'swRebuildActiveDoc': 2},
     'swAddComponentConfigOptions_e': {'swAddComponentConfigOptions_CurrentSelectedConfig': 0},
     # swComponentFullyResolved = 2 (swComponentResolved is 3); per the 2024 enum page.
@@ -160,7 +169,7 @@ ENUMS = {
                          'swAddMateError_IncorrectSelections': 4, 'swAddMateError_OverDefinedAssembly': 5,
                          'swAddMateError_IncorrectGearRatios': 6},
 }
-BITMASKS = {'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
+BITMASKS = {'swOpenDocOptions_e', 'swCreateSectionViewAtOptions_e', 'swFeatureFilletOptions_e', 'swFeatureChamferOption_e', 'swRefPlaneReferenceConstraints_e',
             'swDeleteSelectionOptions_e', 'swConfigurationOptions2_e'}
 
 
@@ -187,6 +196,10 @@ ENUM_ARGUMENTS = {
     'SetUserPreferenceIntegerValue': {0: 'swUserPreferenceIntegerValue_e'},
     'NewDocument': {1: 'swDwgPaperSizes_e'},
     'OpenDoc6': {1: 'swDocumentTypes_e', 2: 'swOpenDocOptions_e'},
+    'GetUserPreferenceInteger': {0: 'swUserPreferenceIntegerValue_e', 1: 'swUserPreferenceOption_e'},
+    'SetUserPreferenceInteger': {0: 'swUserPreferenceIntegerValue_e', 1: 'swUserPreferenceOption_e'},
+    'SetProperties2': {0: 'swDwgPaperSizes_e'},
+    'CreateSectionViewAt5': {4: 'swCreateSectionViewAtOptions_e'},
     'ActivateDoc3': {2: 'swRebuildOnActivation_e'},
     'SaveAs': {1: 'swSaveAsVersion_e', 2: 'swSaveAsOptions_e'},
     'AddComponent5': {1: 'swAddComponentConfigOptions_e'},
@@ -281,6 +294,7 @@ def install_pywin32():
     pythoncom.VT_DISPATCH = 9
     pythoncom.VT_VARIANT = 12
     pythoncom.VT_BSTR = 8
+    pythoncom.VT_BOOL = 11
     pythoncom.Empty = EMPTY_VARIANT
     client = types.ModuleType('win32com.client')
     client.VARIANT = Variant
@@ -1200,6 +1214,12 @@ class SketchManager:
         self.app.record('CreateLine', x1, y1, z1, x2, y2, z2)
         line = Feature(self.app, 'Line')
         line.line_ends_m = ((x1, y1, z1), (x2, y2, z2))
+        document = self.app.currentdoc
+        if isinstance(document, DrawingDocument):
+            # A line drawn in the active drawing view (sheet coordinates): it stays selected unless the knob says SolidWorks leaves nothing selected.
+            self.app.section_line = line
+            if not self.app.section_line_unselected:
+                self.app.selections = [(line, 0)]
         return line
 
     def CreateCenterLine(self, x1, y1, z1, x2, y2, z2):
@@ -1822,14 +1842,33 @@ class Summary(InterfaceDispatch):
 class Properties:
     def __init__(self, app, config):
         self.app, self.config = app, config
+        # The custom properties of the document that is current (per configuration name), so a value that was set can be read back.
+        document = app.currentdoc
+        if not hasattr(document, 'custom_properties'):
+            document.custom_properties = {}
+        self.store = document.custom_properties.setdefault(config, {})
 
     def Delete2(self, name):
         self.app.record('Delete2', self.config, name)
+        self.store.pop(name, None)
         return 0
 
     def Add3(self, name, typ, value, options):
         self.app.record('Add3', self.config, name, typ, value, options)
+        if not self.app.property_error:
+            self.store[name] = value
         return self.app.property_error
+
+    def Get5(self, name, use_cached, value, resolved, was_resolved):
+        # ICustomPropertyManager.Get5(FieldName, UseCached, ByRef ValOut, ByRef ResolvedValOut, ByRef WasResolved) -> swCustomInfoGetResult_e
+        # (cached 0, not present 1, resolved 2). The by-reference arguments are VARIANTs with a .value.
+        self.app.record('Get5', self.config, name, use_cached)
+        if name not in self.store or self.app.title_property_unreadable:
+            value.value = resolved.value = ''
+            return 1
+        value.value = resolved.value = self.store[name]
+        was_resolved.value = False
+        return 0
 
 
 ACCURATE_VOLUME_DELTA_MM3 = 0.00004  # the accurate route reads a hair more than the faceted body sum: visible in the 6-decimal log line, invisible at the 4 decimals of an expect report
@@ -1874,6 +1913,16 @@ class Extension:
         validate_call('IModelDocExtension', 'CustomPropertyManager', (config,), 'get')
         self.app.dispatch_calls.append(('IModelDocExtension', 'CustomPropertyManager', (config,), 'get'))
         return Properties(self.app, config)
+
+    def GetUserPreferenceInteger(self, preference, option):
+        self.app.record('GetUserPreferenceInteger', preference, option)
+        return self.app.currentdoc.doc_prefs[preference]
+
+    def SetUserPreferenceInteger(self, preference, option, value):
+        self.app.record('SetUserPreferenceInteger', preference, option, value)
+        if not self.app.preference_set_ignored:
+            self.app.currentdoc.doc_prefs[preference] = value
+        return True
 
     def CreateMassProperty2(self):
         # Round 15: IMassProperty2 for the part. app.mass_property2 = 'error' raises, 'none' returns Nothing, 'zero' reads a zero volume.
@@ -2004,6 +2053,17 @@ class Extension:
     def DeleteSelection2(self, options):
         self.app.record('DeleteSelection2', options)
         doc = self.app.currentdoc
+        view = self.app.selected_view
+        if view is not None and isinstance(doc, DrawingDocument) and view in doc.views:
+            # A selected drawing view is deleted (the sheet's own view never is).
+            if self.app.delete_selection_fails or view is doc.views[0]:
+                return False
+            doc.views.remove(view)
+            for index, item in enumerate(doc.views):
+                item.next_view = doc.views[index + 1] if index + 1 < len(doc.views) else None
+            self.app.selected_view = None
+            self.app.selections = []
+            return True
         if any(getattr(e, 'kind', None) in self.app.delete_selection_fails_kinds for e, _ in getattr(self.app, 'selections', [])):
             return False        # Round 23: those features cannot be deleted (nothing is)
         for entity, _ in getattr(self.app, 'selections', []):
@@ -2025,6 +2085,11 @@ class Extension:
             if self.app.dxf_missing:
                 return True
             pathlib.Path(path).write_text('' if self.app.dxf_empty else 'recording fake DXF file', encoding='utf-8')
+            return not bool(errors.value)
+        if str(path).endswith('.pdf'):
+            if self.app.pdf_missing:
+                return True
+            pathlib.Path(path).write_text('' if self.app.pdf_empty else 'recording fake PDF file', encoding='utf-8')
             return not bool(errors.value)
         pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
         if self.owner is not None and not errors.value:
@@ -3526,6 +3591,10 @@ VIEW_COLUMNS = {
     '*Top': ((1, 0, 0), (0, 0, -1), (0, 1, 0)),
     '*Right': ((0, 0, -1), (0, 1, 0), (1, 0, 0)),
     '*Left': ((0, 0, 1), (0, 1, 0), (-1, 0, 0)),
+    # The drawings package: the Bottom view (viewer below, X to the right, Z up), and the isometric view, whose rotation is not an axis permutation.
+    '*Bottom': ((1, 0, 0), (0, 0, 1), (0, -1, 0)),
+    '*Isometric': ((0.7071067811865476, 0.0, -0.7071067811865476), (0.4082482904638631, 0.816496580927726, 0.4082482904638631),
+                   (0.5773502691896258, -0.5773502691896258, 0.5773502691896258)),
 }
 # Round 8 (field, 34.4.0, D05a): the view projected beside the Top view reported the rotation rows
 # (0,0,1), (-1,0,0), (0,-1,0): a signed axis permutation whose z column (X) and z row (Y) differ.
@@ -3539,6 +3608,12 @@ def view_columns(app, orientation):
 
 
 VIEW_ORIGIN_OFFSET = (0.05, 0.07, 0.0)  # where a view's origin sits, when entities are reported in view space
+
+
+def wire_box(wire):
+    """The box of a part's wire model (metres): the low and the high corner."""
+    points = [p for a, b in wire['segments'] for p in (a, b)] + [c for c, _, _ in wire['circles']]
+    return tuple(min(p[i] for p in points) for i in range(3)), tuple(max(p[i] for p in points) for i in range(3))
 
 
 def part_wire(design):
@@ -3613,28 +3688,115 @@ class DrawingDisplayDimension(DisplayDimension):
 
 class Sheet:
     def __init__(self, app):
-        self.app, self.scale = app, 0.5  # a template sheet is not 1:1
+        self.app = app
+        self.numerator, self.denominator = 1.0, 2.0  # a template sheet is not 1:1
+        self.paper, self.template = app.template_paper[0], 0
+        self.width, self.height = app.template_paper[1], app.template_paper[2]
+
+    @property
+    def scale(self):
+        return self.numerator / self.denominator
 
     def SetScale(self, numerator, denominator, anno_position, anno_text):
         self.app.record('SetScale', numerator, denominator, anno_position, anno_text)
-        self.scale = numerator / denominator
+        if not self.app.sheet_scale_ignored:
+            self.numerator, self.denominator = numerator, denominator
         return True
+
+    def GetProperties2(self):
+        # ISheet.GetProperties2: paper size, template, scale numerator, scale denominator, first angle, width, height, same custom property.
+        self.app.record('GetProperties2')
+        if self.app.sheet_properties_unreadable:
+            raise RuntimeError('ISheet.GetProperties2 is not available')
+        return (float(self.paper), float(self.template), float(self.numerator), float(self.denominator), 1.0 if self.app.first_angle else 0.0,
+                self.width, self.height, 0.0)
+
+    def SetProperties2(self, paper, template, scale1, scale2, first_angle, width, height, same):
+        self.app.record('SetProperties2', paper, template, scale1, scale2, first_angle, width, height, same)
+        if not self.app.paper_set_ignored:
+            self.paper, self.width, self.height = paper, width, height
+
+    @property
+    def TitleBlock(self):
+        mode = self.app.title_block
+        if mode == 'absent':
+            return None
+        return TitleBlock(self.app, mode)
+
+
+class Note:
+    def __init__(self, app, text):
+        self.app, self.text = app, text
+
+    def GetText(self):
+        self.app.record('GetText')
+        return self.text
+
+
+class TitleBlock:
+    """ISheet.TitleBlock: the template's own title block, whose notes either show the drawing's custom property values ('shown') or are
+    fixed text that does not link them ('unlinked')."""
+    def __init__(self, app, mode):
+        self.app, self.mode = app, mode
+
+    def GetNotes(self):
+        self.app.record('GetNotes')
+        notes = [Note(self.app, 'DRAWN BY'), Note(self.app, 'SCALE')]
+        if self.mode == 'shown':
+            for properties in getattr(self.app.currentdoc, 'custom_properties', {}).values():
+                notes += [Note(self.app, value) for value in properties.values() if value]
+        return tuple(notes)
+
+
+class SectionData:
+    """IDrSection: the section data of a section view."""
+    def __init__(self, app, label):
+        self.app, self.label = app, label
+
+    def GetLabel(self):
+        self.app.record('GetLabel')
+        return self.label
 
 
 class DrawingView:
     def __init__(self, app, doc, name, orientation, wire, position):
         self.app, self.doc, self.name, self.orientation = app, doc, name, orientation
         self.wire, self.position, self.next_view, self.dimensions = wire, position, None, []
+        self.section_label, self.section_cut = None, None
         self.UseSheetScale = 1
         if orientation is None:  # the sheet's own view
-            self.ModelToViewTransform = MathTransform(app, (1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0))
+            self._transform = MathTransform(app, (1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0, 0, 0, 0))
             self._scale = 1.0
             return
         columns = self.columns = view_columns(app, orientation)
         values = [float(columns[j][i]) for i in range(3) for j in range(3)]
         translation = VIEW_ORIGIN_OFFSET if app.view_space_entities else (0.0, 0.0, 0.0)
-        self.ModelToViewTransform = MathTransform(app, tuple(values) + translation + (1.0, 0.0, 0.0, 0.0))
+        self._transform = MathTransform(app, tuple(values) + translation + (1.0, 0.0, 0.0, 0.0))
         self._scale = 0.5 if app.view_scale_wrong else doc.sheet.scale
+
+    @property
+    def ModelToViewTransform(self):
+        """With app.sheet_space_views (the drawings package) the transform maps model metres to SHEET metres, like the real one: the view's scale in
+        its scale slot and the model box centre at the view's position. Otherwise the older one (no position, scale 1)."""
+        if self.orientation is None or not self.app.sheet_space_views or self.wire is None:
+            return self._transform
+        columns, scale = self.columns, self._scale
+        low, high = wire_box(self.wire)
+        centre = [(low[i] + high[i]) / 2 for i in range(3)]
+        rotated = [sum(centre[i] * columns[j][i] for i in range(3)) for j in range(3)]
+        translation = (self.position[0] - rotated[0] * scale, self.position[1] - rotated[1] * scale, -rotated[2] * scale)
+        values = [float(columns[j][i]) for i in range(3) for j in range(3)]
+        return MathTransform(self.app, tuple(values) + translation + (scale, 0.0, 0.0, 0.0))
+
+    @ModelToViewTransform.setter
+    def ModelToViewTransform(self, value):
+        self._transform = value
+
+    def GetSection(self):
+        self.app.record('GetSection')
+        if self.section_label is None or self.app.section_no_data:
+            return None
+        return SectionData(self.app, self.section_label)
 
     @property
     def ScaleDecimal(self):
@@ -3655,6 +3817,10 @@ class DrawingView:
     def GetOutline(self):
         self.app.record('GetOutline')
         x, y = self.position
+        if self.app.sheet_space_views and self.orientation is not None and self.wire is not None:
+            low, high = wire_box(self.wire)
+            half = [self._scale * sum(abs(self.columns[j][i]) * (high[i] - low[i]) / 2 for i in range(3)) for j in range(2)]
+            return (x - half[0], y - half[1], x + half[0], y + half[1])
         return (x - 0.02, y - 0.015, x + 0.02, y + 0.015)
 
     def SelectEntity(self, entity, append):
@@ -3730,6 +3896,8 @@ class DrawingDocument(Document):
         super().__init__(app)
         self.sheet = Sheet(app)
         self.views = [DrawingView(app, self, 'Sheet1', None, None, (0.0, 0.0))]
+        # The document's drawing standard and linear units, as the template has them (swDetailingDimensionStandard 13, swUnitsLinear 47).
+        self.doc_prefs = {13: app.template_standard, 47: app.template_units}
 
     def GetCurrentSheet(self):
         self.app.record('GetCurrentSheet')
@@ -3752,6 +3920,8 @@ class DrawingDocument(Document):
         if not pathlib.Path(model_name).is_file() or stem not in self.app.opened:
             return None
         self.model_wire = self.app.drawing_models[stem]
+        if view_name == '*Isometric' and self.app.iso_axis_aligned:
+            view_name = '*Front'      # SolidWorks gave a flat view where the isometric one was asked for
         return self._add_view(view_name, (x, y))
 
     def CreateUnfoldedViewAt3(self, x, y, z, not_aligned):
@@ -3760,11 +3930,53 @@ class DrawingDocument(Document):
         if base is None:
             return None
         dx, dy = x - base.position[0], y - base.position[1]
-        if abs(dy) > abs(dx):
-            orientation = {'*Top': ('*Front', '*Back')}[base.orientation][1 if self.app.first_angle else 0]
-        else:
-            orientation = {'*Top': ('*Right', '*Left')}[base.orientation][1 if self.app.first_angle else 0]
+        columns, vertical = base.columns, abs(dy) > abs(dx)
+        # Third angle: the view below looks from below (toward the viewer is the base's -y), the view to the right from the right (+x), the view above
+        # from above and the view to the left from the left; first angle is the other way round.
+        axis, sign = (columns[1], -1 if dy < 0 else 1) if vertical else (columns[0], 1 if dx > 0 else -1)
+        if self.app.first_angle:
+            sign = -sign
+        primary_side = dy < 0 if vertical else dx > 0
+        if self.app.projection_both_wrong or (self.app.projection_wrong_side and primary_side):
+            axis = columns[0] if vertical else columns[1]    # a projection along the other axis
+        toward = tuple(sign * c for c in axis)
+        orientation = next(name for name, cols in VIEW_COLUMNS.items() if tuple(cols[2]) == toward)
         return self._add_view(orientation, (x, y))
+
+    def CreateSectionViewAt5(self, x, y, z, label, options, excluded, depth):
+        self.app.record('CreateSectionViewAt5', x, y, z, label, options, excluded, depth)
+        if self.app.section_returns_nothing:
+            return None
+        base = next((v for v in self.views if v.name == getattr(self.app, 'active_view_name', None)), None)
+        line = self.app.section_line
+        if base is None or line is None or line not in [e for e, _ in getattr(self.app, 'selections', [])]:
+            return None  # SolidWorks needs the line of the active view selected
+        (x1, y1, _), (x2, y2, _) = line.line_ends_m
+        vertical = abs(x1 - x2) <= 1e-9 and abs(y1 - y2) > 1e-9
+        if not vertical and not (abs(y1 - y2) <= 1e-9 and abs(x1 - x2) > 1e-9):
+            return None
+        left, bottom, right, top = base.GetOutline()
+        if (vertical and not (left < x1 < right and min(y1, y2) <= bottom and max(y1, y2) >= top)) \
+                or (not vertical and not (bottom < y1 < top and min(x1, x2) <= left and max(x1, x2) >= right)):
+            return None  # the line must cross the whole view
+        columns = base.columns
+        axis = columns[0] if vertical else columns[1]
+        toward = tuple(axis)
+        orientation = next(name for name, cols in VIEW_COLUMNS.items() if tuple(cols[2]) == toward)
+        if self.app.section_wrong_axis:
+            orientation = base.orientation
+        view = self._add_view(orientation, (x, y))
+        view.section_label = 'B' if self.app.section_label_wrong else label
+        # The model coordinate the line cuts at (mm), along the axis the view's horizontal (or vertical) direction runs: undo the base transform.
+        matrix = base.ModelToViewTransform.ArrayData
+        sheet_point = (x1, (y1 + y2) / 2, matrix[11])
+        local = [(sheet_point[j] - matrix[9 + j]) / matrix[12] for j in range(3)]
+        model = [sum(local[j] * matrix[3 * i + j] for j in range(3)) for i in range(3)]
+        index = next(i for i in range(3) if abs(axis[i]) > 0.5)
+        view.section_cut = (index, model[index] * 1000)
+        self.app.selections = []
+        self.app.section_line = None
+        return view
 
     def ActivateView(self, name):
         self.app.record('ActivateView', name)
@@ -3858,6 +4070,18 @@ class Application:
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False
         self.dimension_value_offset = 0.0
         self.view_permuted_projection = False
+        # The drawings package (FixtureDrawings). sheet_space_views: a view's ModelToViewTransform maps to sheet metres with its scale (the real one), and
+        # its outline follows the model. template_*: what the default drawing template has (ISO 2, mm 0, A4 landscape 6). projection_wrong_side /
+        # projection_both_wrong: the projected view on the first side (below, to the right) looks along the other axis / on neither side is right.
+        # section_*: CreateSectionViewAt5 returns Nothing; makes a view along the wrong axis; reads back another label; the view has no section data;
+        # the new section line is not left selected. title_block: 'shown' (its notes show the drawing's property values), 'unlinked', 'absent'.
+        self.sheet_space_views, self.section_line = False, None
+        self.template_standard, self.template_units, self.template_paper = 2, 0, (6, 0.297, 0.210)
+        self.projection_wrong_side = self.projection_both_wrong = False
+        self.section_returns_nothing = self.section_wrong_axis = self.section_label_wrong = self.section_no_data = self.section_line_unselected = False
+        self.title_block, self.title_property_unreadable = 'shown', False
+        self.pdf_missing = self.pdf_empty = self.delete_selection_fails = self.iso_axis_aligned = False
+        self.sheet_properties_unreadable = self.sheet_scale_ignored = self.paper_set_ignored = self.preference_set_ignored = False
         # Round 8 failure injection: corner relief needs SetBodyScope (and optionally ignores it); outside hems; a distance
         # mate rejects non-zero limits; ShowConfiguration2 is False for the active configuration; the variable fillet
         # data object disconnects at AccessSelections.
@@ -4175,6 +4399,13 @@ def prepare_topology(scope, app):
                           and any(e.get('type', 'line') == 'line' for o in designs[op['model']]['ops'] if o['kind'] == 'sketch' for e in o['entities'])}
 
 
+def prepare_drawing_models(app, designs, ids):
+    """The wire model of each part the drawings package draws (from that recipe's own ops), and sheet-space view transforms."""
+    by_id = {d['id']: d for d in designs}
+    app.drawing_models = {part: part_wire(by_id[part]) for part in ids}
+    app.sheet_space_views = True
+
+
 # Validate at dispatch entry, before legacy log normalization drops ByRef outputs
 # or adds context such as a feature kind/configuration name.
 def _interfaces(obj):
@@ -4237,6 +4468,7 @@ for _class, _owners in (
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)),
     (DrawingDocument, ('IModelDoc2', 'IDrawingDoc')), (DrawingView, ('IView',)), (Sheet, ('ISheet',)),
+    (SectionData, ('IDrSection',)), (TitleBlock, ('ITitleBlock',)), (Note, ('INote',)),
     (DrawingDisplayDimension, ('IDisplayDimension',)), (DrawingEdge, ('IEdge', 'IEntity')), (ViewCurve, ('ICurve',)),
     (PartDimension, ('IDimension',)), (DragOperator, ('IDragOperator',)),
 ):
@@ -4301,7 +4533,7 @@ for _class, _owners in (
     (SMCornerReliefData, ('ISMCornerReliefData',)), (CornerReliefFeatureData, ('ICornerReliefFeatureData',)),
     (EquationMgr, ('IEquationMgr',)),
     (Configuration, ('IConfiguration',)), (ConfigurationManager, ('IConfigurationManager',)),
-    (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)),
+    (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)), (Sheet, ('ISheet',)),
     (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
     (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
 ):
