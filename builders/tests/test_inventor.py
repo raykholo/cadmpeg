@@ -1299,6 +1299,9 @@ class InventorDrawingTests(unittest.TestCase):
                     for i, a in enumerate(texts):
                         self.assertTrue(1.5 <= a[0] <= sheet.Width - 1.5 and 1.5 <= a[1] <= sheet.Height - 1.5, a)
                         self.assertFalse(a[0] > sheet.Width - 18.5 and a[1] < 4.6, a)
+                        for v in sheet.DrawingViews.views:   # a view's label sits above the view
+                            if v.ShowLabel:
+                                self.assertFalse(abs(a[0] - v.Center.X) <= 2.6 and v.Center.Y + v.Height / 2 - 0.2 <= a[1] <= v.Center.Y + v.Height / 2 + 1.7, (a, v.kind))
                         for b in texts[i + 1:]:
                             self.assertGreaterEqual(math.hypot(a[0] - b[0], a[1] - b[1]), 1.5 - 1e-9, (a, b))
 

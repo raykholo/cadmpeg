@@ -2448,6 +2448,9 @@ class DrawingBuilder:
     def apply_label(self, view, spec):
         if spec.get("labels"):
             view.ShowLabel = True
+            # the label ("VIEW1 ( 1 : 1 )") is printed above the view: no dimension text there
+            cx, top = float(view.Center.X), float(view.Center.Y) + float(view.Height) / 2
+            self.keepouts.append((cx - 2.6, top - 0.2, cx + 2.6, top + 1.7))
 
     # ---- dimensions ----
     class Shown:
