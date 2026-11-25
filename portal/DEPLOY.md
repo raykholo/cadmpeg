@@ -522,6 +522,10 @@ reads `pairs.versions` from the portal's checker list API and installs exactly t
 - `cadmpeg`: installs, through `cadmpeg-update.sh`, the staged candidate or a kept `cadmpeg-*`
   copy whose `--version` line equals the VM's. cadmpeg is built from source, so with no such copy
   the unit fails with the VM's commit named: stage a build of it as the candidate.
+
+`fixtures-large-check.service` starts both updaters as `ExecStartPre` before every check, so the
+worker's tools equal the VM's at check time even when the VM updates between timer runs; a
+follow failure fails that run with the updater's own line.
 - `large-follow-vm.sh --dry-run cli|cadmpeg` prints what would happen. `tests/large-follow-vm.sh`
   covers the logic offline.
 
