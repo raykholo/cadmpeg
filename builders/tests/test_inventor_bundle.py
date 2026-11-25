@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'builders/package'))
 import inventor_bundle as bundle  # noqa: E402
 
-VERSION = '2026.11.24.3'
+VERSION = '2026.11.25.1'
 
 
 def fake_python_zip():

@@ -161,6 +161,9 @@ class InventorContractTests(unittest.TestCase):
             expected = [feature_method(op) for op in design['ops'] if feature_method(op) is not None]
             if major < 22:
                 expected = [name.replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add') for name in expected]
+                # Inventor 2016-2021: a two-direction rectangular pattern is two one-direction patterns (the second takes the first as a parent)
+                expected = [name for op in design['ops'] if feature_method(op) is not None
+                            for name in [feature_method(op).replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add')] * (2 if op['type'] == 'pattern_rect' and op.get('dir2') else 1)]
             self.assertEqual(actual, expected)
             if any(op['type']=='sketch' and op.get('dims',True) and not (major < 22 and position in design.get('open_path_sketches', [])) for position, op in enumerate(design['ops'])):
                 self.assertTrue(any(n.startswith('DimensionConstraints.Add') for n in names))
@@ -210,6 +213,9 @@ class InventorContractTests(unittest.TestCase):
             for design in module.DESIGNS:
                 if is_asm2(design['id']):
                     continue  # A11 to A26 need the assembly mock: InventorAssemblyV2Tests
+                if any(op['type'] == 'drawing' for op in design['ops']):
+                    statuses[design['id']] = 'ok'   # drawings make no part and STEP file: InventorDrawingTests
+                    continue
                 with self.subTest(major=major, design=design['id']):
                     app, row = self.execute(module, design, major=major)
                     statuses[design['id']] = row['status']
@@ -411,7 +417,7 @@ class InventorContractTests(unittest.TestCase):
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
         self.assertEqual(len(module.DESIGNS), 219)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 207)  # the three before A11, and A23b
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 217)  # the three before A11, A23b; the ten drawing recipes are scripted now
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])

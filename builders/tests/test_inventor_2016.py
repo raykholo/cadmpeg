@@ -131,9 +131,10 @@ class Inventor2016Tests(unittest.TestCase):
                     if major < 22:
                         self.assertFalse(any(c[0].endswith('CreateDefinition') for c in calls))
                     if did == 'X12b' and major == 20:
+                        # 2016's two-direction call builds one direction only (measured on P07a): the X row, then the row and the feature along Y
                         self.assertIs(calls[0][3], False)
-                        self.assertEqual(calls[0][6:8], (33537, None))  # Windows uses pythoncom.Missing.
-                        self.assertEqual(calls[0][8:], ('Y', True, 2, 1.0))
+                        self.assertEqual(len(calls[0]), 6)
+                        self.assertEqual(calls[1][2:], ('Y', True, 2, 1.0))
         app = mock.Application(major=20)
         for family in ('Rectangular', 'Circular'):
             with self.assertRaisesRegex(RuntimeError, 'DISP_E_UNKNOWNNAME'):
