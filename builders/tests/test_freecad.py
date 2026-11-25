@@ -17,7 +17,7 @@ import core  # noqa: E402
 import emit_freecad  # noqa: E402
 import freecad_fake as ff  # noqa: E402
 
-FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 20, 'N': 62}
+FAMILY_COUNTS = {'P': 38, 'S': 47, 'A': 67, 'X': 39, 'E': 16, 'D': 30, 'N': 62}
 
 
 def load_runtime(source=None):
@@ -76,7 +76,7 @@ class EmitterTests(unittest.TestCase):
         for row in rt['RECIPES']:
             if row['id'][0] == 'D':
                 rows[row['id']] = row
-        self.assertEqual(len(rows), 20)
+        self.assertEqual(len(rows), 30)
         for rid, row in rows.items():
             if rid in ('D04a', 'D06a'):
                 self.assertEqual(row['kind'], 'part', rid)
