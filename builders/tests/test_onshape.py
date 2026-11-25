@@ -198,7 +198,7 @@ class PartOpsTest(unittest.TestCase):
 
     def test_what_is_not_scripted_names_its_reason(self):
         for design_id, text in (('P15a', 'appearance'), ('X09a', 'spline'), ('X10f', 'spiral'), ('S05a', 'Refold'),
-                                ('S06a', 'bend relief'), ('S02g', 'part-width'), ('A01a', 'Assembly element')):
+                                ('S06a', 'bend relief'), ('S02g', 'part-width'), ('A04a', 'angle')):
             self.assertIn(text, design(design_id)['not_scripted'], design_id)
 
 
@@ -234,7 +234,8 @@ class GroundingTest(unittest.TestCase):
     def test_every_posted_feature_matches_the_featurespecs(self):
         checked, errors = set(), []
         for d in designs(SPEC):
-            if d.get('not_scripted'):
+            # featurespecs lists Part Studio features; the assembly rows post assembly features (test_onshape_assemblies)
+            if d.get('not_scripted') or d['id'][0] == 'A':
                 continue
             row, client = build(d['id'])
             self.assertEqual(row['status'], 'ok', (d['id'], row['error']))

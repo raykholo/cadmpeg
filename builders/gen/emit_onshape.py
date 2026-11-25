@@ -14,11 +14,12 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name (build_onshape-Onshape-<version>[-n]). When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.25.2'
+BUILDER_VERSION = '2026.11.25.3'
 LAST_PUBLISHED = '2026.11.22.1'
 SCRIPT_NAME = 'build_onshape'
 
-SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'chamfer', 'shell', 'loft', 'sweep', 'app_specific'))
+SUPPORTED_OPS = frozenset(('sketch', 'extrude', 'revolve', 'hole', 'fillet', 'chamfer', 'shell', 'loft', 'sweep', 'app_specific', 'assembly'))
+EXPECT_JSON = Path(__file__).resolve().parents[2] / 'expect.json'
 RUNTIME = Path(__file__).with_name('onshape_runtime.py')
 
 
@@ -40,8 +41,45 @@ def check_version_date(version=None, today=None, last_published=None):
 
 
 def reason(design):
-    """Why a design is outside what the runtime builds, or '' when it is inside."""
-    return _runtime().static_reason(design['ops'])
+    """Why a design is outside what the runtime builds, or '' when it is inside. An assembly design carries its `components`."""
+    return _runtime().static_reason(design['ops'], design.get('components'))
+
+
+@functools.lru_cache(maxsize=None)
+def answer_keys():
+    """The booklet's assembly answer key (expect.json `assemblies`, A11 and up) by design id."""
+    return json.loads(EXPECT_JSON.read_text(encoding='utf-8')).get('assemblies', {})
+
+
+def assembly_key(design_id):
+    """expect.json assemblies[design_id] reduced to what the placement read-back compares, or None (A01 to A10 have none)."""
+    entry = answer_keys().get(design_id)
+    if not entry:
+        return None
+    keep = ('path', 'part', 't', 'R', 'grounded', 'suppressed', 'R_scored')
+    key = {'instances': [{k: v for k, v in item.items() if k in keep} for item in entry['instances']]}
+    for flag in ('score_R', 'score_t'):
+        if flag in entry:
+            key[flag] = entry[flag]
+    return key
+
+
+def component_ids(ops):
+    """The part recipe ids an assembly design places (inside its subassemblies too)."""
+    found = []
+
+    def walk(value):
+        if isinstance(value, dict):
+            insert = value.get('insert')
+            if isinstance(insert, dict) and insert.get('recipe') and insert['recipe'] not in found:
+                found.append(insert['recipe'])
+            for child in value.values():
+                walk(child)
+        elif isinstance(value, list):
+            for child in value:
+                walk(child)
+    walk(ops)
+    return found
 
 
 def model_row(model):
@@ -55,8 +93,14 @@ def designs(spec):
     by_id = {design['id']: design for design in every}
     for design in every:
         row = dict(id=design['id'], ops=design['ops'], expect=design.get('expect') or {})
-        why = reason(design) if design.get('scripted', True) else (design.get('why_not') or 'not scripted')
         ops = design['ops']
+        if any(op.get('type') == 'assembly' for op in ops):
+            # An assembly design is self-contained: it carries the part designs it places and its answer key.
+            row['components'] = {c: dict(ops=by_id[c]['ops'], expect=by_id[c].get('expect') or {})
+                                 for c in component_ids(ops) if c in by_id}
+            if assembly_key(design['id']):
+                row['assembly_key'] = assembly_key(design['id'])
+        why = reason(row) if design.get('scripted', True) else (design.get('why_not') or 'not scripted')
         if not why and len(ops) == 1 and ops[0]['type'] == 'drawing':
             # a drawing companion carries the model recipe it shows, taken from this spec
             model = by_id.get(ops[0]['model'])

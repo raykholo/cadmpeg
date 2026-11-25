@@ -10,7 +10,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | SolidWorks | 159 | 141 | 18 |
 | Fusion | 401 | 318 | 83 |
 | Solid Edge | 252 | 235 | 17 |
-| Onshape | 167 | 117 | 50 |
+| Onshape | 211 | 154 | 57 |
 | Alibre Design | 141 | 82 | 59 |
 
 | Recipe | Inventor | SolidWorks | Fusion | Solid Edge | Onshape | Alibre Design |
@@ -155,73 +155,73 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S14a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S15a | scripted | — | scripted | scripted | — | — |
 | S15b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| A01a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A01b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A01c | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A01d | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A01e | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A02a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A02b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A03a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A03b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A05a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A05b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A07a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A07b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
-| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
-| A10a | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A10b | scripted | scripted | scripted | scripted | not yet: assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part… | scripted |
-| A11a | scripted | scripted | scripted | scripted | — | scripted |
-| A11b | scripted | scripted | scripted | scripted | — | scripted |
-| A11c | scripted | scripted | scripted | scripted | — | scripted |
-| A12a | scripted | scripted | scripted | scripted | — | scripted |
-| A12b | scripted | scripted | scripted | scripted | — | scripted |
-| A12c | scripted | scripted | scripted | scripted | — | scripted |
-| A13a | scripted | scripted | scripted | scripted | — | scripted |
-| A13b | scripted | scripted | scripted | scripted | — | scripted |
-| A14a | scripted | scripted | scripted | scripted | — | scripted |
-| A14b | scripted | scripted | scripted | scripted | — | scripted |
-| A14c | scripted | scripted | scripted | scripted | — | scripted |
-| A15a | scripted | scripted | scripted | scripted | — | scripted |
-| A15b | scripted | scripted | scripted | scripted | — | scripted |
-| A15c | scripted | scripted | scripted | scripted | — | scripted |
-| A16a | scripted | scripted | scripted | scripted | — | scripted |
-| A16b | scripted | scripted | scripted | scripted | — | scripted |
-| A16c | scripted | scripted | scripted | scripted | — | scripted |
-| A17a | scripted | scripted | scripted | scripted | — | scripted |
-| A17b | scripted | scripted | scripted | scripted | — | scripted |
-| A18a | scripted | scripted | scripted | scripted | — | scripted |
-| A18b | scripted | scripted | scripted | scripted | — | scripted |
-| A18c | scripted | scripted | scripted | scripted | — | scripted |
-| A19a | scripted | scripted | scripted | scripted | — | scripted |
-| A19b | scripted | scripted | scripted | scripted | — | scripted |
-| A19c | scripted | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | — | scripted |
-| A20a | scripted | scripted | scripted | scripted | — | scripted |
-| A20b | scripted | scripted | scripted | scripted | — | scripted |
-| A20c | scripted | scripted | scripted | scripted | — | scripted |
-| A21a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A21c | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22a | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A22b | scripted | scripted | scripted | scripted | — | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
-| A23a | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
-| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | — | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
-| A23c | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | — | scripted |
-| A24a | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A24b | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | — | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
-| A25a | scripted | scripted | scripted | scripted | — | scripted |
-| A25b | scripted | scripted | scripted | scripted | — | scripted |
-| A25c | scripted | scripted | scripted | scripted | — | scripted |
-| A25d | scripted | scripted | scripted | scripted | — | scripted |
-| A26a | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
-| A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | — | scripted |
+| A01a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A01b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A01c | scripted | scripted | scripted | scripted | scripted | scripted |
+| A01d | scripted | scripted | scripted | scripted | scripted | scripted |
+| A01e | scripted | scripted | scripted | scripted | scripted | scripted |
+| A02a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A02b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A03a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A03b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A04a | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: constraint angle: an Onshape mate holds its two connectors in a fixed relation by type (fastened, revolute, slider, c… | scripted |
+| A04b | scripted | scripted | not yet: Fusion has no angle constraint between two faces: a joint's angle turns one part about the joint axis, which does not… | scripted | not yet: constraint angle: an Onshape mate holds its two connectors in a fixed relation by type (fastened, revolute, slider, c… | scripted |
+| A05a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A05b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A06a | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted |
+| A06b | scripted | scripted | not yet: Fusion has no tangent constraint between a cylinder and a plane: its joints cannot hold a cylindrical face against a… | scripted | not yet: constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not… | scripted |
+| A07a | scripted | scripted | scripted | scripted | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A07b | scripted | scripted | scripted | scripted | not yet: assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis qu… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A08a | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: model_state: an Onshape assembly has no model states (named suppression sets saved with the document) | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
+| A08b | not yet: needs Inventor 2022+; app_specific model_state: model states do not exist before 2022 | scripted | not yet: Fusion's configurations are the nearest to model states, but creating one is refused on this account (Design.createCo… | scripted | not yet: model_state: an Onshape assembly has no model states (named suppression sets saved with the document) | not yet: Alibre configurations exist (IADConfigurations.AddConfiguration, ActiveConfiguration), but suppression is not stored… |
+| A09a | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: view_representation: an Onshape assembly has no view representations; its display states are a feature set of their o… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
+| A09b | scripted | scripted | not yet: Fusion has no view representations; its configurations could hide the part, but creating one is refused on this accou… | scripted | not yet: view_representation: an Onshape assembly has no view representations; its display states are a feature set of their o… | not yet: Alibre has no plain equivalent to a named view representation that stores component visibility and is saved active (t… |
+| A10a | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
+| A10b | scripted | scripted | scripted | scripted | not yet: appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the fe… | scripted |
+| A11a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A11b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A11c | scripted | scripted | scripted | scripted | scripted | scripted |
+| A12a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A12b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A12c | scripted | scripted | scripted | scripted | scripted | scripted |
+| A13a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A13b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A14a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A14b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A14c | scripted | scripted | scripted | scripted | scripted | scripted |
+| A15a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A15b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A15c | scripted | scripted | scripted | scripted | scripted | scripted |
+| A16a | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: a connector put on a part origin has its Z along the part's Z, so another axi… | scripted |
+| A16b | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: a connector put on a part origin has its Z along the part's Z, so another axi… | scripted |
+| A16c | scripted | scripted | scripted | scripted | not yet: the slider joint runs along the X axis: a connector put on a part origin has its Z along the part's Z, so another axi… | scripted |
+| A17a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A17b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A18a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A18b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A18c | scripted | scripted | scripted | scripted | scripted | scripted |
+| A19a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A19b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A19c | scripted | scripted | not yet: Fusion's ball joint has no cone limit (BallJointMotion has per-axis limits only, so a box limit cannot hold a 45 degr… | scripted | scripted | scripted |
+| A20a | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
+| A20b | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
+| A20c | scripted | scripted | scripted | scripted | not yet: an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is o… | scripted |
+| A21a | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21b | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A21c | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22a | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A22b | scripted | scripted | scripted | scripted | not yet: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and s… | not yet: IADOccurrences has Add, AddEmptyPart and AddEmptyAssembly only, and IADAssemblySession has no component-pattern call,… |
+| A23a | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: the recipe places linked part files (external); an Onshape instance refers to an element of a document, so there is n… | scripted |
+| A23b | not yet: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break the link to | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | not yet: Solid Edge keeps every part as its own file: there is no link to break | not yet: Onshape has no virtual component: an instance always refers to an element of a document | not yet: Alibre has no embedded copy to break the link to: every placed part is a reference to its own file (IADOccurrences.Ad… |
+| A23c | scripted | scripted | not yet: A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use lice… | scripted | not yet: an Onshape instance always follows its Part Studio, so there is no step that updates references after the source is e… | scripted |
+| A24a | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A24b | scripted | scripted | not yet: Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made flexible a… | scripted | not yet: the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a… | not yet: Alibre can set a subassembly instance flexible (IADOccurrence.IsFlexible reads back) but cannot move a mated child in… |
+| A25a | scripted | scripted | scripted | scripted | scripted | scripted |
+| A25b | scripted | scripted | scripted | scripted | scripted | scripted |
+| A25c | scripted | scripted | scripted | scripted | scripted | scripted |
+| A25d | scripted | scripted | scripted | scripted | scripted | scripted |
+| A26a | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted |
+| A26b | scripted | scripted | not yet: Fusion's configurations are refused on this account (Design.createConfiguredDesign: 'Cannot create configuration top… | scripted | not yet: a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it)… | scripted |
 | D04a | scripted | scripted | scripted | scripted | — | — |
 | D05a | not yet: drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unatte… | scripted | not yet: Fusion's public API cannot create drawing documents or views, and a drawing is made from a design saved to the cloud,… | scripted | — | — |
 | D06a | scripted | — | scripted | scripted | — | — |
