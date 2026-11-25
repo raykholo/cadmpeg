@@ -1,7 +1,7 @@
-// The one header of progress.dutchmancad.xyz (Designs, Gallery, Fixtures, Scoreboard): one row on a desktop, two on a phone.
+// The one header of progress.dutchmancad.xyz (Designs, Gallery, Fixtures, Scoreboard, Why): one row on a desktop, two on a phone.
 // Identical to src/progress-header.mjs in dutchman-discord-bot (the Scoreboard); change both together.
 const escAttr = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const TABS = [['/', 'Designs', 'designs'], ['/gallery', 'Gallery', 'gallery'], ['/fixtures', 'Fixtures', 'fixtures'], ['/scoreboard/', 'Scoreboard', 'scoreboard']];
+const TABS = [['/', 'Designs', 'designs'], ['/gallery', 'Gallery', 'gallery'], ['/fixtures', 'Fixtures', 'fixtures'], ['/scoreboard/', 'Scoreboard', 'scoreboard'], ['/scoreboard/why/', 'Why', 'why']];
 
 // info is the page's one-sentence description (HTML allowed); it opens from a small "i" button and is its title too.
 export function headerHtml(current, info = '') {
@@ -19,7 +19,7 @@ export const HEADER_CSS = `.top{position:sticky;top:0;z-index:6;display:flex;fle
 .pg-info>summary{list-style:none;cursor:pointer;width:28px;height:28px;border:1px solid var(--line);border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font:italic 700 14px Georgia,serif;color:var(--muted);background:var(--panel)}.pg-info>summary::-webkit-details-marker{display:none}.pg-info[open]>summary{color:var(--accent);border-color:var(--accent)}
 .pg-info>p{position:absolute;right:0;top:100%;z-index:8;width:min(380px,calc(100vw - 24px));margin:6px 0 0;padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:8px;font-size:14px;line-height:1.4;color:var(--fg);box-shadow:0 6px 20px rgba(0,0,0,.25)}
 .pg-title{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media(max-width:720px){.top{position:static;column-gap:8px}.theme-switch button{padding:0 9px}.brand{order:1}.hdr-r{order:2}.tabs{order:3;flex:0 0 100%;gap:18px}.theme-switch button{min-height:32px}.pg-info>summary{width:30px;height:30px}}
+@media(max-width:720px){.top{position:static;column-gap:8px}.theme-switch button{padding:0 9px}.brand{order:1}.hdr-r{order:2}.tabs{order:3;flex:0 0 100%;gap:14px}.theme-switch button{min-height:32px}.pg-info>summary{width:30px;height:30px}}
 @media(max-height:520px){.top{position:static}}`;
 
 // Applies the saved choice (or none = follow the system) and wires the buttons and the info popover.

@@ -154,6 +154,7 @@ test('every progress page has the same one-row header: brand, tabs, info button,
     const hdr = html.match(/<header class="top">.*?<\/header>/s)[0];
     assert.match(hdr, new RegExp(`<a href="[^"]*" aria-current="page">${name[0].toUpperCase()}${name.slice(1)}</a>`));
     assert.match(hdr, /<summary aria-label="About this page" title="[^"]+">/); assert.match(hdr, /<div class="theme-switch" role="group" aria-label="Colour theme">.*Auto.*Day.*Night/);
+    assert.match(hdr, /<a href="\/scoreboard\/">Scoreboard<\/a><a href="\/scoreboard\/why\/">Why<\/a><\/nav>/);   // the Why tab sits right after Scoreboard on every page
     assert.match(html, /<h1( id="top")? class="pg-title">/); assert.doesNotMatch(html, /<p class="lead">/);
     assert.equal((html.match(/<script/g) ?? []).length, 1); assert.match(html, /:root\[data-theme="dark"\]/);
     headers.add(hdr.replace(/ aria-current="page"/, '').replace(/<details class="pg-info">.*<\/details>/s, ''));
