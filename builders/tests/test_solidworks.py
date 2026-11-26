@@ -313,7 +313,7 @@ class SolidWorksTests(unittest.TestCase):
         self.assertIn('On Error GoTo Fatal', main)
         # The default output root is Public\Documents\FixtureBuilder (a folder with no user name in it), no longer the user's Documents.
         self.assertIn('If Len(target) = 0 Then target = DefaultOutputRoot()', main)
-        self.assertNotIn('SpecialFolders("MyDocuments")', macro)
+        self.assertNotIn('SpecialFolders("MyDocuments"), "FixtureBuilder")', macro)
         self.assertNotIn('CurDir', main)
         self.assertNotIn('InputBox(', main)
         self.assertIn('Resume Cleanup', main)
