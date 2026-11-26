@@ -1397,7 +1397,12 @@ class Translator:
     def SaveCopyAs(self, doc, context, options, medium):
         assert options.values["ApplicationProtocolType"] == 3
         self.app.calls.append(("STEP.SaveCopyAs", Path(medium.FileName).name, options.values.copy()))
-        Path(medium.FileName).write_text("recording fake STEP file", encoding="utf-8")
+        # what Inventor's STEP translator writes: the full output path, the Windows user as author and organisation (measured on 2016)
+        user = self.app.GeneralOptions.UserName
+        Path(medium.FileName).write_text(
+            "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('recording fake STEP file'),'2;1');\n"
+            "FILE_NAME('" + str(medium.FileName).replace("\\", "\\\\") + "','2026-11-25T12:00:00',('" + user + "'),('" + user + " Org'),'Inventor','Autodesk Inventor','" + user + "');\n"
+            "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n", encoding="utf-8")
 
 class Application:
     @property

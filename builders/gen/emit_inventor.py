@@ -2087,6 +2087,43 @@ def export_step(app, doc, target):
     medium = app.TransientObjects.CreateDataMedium()
     medium.FileName = str(target)
     translator.SaveCopyAs(doc, context, options, medium)
+    sanitize_step(target)
+
+
+def step_fields(text):
+    """The top-level comma separated fields of a STEP header entity's argument list (quotes and parentheses respected)."""
+    fields, depth, quoted, start = [], 0, False, 0
+    for index, char in enumerate(text):
+        if char == "'":
+            quoted = not quoted
+        elif not quoted and char == "(":
+            depth += 1
+        elif not quoted and char == ")":
+            depth -= 1
+        elif not quoted and depth == 0 and char == ",":
+            fields.append(text[start:index].strip())
+            start = index + 1
+    fields.append(text[start:].strip())
+    return fields
+
+
+def sanitize_step(target):
+    """The STEP header's FILE_NAME holds the full output path, the author and the organisation (the Windows user's names): the bare file
+    name, 'Fixture Builder' for both, and no authorisation text, so a custom output folder never travels in the file."""
+    path = Path(target)
+    data = path.read_bytes()
+    found = re.search(rb"FILE_NAME\s*\((.*?)\)\s*;", data[:1 << 17], re.S)
+    if not found:
+        return
+    fields = step_fields(found.group(1).decode("latin-1"))
+    if len(fields) < 4:
+        return
+    fields[0] = "'" + path.name.replace("'", "") + "'"
+    fields[2] = fields[3] = "('" + NEUTRAL_AUTHOR + "')"
+    if len(fields) >= 7:
+        fields[6] = "''"
+    entity = "FILE_NAME(" + ",".join(fields) + ");"
+    path.write_bytes(data[:found.start()] + entity.encode("latin-1", "replace") + data[found.end():])
 
 
 def error_text(exc, root):
@@ -2094,7 +2131,8 @@ def error_text(exc, root):
     info = getattr(exc, "excepinfo", None)
     message = info[2] if info and len(info) > 2 and info[2] else str(exc)
     text = message.replace(str(root), "<output>")
-    return re.sub(r"[A-Za-z]:[\\/][^\r\n\"']+", "<path>", text)
+    text = re.sub(r"[A-Za-z]:[\\/][^\r\n\"']+", "<path>", text)
+    return re.sub(r"\\\\[^\\\s\"']+\\[^\r\n\"']*", "<path>", text)   # a UNC path (\\\\server\\share\\...)
 
 
 def typed_document(doc, assembly):
@@ -3038,8 +3076,8 @@ PRIVACY_ENV = None   # tests give the environment to read (USERPROFILE, USERNAME
 SEPARATORS = rb"[\\/]"
 # C:\Users\<anything>, not C:\Users\Public: also an 8.3 short name (JOSEPE~1) and a path that ends a sentence
 # \Users\<name>\ with or without a drive letter, either slash; the shared profiles (Public, Default, All Users, Shared) are exempt
-GENERIC_PROFILE = re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
-PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
+GENERIC_PROFILE = re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
+PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
 ONEDRIVE = re.compile(rb"OneDrive", re.IGNORECASE)
 # a user name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
 COMMON_NAMES = {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home",
@@ -3072,7 +3110,7 @@ def refuse_private_output(output, env=None):
                          "Use " + PUBLIC_OUTPUT + " (or another folder outside your profile and OneDrive).")
 
 
-def zlib_streams(data, limit=1 << 22, most=3000):
+def zlib_streams(data, limit=1 << 22, most=300000, state=None):
     """The inflated bytes of every zlib stream (header 78 01/5E/9C/DA) and gzip member (1F 8B) inside a file. Only offsets that can start
     one are tried, an offset inside a stream already read is skipped, and at most `most` candidates are tried, so a 50 MB file is not
     slow. Raw deflate without a header is not looked for: every offset would have to be tried."""
@@ -3081,7 +3119,9 @@ def zlib_streams(data, limit=1 << 22, most=3000):
         start = match.start()
         if start < skip_to:
             continue
-        if tried >= most:   # `most` candidates that were not a stream: what is left of a file this odd is not worth the time
+        if tried >= most:   # that many candidates that were not a stream: the rest of the file was not looked at, and that counts as a hit
+            if state is not None:
+                state["capped"] = True
             return
         try:
             inflater = zlib.decompressobj(15 if data[start] == 0x78 else 31)
@@ -3098,30 +3138,62 @@ def zlib_streams(data, limit=1 << 22, most=3000):
             tried += 1
 
 
+def text_variants(text):
+    """The text, lower, upper and as written: a regex on bytes only folds ASCII case, so the other cases are spelled out."""
+    return {text, text.lower(), text.upper(), text.title()}
+
+
+def spelled(value, encoding):
+    """The value as bytes in that encoding, regex-escaped; None when the encoding cannot write it."""
+    try:
+        return re.escape(value.encode(encoding))
+    except UnicodeEncodeError:
+        return None
+
+
+PRIVACY_ENCODINGS = ("latin-1", "utf-8", "utf-16-le")
+
+
 def privacy_patterns(paths, names):
+    """Patterns for the bytes as they are. A path or a name is built from the str and matched as latin-1, UTF-8 and UTF-16-LE bytes, so a
+    Cyrillic or accented user name is found too (the UTF-16 form at either alignment: a regex on bytes finds it wherever it sits)."""
     patterns = [GENERIC_PROFILE, ONEDRIVE]
     for path in paths:
         for form in {path, path.replace("\\", "/"), path.replace("/", "\\")}:
-            try:
-                patterns.append(re.compile(re.escape(form.encode("latin-1")), re.IGNORECASE))
-            except UnicodeEncodeError:
-                continue
+            for variant in text_variants(form):
+                for encoding in PRIVACY_ENCODINGS:
+                    body = spelled(variant, encoding)
+                    if body:
+                        patterns.append(re.compile(body))
     for name in names:
-        try:
-            patterns.append(re.compile(SEPARATORS + re.escape(name.encode("latin-1")) + SEPARATORS, re.IGNORECASE))
-        except UnicodeEncodeError:
-            continue
+        for variant in text_variants(name):
+            for encoding in PRIVACY_ENCODINGS:
+                body, back, forward = spelled(variant, encoding), spelled("\\", encoding), spelled("/", encoding)
+                if body and back and forward:
+                    separator = b"(?:" + back + b"|" + forward + b")"
+                    patterns.append(re.compile(separator + body + separator))
     return patterns
+
+
+def privacy_words(paths, names):
+    """The plain words (every spelling, every encoding) a file must hold for any pattern to match."""
+    words = {b"users", b"onedrive", "users".encode("utf-16-le"), "onedrive".encode("utf-16-le")}
+    for term in list(paths) + list(names):
+        for variant in text_variants(term):
+            for encoding in PRIVACY_ENCODINGS:
+                try:
+                    words.add(variant.encode(encoding))
+                except UnicodeEncodeError:
+                    pass
+    return words
 
 
 def privacy_hits_in(data, paths, names):
     """How many times the profile path, the user name as a path part, a foreign C:\\Users\\<name> or OneDrive appear in the bytes (counts
-    only): in the bytes as they are and read as UTF-16 (either alignment). The busiest reading counts."""
-    # nearly every file holds none of the words the patterns need: look for the plain words first (ASCII and UTF-16) and stop there
-    words = [b"users", b"onedrive"] + [term.lower().encode("latin-1", "ignore") for term in list(paths) + list(names) if term]
-    wide_words = [word.decode("latin-1").encode("utf-16-le") for word in words]
+    only): in the bytes as they are (also a UTF-8 or UTF-16 spelling, at either alignment) and read as UTF-16 text. The busiest reading counts."""
+    # nearly every file holds none of the words the patterns need: look for the plain words first and stop there
     lowered = data.lower()
-    if not any(word in lowered for word in words + wide_words):
+    if not any(word in lowered or word in data for word in privacy_words(paths, names)):
         return 0
     patterns = privacy_patterns(paths, names)
     best = sum(len(pattern.findall(data)) for pattern in patterns)
@@ -3131,12 +3203,15 @@ def privacy_hits_in(data, paths, names):
     return best
 
 
-def privacy_hits(path, env=None):
+def privacy_hits(path, env=None, stream_cap=300000):
     paths, names = profile_terms(env)
     data = Path(path).read_bytes()
     total = privacy_hits_in(data, paths, names)
-    for stream in zlib_streams(data):
+    state = {}
+    for stream in zlib_streams(data, most=stream_cap, state=state):
         total += privacy_hits_in(stream, paths, names)
+    if state.get("capped"):
+        total += 1   # fail closed: streams past the cap were never inflated
     if zipfile.is_zipfile(path):   # members of an archive (an .iam or .idw is not one, but a kept zip would be)
         with zipfile.ZipFile(path) as archive:
             for member in archive.namelist():
@@ -3535,6 +3610,17 @@ Sub Main()
         End If
     Catch ex As Exception
     End Try
+    ' Inventor writes its user name into every file it saves (Last Saved By): the neutral name for the run, the old one back in Finally
+    Dim previousUser As Object = Nothing
+    Dim userChanged As Boolean = False
+    Try
+        If major >= 20 Then
+            previousUser = app.GeneralOptions.UserName
+            app.GeneralOptions.UserName = "Fixture Builder"
+            userChanged = True
+        End If
+    Catch ex As Exception
+    End Try
     Try
         RunRecipes(major, output)
     Catch ex As Exception
@@ -3543,6 +3629,12 @@ Sub Main()
         If silentChanged Then
             Try
                 app.SilentOperation = previousSilent
+            Catch ex As Exception
+            End Try
+        End If
+        If userChanged Then
+            Try
+                app.GeneralOptions.UserName = previousUser
             Catch ex As Exception
             End Try
         End If
@@ -3726,7 +3818,10 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
-    SweepOutput(root, archiveFiles)
+    SweepOutput(root, archiveFiles, finalRows)
+    ' the sweep may have failed rows: results.json says so (and is looked at once more)
+    File.WriteAllText(Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
+    SweepOutput(root, archiveFiles, finalRows)
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
@@ -3795,6 +3890,10 @@ Sub RefuseOutput(output As String)
             bad = True
         End If
     Next
+    ' any other C:\Users\<name> (not Public, Default, All Users, Shared) is somebody's profile too
+    If Regex.IsMatch(text & "\", "(?:[a-z]:)?[\\/]+users[\\/]+(?!(?:public|default|all users|shared)(?![a-z0-9_~$.-]))[^\\/\s""'<>|*?:]") Then
+        bad = True
+    End If
     If bad Then
         Throw New InvalidOperationException("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. Use " & PublicOutput & " (or another folder outside your profile and OneDrive).")
     End If
@@ -3810,6 +3909,7 @@ Function PrivacyHitsInBytes(data As Byte(), patterns As List(Of Regex)) As Integ
     Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
     Dim best As Integer = PrivacyHitsInText(latin.GetString(data), patterns)
     best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(data), patterns))
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.UTF8.GetString(data), patterns))   ' a Cyrillic or accented name in UTF-8
     If data.Length > 1 Then
         Dim shifted(data.Length - 2) As Byte
         Array.Copy(data, 1, shifted, 0, shifted.Length)
@@ -3820,7 +3920,7 @@ End Function
 Function PrivacyPatterns() As List(Of Regex)
     Dim patterns As New List(Of Regex)()
     Dim ci As RegexOptions = RegexOptions.IgnoreCase
-    patterns.Add(New Regex("(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))[^\\/\s""'<>|*?:\x00]", ci))
+    patterns.Add(New Regex("(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s""'<>|*?:\x00]", ci))
     patterns.Add(New Regex("OneDrive", ci))
     For Each profile As String In ProfilePaths()
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
@@ -3914,7 +4014,7 @@ Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of Strin
         row("error") = bad & " carries the profile path or user name of this machine (" & hits & " hits): its files were removed, not shipped"
     End If
 End Sub
-Sub SweepOutput(root As String, archiveFiles As List(Of String))
+Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))
     ' last look before the zip: EVERY file under the output folder (the zip excepted), text files scrubbed first, then byte-scanned
     For Each target As String In Directory.GetFiles(root, "*", SearchOption.AllDirectories)
         If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
@@ -3928,7 +4028,27 @@ Sub SweepOutput(root As String, archiveFiles As List(Of String))
         End If
         If FileLeaks(target) > 0 Then
             RemoveFile(target)
-            archiveFiles.Remove(target.Substring(root.Length).TrimStart("\"c, "/"c))
+            Dim relative As String = target.Substring(root.Length).TrimStart("\"c, "/"c)
+            archiveFiles.Remove(relative)
+            For Each row As Object In rows   ' a row that listed the file is not ok any more, and ships none of its files
+                If CStr(row("status")) = "ok" Then
+                    Dim listed As Boolean = False
+                    For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                        If String.Equals(CStr(name), relative, StringComparison.OrdinalIgnoreCase) Then
+                            listed = True
+                        End If
+                    Next
+                    If listed Then
+                        For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                            RemoveFile(Path.Combine(root, CStr(name)))
+                            archiveFiles.Remove(CStr(name))
+                        Next
+                        row("status") = "failed"
+                        row("files") = New String() {}
+                        row("error") = relative & " carries the profile path or user name of this machine: its files were removed, not shipped"
+                    End If
+                End If
+            Next
         End If
     Next
 End Sub
@@ -3939,7 +4059,7 @@ Function ScrubText(text As String) As String
         Next
     Next
     ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
-    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
+    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
     For Each name As String In UserNames()
         text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
     Next
@@ -4087,7 +4207,8 @@ Function Token(value As String) As String
 End Function
 
 Function SafeError(value As String, root As String) As String
-    Return Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Dim text As String = Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Return Regex.Replace(text, "\\\\[^\\\s""']+\\[^\r\n""']*", "<path>")   ' a UNC path
 End Function
 
 Sub Preflight(o As Object)
@@ -5941,6 +6062,53 @@ Sub ExportStep(doc As Object, target As String)
     Dim medium As Object = app.TransientObjects.CreateDataMedium()
     medium.FileName = target
     translator.SaveCopyAs(doc, context, options, medium)
+    SanitizeStep(target)
+End Sub
+Function StepFields(text As String) As List(Of String)
+    ' the top-level comma separated fields of a STEP header entity's argument list (quotes and parentheses respected)
+    Dim fields As New List(Of String)()
+    Dim depth As Integer = 0
+    Dim quoted As Boolean = False
+    Dim start As Integer = 0
+    For index As Integer = 0 To text.Length - 1
+        Dim ch As Char = text(index)
+        If ch = "'"c Then
+            quoted = Not quoted
+        ElseIf Not quoted AndAlso ch = "("c Then
+            depth += 1
+        ElseIf Not quoted AndAlso ch = ")"c Then
+            depth -= 1
+        ElseIf Not quoted AndAlso depth = 0 AndAlso ch = ","c Then
+            fields.Add(text.Substring(start, index - start).Trim())
+            start = index + 1
+        End If
+    Next
+    fields.Add(text.Substring(start).Trim())
+    Return fields
+End Function
+Sub SanitizeStep(target As String)
+    ' the STEP header's FILE_NAME holds the full output path, the author and the organisation: the bare file name, Fixture Builder for both
+    ' and no authorisation text, so a custom output folder never travels in the file
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim data As Byte() = File.ReadAllBytes(target)
+    Dim head As String = latin.GetString(data, 0, Math.Min(data.Length, 131072))
+    Dim found As Match = Regex.Match(head, "FILE_NAME\s*\((.*?)\)\s*;", RegexOptions.Singleline)
+    If Not found.Success Then
+        Return
+    End If
+    Dim fields As List(Of String) = StepFields(found.Groups(1).Value)
+    If fields.Count < 4 Then
+        Return
+    End If
+    fields(0) = "'" & Path.GetFileName(target).Replace("'", "") & "'"
+    fields(2) = "('Fixture Builder')"
+    fields(3) = "('Fixture Builder')"
+    If fields.Count >= 7 Then
+        fields(6) = "''"
+    End If
+    Dim entity As String = "FILE_NAME(" & String.Join(",", fields.ToArray()) & ");"
+    Dim text As String = latin.GetString(data)
+    File.WriteAllBytes(target, latin.GetBytes(text.Substring(0, found.Index) & entity & text.Substring(found.Index + found.Length)))
 End Sub
 '''
 

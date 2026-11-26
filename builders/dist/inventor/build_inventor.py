@@ -1946,6 +1946,43 @@ def export_step(app, doc, target):
     medium = app.TransientObjects.CreateDataMedium()
     medium.FileName = str(target)
     translator.SaveCopyAs(doc, context, options, medium)
+    sanitize_step(target)
+
+
+def step_fields(text):
+    """The top-level comma separated fields of a STEP header entity's argument list (quotes and parentheses respected)."""
+    fields, depth, quoted, start = [], 0, False, 0
+    for index, char in enumerate(text):
+        if char == "'":
+            quoted = not quoted
+        elif not quoted and char == "(":
+            depth += 1
+        elif not quoted and char == ")":
+            depth -= 1
+        elif not quoted and depth == 0 and char == ",":
+            fields.append(text[start:index].strip())
+            start = index + 1
+    fields.append(text[start:].strip())
+    return fields
+
+
+def sanitize_step(target):
+    """The STEP header's FILE_NAME holds the full output path, the author and the organisation (the Windows user's names): the bare file
+    name, 'Fixture Builder' for both, and no authorisation text, so a custom output folder never travels in the file."""
+    path = Path(target)
+    data = path.read_bytes()
+    found = re.search(rb"FILE_NAME\s*\((.*?)\)\s*;", data[:1 << 17], re.S)
+    if not found:
+        return
+    fields = step_fields(found.group(1).decode("latin-1"))
+    if len(fields) < 4:
+        return
+    fields[0] = "'" + path.name.replace("'", "") + "'"
+    fields[2] = fields[3] = "('" + NEUTRAL_AUTHOR + "')"
+    if len(fields) >= 7:
+        fields[6] = "''"
+    entity = "FILE_NAME(" + ",".join(fields) + ");"
+    path.write_bytes(data[:found.start()] + entity.encode("latin-1", "replace") + data[found.end():])
 
 
 def error_text(exc, root):
@@ -1953,7 +1990,8 @@ def error_text(exc, root):
     info = getattr(exc, "excepinfo", None)
     message = info[2] if info and len(info) > 2 and info[2] else str(exc)
     text = message.replace(str(root), "<output>")
-    return re.sub(r"[A-Za-z]:[\\/][^\r\n\"']+", "<path>", text)
+    text = re.sub(r"[A-Za-z]:[\\/][^\r\n\"']+", "<path>", text)
+    return re.sub(r"\\\\[^\\\s\"']+\\[^\r\n\"']*", "<path>", text)   # a UNC path (\\\\server\\share\\...)
 
 
 def typed_document(doc, assembly):
@@ -2897,8 +2935,8 @@ PRIVACY_ENV = None   # tests give the environment to read (USERPROFILE, USERNAME
 SEPARATORS = rb"[\\/]"
 # C:\Users\<anything>, not C:\Users\Public: also an 8.3 short name (JOSEPE~1) and a path that ends a sentence
 # \Users\<name>\ with or without a drive letter, either slash; the shared profiles (Public, Default, All Users, Shared) are exempt
-GENERIC_PROFILE = re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
-PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
+GENERIC_PROFILE = re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
+PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
 ONEDRIVE = re.compile(rb"OneDrive", re.IGNORECASE)
 # a user name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
 COMMON_NAMES = {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home",
@@ -2931,7 +2969,7 @@ def refuse_private_output(output, env=None):
                          "Use " + PUBLIC_OUTPUT + " (or another folder outside your profile and OneDrive).")
 
 
-def zlib_streams(data, limit=1 << 22, most=3000):
+def zlib_streams(data, limit=1 << 22, most=300000, state=None):
     """The inflated bytes of every zlib stream (header 78 01/5E/9C/DA) and gzip member (1F 8B) inside a file. Only offsets that can start
     one are tried, an offset inside a stream already read is skipped, and at most `most` candidates are tried, so a 50 MB file is not
     slow. Raw deflate without a header is not looked for: every offset would have to be tried."""
@@ -2940,7 +2978,9 @@ def zlib_streams(data, limit=1 << 22, most=3000):
         start = match.start()
         if start < skip_to:
             continue
-        if tried >= most:   # `most` candidates that were not a stream: what is left of a file this odd is not worth the time
+        if tried >= most:   # that many candidates that were not a stream: the rest of the file was not looked at, and that counts as a hit
+            if state is not None:
+                state["capped"] = True
             return
         try:
             inflater = zlib.decompressobj(15 if data[start] == 0x78 else 31)
@@ -2957,30 +2997,62 @@ def zlib_streams(data, limit=1 << 22, most=3000):
             tried += 1
 
 
+def text_variants(text):
+    """The text, lower, upper and as written: a regex on bytes only folds ASCII case, so the other cases are spelled out."""
+    return {text, text.lower(), text.upper(), text.title()}
+
+
+def spelled(value, encoding):
+    """The value as bytes in that encoding, regex-escaped; None when the encoding cannot write it."""
+    try:
+        return re.escape(value.encode(encoding))
+    except UnicodeEncodeError:
+        return None
+
+
+PRIVACY_ENCODINGS = ("latin-1", "utf-8", "utf-16-le")
+
+
 def privacy_patterns(paths, names):
+    """Patterns for the bytes as they are. A path or a name is built from the str and matched as latin-1, UTF-8 and UTF-16-LE bytes, so a
+    Cyrillic or accented user name is found too (the UTF-16 form at either alignment: a regex on bytes finds it wherever it sits)."""
     patterns = [GENERIC_PROFILE, ONEDRIVE]
     for path in paths:
         for form in {path, path.replace("\\", "/"), path.replace("/", "\\")}:
-            try:
-                patterns.append(re.compile(re.escape(form.encode("latin-1")), re.IGNORECASE))
-            except UnicodeEncodeError:
-                continue
+            for variant in text_variants(form):
+                for encoding in PRIVACY_ENCODINGS:
+                    body = spelled(variant, encoding)
+                    if body:
+                        patterns.append(re.compile(body))
     for name in names:
-        try:
-            patterns.append(re.compile(SEPARATORS + re.escape(name.encode("latin-1")) + SEPARATORS, re.IGNORECASE))
-        except UnicodeEncodeError:
-            continue
+        for variant in text_variants(name):
+            for encoding in PRIVACY_ENCODINGS:
+                body, back, forward = spelled(variant, encoding), spelled("\\", encoding), spelled("/", encoding)
+                if body and back and forward:
+                    separator = b"(?:" + back + b"|" + forward + b")"
+                    patterns.append(re.compile(separator + body + separator))
     return patterns
+
+
+def privacy_words(paths, names):
+    """The plain words (every spelling, every encoding) a file must hold for any pattern to match."""
+    words = {b"users", b"onedrive", "users".encode("utf-16-le"), "onedrive".encode("utf-16-le")}
+    for term in list(paths) + list(names):
+        for variant in text_variants(term):
+            for encoding in PRIVACY_ENCODINGS:
+                try:
+                    words.add(variant.encode(encoding))
+                except UnicodeEncodeError:
+                    pass
+    return words
 
 
 def privacy_hits_in(data, paths, names):
     """How many times the profile path, the user name as a path part, a foreign C:\\Users\\<name> or OneDrive appear in the bytes (counts
-    only): in the bytes as they are and read as UTF-16 (either alignment). The busiest reading counts."""
-    # nearly every file holds none of the words the patterns need: look for the plain words first (ASCII and UTF-16) and stop there
-    words = [b"users", b"onedrive"] + [term.lower().encode("latin-1", "ignore") for term in list(paths) + list(names) if term]
-    wide_words = [word.decode("latin-1").encode("utf-16-le") for word in words]
+    only): in the bytes as they are (also a UTF-8 or UTF-16 spelling, at either alignment) and read as UTF-16 text. The busiest reading counts."""
+    # nearly every file holds none of the words the patterns need: look for the plain words first and stop there
     lowered = data.lower()
-    if not any(word in lowered for word in words + wide_words):
+    if not any(word in lowered or word in data for word in privacy_words(paths, names)):
         return 0
     patterns = privacy_patterns(paths, names)
     best = sum(len(pattern.findall(data)) for pattern in patterns)
@@ -2990,12 +3062,15 @@ def privacy_hits_in(data, paths, names):
     return best
 
 
-def privacy_hits(path, env=None):
+def privacy_hits(path, env=None, stream_cap=300000):
     paths, names = profile_terms(env)
     data = Path(path).read_bytes()
     total = privacy_hits_in(data, paths, names)
-    for stream in zlib_streams(data):
+    state = {}
+    for stream in zlib_streams(data, most=stream_cap, state=state):
         total += privacy_hits_in(stream, paths, names)
+    if state.get("capped"):
+        total += 1   # fail closed: streams past the cap were never inflated
     if zipfile.is_zipfile(path):   # members of an archive (an .iam or .idw is not one, but a kept zip would be)
         with zipfile.ZipFile(path) as archive:
             for member in archive.namelist():

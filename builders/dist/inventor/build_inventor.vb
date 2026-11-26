@@ -69,6 +69,17 @@ Sub Main()
         End If
     Catch ex As Exception
     End Try
+    ' Inventor writes its user name into every file it saves (Last Saved By): the neutral name for the run, the old one back in Finally
+    Dim previousUser As Object = Nothing
+    Dim userChanged As Boolean = False
+    Try
+        If major >= 20 Then
+            previousUser = app.GeneralOptions.UserName
+            app.GeneralOptions.UserName = "Fixture Builder"
+            userChanged = True
+        End If
+    Catch ex As Exception
+    End Try
     Try
         RunRecipes(major, output)
     Catch ex As Exception
@@ -77,6 +88,12 @@ Sub Main()
         If silentChanged Then
             Try
                 app.SilentOperation = previousSilent
+            Catch ex As Exception
+            End Try
+        End If
+        If userChanged Then
+            Try
+                app.GeneralOptions.UserName = previousUser
             Catch ex As Exception
             End Try
         End If
@@ -380,7 +397,10 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
-    SweepOutput(root, archiveFiles)
+    SweepOutput(root, archiveFiles, finalRows)
+    ' the sweep may have failed rows: results.json says so (and is looked at once more)
+    File.WriteAllText(Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
+    SweepOutput(root, archiveFiles, finalRows)
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
@@ -449,6 +469,10 @@ Sub RefuseOutput(output As String)
             bad = True
         End If
     Next
+    ' any other C:\Users\<name> (not Public, Default, All Users, Shared) is somebody's profile too
+    If Regex.IsMatch(text & "\", "(?:[a-z]:)?[\\/]+users[\\/]+(?!(?:public|default|all users|shared)(?![a-z0-9_~$.-]))[^\\/\s""'<>|*?:]") Then
+        bad = True
+    End If
     If bad Then
         Throw New InvalidOperationException("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. Use " & PublicOutput & " (or another folder outside your profile and OneDrive).")
     End If
@@ -464,6 +488,7 @@ Function PrivacyHitsInBytes(data As Byte(), patterns As List(Of Regex)) As Integ
     Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
     Dim best As Integer = PrivacyHitsInText(latin.GetString(data), patterns)
     best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(data), patterns))
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.UTF8.GetString(data), patterns))   ' a Cyrillic or accented name in UTF-8
     If data.Length > 1 Then
         Dim shifted(data.Length - 2) As Byte
         Array.Copy(data, 1, shifted, 0, shifted.Length)
@@ -474,7 +499,7 @@ End Function
 Function PrivacyPatterns() As List(Of Regex)
     Dim patterns As New List(Of Regex)()
     Dim ci As RegexOptions = RegexOptions.IgnoreCase
-    patterns.Add(New Regex("(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))[^\\/\s""'<>|*?:\x00]", ci))
+    patterns.Add(New Regex("(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s""'<>|*?:\x00]", ci))
     patterns.Add(New Regex("OneDrive", ci))
     For Each profile As String In ProfilePaths()
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
@@ -568,7 +593,7 @@ Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of Strin
         row("error") = bad & " carries the profile path or user name of this machine (" & hits & " hits): its files were removed, not shipped"
     End If
 End Sub
-Sub SweepOutput(root As String, archiveFiles As List(Of String))
+Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))
     ' last look before the zip: EVERY file under the output folder (the zip excepted), text files scrubbed first, then byte-scanned
     For Each target As String In Directory.GetFiles(root, "*", SearchOption.AllDirectories)
         If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
@@ -582,7 +607,27 @@ Sub SweepOutput(root As String, archiveFiles As List(Of String))
         End If
         If FileLeaks(target) > 0 Then
             RemoveFile(target)
-            archiveFiles.Remove(target.Substring(root.Length).TrimStart("\"c, "/"c))
+            Dim relative As String = target.Substring(root.Length).TrimStart("\"c, "/"c)
+            archiveFiles.Remove(relative)
+            For Each row As Object In rows   ' a row that listed the file is not ok any more, and ships none of its files
+                If CStr(row("status")) = "ok" Then
+                    Dim listed As Boolean = False
+                    For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                        If String.Equals(CStr(name), relative, StringComparison.OrdinalIgnoreCase) Then
+                            listed = True
+                        End If
+                    Next
+                    If listed Then
+                        For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                            RemoveFile(Path.Combine(root, CStr(name)))
+                            archiveFiles.Remove(CStr(name))
+                        Next
+                        row("status") = "failed"
+                        row("files") = New String() {}
+                        row("error") = relative & " carries the profile path or user name of this machine: its files were removed, not shipped"
+                    End If
+                End If
+            Next
         End If
     Next
 End Sub
@@ -593,7 +638,7 @@ Function ScrubText(text As String) As String
         Next
     Next
     ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
-    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
+    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
     For Each name As String In UserNames()
         text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
     Next
@@ -741,7 +786,8 @@ Function Token(value As String) As String
 End Function
 
 Function SafeError(value As String, root As String) As String
-    Return Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Dim text As String = Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Return Regex.Replace(text, "\\\\[^\\\s""']+\\[^\r\n""']*", "<path>")   ' a UNC path
 End Function
 
 Sub Preflight(o As Object)
@@ -2595,6 +2641,53 @@ Sub ExportStep(doc As Object, target As String)
     Dim medium As Object = app.TransientObjects.CreateDataMedium()
     medium.FileName = target
     translator.SaveCopyAs(doc, context, options, medium)
+    SanitizeStep(target)
+End Sub
+Function StepFields(text As String) As List(Of String)
+    ' the top-level comma separated fields of a STEP header entity's argument list (quotes and parentheses respected)
+    Dim fields As New List(Of String)()
+    Dim depth As Integer = 0
+    Dim quoted As Boolean = False
+    Dim start As Integer = 0
+    For index As Integer = 0 To text.Length - 1
+        Dim ch As Char = text(index)
+        If ch = "'"c Then
+            quoted = Not quoted
+        ElseIf Not quoted AndAlso ch = "("c Then
+            depth += 1
+        ElseIf Not quoted AndAlso ch = ")"c Then
+            depth -= 1
+        ElseIf Not quoted AndAlso depth = 0 AndAlso ch = ","c Then
+            fields.Add(text.Substring(start, index - start).Trim())
+            start = index + 1
+        End If
+    Next
+    fields.Add(text.Substring(start).Trim())
+    Return fields
+End Function
+Sub SanitizeStep(target As String)
+    ' the STEP header's FILE_NAME holds the full output path, the author and the organisation: the bare file name, Fixture Builder for both
+    ' and no authorisation text, so a custom output folder never travels in the file
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim data As Byte() = File.ReadAllBytes(target)
+    Dim head As String = latin.GetString(data, 0, Math.Min(data.Length, 131072))
+    Dim found As Match = Regex.Match(head, "FILE_NAME\s*\((.*?)\)\s*;", RegexOptions.Singleline)
+    If Not found.Success Then
+        Return
+    End If
+    Dim fields As List(Of String) = StepFields(found.Groups(1).Value)
+    If fields.Count < 4 Then
+        Return
+    End If
+    fields(0) = "'" & Path.GetFileName(target).Replace("'", "") & "'"
+    fields(2) = "('Fixture Builder')"
+    fields(3) = "('Fixture Builder')"
+    If fields.Count >= 7 Then
+        fields(6) = "''"
+    End If
+    Dim entity As String = "FILE_NAME(" & String.Join(",", fields.ToArray()) & ");"
+    Dim text As String = latin.GetString(data)
+    File.WriteAllBytes(target, latin.GetBytes(text.Substring(0, found.Index) & entity & text.Substring(found.Index + found.Length)))
 End Sub
 
 

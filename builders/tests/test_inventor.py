@@ -1706,6 +1706,68 @@ class InventorPrivacyTests(unittest.TestCase):
                 self.assertEqual(self.module.privacy_hits(target), 0, (exempt, data))
         self.assertEqual(self.module.scrub_text('in \\Users\\carol\\x and /Users/dave/y'), 'in %USERPROFILE%\\x and %USERPROFILE%/y')
 
+    def test_the_step_header_never_carries_the_output_folder_or_the_windows_users_names(self):
+        design = self.designs['P03a']
+        app = mock.Application(design, major=22)
+        token = 'zq8distinctivefolder'
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))/token
+        directory.mkdir()
+        self.addCleanup(shutil.rmtree, directory.parent, True)
+        row = self.module.run(app, str(directory), [design])[0]
+        root = directory/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        text = (root/'P03a.step').read_text()
+        self.assertNotIn(token, text)
+        self.assertNotIn('Windows User', text)
+        header = re.search(r'FILE_NAME\((.*?)\);', text, re.S).group(1)
+        self.assertEqual(header, "'P03a.step','2026-11-25T12:00:00',('Fixture Builder'),('Fixture Builder'),'Inventor','Autodesk Inventor',''")
+        self.assertIn("FILE_DESCRIPTION(('recording fake STEP file'),'2;1');", text)   # the rest of the file is untouched
+        self.assertIn('FILE_SCHEMA', text)
+        # the iLogic rule does the same to the same header
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        self.assertIn('SanitizeStep(target)', vb)
+        self.assertIn("fields(2) = \"('Fixture Builder')\"", vb)
+
+    def test_a_non_latin_user_name_is_found_in_utf8_and_utf16_at_either_alignment_and_scrubbed(self):
+        self.with_env({'USERPROFILE': 'D:\\\u0418\u0432\u0430\u043d', 'USERNAME': '\u0418\u0432\u0430\u043d'})
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        for label, data in (('path utf-16 even', 'D:\\\u0418\u0432\u0430\u043d\\out'.encode('utf-16-le')), ('path utf-16 odd', b'x' + 'D:\\\u0418\u0432\u0430\u043d\\out'.encode('utf-16-le')),
+                            ('path utf-8', 'D:\\\u0418\u0432\u0430\u043d\\out'.encode('utf-8')), ('name part utf-16 odd', b'q' + 'E:\\x\\\u0438\u0432\u0430\u043d\\y'.encode('utf-16-le')),
+                            ('name part utf-8 other case', 'E:\\x\\\u0418\u0412\u0410\u041d\\y'.encode('utf-8'))):
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        self.assertNotIn('\u0418\u0432\u0430\u043d', self.module.scrub_text('in D:\\\u0418\u0432\u0430\u043d\\out and \\\u0418\u0432\u0430\u043d\\z'))
+        with self.assertRaisesRegex(ValueError, 'user profile or OneDrive'):
+            self.module.refuse_private_output('D:\\\u0418\u0432\u0430\u043d\\out')
+
+    def test_reaching_the_stream_cap_counts_as_a_hit_and_a_normal_file_does_not_reach_it(self):
+        self.with_env(self.ENV)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        target.write_bytes(b'abc' + b'\x78\x9c nothing ' * 50 + b'tail')
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        self.assertGreaterEqual(self.module.privacy_hits(target, stream_cap=5), 1)   # past the cap nothing was inflated: fail closed
+
+    def test_public_followed_by_a_dot_or_more_letters_is_not_the_shared_profile_and_a_unc_path_is_scrubbed_from_an_error(self):
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        for text in ('C:\\Users\\Public.bob\\x', 'C:\\Users\\PublicBob\\x', 'C:\\Users\\Default.carol\\x'):
+            target.write_bytes(text.encode())
+            self.assertGreater(self.module.privacy_hits(target), 0, text)
+        target.write_bytes(b'C:\\Users\\Public\\x and C:\\Users\\Default\\y')
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        shown = self.module.error_text(RuntimeError('cannot open \\\\fileserver\\share\\projects\\a.ipt now'), directory)
+        self.assertNotIn('fileserver', shown)
+        self.assertNotIn('projects', shown)
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        for text in ('app.GeneralOptions.UserName = "Fixture Builder"', 'app.GeneralOptions.UserName = previousUser', 'Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))',
+                     'row("status") = "failed"', '(?:public|default|all users|shared)(?![a-z0-9_~$.-])'):
+            self.assertIn(text, vb)
+
     def test_a_user_name_that_is_a_common_word_or_too_short_is_not_looked_for_but_the_profile_path_still_is(self):
         for name in ('ab', 'admin', 'Public', 'Users', 'Documents', 'Fixture'):
             self.with_env({'USERPROFILE': 'C:\\Users\\' + name, 'USERNAME': name})
