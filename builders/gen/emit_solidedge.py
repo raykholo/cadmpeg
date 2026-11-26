@@ -1257,9 +1257,12 @@ def emit(spec):
     ds=designs(spec)
     payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix','expect','draft') if k in d and (k!='draft' or d['scripted'])} for d in ds],separators=(',',':'))
     source=module_source(spec)
-    diagnostic=_PS[:_PS.index('$designs =')].replace('__VB__',source)
-    flange=diagnostic+'[SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)\n'
-    diagnostic+='[SolidEdgeFixtureBuilder]::DiagnoseLoft($OutputFolder)\n'
+    # The diagnostics share the host up to the design list (privacy functions, output-folder refusal, compile), then call
+    # one diagnostic and close the same scrubbed catch.
+    head=_PS[:_PS.index('    $designs =')].replace('__VB__',source)
+    tail="} catch {\n    Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))\n    exit 1\n}\n"
+    flange=head+'    [SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)\n'+tail
+    diagnostic=head+'    [SolidEdgeFixtureBuilder]::DiagnoseLoft($OutputFolder)\n'+tail
     return {'builders/dist/solidedge/build_solidedge.ps1':_PS.replace('__VB__',source).replace('__DESIGNS__',payload),
             'builders/dist/solidedge/diagnose_loft.ps1':diagnostic,
             'builders/dist/solidedge/diagnose_flange.ps1':flange}
@@ -1268,84 +1271,171 @@ def emit(spec):
 _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, running Solid Edge.
 param([string]$OutputFolder = (Join-Path $env:PUBLIC 'FixtureOut'))
 $ErrorActionPreference = 'Stop'
-if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1, not PowerShell Core.' }
-if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start powershell.exe -STA.' }
-$source = @'
-__VB__
-'@
-Add-Type -TypeDefinition $source -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll'
-$designs = @'
-__DESIGNS__
-'@
-[SolidEdgeFixtureBuilder]::Run($OutputFolder, $designs)
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$run = [SolidEdgeFixtureBuilder]::RunFolder
-# ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
-# 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
-# one by one with forward slashes, under the run folder's name.
-# Last privacy pass, over the whole run folder, before zipping. Text the builder and Solid Edge wrote (FixtureBuilder.log,
-# results.json, Solid Edge's STEP translation logs) can quote full paths: the user folder in it becomes %USERPROFILE%, in the
-# file's own encoding. Any other file that still holds the user folder path (the recipes already failed and removed theirs)
-# is removed; so is any file this pass cannot read or rewrite. Nothing unchecked goes into the zip.
-$profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\')
-if ($profileDir.Length -gt 3) {
-    $userFrag = '\Users\' + $env:USERNAME + '\'
-    $forms = @(($profileDir + '\'), $userFrag) | ForEach-Object { $_; $_.Replace('\', '\\'); $_.Replace('\', '/') }
-    $pattern = '(?i)' + (($forms | ForEach-Object { [Regex]::Escape($_) }) -join '|')
+# ---- privacy functions (begin) ----
+# Solid Edge stores the absolute path of every linked file inside assemblies, drawings and linked parts, and its STEP
+# translation logs quote full paths (measured on Solid Edge 2026, 2026-11-25). Nothing that names the person running the
+# builder may reach the zip or the console: a folder under C:\Users\<name> (C:\Users\Public excepted), the profile folder
+# wherever it is, or the Windows user name inside a folder name.
+$script:PrivacyDropped = @{}
+$script:PrivacyNotes = New-Object System.Collections.Generic.List[string]
+function Get-PrivateName {
+    # The user name, when it is long and unusual enough to search for (not 'admin', 'user', 'owner' and the like).
+    $n = [string]$env:USERNAME
+    $common = @('user', 'users', 'admin', 'administrator', 'owner', 'guest', 'test', 'public', 'default', 'home', 'work', 'pc', 'desktop', 'windows', 'cad', 'design')
+    if ($n.Length -ge 3 -and $common -notcontains $n.ToLowerInvariant()) { return $n }
+    return ''
+}
+function Get-PrivatePattern {
+    # <drive>:\Users\<anyone but Public> with single, doubled (STEP, JSON) or forward slashes: the profile, an 8.3 name such
+    # as JOSEPE~1, another account. Plus the profile folder itself when it is not under C:\Users.
+    $sep = '[\\/]{1,4}'   # one to four slashes: plain, STEP or JSON escaped, both
+    $parts = @('[a-z]:' + $sep + 'users' + $sep + '(?!public(?:\\|/|$))(?!all users(?:\\|/|$))[^\\/:*?"<>|\r\n\x00]{1,80}')
+    $profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\')
+    if ($profileDir.Length -gt 3 -and $profileDir -notmatch ('(?i)^[a-z]:' + $sep + 'users' + $sep)) {
+        foreach ($form in @($profileDir, $profileDir.Replace('\', '\\'), $profileDir.Replace('\', '/'))) { $parts += [Regex]::Escape($form) }
+    }
+    return '(?i)(?:' + ($parts -join '|') + ')'
+}
+function Hide-PrivatePath([string]$text) {
+    # For console and log text: user folders, the user name and the machine name become placeholders.
+    $text = [Regex]::Replace($text, (Get-PrivatePattern), '%USERPROFILE%')
+    foreach ($n in @((Get-PrivateName), [string]$env:COMPUTERNAME)) {
+        # whole words only ('D:\ray-work' yes, 'Array' no), so results.json keys and words survive
+        if ($n.Length -ge 3) { $text = [Regex]::Replace($text, '(?i)(?<![a-z0-9])' + [Regex]::Escape($n) + '(?![a-z0-9])', '<private>') }
+    }
+    return $text
+}
+function Test-PrivateOutputFolder([string]$folder) {
+    # Why this output folder would name the person ('' when it does not).
+    if ($folder -match (Get-PrivatePattern)) { return 'it is inside your Windows user folder' }
+    $n = Get-PrivateName
+    if ($n -and @($folder.Split([char[]]'\/') | Where-Object { $_.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) { return 'a folder in its path contains your Windows user name' }
+    return ''
+}
+function Remove-PrivateFile([string]$path) {
+    # Fail closed: delete (three tries), else empty the file. Either way it is left out of the zip.
+    $script:PrivacyDropped[$path] = $true
+    for ($i = 0; $i -lt 3; $i++) {
+        try { [IO.File]::Delete($path) } catch { }
+        if (-not [IO.File]::Exists($path)) { return }
+        Start-Sleep -Milliseconds 300
+    }
+    try { [IO.File]::WriteAllBytes($path, [byte[]]@()) } catch { }
+}
+function Test-PrivateBytes([byte[]]$bytes, [string]$pattern) {
     $latin = [Text.Encoding]::GetEncoding(28591)
-    foreach ($t in @(Get-ChildItem -LiteralPath $run -Recurse -File)) {
+    $texts = @($latin.GetString($bytes), [Text.Encoding]::UTF8.GetString($bytes), [Text.Encoding]::Default.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes))
+    if ($bytes.Length -gt 1) { $texts += [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1) }
+    return [bool](@($texts | Where-Object { $_ -match $pattern }).Count)
+}
+function Invoke-PrivacySweep([string]$run) {
+    # Every file in the run folder, listed by a recipe or not. Text (.log, .json, .txt) is scrubbed in its own encoding and
+    # scanned again; any other file holding a user folder path, and any file that cannot be read or rewritten, is removed.
+    $pattern = Get-PrivatePattern
+    $name = Get-PrivateName
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    foreach ($t in @(Get-ChildItem -LiteralPath $run -Recurse -File -Force)) {
+        $rel = $t.FullName.Substring($run.TrimEnd('\').Length + 1)
         try {
             $bytes = [IO.File]::ReadAllBytes($t.FullName)
-            if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
-            elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc = [Text.Encoding]::UTF8; $skip = 3 }
-            else { $enc = $latin; $skip = 0 }
-            $text = $enc.GetString($bytes, $skip, $bytes.Length - $skip)
-            $texts = @($text, $latin.GetString($bytes), [Text.Encoding]::UTF8.GetString($bytes), [Text.Encoding]::Unicode.GetString($bytes))
-            if ($bytes.Length -gt 1) { $texts += [Text.Encoding]::Unicode.GetString($bytes, 1, $bytes.Length - 1) }
-            if (-not @($texts | Where-Object { $_ -match $pattern }).Count) { continue }
             if ($t.Extension -in '.log', '.json', '.txt') {
-                $clean = [Regex]::Replace($text, '(?i)' + [Regex]::Escape($profileDir.Replace('\', '\\')), '%USERPROFILE%')   # JSON-escaped
-                $clean = [Regex]::Replace($clean, '(?i)' + [Regex]::Escape($profileDir), '%USERPROFILE%')
-                $clean = [Regex]::Replace($clean, '(?i)' + [Regex]::Escape($userFrag), '\Users\<user>\')
-                $clean = [Regex]::Replace($clean, $pattern, '%USERPROFILE%\')
-                $out = $enc.GetPreamble() + $enc.GetBytes($clean)
-                if ($skip -eq 0) { $out = $enc.GetBytes($clean) }
-                [IO.File]::WriteAllBytes($t.FullName, [byte[]]$out)
-            } else {
-                [IO.File]::Delete($t.FullName)
-                Write-Output ('privacy: removed ' + $t.FullName.Substring($run.Length + 1) + ', which held the path of your Windows user folder')
+                if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
+                elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc = [Text.Encoding]::UTF8; $skip = 3 }
+                else { $enc = $latin; $skip = 0 }
+                $text = $enc.GetString($bytes, $skip, $bytes.Length - $skip)
+                $clean = Hide-PrivatePath $text
+                if ($clean -ne $text) {
+                    $out = $enc.GetBytes($clean)
+                    if ($skip -gt 0) { $out = [byte[]]($enc.GetPreamble() + $out) }
+                    [IO.File]::WriteAllBytes($t.FullName, [byte[]]$out)
+                    $bytes = [IO.File]::ReadAllBytes($t.FullName)
+                }
+                if (Test-PrivateBytes $bytes $pattern) { throw 'still holds a user folder path' }
+                if ($name -and (Test-PrivateBytes $bytes ('(?i)(?<![a-z0-9])' + [Regex]::Escape($name) + '(?![a-z0-9])'))) { throw 'still holds the user name' }
+            } elseif (Test-PrivateBytes $bytes $pattern) {
+                throw 'holds the path of a Windows user folder'
             }
         } catch {
-            try { [IO.File]::Delete($t.FullName) } catch { }
-            Write-Output ('privacy: removed ' + $t.Name + ', which could not be checked')
+            Remove-PrivateFile $t.FullName
+            $script:PrivacyNotes.Add('privacy: removed ' + (Hide-PrivatePath $rel) + ' (' + (Hide-PrivatePath $_.Exception.Message) + ')')
         }
     }
 }
-$top = Split-Path -Leaf $run
-$za = [IO.Compression.ZipFile]::Open(($run + '.zip'), [IO.Compression.ZipArchiveMode]::Create)
-try {
-    foreach ($f in @(Get-ChildItem -LiteralPath $run -Recurse -File)) {
-        $rel = $f.FullName.Substring($run.TrimEnd('\').Length + 1).Replace('\', '/')
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + '/' + $rel), [IO.Compression.CompressionLevel]::Optimal)
+function Update-PrivacyResults([string]$run) {
+    # A recipe whose file the sweep removed is failed in results.json, so nothing claims a file the zip does not hold.
+    if ($script:PrivacyDropped.Count -eq 0) { return }
+    $path = Join-Path $run 'results.json'
+    if (-not [IO.File]::Exists($path)) { return }
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $serializer.MaxJsonLength = [int]::MaxValue
+    $rows = $serializer.DeserializeObject([IO.File]::ReadAllText($path))
+    foreach ($row in $rows) {
+        $lost = @(@($row['files']) | Where-Object { $script:PrivacyDropped.ContainsKey((Join-Path $run ([string]$_))) })
+        if ($lost.Count) {
+            $row['status'] = 'failed'
+            $row['error'] = [string]$row['id'] + ': privacy: ' + ($lost -join ', ') + ' removed before zipping: it held a user folder path or could not be checked'
+            $row['files'] = [object[]]@()
+        }
     }
-} finally { $za.Dispose() }
-$zip = $run + '.zip'
-$rows = @()
-# Windows PowerShell 5.1 hands a JSON array on as ONE object; the second pipeline unrolls it, so the counts below are per recipe.
-try { $rows = @((Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { }
-$built = @($rows | Where-Object { $_.status -eq 'ok' }).Count
-$notScripted = @($rows | Where-Object { $_.status -eq 'not_scripted' }).Count
-$failed = $rows.Count - $built - $notScripted
-$plural = if ($rows.Count -eq 1) { '' } else { 's' }
-Write-Output ('Output folder: ' + $run)
-Write-Output ([string]$rows.Count + ' recipe' + $plural + ': ' + $built + ' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).')
-Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'
-Write-Output $zip
-# A person at a console gets the zip selected in Explorer; FIXTURE_UNATTENDED=1, a redirected or a scheduled run never opens a window.
-# This script attaches to the Solid Edge you started; it never starts, shows or hides it.
-if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
-    try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
+    [IO.File]::WriteAllText($path, $serializer.Serialize($rows))
+}
+# ---- privacy functions (end) ----
+try {
+    if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1, not PowerShell Core.' }
+    if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start powershell.exe -STA.' }
+    $why = Test-PrivateOutputFolder ([IO.Path]::GetFullPath($OutputFolder))
+    if ($why) {
+        Write-Output ('Not started: the output folder ' + (Hide-PrivatePath $OutputFolder) + ' would put your name in the files, because ' + $why + '. Run with -OutputFolder C:\Users\Public\FixtureOut (the default), or another folder whose path does not name you.')
+        exit 2
+    }
+    $source = @'
+__VB__
+'@
+    Add-Type -TypeDefinition $source -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll'
+    Add-Type -AssemblyName System.Web.Extensions
+    $designs = @'
+__DESIGNS__
+'@
+    [SolidEdgeFixtureBuilder]::Run($OutputFolder, $designs)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $run = [SolidEdgeFixtureBuilder]::RunFolder
+    Invoke-PrivacySweep $run
+    Update-PrivacyResults $run
+    # ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
+    # 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
+    # one by one with forward slashes, under the run folder's name; files the privacy sweep removed are left out.
+    $top = Split-Path -Leaf $run
+    $za = [IO.Compression.ZipFile]::Open(($run + '.zip'), [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($f in @(Get-ChildItem -LiteralPath $run -Recurse -File -Force)) {
+            if ($script:PrivacyDropped.ContainsKey($f.FullName)) { continue }
+            $rel = $f.FullName.Substring($run.TrimEnd('\').Length + 1).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + '/' + $rel), [IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally { $za.Dispose() }
+    $zip = $run + '.zip'
+    $rows = @()
+    # Windows PowerShell 5.1 hands a JSON array on as ONE object; the second pipeline unrolls it, so the counts below are per recipe.
+    try { $rows = @((Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { }
+    $built = @($rows | Where-Object { $_.status -eq 'ok' }).Count
+    $notScripted = @($rows | Where-Object { $_.status -eq 'not_scripted' }).Count
+    $failed = $rows.Count - $built - $notScripted
+    $plural = if ($rows.Count -eq 1) { '' } else { 's' }
+    foreach ($note in $script:PrivacyNotes) { Write-Output $note }
+    Write-Output ('Output folder: ' + (Hide-PrivatePath $run))
+    Write-Output ([string]$rows.Count + ' recipe' + $plural + ': ' + $built + ' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).')
+    Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'
+    Write-Output (Hide-PrivatePath $zip)
+    # A person at a console gets the zip selected in Explorer; FIXTURE_UNATTENDED=1, a redirected or a scheduled run never opens a window.
+    # This script attaches to the Solid Edge you started; it never starts, shows or hides it.
+    if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
+        try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
+    }
+} catch {
+    # Volunteers screenshot the console: the error is shown with user folders and names hidden.
+    Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))
+    exit 1
 }
 '''
 
@@ -3521,34 +3611,42 @@ Public Module SolidEdgeFixtureBuilder
         Dim ext As String = Path.GetExtension(file).ToLowerInvariant()
         Return ext = ".log" OrElse ext = ".json" OrElse ext = ".txt"
     End Function
-    ' The user's profile folder (C:\Users\<name>\) or a \Users\<name>\ fragment, with single, doubled (STEP, JSON) or forward
-    ' slashes, in the file's bytes read as ANSI, UTF-8 or UTF-16 text. Returns which reading matched ("" when none), never the name.
-    ' A file that cannot be read throws: the caller fails closed.
+    ' A Windows user folder in a file's bytes: <drive>:\Users\<anyone but Public> (the profile, an 8.3 name, another account)
+    ' or the profile folder wherever it is, with single, doubled (STEP, JSON) or forward slashes, read as Latin-1, UTF-16
+    ' (both alignments) and, for a non-ASCII profile, UTF-8 and ANSI. The same pattern as Get-PrivatePattern in the host.
+    ' Returns which reading matched ("" when none), never the path. A file that cannot be read throws: the caller fails closed.
+    Private privatePattern As System.Text.RegularExpressions.Regex = Nothing
+    Private Function PrivatePattern() As System.Text.RegularExpressions.Regex
+        If privatePattern Is Nothing Then
+            Dim sep As String = "[\\/]{1,4}"
+            Dim parts As New List(Of String)()
+            parts.Add("[a-z]:" & sep & "users" & sep & "(?!public(?:\\|/|$))(?!all users(?:\\|/|$))[^\\/:*?""<>|\r\n\x00]{1,80}")
+            Dim profile As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd("\"c)
+            If profile.Length > 3 AndAlso Not System.Text.RegularExpressions.Regex.IsMatch(profile, "(?i)^[a-z]:" & sep & "users" & sep) Then
+                For Each form As String In New String() {profile, profile.Replace("\", "\\"), profile.Replace("\", "/")}
+                    parts.Add(System.Text.RegularExpressions.Regex.Escape(form))
+                Next
+            End If
+            privatePattern = New System.Text.RegularExpressions.Regex("(?:" & String.Join("|", parts.ToArray()) & ")", System.Text.RegularExpressions.RegexOptions.IgnoreCase Or System.Text.RegularExpressions.RegexOptions.Compiled)
+        End If
+        Return privatePattern
+    End Function
     Public Function UserPathIn(ByVal file As String) As String
         If Not System.IO.File.Exists(file) Then Return ""
-        Dim bases As New List(Of String)()
-        Dim profile As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd("\"c)
-        If profile.Length > 3 Then bases.Add(profile & "\")
-        If Environment.UserName.Length > 0 Then bases.Add("\Users\" & Environment.UserName & "\")
-        If bases.Count = 0 Then Return ""
-        Dim tokens As New List(Of String)()
-        For Each b As String In bases
-            tokens.Add(b)
-            tokens.Add(b.Replace("\", "\\"))
-            tokens.Add(b.Replace("\", "/"))
-        Next
         Dim bytes As Byte() = System.IO.File.ReadAllBytes(file)
-        Dim texts As New List(Of KeyValuePair(Of String, String))()
-        texts.Add(New KeyValuePair(Of String, String)("text", System.Text.Encoding.GetEncoding(28591).GetString(bytes)))
-        texts.Add(New KeyValuePair(Of String, String)("UTF-8 text", System.Text.Encoding.UTF8.GetString(bytes)))
-        texts.Add(New KeyValuePair(Of String, String)("ANSI text", System.Text.Encoding.Default.GetString(bytes)))
-        texts.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes)))
-        If bytes.Length > 1 Then texts.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1)))
-        For Each t As KeyValuePair(Of String, String) In texts
-            For Each token As String In tokens
-                If t.Value.IndexOf(token, StringComparison.OrdinalIgnoreCase) >= 0 Then Return "as " & t.Key
-            Next
+        Dim pattern As System.Text.RegularExpressions.Regex = PrivatePattern()
+        If pattern.IsMatch(System.Text.Encoding.GetEncoding(28591).GetString(bytes)) Then Return "as text"
+        If pattern.IsMatch(System.Text.Encoding.Unicode.GetString(bytes)) Then Return "as UTF-16 text"
+        If bytes.Length > 1 AndAlso pattern.IsMatch(System.Text.Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1)) Then Return "as UTF-16 text"
+        Dim profile As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)
+        Dim ascii As Boolean = True
+        For Each c As Char In profile
+            If AscW(c) > 127 Then ascii = False
         Next
+        If Not ascii Then
+            If pattern.IsMatch(System.Text.Encoding.UTF8.GetString(bytes)) Then Return "as UTF-8 text"
+            If pattern.IsMatch(System.Text.Encoding.Default.GetString(bytes)) Then Return "as ANSI text"
+        End If
         Return ""
     End Function
     Private Function SafeError(ByVal ex As Exception) As String

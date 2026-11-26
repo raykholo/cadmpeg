@@ -1164,14 +1164,26 @@ def draft_run(d, app, folder, row):
     row['files']=files
 
 
-def user_path_in(file,profile,user):
-    """The VB UserPathIn: the profile folder or a \\Users\\<name>\\ fragment (single, doubled or forward slashes) as ANSI, UTF-8 or UTF-16 text."""
-    bases=([profile.rstrip('\\')+'\\'] if profile and len(profile)>3 else [])+(['\\Users\\'+user+'\\'] if user else [])
-    if not bases:return ''
-    tokens=[t for b in bases for t in (b,b.replace('\\','\\\\'),b.replace('\\','/'))]
+def private_pattern(profile):
+    r"""Get-PrivatePattern / PrivatePattern in the host: <drive>:\Users\<anyone but Public> with single, doubled or forward
+    slashes, plus the profile folder itself when it is not under \Users."""
+    sep=r'[\\/]{1,4}'
+    parts=['[a-z]:'+sep+'users'+sep+r'(?!public(?:\\|/|$))(?!all users(?:\\|/|$))[^\\/:*?"<>|\r\n\x00]{1,80}']
+    profile=(profile or '').rstrip('\\')
+    if len(profile)>3 and not re.match('(?i)^[a-z]:'+sep+'users'+sep,profile):
+        parts+=[re.escape(f) for f in (profile,profile.replace('\\','\\\\'),profile.replace('\\','/'))]
+    return re.compile('(?:'+'|'.join(parts)+')',re.I)
+
+
+def user_path_in(file,profile,user=''):
+    """The VB UserPathIn: the pattern in the file read as Latin-1 or UTF-16 (both alignments), and UTF-8 for a non-ASCII profile."""
+    if not profile:return ''
+    pattern=private_pattern(profile)
     data=Path(file).read_bytes() if Path(file).exists() else b''
-    for kind,text in (('text',data.decode('latin-1')),('UTF-8 text',data.decode('utf-8','ignore')),('UTF-16 text',data.decode('utf-16-le','ignore')),('UTF-16 text',data[1:].decode('utf-16-le','ignore'))):
-        if any(t.lower() in text.lower() for t in tokens):return 'as '+kind
+    readings=[('text',data.decode('latin-1')),('UTF-16 text',data.decode('utf-16-le','ignore')),('UTF-16 text',data[1:].decode('utf-16-le','ignore'))]
+    if not profile.isascii():readings.append(('UTF-8 text',data.decode('utf-8','ignore')))
+    for kind,text in readings:
+        if pattern.search(text):return 'as '+kind
     return ''
 
 

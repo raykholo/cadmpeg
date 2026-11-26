@@ -1044,8 +1044,10 @@ class SolidEdgeTests(unittest.TestCase):
             probe.write_bytes(b'\x01'+text.encode(encoding))
             user='José' if 'José' in text else 'jdoe'
             self.assertTrue(mock.user_path_in(probe,'C:\\Users\\'+user,user),(text,encoding))
-        probe.write_bytes('C:\\Users\\jdoe2\\x.par C:\\Users\\Public\\x.par'.encode())
-        self.assertEqual(mock.user_path_in(probe,'C:\\Users\\jdoe','jdoe'),'')   # a longer name or Public is not this user
+        probe.write_bytes('C:\\Users\\Public\\x.par C:\\Users\\All Users\\y C:\\Program Files\\z'.encode())
+        self.assertEqual(mock.user_path_in(probe,'C:\\Users\\jdoe','jdoe'),'')   # Public, All Users and program folders name no one
+        probe.write_bytes('D:\\Profiles\\jdoe\\x.par'.encode('utf-16-le'))
+        self.assertTrue(mock.user_path_in(probe,'D:\\Profiles\\jdoe','jdoe'))     # a profile outside C:\Users is found as itself
         outside=Application();outside.user_profile='C:\\Users\\jdoe';outside.user_name='jdoe'
         with tempfile.TemporaryDirectory(dir=self.tmp.name) as output:
             rows={r['id']:r for r in run(picked,outside,output)}
@@ -1055,9 +1057,28 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn("param([string]$OutputFolder = (Join-Path $env:PUBLIC 'FixtureOut'))",ps);self.assertNotIn('MyDocuments',ps)
         self.assertLess(source.index('If UserPathIn(f) <> "" Then leaks.Add(f)'),source.index("' Close first: Windows may lock a partially saved document."))
         self.assertIn('Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)',source)
-        self.assertLess(ps.index("'%USERPROFILE%'"),ps.index('[IO.Compression.ZipFile]::Open('))
-        self.assertIn("System.IO.File.GetLastWriteTimeUtc(f) >= rowStart",source);self.assertIn('Encoding.UTF8.GetString(bytes)',source)
-        self.assertIn("Write-Output ('privacy: removed '",ps)
+        self.assertIn("System.IO.File.GetLastWriteTimeUtc(f) >= rowStart",source)
+        # host order: refuse a private output folder before anything is built; sweep, fail rows, then zip without dropped files;
+        # every error reaches the console through Hide-PrivatePath. The diagnostics close the same catch.
+        order=[ps.index(x) for x in ('function Invoke-PrivacySweep','$why = Test-PrivateOutputFolder','Add-Type -TypeDefinition','[SolidEdgeFixtureBuilder]::Run(',
+                                     'Invoke-PrivacySweep $run','Update-PrivacyResults $run','[IO.Compression.ZipFile]::Open(','if ($script:PrivacyDropped.ContainsKey($f.FullName)) { continue }',
+                                     "Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))")]
+        self.assertEqual(order,sorted(order))
+        for name in ('diagnose_loft.ps1','diagnose_flange.ps1'):
+            diag=emit(self.spec)['builders/dist/solidedge/'+name]
+            self.assertIn('$why = Test-PrivateOutputFolder',diag);self.assertTrue(diag.rstrip().endswith('exit 1\n}'.rstrip()))
+        # the Windows self-test loads the privacy block from the builder by its markers
+        selftest=(Path(__file__).resolve().parents[1]/'solidedge'/'privacy_selftest.ps1').read_text()
+        for marker in ('# ---- privacy functions (begin) ----','# ---- privacy functions (end) ----'):
+            self.assertIn(marker,selftest);self.assertEqual(ps.count(marker),1)
+        # the pattern: any user folder but Public and All Users, 8.3 names, one to four slashes, a path ending a sentence
+        import builders.mock.solidedge_com as m
+        pattern=m.private_pattern('C:\\Users\\jdoe')
+        for text in ('C:\\Users\\jdoe\\x','C:\\\\Users\\\\jdoe','C:/Users/jdoe/x','c:\\users\\JOSEPE~1\\x','D:\\Users\\other','see C:\\Users\\ray.','C:\\Users\\Publicity'):
+            self.assertTrue(pattern.search(text),text)
+        for text in ('C:\\Users\\Public\\FixtureOut','C:\\\\Users\\\\Public\\\\x','C:\\Users\\All Users\\x','C:\\Program Files\\Siemens'):
+            self.assertFalse(pattern.search(text),text)
+        self.assertIn('privacy: removed',ps)
 
     def test_generated_vb_runtime_interop_and_host_contract(self):
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
@@ -1128,7 +1149,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertIn('Public Const BuilderVersion As String = "'+BUILDER_VERSION+'"',source)
         for text in ('"build_solidedge-SolidEdge-" & BuilderVersion','stem & "-" & CStr(attempt)','LogMessage("Output folder: " & RunFolder)','{"output", System.IO.Path.GetFileName(RunFolder)}'):self.assertIn(text,source)
         self.assertLess(source.index('LogMessage("Output folder: "'),source.index('For Each design As Object In CType(serializer.DeserializeObject(payload)'))
-        self.assertIn("Write-Output ('Output folder: ' + $run)",ps)
+        self.assertIn("Write-Output ('Output folder: ' + (Hide-PrivatePath $run))",ps)   # printed with user folders hidden
         self.assertNotIn('Choose a fresh',source)
         self.assertNotRegex(ps,r'Directory\.Delete|Remove-Item|RemoveDirectory|Clear-Content|Directory\.Move|Rename-Item')
 
