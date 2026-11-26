@@ -197,14 +197,14 @@ class SolidEdgeFinish(unittest.TestCase):
         ps = (ROOT / 'builders/dist/solidedge/build_solidedge.ps1').read_text()
         for text in ("' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).'",
                      "Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'",
-                     'Write-Output $zip',
+                     'Write-Output (Hide-PrivatePath $zip)',
                      "-ArgumentList ('/select,\"' + $zip + '\"')"):
             self.assertIn(text, ps)
         self.assertIn("$env:FIXTURE_UNATTENDED -ne '1'", ps)
         self.assertNotRegex(ps[ps.index('[SolidEdgeFixtureBuilder]::Run('):], r'(?i)\.Visible|CreateObject|Start-Process -FilePath .SolidEdge')
         gate = ps.index("Start-Process -FilePath 'explorer.exe'")
         self.assertIn('-not [Console]::IsOutputRedirected', ps[gate - 250:gate])
-        self.assertLess(ps.index('Write-Output $zip'), gate)
+        self.assertLess(ps.index('Write-Output (Hide-PrivatePath $zip)'), gate)
 
 
 if __name__ == '__main__':
