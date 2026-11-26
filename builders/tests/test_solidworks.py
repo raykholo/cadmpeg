@@ -222,7 +222,7 @@ class SolidWorksTests(unittest.TestCase):
                 # A drawing is saved once with its properties blanked, then copied out as DXF.
                 for save in (saves[:1] if is_drawing else saves):
                     before = calls[start:save]
-                    self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,''),(4,''),(5,'')])
+                    self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,'Fixture Builder'),(3,''),(4,''),(5,'Fixture Builder')])   # the neutral name in author and saved-by (2026.11.25.3)
                     # Every configuration is blanked, including the second one of the round-6 configuration recipes.
                     configs = ('', 'Default') + (('second',) if any(o.get('op') == 'configuration' for o in design['ops']) else ())
                     # Round 19b: the copy of the part has its Tall configuration from the second save on (A26).

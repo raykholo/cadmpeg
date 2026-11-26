@@ -190,7 +190,7 @@ class DrawingBuildTests(Round4Base):
         last_save = len(names) - 1 - names[::-1].index('SaveAs') - 1
         first = names.index('NewDocument', names.index('SaveAs', names.index('SaveAs') + 1))
         window = [c for c in app.calls[first:last_save + 1]]
-        self.assertEqual([c[1:] for c in window if c[0] == 'SummaryInfo'], [(2, ''), (4, ''), (5, '')])
+        self.assertEqual([c[1:] for c in window if c[0] == 'SummaryInfo'], [(2, 'Fixture Builder'), (3, ''), (4, ''), (5, 'Fixture Builder')])   # the neutral name in author and saved-by (2026.11.25.3)
 
     def test_the_first_angle_projection_and_view_space_entities_both_work(self):
         for flags, space in ((dict(first_angle=True), 'model'), (dict(view_space_entities=True), 'view'),
