@@ -8,6 +8,13 @@
 # folder inside your user folder or OneDrive. Nothing in the folder is changed or deleted; the zip is new (-2, -3 ...).
 param([string]$Folder = (Get-Location).Path)
 $ErrorActionPreference = 'Stop'
+# @@CREO_PRIVACY@@
+# Whatever stops this script prints one scrubbed line, never a raw error with your folder in it (people share
+# screenshots of this window).
+trap {
+    Write-Host ('Stopped: ' + (Scrub ([string]$_.Exception.Message)))
+    exit 1
+}
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1 (powershell.exe), not PowerShell 7 (pwsh).' }
 $Folder = (Resolve-Path -LiteralPath $Folder).Path
 $resultsPath = [IO.Path]::Combine($Folder, 'results.json')
@@ -16,7 +23,6 @@ if (-not (Test-Path -LiteralPath $resultsPath)) { throw 'No results.json in this
 $parsed = Get-Content -LiteralPath $resultsPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $rows = @($parsed)
 
-# @@CREO_PRIVACY@@
 if (Personal $Folder) { throw ('This folder is inside your user folder or OneDrive, and Creo writes that path into every file it saves. ' +
     'Make C:\Users\Public\FixtureOut\creo-1, set it as Creo''s working directory, run build_creo.html there, then pack that folder.') }
 

@@ -21,13 +21,15 @@
 var BUILDER_VERSION = '__BUILDER_VERSION__';
 var KIT = __KIT__;
 // Parameters Creo templates may carry that can hold a person's name; blanked before every save.
-var PERSONAL_PARAMS = ['MODELED_BY', 'AUTHOR', 'CREATED_BY', 'DRAWN_BY', 'CHECKED_BY', 'APPROVED_BY', 'DESIGNER', 'ENGINEER', 'COMPANY', 'DEPARTMENT'];
+var PERSONAL_PARAMS = ['MODELED_BY', 'PTC_MODELED_BY', 'AUTHOR', 'CREATED_BY', 'MODIFIED_BY', 'LAST_SAVED_BY', 'OWNER', 'USER', 'USER_NAME',
+  'DRAWN_BY', 'CHECKED_BY', 'APPROVED_BY', 'DESIGNER', 'ENGINEER', 'COMPANY', 'ORGANIZATION', 'DEPARTMENT', 'EMAIL',
+  'PTC_WM_CREATED_BY', 'PTC_WM_MODIFIED_BY', 'PTC_WM_LOCKED_BY'];
 
 // Creo writes the folder it saves in into every file. A working directory inside a user folder, OneDrive or a
 // network share would put a person's name in every fixture, so the builder does not start there.
 function personalFolder(path) {
-  return /OneDrive/i.test(path) || /^[A-Za-z]:[\\\/]+Users[\\\/]+(?!Public([\\\/]|$))/i.test(path) || /^[\\\/]{2}/.test(path) ||
-         /^\/(home|Users)\//.test(path);
+  return /OneDrive/i.test(path) || /^[A-Za-z]:[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users)([\\\/]|$))/i.test(path) ||
+         /^[\\\/]{2}/.test(path) || /^\/(home|Users)\/(?!Shared(\/|$))/.test(path);
 }
 var PERSONAL_FOLDER = 'Not started: Creo\'s working directory is inside your user folder, OneDrive or a network share, and Creo writes ' +
   'that path into every file it saves.\nNext: make the folder C:\\Users\\Public\\FixtureOut\\creo-1 (or any new folder outside your ' +
@@ -35,12 +37,19 @@ var PERSONAL_FOLDER = 'Not started: Creo\'s working directory is inside your use
 
 function NotScripted(reason) { this.reason = reason; }
 
+// Paths that name a person become placeholders; any other drive path is cut down to its file name.
+function scrubText(text) {
+  return String(text)
+    .replace(/[A-Za-z]:[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users)([\\\/"]|$))[^\\\/"'<>|\r\n]+/gi, '%USERPROFILE%')
+    .replace(/\/(home|Users)\/(?!Shared(\/|$))[^\/"'<>|\r\n]+/g, '/%USERPROFILE%')
+    .replace(/OneDrive[^\\\/"'<>|\r\n]*/gi, '%OneDrive%')
+    .replace(/[A-Za-z]:\\[^"'<>|\r\n]*\\/g, '').replace(/\\\\[^\\"'<>|\r\n]+\\[^"'<>|\r\n]*\\/g, '');
+}
 function errorText(e) {
   if (e instanceof NotScripted) return e.reason;
   var type = (e && e.constructor && e.constructor.name) || 'Error';
   var text = (e && (e.message || (e.toString && e.toString()))) || String(e);
-  // Never a path: a home folder or a drive path is cut down to its file name.
-  return (type + ': ' + text).replace(/[A-Za-z]:\\[^\s"']*\\/g, '').replace(/\/(home|Users)\/[^\s"']*\//g, '');
+  return scrubText(type + ': ' + text);
 }
 
 // pfc objects are made by static calls; Creo.JS predeclares the classes, older pages use pfcCreate.
@@ -97,10 +106,20 @@ function makeContext(session, design, built, log) {
   return ctx;
 }
 
+// Blank the parameters that hold a name (MODELED_BY ...), and any other text parameter whose value is a path that
+// names a person or an email address. Creo has no separate author property: these parameters are it.
 function blankPersonal(model) {
   PERSONAL_PARAMS.forEach(function (name) {
     try { var p = model.GetParam(name); if (p) p.Value = paramValue('String', ''); } catch (e) { }
   });
+  try {
+    seq(model.ListParams()).forEach(function (p) {
+      try {
+        var text = p.Value && p.Value.StringValue;
+        if (typeof text === 'string' && (scrubText(text) !== text || /[^\s@]+@[^\s@]+\.[A-Za-z]{2,}/.test(text))) p.Value = paramValue('String', '');
+      } catch (e) { }
+    });
+  } catch (e) { }
 }
 
 // Measure a part against the answer key: volume to 1e-4 relative, bounding box to 0.01 mm (null = not checked).
@@ -315,6 +334,11 @@ function runBuilder(optionsText) {
     a.click();
   }
   var last = null;
+  // The same as scrubText in the builder: people screenshot this page.
+  function pageScrub(text) {
+    return text.replace(/[A-Za-z]:[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users)([\\\/"]|$))[^\\\/"'<>|\r\n]+/gi, '%USERPROFILE%')
+      .replace(/\/(home|Users)\/(?!Shared(\/|$))[^\/"'<>|\r\n]+/g, '/%USERPROFILE%').replace(/OneDrive[^\\\/"'<>|\r\n]*/gi, '%OneDrive%');
+  }
   function run() {
     var opts = { version: document.getElementById('version').value.trim(), build: document.getElementById('build').value.trim(),
                  only: document.getElementById('only').value.trim(), useExisting: document.getElementById('existing').checked };
@@ -325,8 +349,8 @@ function runBuilder(optionsText) {
         document.getElementById('summary').textContent = last.finish +
           (last.saved ? '' : '\n(Creo did not let the page write files: click Save results and Save log, and put both in the working folder.)');
         document.getElementById('out').value = last.results;
-      }, function (e) { document.getElementById('summary').textContent = 'The builder stopped: ' + e; });
-    } catch (e) { document.getElementById('summary').textContent = 'Creo.JS is not reachable from this page: ' + e + '. Is creojs.js next to it?'; }
+      }, function (e) { document.getElementById('summary').textContent = 'The builder stopped: ' + pageScrub(String(e)); });
+    } catch (e) { document.getElementById('summary').textContent = 'Creo.JS is not reachable from this page: ' + pageScrub(String(e)) + '. Is creojs.js next to it?'; }
   }
 </script>
 </head>

@@ -80,8 +80,19 @@ function makeModel(name, dims, params, spec) {
       return seq([p([-x / 2, -y / 2, 0]), p([x / 2, y / 2, z])]);
     },
     GetParam(n) { return this.params[n] || null; },
+    ListParams() {
+      const holder = this.params;
+      return seq(Object.keys(holder).map((k) => ({
+        Name: k,
+        get Value() { const v = holder[k].Value; return Object.assign({ StringValue: v.s }, v); },
+        set Value(v) { holder[k].Value = v; },
+      })));
+    },
     CreateParam(n, v) { this.params[n] = { Value: v }; return this.params[n]; },
-    Save() { calls.push(['Save', name, JSON.stringify(this.params.MODELED_BY.Value)]); },
+    Save() {
+      calls.push(['Save', name, JSON.stringify(this.params.MODELED_BY.Value)]);
+      calls.push(['Params', name, Object.fromEntries(Object.entries(this.params).map(([k, p]) => [k, p.Value.s]))]);
+    },
     ExportIntf3D(file, type) { calls.push(['ExportIntf3D', name, file, type]); },
     CopyAndRetrieve(newName) {
       calls.push(['CopyAndRetrieve', name, newName]);
@@ -96,7 +107,8 @@ const session = {
     calls.push(['RetrieveModel', descr.name]);
     const hand = (scenario.hand || {})[descr.name];
     if (!hand) { const e = new Error('file not found'); e.name = 'pfcXToolkitNotFound'; throw e; }
-    return makeModel(descr.name, hand.dims || [], null, hand.components ? hand : null);
+    const params = Object.fromEntries(Object.entries(hand.params || {}).map(([k, v]) => [k, { Value: { s: v } }]));
+    return makeModel(descr.name, hand.dims || [], params, hand.components ? hand : null);
   },
   GetModelFromDescr(descr) { return makeModel(descr.InstanceName.toLowerCase() + '.asm', [], null, descr.spec); },
   RunMacro(text) { calls.push(['RunMacro', text]); },

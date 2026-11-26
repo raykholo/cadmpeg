@@ -12,9 +12,15 @@ param(
     [switch]$NoStart
 )
 $ErrorActionPreference = 'Stop'
+# @@CREO_PRIVACY@@
+# Whatever stops this script prints one scrubbed line, never a raw error with your folder in it (people share
+# screenshots of this window).
+trap {
+    Write-Host ('Stopped: ' + (Scrub ([string]$_.Exception.Message)))
+    exit 1
+}
 if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1 (powershell.exe), not PowerShell 7 (pwsh).' }
 
-# @@CREO_PRIVACY@@
 # Creo writes the folder it saves in into each file, so the probe never works inside your user folder or OneDrive.
 if (Personal $OutputFolder) { throw ('The output folder is inside your user folder or OneDrive, and Creo writes that path into every file it saves. ' +
     'Run again without -OutputFolder (it uses C:\Users\Public\FixtureOut\CreoProbe), or give a folder outside your user folder.') }
