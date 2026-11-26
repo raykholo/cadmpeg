@@ -16,6 +16,16 @@ except ImportError:
     import core
 
 
+def neutral_temp_root():
+    """A system temp folder outside the user's home: /var/tmp or /tmp, else the platform default."""
+    home = os.path.realpath(os.path.expanduser('~'))
+    for candidate in ('/var/tmp', '/tmp', tempfile.gettempdir()):
+        real = os.path.realpath(candidate)
+        if os.path.isdir(real) and os.access(real, os.W_OK) and not (real + os.sep).startswith(home + os.sep):
+            return real
+    return None
+
+
 def mock_results(app, spec):
     """Use the app contract tests' topology, dependencies and execution order.
 
@@ -32,7 +42,7 @@ def mock_results(app, spec):
     mock = importlib.util.module_from_spec(module_spec)
     module_spec.loader.exec_module(mock)
     if app in ('solidedge', 'alibre'):
-        with tempfile.TemporaryDirectory(prefix='coverage-solidedge-', dir=os.environ.get('TMPDIR')) as folder:
+        with tempfile.TemporaryDirectory(prefix='coverage-solidedge-', dir=neutral_temp_root()) as folder:
             # Coverage certifies dispatch, not mock stand-in geometry.
             rows = mock.run([dict(d, expect={}) for d in emitter.designs(spec)], mock.Application(), folder)
         if any(r['status'] in ('failed', 'fail') for r in rows):
@@ -43,7 +53,9 @@ def mock_results(app, spec):
                 else f'{app}/build_{app}.py')
     source = outputs['builders/dist/'+relative]
     scope = {'__name__': 'fixture_coverage'}
-    with tempfile.TemporaryDirectory(prefix='coverage-'+app+'-', dir=os.environ.get('TMPDIR')) as folder:
+    # Builders refuse an output folder inside the user's home (a privacy rule for volunteers), and TMPDIR may sit under
+    # the home folder (it does on the fleet machines), so the mock runs write under a system temp folder.
+    with tempfile.TemporaryDirectory(prefix='coverage-'+app+'-', dir=neutral_temp_root()) as folder:
         if app == 'fusion':
             api, application, _, _ = mock.make_api()
             scope['FIXTURE_OUTPUT'] = folder
