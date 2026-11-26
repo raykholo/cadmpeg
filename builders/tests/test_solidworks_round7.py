@@ -93,10 +93,9 @@ class ScopeTests(Round4Base):
     def test_version_is_the_one_being_published(self):
         self.assertEqual(self.scope['BUILDER_VERSION'], f'{BUILDER_VERSION}')
         import builders.gen.emit_solidworks as emitter
-        self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        # 2026.11.25.3 follows the published 2026.11.25.2 on the same day (version_guard.next_version).
+        # The version being built is the one after the last published (version_guard.next_version): 2026.11.26.2 follows 2026.11.26.1 on the same day.
         import datetime
-        self.assertEqual(emitter.next_version('2026.11.25.2', datetime.date(2026, 11, 25)), emitter.BUILDER_VERSION)
+        self.assertEqual(emitter.next_version(emitter.LAST_PUBLISHED, datetime.date(2026, 11, 26)), emitter.BUILDER_VERSION)
         self.assertEqual(emitter.BUILDER_VERSION, f'{BUILDER_VERSION}')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         self.assertIn(f'Private Const BUILDER_VERSION As String = "{BUILDER_VERSION}"', macro)
