@@ -11090,7 +11090,7 @@ Private Sub PlacementChecks(ByVal index As Long)
         Case 125
 11091             RefreshComponents
 11092             CheckPlacement "fillet", Array(0.0#, 0.0#, 0.0#), Array(1.0#, 0.0#, 0.0#, 0.0#, 1.0#, 0.0#, 0.0#, 0.0#, 1.0#), True, True
-11093             CheckPlacement "fillet_m", Array(40.0#, 0.0#, 0.0#), Array(1.0#, 0.0#, 0.0#, 0.0#, 1.0#, 0.0#, 0.0#, 0.0#, 1.0#), True, True
+11093             CheckPlacement "fillet_m", Array(40.0#, 0.0#, 0.0#), Array(1.0#, 0.0#, 0.0#, 0.0#, 1.0#, 0.0#, 0.0#, 0.0#, 1.0#), True, False
 11094             CheckState "fillet_m", Empty, Empty, Empty, "P04a-mirrored"
 11095             CheckBox Array(-10.0#, -15.0#, 0.0#, 50.0#, 15.0#, 10.0#)
         Case 126

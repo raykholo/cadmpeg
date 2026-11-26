@@ -10156,7 +10156,7 @@ Public Module SolidEdgeFixtureBuilder
 9942: stepName = "occurrence5.PutTransform"
 9943: occurrence5.PutTransform(0.04, 0.0, 0.0, 0, 0, 0)
 9944: stepName = "helpers.CheckPlacements"
-9945: array198 = TypedArray("Double", New Object() {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 40.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0})
+9945: array198 = TypedArray("Double", New Object() {0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 40.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0})
 9946: CheckPlacements(doc, array198)
 9947: stepName = "helpers.CheckProbes"
 9948: array199 = TypedArray("Double", New Object() {9.9, 14.9, 5.0, 0.0, 30.1, 14.9, 5.0, 0.0, 49.9, 14.9, 5.0, 1.0})
