@@ -15,9 +15,11 @@ import hmac
 import http.client
 import json
 import math
+import ntpath
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -2116,18 +2118,89 @@ def home_dir():
 
 
 def user_names():
-    """The user name and the last component of the home folder, never empty."""
+    """The user name, the last component of the home folder (a profile leaf such as jsmith.ACME can differ from the user
+    name) and that leaf without its .DOMAIN suffix, never empty."""
     names = []
     try:
         names.append(getpass.getuser())
     except Exception:
         pass
     home = home_dir().replace("\\", "/").rstrip("/")
-    names.append(home.rsplit("/", 1)[-1])
+    leaf = home.rsplit("/", 1)[-1]
+    names.append(leaf)
+    if "." in leaf.strip("."):
+        names.append(leaf.split(".", 1)[0])
     out = []
     for name in names:
         if name and name not in out and name.casefold() not in {n.casefold() for n in out}:
             out.append(name)
+    return out
+
+
+GENERIC_MACHINES = frozenset({"localhost", "localdomain", "workgroup", "local", "mshome", "lan", "internal", "domain", "none",
+                              "unknown", "nt authority", "builtin", "windows", "linux", "macos", "darwin", "ubuntu", "debian",
+                              "fedora", "localhost.localdomain"})
+
+
+def machine_names():
+    """The names of this computer and its domain: host name, COMPUTERNAME, USERDOMAIN and LOGONSERVER, each also as its
+    first DNS label. 3 characters or more (2 for a non-ASCII name) and not a generic word such as localhost or WORKGROUP."""
+    raw = []
+    try:
+        raw.append(socket.gethostname())
+    except Exception:
+        pass
+    for key in ("COMPUTERNAME", "USERDOMAIN", "LOGONSERVER"):
+        raw.append(os.environ.get(key, "").strip().lstrip("\\/"))
+    out, seen = [], set()
+    for value in raw:
+        for needle in (value.strip(), value.split(".", 1)[0].strip()):
+            key = needle.casefold()
+            if needle and name_long_enough(needle) and key not in seen and key not in GENERIC_NAMES and key not in GENERIC_MACHINES:
+                seen.add(key)
+                out.append(needle)
+    return out
+
+
+def shell_documents():
+    """The Documents folder when Windows redirects it (the Shell Folders registry key Personal); '' elsewhere."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders") as key:
+            value, _kind = winreg.QueryValueEx(key, "Personal")
+        return ntpath.expandvars(str(value)).strip()
+    except Exception:
+        return ""
+
+
+def account_folders():
+    """(folder, leaf name or '') for every OneDrive* environment variable value and the redirected Documents folder: places
+    in the account that name the person or the employer and lie outside the home folder."""
+    found = []
+    try:
+        for key, value in sorted(os.environ.items()):
+            if key.upper().startswith("ONEDRIVE") and isinstance(value, str) and value.strip():
+                found.append(value.strip())
+    except Exception:
+        pass
+    documents = shell_documents()
+    if documents:
+        found.append(documents)
+    home_parts = [part.casefold() for part in _split(home_dir())]
+    out, seen = [], set()
+    for path in found:
+        parts = _split(path)
+        key = tuple(part.casefold() for part in parts)
+        if not parts or key in seen or list(key) == home_parts:
+            continue
+        seen.add(key)
+        leaf = parts[-1] if len(parts) > 1 else ""
+        if leaf and (not name_long_enough(leaf) or leaf.casefold() in GENERIC_NAMES or leaf.casefold() == "onedrive"
+                     or leaf.casefold() == "documents" or leaf.endswith(":")):
+            leaf = ""
+        out.append((path, leaf))
     return out
 
 
@@ -2158,12 +2231,22 @@ def output_refusal(output):
         pass
     exact = {name.casefold() for name in user_names() if name.casefold() not in GENERIC_NAMES}
     inside = [name.casefold() for name in pattern_names()]
+    folders = []
+    for folder, leaf in account_folders():
+        folders.append(([part.casefold() for part in _split(folder)], leaf.casefold()))
+        try:
+            folders.append(([part.casefold() for part in _split(Path(folder).resolve())], leaf.casefold()))
+        except (OSError, RuntimeError, ValueError):
+            pass
     for text in sorted(candidates):
         parts = [part.casefold() for part in _split(text)]
         for home in homes:
             home_parts = [part.casefold() for part in _split(home)]
             if home_parts and parts[:len(home_parts)] == home_parts:
                 return "inside your home folder"
+        for folder_parts, leaf in folders:
+            if (folder_parts and parts[:len(folder_parts)] == folder_parts) or (leaf and leaf in parts):
+                return "is inside a folder of your account (OneDrive or Documents)"
         if any(part in exact for part in parts) or any(name in part for part in parts for name in inside):
             return "has your user name in a folder name"
         if "onedrive" in text.casefold():
@@ -2185,36 +2268,73 @@ def _flexible(text):
 
 
 _PART = r"[^\\/\s\"'<>|:;,!?()\[\]{}*]"  # one path component in running text
-_WIN_PART = r"[^\\/\"'<>|:;,*?()\[\]{}\r\n]"  # the same after C:\Users\, where a profile name may hold spaces
-_NOT_A_PERSON = r"(?!(?:Public|Default|All Users|Shared)(?![A-Za-z0-9_~\-]))"  # shared profile folders
-_WIN_USERS = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+" + _NOT_A_PERSON + "(" + _WIN_PART + "+)", re.I)
-_POSIX_USERS = re.compile(r"[\\/]+(?:Users|home)[\\/]+" + _NOT_A_PERSON + "(" + _PART + "+)", re.I)
+_TERM = "\"'<>|\r\n\0"  # a quote, a bracket of a path, a pipe or a line end ends a path
+_REST = "[^" + _TERM + "]*"  # after the head of a user-folder path: to the end of the line or a quote, <, > or |
+_NOT_A_PERSON = r"(?!(?:Public|Default|All Users|Shared)(?![A-Za-z0-9_~.\-]))"  # only these exact folder names are shared
+_WIN_USERS = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+" + _NOT_A_PERSON + r"([^\\/" + _TERM + "]+)" + _REST, re.I)
+_POSIX_USERS = re.compile(r"[\\/]+(?:Users|home)[\\/]+" + _NOT_A_PERSON + r"([^\\/" + _TERM + "]+)" + _REST, re.I)
+_UNC = re.compile(r"(?<![:A-Za-z0-9._\\])\\{2,}[A-Za-z0-9._$~-]{2,}(?=[\\/])" + _REST)
+MACHINE = "<machine>"
+SHARE = "<share>"
+USER = "<user>"
+_NOT_ALNUM_BEFORE = r"(?<![^\W_])"  # not a letter or digit (of any script) before
+_NOT_ALNUM_AFTER = r"(?![^\W_])"
+
+
+def _words(names):
+    """A word match: the names, not inside a longer run of letters and digits. A binary length byte, a tab, a quote, a
+    line start or the start of the data before it all count as a border."""
+    return _NOT_ALNUM_BEFORE + "(?:" + "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)) + ")" + _NOT_ALNUM_AFTER
+
+
+def word_long_enough(name):
+    """A name searched for as a word anywhere in a text: 4 characters or more (2 for a non-ASCII name)."""
+    return len(name) >= (4 if name.isascii() else MIN_NAME_WIDE)
+
+
+def word_names():
+    return [name for name in pattern_names() if word_long_enough(name)]
 
 
 def scrub(text):
-    """Replace the home folder with ~ (or %USERPROFILE% for a Windows path), any other C:\\Users\\<x>, /Users/<x> or
-    /home/<x> and any path component that holds the user name with <user folder>."""
+    """Replace the home folder, any other C:\\Users\\<x>, /Users/<x> or /home/<x>, a \\\\server\\share path and the OneDrive
+    and Documents folders of the account, each with everything after it, with a token (~ or %USERPROFILE% for the home
+    folder, <user folder>, <share>); a path component that holds the user name, and the machine name. The rest of a path
+    runs to the end of the line, a quote, <, > or |, spaces and dots included."""
     text = str(text)
     home = home_dir()
     windows = "\\" in home or bool(re.match(r"[A-Za-z]:", home)) or sys.platform == "win32"
     token = "%USERPROFILE%" if windows else "~"
     own = {name.casefold() for name in user_names()}
     if _split(home):
-        text = re.sub(_flexible_home(home), lambda _m: token, text, flags=re.I)
+        text = re.sub(_flexible_home(home) + _REST, lambda m: token, text, flags=re.I)
+
+    def is_own(first):
+        first = first.casefold()
+        return any(first.startswith(name) and not first[len(name):len(name) + 1].isalnum() for name in own)
+
+    def users(match):
+        return token if is_own(match.group(1)) else USER_FOLDER
 
     def folder(name):
         core = name.rstrip(". ")
         return (token if core.casefold() in own else USER_FOLDER) + name[len(core):]
-
-    def users(match):
-        if match.group(1).rstrip(". ").casefold() in ("public", "shared", "default", "all users"):
-            return match.group(0)
-        return folder(match.group(1))
     text = _WIN_USERS.sub(users, text)
     text = _POSIX_USERS.sub(users, text)
+    text = _UNC.sub(SHARE, text)
+    for path, leaf in account_folders():
+        text = re.sub(_flexible_home(path) + _REST, USER_FOLDER, text, flags=re.I)
+        if leaf:
+            text = re.sub(r"(?<=[\\/])" + re.escape(leaf) + r"(?![A-Za-z0-9_\-])" + _REST, USER_FOLDER, text, flags=re.I)
     for name in pattern_names():
         text = re.sub(r"(?<=[\\/])" + _PART + "*" + re.escape(name) + _PART + "*", lambda m: folder(m.group(0)), text,
                       flags=re.I)
+    names = word_names()
+    if names:
+        text = re.sub(_words(names), lambda m: token if m.group(0).casefold() in own else USER_FOLDER, text, flags=re.I)
+    names = machine_names()
+    if names:
+        text = re.sub(_words(names), MACHINE, text, flags=re.I)
     return text
 
 
@@ -2283,10 +2403,22 @@ def privacy_patterns():
         patterns["home-path"] = re.compile(lead + _flexible(home), re.I)
     names = pattern_names()
     if names:
-        patterns["user-name"] = re.compile(r"[\\/]+(?:" + "|".join(re.escape(n) for n in names) + r")(?![\w.\-])", re.I)
+        slash = r"[\\/]+(?:" + "|".join(re.escape(n) for n in names) + r")(?![\w.\-])"
+        words = word_names()
+        patterns["user-name"] = re.compile(slash + ("|" + _words(words) if words else ""), re.I)
+    machines = machine_names()
+    if machines:  # not inside a longer word; the first DNS label counts too
+        patterns["machine-name"] = re.compile(_words(machines), re.I)
+    places = []
+    for folder, leaf in account_folders():
+        places.append(("" if re.match(r"[A-Za-z]:", folder) else r"[\\/]+") + _flexible(folder))
+        if leaf:
+            places.append(r"[\\/]+" + re.escape(leaf))
+    if places:
+        patterns["user-folder"] = re.compile("(?:" + "|".join(places) + r")(?![\w])", re.I)
     words = [r"\s+".join(re.escape(w) for w in value.split()) for value in ACCOUNT_STRINGS]
-    if words:  # letter-bounded, so "ari" does not match "variable"
-        patterns["account-identity"] = re.compile(r"(?<![A-Za-z])(?:" + "|".join(words) + r")(?![A-Za-z])", re.I)
+    if words:  # bounded by anything but a letter or digit, so "ari" does not match "variable"
+        patterns["account-identity"] = re.compile(_NOT_ALNUM_BEFORE + "(?:" + "|".join(words) + ")" + _NOT_ALNUM_AFTER, re.I)
     return patterns
 
 
@@ -2861,6 +2993,8 @@ def sweep_folder(root, verified=None):
             continue
         else:
             kinds = scan_file(path)
+            if not kinds and verified is not None:
+                verified[str(path)] = fingerprint(path)  # a later sweep of the same folder does not scan it again
         if kinds:
             problems.append(refuse_file(path, path.name, kinds))
             removed.append(rel.as_posix())
@@ -3496,19 +3630,45 @@ def fetch_bundle(dutchman, url, root, design_id):
     return [bundle.name, design_id + ".step"], calls
 
 
-def run(client, output, designs=None, dutchman=None, document_name=None, document=None):
-    require_output_outside_profile(output)  # before the folder is made and before any API call
-    root = new_output_folder(output, SCRIPT_NAME + "-Onshape-" + BUILDER_VERSION)
-    log_path = root / "run.log"
-    log_path.write_text(scrub(root) + "\n", encoding="utf-8")
+ACTIVE_RUN = None  # (run folder, verified) of the run in progress: what the last-resort sweep covers
 
-    def log(text):
-        with log_path.open("a", encoding="utf-8") as handle:
-            handle.write(scrub(text) + "\n")
+
+def last_resort_sweep(active=None):
+    """Sweep the run folder of a run that ends in any way, a crash in the run's own end included: every file the checks
+    have not cleared is scanned and a hit is removed, and the three text outputs are byte-scanned. Never raises."""
+    active = active or ACTIVE_RUN
+    if not active:
+        return
+    root, verified = active
+    try:
+        sweep_folder(root, verified)
+    except BaseException:
+        pass
+    for name in TEXT_OUTPUTS:
+        try:
+            if (Path(root) / name).is_file():
+                scan_text_output(Path(root) / name)
+        except BaseException:
+            pass
+
+
+def run(client, output, designs=None, dutchman=None, document_name=None, document=None):
+    global ACTIVE_RUN
+    ACTIVE_RUN = None
+    require_output_outside_profile(output)  # before the folder is made and before any API call
     designs = DESIGNS if designs is None else designs
     state = dict(results=[], trace=[], stopped=None)
     verified = {}
+    active = None
     try:
+        root = new_output_folder(output, SCRIPT_NAME + "-Onshape-" + BUILDER_VERSION)
+        active = ACTIVE_RUN = (root, verified)
+        log_path = root / "run.log"
+        log_path.write_text(scrub(root) + "\n", encoding="utf-8")
+
+        def log(text):
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write(scrub(text) + "\n")
         try:
             run_designs(client, output, root, log, designs, dutchman, document_name, document, state, verified)
         except BaseException as exc:
@@ -3528,6 +3688,9 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
             raise
         return finish_run(client, output, root, log, state, verified)
     finally:
+        # whatever happened above, in the run or in its own end, no file the checks have not cleared stays in the folder
+        # (the account strings are still set: the sweep needs them)
+        last_resort_sweep(active)
         set_account(())
 
 
@@ -3744,8 +3907,10 @@ def main(argv=None):
     try:
         return _main(argv)
     except SystemExit:
+        last_resort_sweep()
         raise
     except KeyboardInterrupt:
+        last_resort_sweep()
         # run() has already written the results of the run
         print("interrupted", file=sys.stderr)
         return 130
@@ -3753,6 +3918,7 @@ def main(argv=None):
         print("error: " + scrub(exc), file=sys.stderr)
         return 1
     except BaseException:
+        last_resort_sweep()
         # no traceback leaves the script with a profile path in it; run() has already written the results of the run
         print("error: " + scrub(traceback.format_exc()), file=sys.stderr)
         return 1

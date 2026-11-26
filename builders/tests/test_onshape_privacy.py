@@ -48,7 +48,8 @@ def as_alex(test):
     """The user is the made-up alex on a posix machine."""
     def wrapped(self):
         with mock.patch.object(runtime, 'home_dir', lambda: '/home/alex'), \
-                mock.patch.object(runtime.getpass, 'getuser', return_value='alex'):
+                mock.patch.object(runtime.getpass, 'getuser', return_value='alex'), \
+                mock.patch.object(runtime, 'machine_names', lambda: []):
             return test(self)
     wrapped.__name__ = test.__name__
     return wrapped
@@ -296,17 +297,17 @@ class RedactionTest(unittest.TestCase):
 
     @as_alex
     def test_scrub_forms(self):
-        self.assertEqual(runtime.scrub('open /home/alex/out/a.json now'), 'open ~/out/a.json now')
-        self.assertEqual(runtime.scrub('/srv/alex/x and /home/alexander/y'), '/srv/~/x and <user folder>/y')
-        self.assertEqual(runtime.scrub('/Users/alex/x'), '~/x')
-        self.assertEqual(runtime.scrub('"C:\\\\Users\\\\alex\\\\x"'), '"~\\\\x"')
+        self.assertEqual(runtime.scrub('open /home/alex/out/a.json now'), 'open ~')
+        self.assertEqual(runtime.scrub('/srv/alex/x and /home/alexander/y'), '/srv/~/x and <user folder>')
+        self.assertEqual(runtime.scrub('/Users/alex/x'), '~')
+        self.assertEqual(runtime.scrub('"C:\\\\Users\\\\alex\\\\x"'), '"~"')
 
     def test_windows_home_uses_userprofile(self):
         with mock.patch.object(runtime, 'home_dir', lambda: 'C:\\Users\\alex'), \
                 mock.patch.object(runtime.getpass, 'getuser', return_value='alex'):
-            self.assertEqual(runtime.scrub('C:\\Users\\alex\\Docs\\r.json'), '%USERPROFILE%\\Docs\\r.json')
-            self.assertEqual(runtime.scrub('c:/users/ALEX/Docs'), '%USERPROFILE%/Docs')
-            self.assertEqual(runtime.scrub('{"p": "C:\\\\Users\\\\alex\\\\Docs"}'), '{"p": "%USERPROFILE%\\\\Docs"}')
+            self.assertEqual(runtime.scrub('C:\\Users\\alex\\Docs\\r.json'), '%USERPROFILE%')
+            self.assertEqual(runtime.scrub('c:/users/ALEX/Docs'), '%USERPROFILE%')
+            self.assertEqual(runtime.scrub('{"p": "C:\\\\Users\\\\alex\\\\Docs"}'), '{"p": "%USERPROFILE%"}')
             text = runtime.finish_message([{'status': 'ok'}], Path('C:\\Users\\alex\\out\\results.json'))
             self.assertNotIn('alex', text)
             self.assertIn('%USERPROFILE%', text)
@@ -315,7 +316,7 @@ class RedactionTest(unittest.TestCase):
     def test_finish_message(self):
         text = runtime.finish_message([{'status': 'failed'}], Path('/home/alex/out/results.json'))
         self.assertNotIn('alex', text)
-        self.assertIn('~/out/results.json', text)
+        self.assertIn('~', text)
 
     @as_alex
     def test_local_free_names_folders(self):
@@ -368,17 +369,17 @@ class ScrubAndRefusalTest(unittest.TestCase):
     @as_alex
     def test_scrub_any_users_folder(self):
         cases = {
-            'C:\\Users\\JOSEPE~1\\Docs': '<user folder>\\Docs',
-            'D:\\Users\\bob smith\\x': '<user folder>\\x',
-            'c:/users/carol/x': '<user folder>/x',
+            'C:\\Users\\JOSEPE~1\\Docs': '<user folder>',
+            'D:\\Users\\bob smith\\x': '<user folder>',
+            'c:/users/carol/x': '<user folder>',
             'C:\\Users\\Public\\FixtureOut': 'C:\\Users\\Public\\FixtureOut',
             '/Users/Shared/x': '/Users/Shared/x',
-            'see /Users/bob.': 'see <user folder>.',
-            'in /home/bob, then': 'in <user folder>, then',
-            'in /home/alex, then': 'in ~, then',
-            'at /Users/alex.': 'at ~.',
+            'see /Users/bob.': 'see <user folder>',
+            'in /home/bob, then': 'in <user folder>',
+            'in /home/alex, then': 'in ~',
+            'at /Users/alex.': 'at ~',
             '/Volumes/alex-ssd/out': '/Volumes/<user folder>/out',
-            '"D:\\\\Users\\\\bob\\\\x"': '"<user folder>\\\\x"',
+            '"D:\\\\Users\\\\bob\\\\x"': '"<user folder>"',
         }
         for text, expected in cases.items():
             self.assertEqual(runtime.scrub(text), expected, text)
@@ -631,7 +632,7 @@ class IdentityTest(unittest.TestCase):
         client = Application(design())
         row, files, console, _ = run_with(bundle_bytes([('model/features.json', b'{"owner": "Alex Example"}')]), client=client)
         self.assertEqual(row['status'], 'failed')
-        self.assertRegex(row['error'], r'^privacy: bundle holds a user path \(account-identity\)$')
+        self.assertRegex(row['error'], r'^privacy: bundle holds a user path \(account-identity(, user-name)?\)$')
         self.assertNotIn('P01a.onshape-bundle', files)
         self.assertNotIn('P01a.step', files)
         self.assertEqual(client.log.count(('GET', '/users/sessioninfo')), 1)
@@ -844,7 +845,7 @@ def as_person(home, user, account=()):
     def decorate(test):
         def wrapped(self):
             with mock.patch.object(runtime, 'home_dir', lambda: home), mock.patch.object(runtime.getpass, 'getuser', return_value=user), \
-                    mock.patch.object(runtime, 'ACCOUNT_STRINGS', tuple(account)):
+                    mock.patch.object(runtime, 'machine_names', lambda: []), mock.patch.object(runtime, 'ACCOUNT_STRINGS', tuple(account)):
                 return test(self)
         wrapped.__name__ = test.__name__
         return wrapped
@@ -879,7 +880,7 @@ class NonLatinTest(unittest.TestCase):
 
     def test_scrub_replaces_them(self):
         with mock.patch.object(runtime, 'home_dir', lambda: '/home/Алекс'), mock.patch.object(runtime.getpass, 'getuser', return_value='山田'):
-            self.assertEqual(runtime.scrub('open /home/Алекс/out/a and /srv/山田/b'), 'open ~/out/a and /srv/~/b')
+            self.assertEqual(runtime.scrub('open /home/Алекс/out/a and /srv/山田/b'), 'open ~')
             self.assertNotIn('Алекс', runtime.scrub('/Users/Алекс/x /srv/my-Алекс-disk/y'))
 
     def test_identity_strings_keep_non_latin_names(self):
@@ -949,3 +950,439 @@ class ScanCapTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def as_machine(test):
+    """Made-up computer KESTREL-07 in domain ACMECORP on a posix machine, user alex."""
+    def wrapped(self):
+        env = {'COMPUTERNAME': 'KESTREL-07', 'USERDOMAIN': 'ACMECORP', 'LOGONSERVER': '\\\\ACMEDC01'}
+        with mock.patch.object(runtime, 'home_dir', lambda: '/home/alex'), mock.patch.object(runtime.getpass, 'getuser', return_value='alex'), \
+                mock.patch.object(runtime.socket, 'gethostname', return_value='kestrel-07.corp.example'), \
+                mock.patch.dict(os.environ, env):
+            return test(self)
+    wrapped.__name__ = test.__name__
+    return wrapped
+
+
+class MachineNameTest(unittest.TestCase):
+    @as_machine
+    def test_needles(self):
+        self.assertEqual(runtime.machine_names(), ['kestrel-07.corp.example', 'kestrel-07', 'ACMECORP', 'ACMEDC01'])
+
+    def test_generic_and_short_names_are_not_needles(self):
+        env = {'COMPUTERNAME': 'localhost', 'USERDOMAIN': 'WORKGROUP', 'LOGONSERVER': '\\\\ab'}
+        with mock.patch.object(runtime.socket, 'gethostname', return_value='localhost.localdomain'), mock.patch.dict(os.environ, env):
+            self.assertEqual(runtime.machine_names(), [])
+            with mock.patch.object(runtime, 'home_dir', lambda: '/home/alex'), mock.patch.object(runtime.getpass, 'getuser', return_value='alex'):
+                self.assertNotIn('machine-name', runtime.privacy_patterns())
+
+    @as_machine
+    def test_found_in_every_form(self):
+        self.assertIn('machine-name', runtime.privacy_patterns())
+        text = 'exported on KESTREL-07 today'
+        forms = {'utf-8': text.encode(), 'utf-16 even': text.encode('utf-16-le'), 'utf-16 odd': b'\x07' + text.encode('utf-16-le'),
+                 'zlib': b'\x00' * 40 + zlib.compress(PAD + text.encode() + PAD) + b'\x00' * 40,
+                 'zlib utf-16 odd': b'\x00' * 40 + zlib.compress(PAD + b'\x07' + text.encode('utf-16-le') + PAD) + b'\x00' * 40,
+                 'bundle member': bundle_bytes([('model/meta.txt', text.encode('utf-16-le'))]),
+                 'domain': b'user@acmecorp.example'}
+        for form, data in forms.items():
+            self.assertIn('machine-name', runtime.privacy_kinds(data), form)
+        self.assertEqual(runtime.privacy_kinds(b'Kestrel-070 and xkestrel-07 and kestrel-07x'), set())
+
+    @as_machine
+    def test_scrub(self):
+        self.assertEqual(runtime.scrub('built on KESTREL-07 and kestrel-07.corp.example by ACMECORP\\ACMEDC01'),
+                         'built on <machine> and <machine> by <machine>\\<machine>')
+        self.assertEqual(runtime.scrub('Kestrel-070 stays'), 'Kestrel-070 stays')
+
+    @as_alex
+    def test_unc_prefix(self):
+        self.assertEqual(runtime.scrub('read \\\\fileserver\\projects\\fixtures\\a.step now'), 'read <share>')
+        self.assertEqual(runtime.scrub('{"p": "\\\\\\\\fileserver\\\\projects\\\\a.step"}'), '{"p": "<share>"}')
+        self.assertEqual(runtime.scrub('C:\\\\Users\\\\Public\\\\x'), 'C:\\\\Users\\\\Public\\\\x')
+        self.assertEqual(runtime.scrub('a\\nb \\\\ and \\\\x'), 'a\\nb \\\\ and \\\\x')
+
+    @as_machine
+    def test_run_removes_a_file_with_the_machine_name(self):
+        bundle = bundle_bytes([('model/info.txt', 'written by KESTREL-07'.encode('utf-16-le'))])
+        row, files, console, _out = run_with(bundle)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('machine-name', row['error'])
+        self.assertNotIn('KESTREL', row['error'] + console + ''.join(d.decode('utf-8', 'replace') for d in files.values()))
+
+
+class UserFolderTailTest(unittest.TestCase):
+    @as_alex
+    def test_whole_tail_after_a_user_folder(self):
+        cases = {
+            'C:\\Users\\bob\\Dropbox (Acme Corp)\\x': '<user folder>',
+            'C:\\Users\\John Smith\\x': '<user folder>',
+            'open "C:\\Users\\bob\\Dropbox (Acme Corp)\\x" now': 'open "<user folder>" now',
+            "open 'C:\\Users\\John Smith\\My Docs\\a b.step' now": "open '<user folder>' now",
+            '<C:\\Users\\bob\\Dropbox (Acme Corp)>': '<<user folder>>',
+            'C:\\Users\\bob\\Dropbox (Acme Corp)': '<user folder>',
+            'at C:\\Users\\bob\\x.step, then': 'at <user folder>',
+            '/Users/John Smith/Dropbox (Acme Corp)/x': '<user folder>',
+            '/home/bob/Dropbox (Acme Corp)/x/y.step': '<user folder>',
+            '{"p": "C:\\\\Users\\\\bob\\\\Dropbox (Acme Corp)\\\\x"}': '{"p": "<user folder>"}',
+            'a\nC:\\Users\\bob\\Acme Corp\\x\nb': 'a\n<user folder>\nb',
+            'C:\\Users\\Public\\Documents\\x': 'C:\\Users\\Public\\Documents\\x',
+        }
+        for text, expected in cases.items():
+            out = runtime.scrub(text)
+            self.assertEqual(out, expected, text)
+            self.assertNotIn('Acme', out)
+            self.assertNotIn(' Smith', out)
+
+    @as_alex
+    def test_home_path_takes_its_tail_too(self):
+        self.assertEqual(runtime.scrub('/home/alex/Dropbox (Acme Corp)/x'), '~')
+        self.assertEqual(runtime.scrub('see "/home/alex/Acme Corp/x.step" now'), 'see "~" now')
+        self.assertEqual(runtime.scrub('/home/alex.'), '~')
+        with mock.patch.object(runtime, 'home_dir', lambda: 'C:\\Users\\alex'):
+            self.assertEqual(runtime.scrub('C:\\Users\\alex\\Dropbox (Acme Corp)\\x'), '%USERPROFILE%')
+
+
+class ProfileLeafTest(unittest.TestCase):
+    def person(self, test):
+        with mock.patch.object(runtime, 'home_dir', lambda: 'C:\\Users\\jsmith.ACME'), \
+                mock.patch.object(runtime.getpass, 'getuser', return_value='jsmith'), \
+                mock.patch.object(runtime, 'machine_names', lambda: []):
+            return test()
+
+    def test_both_forms_are_names(self):
+        def check():
+            self.assertEqual(runtime.user_names(), ['jsmith', 'jsmith.ACME'])
+            for out in ('D:\\jsmith.ACME\\out', 'D:\\jsmith\\out', '/srv/Jsmith.acme/o', '/mnt/x-jsmith.ACME-ssd/o'):
+                self.assertIn('user name', runtime.output_refusal(out), out)
+            for data in (b'at /jsmith.ACME/x', b'at \\jsmith\\x', '/jsmith.ACME'.encode('utf-16-le'), b'\x07' + '/jsmith'.encode('utf-16-le'),
+                         b'\x00' * 40 + zlib.compress(PAD + b'/jsmith.ACME' + PAD)):
+                self.assertIn('user-name', runtime.privacy_kinds(data), data)
+            self.assertEqual(runtime.privacy_kinds(b'/jsmithy and /srv/ACME'), set())
+        self.person(check)
+
+    def test_scrub(self):
+        def check():
+            self.assertEqual(runtime.scrub('C:\\Users\\jsmith.ACME\\Desktop\\x'), '%USERPROFILE%')
+            self.assertEqual(runtime.scrub('D:\\Users\\jsmith\\x'), '%USERPROFILE%')
+            self.assertEqual(runtime.scrub('/srv/jsmith.ACME-backup/x'), '/srv/<user folder>/x')
+            self.assertEqual(runtime.scrub('/srv/jsmith/x'), '/srv/%USERPROFILE%/x')
+        self.person(check)
+
+
+class AccountFolderTest(unittest.TestCase):
+    ENV = {'OneDrive': 'C:\\Users\\jsmith.ACME\\OneDrive', 'OneDriveCommercial': 'D:\\AcmeSync\\OneDrive - Acme Corp',
+           'OneDriveConsumer': 'F:\\Personal Sync'}
+    DOCS = 'E:\\Redirected\\jsmith-docs'
+
+    def person(self, test):
+        with mock.patch.object(runtime, 'home_dir', lambda: 'C:\\Users\\jsmith.ACME'), \
+                mock.patch.object(runtime.getpass, 'getuser', return_value='jsmith'), \
+                mock.patch.object(runtime, 'machine_names', lambda: []), \
+                mock.patch.object(runtime, 'shell_documents', lambda: self.DOCS), \
+                mock.patch.dict(os.environ, self.ENV):
+            return test()
+
+    def test_folders_and_leaves(self):
+        def check():
+            folders = dict(runtime.account_folders())
+            self.assertEqual(folders, {'C:\\Users\\jsmith.ACME\\OneDrive': '', 'D:\\AcmeSync\\OneDrive - Acme Corp': 'OneDrive - Acme Corp',
+                                       'F:\\Personal Sync': 'Personal Sync', self.DOCS: 'jsmith-docs'})
+        self.person(check)
+
+    def test_refused_as_an_output_parent(self):
+        def check():
+            for out in ('D:\\AcmeSync\\OneDrive - Acme Corp\\out', 'd:/acmesync/onedrive - acme corp', 'F:\\Personal Sync\\a\\b',
+                        'E:\\Redirected\\jsmith-docs\\fixtures', 'G:\\Elsewhere\\Personal Sync\\out'):
+                self.assertIn('account', runtime.output_refusal(out), out)
+            for out in ('D:\\AcmeSync\\other', 'E:\\Redirected\\others', 'C:\\Users\\Public\\FixtureOut'):
+                self.assertEqual(runtime.output_refusal(out), '', out)
+            with self.assertRaises(ValueError) as caught:
+                runtime.require_output_outside_profile('D:\\AcmeSync\\OneDrive - Acme Corp\\out')
+            self.assertNotIn('Acme', str(caught.exception))
+            self.assertNotIn('jsmith', str(caught.exception))
+        self.person(check)
+
+    def test_scrubbed_as_user_folder(self):
+        def check():
+            cases = {'in D:\\AcmeSync\\OneDrive - Acme Corp\\Projects\\x.step now': 'in <user folder>',
+                     'E:\\Redirected\\jsmith-docs\\a\\b': '<user folder>',
+                     '{"p": "D:\\\\AcmeSync\\\\OneDrive - Acme Corp\\\\x"}': '{"p": "<user folder>"}',
+                     '/Volumes/Personal Sync/x/y': '/Volumes/<user folder>',
+                     'D:\\AcmeSync\\other': 'D:\\AcmeSync\\other'}
+            for text, expected in cases.items():
+                self.assertEqual(runtime.scrub(text), expected, text)
+        self.person(check)
+
+    def test_scanned(self):
+        def check():
+            for text in ('at D:\\AcmeSync\\OneDrive - Acme Corp\\x', 'at E:/Redirected/jsmith-docs/x', 'at /Volumes/Personal Sync/x'):
+                for form, data in {'utf-8': text.encode(), 'utf-16 odd': b'\x07' + text.encode('utf-16-le'),
+                                   'zlib': b'\x00' * 40 + zlib.compress(PAD + text.encode() + PAD)}.items():
+                    kinds = runtime.privacy_kinds(data)
+                    self.assertTrue({'user-folder', 'onedrive'} & kinds, (text, form))
+            self.assertEqual(runtime.privacy_kinds(b'at D:\\AcmeSync\\other and E:\\Redirected\\others'), set())
+        self.person(check)
+
+    def test_onedrive_commercial_in_a_run(self):
+        def check():
+            with neutral_tmp() as tmp:
+                with self.assertRaises(ValueError):
+                    runtime.run(Application(design()), 'D:\\AcmeSync\\OneDrive - Acme Corp\\out', designs=[design()])
+                self.assertEqual(list(Path(tmp).iterdir()), [])
+            bundle = bundle_bytes([('model/info.txt', b'saved in E:\\Redirected\\jsmith-docs\\x')])
+            row, files, console, _out = run_with(bundle)
+            self.assertEqual(row['status'], 'failed')
+            self.assertIn('user-folder', row['error'])
+            self.assertNotIn('jsmith-docs', row['error'] + console + ''.join(d.decode('utf-8', 'replace') for d in files.values()))
+        self.person(check)
+
+    def test_documents_key_is_read_on_windows_only(self):
+        class Key:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+        fake = mock.Mock(HKEY_CURRENT_USER=1)
+        fake.OpenKey.return_value = Key()
+        fake.QueryValueEx.return_value = ('E:\\Redirected\\%USERNAME%-docs', 1)
+        with mock.patch.dict(sys.modules, {'winreg': fake}), mock.patch.dict(os.environ, {'USERNAME': 'zed'}):
+            with mock.patch.object(runtime.sys, 'platform', 'win32'):
+                self.assertEqual(runtime.shell_documents(), 'E:\\Redirected\\zed-docs')
+                fake.OpenKey.side_effect = OSError('no key')
+                self.assertEqual(runtime.shell_documents(), '')
+            fake.OpenKey.side_effect = None
+            with mock.patch.object(runtime.sys, 'platform', 'linux'):
+                self.assertEqual(runtime.shell_documents(), '')
+
+
+class CrashSweepTest(unittest.TestCase):
+    """A crash anywhere, the run's own end included, leaves no raw file in the run folder."""
+
+    DIRTY = b'saved in /home/alex/secret/x'
+
+    def crash(self, patches, via_main=False):
+        d = design()
+        folders = []
+        real = runtime.new_output_folder
+
+        def spy(parent, base):
+            folder = real(parent, base)
+            folders.append(folder)
+            return folder
+
+        def finish_crash(client, output, root, log, state, verified):
+            (Path(root) / 'results.json').write_bytes(self.DIRTY)  # written, then the end of the run fails
+            raise RuntimeError('finish_run failed')
+        with neutral_tmp() as tmp, mock.patch.object(runtime, 'new_output_folder', spy), \
+                mock.patch.object(runtime, 'finish_run', finish_crash), contextlib.ExitStack() as stack:
+            for patch in patches(lambda: folders[0]):
+                stack.enter_context(patch)
+            out = Path(tmp) / 'out'
+            err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                if via_main:
+                    with mock.patch.object(runtime, 'OnshapeClient', lambda a, s, m: Application(d)), \
+                            mock.patch.dict(os.environ, {'ONSHAPE_ACCESS_KEY': 'a', 'ONSHAPE_SECRET_KEY': 'b'}):
+                        code = runtime.main([str(out), '--only', 'P01a', '--dutchman', 'unused'])
+                    self.assertEqual(code, 1)
+                else:
+                    with self.assertRaises(BaseException):
+                        runtime.run(Application(d), out, designs=[d], dutchman='unused')
+            [folder] = folders
+            return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob('*') if p.is_file()}, err.getvalue()
+
+    def assert_clean(self, files):
+        for name, data in files.items():
+            self.assertNotIn(b'alex', data, name)
+            self.assertNotIn('alex'.encode('utf-16-le'), data, name)
+        self.assertEqual(files.get('results.json', runtime.NOTICE.encode()), runtime.NOTICE.encode())
+
+    @as_alex
+    def test_crash_mid_design(self):
+        def patches(root):
+            def stop(self, op):
+                (root() / 'half.step').write_bytes(self.DIRTY)
+                (root() / 'half.pdf').write_bytes('x /home/alex/y'.encode('utf-16-le'))
+                raise KeyboardInterrupt()
+            return [mock.patch.object(runtime.Builder, 'run', lambda builder, op, stop=stop: stop(builder, op))]
+        CrashSweepTest.DIRTY = self.DIRTY
+        files, _err = self.crash(patches)
+        self.assertNotIn('half.step', files)
+        self.assertNotIn('half.pdf', files)
+        self.assert_clean(files)
+
+    @as_alex
+    def test_crash_mid_export(self):
+        def patches(root):
+            def fetch(dutchman, url, folder, design_id):
+                (Path(folder) / (design_id + '.onshape-bundle')).write_bytes(bundle_bytes([('model/info.txt', self.DIRTY)]))
+                raise RuntimeError('cut off at /home/alex/x')
+            return [mock.patch.object(runtime, 'fetch_bundle', fetch)]
+        files, _err = self.crash(patches)
+        self.assertNotIn('P01a.onshape-bundle', files)
+        self.assert_clean(files)
+
+    @as_alex
+    def test_crash_with_a_system_exit_and_through_main(self):
+        def patches(root):
+            def fetch(dutchman, url, folder, design_id):
+                (Path(folder) / (design_id + '.step')).write_bytes(self.DIRTY)
+                raise GeneratorExit('/home/alex/x')
+            return [mock.patch.object(runtime, 'fetch_bundle', fetch)]
+        files, err = self.crash(patches, via_main=True)
+        self.assertNotIn('P01a.step', files)
+        self.assert_clean(files)
+        self.assertNotIn('alex', err)
+
+    @as_alex
+    def test_crash_before_the_first_design(self):
+        def patches(root):
+            return [mock.patch.object(runtime, 'run_designs', side_effect=MemoryError('/home/alex/x'))]
+        files, _err = self.crash(patches)
+        self.assert_clean(files)
+
+    @as_alex
+    def test_main_sweeps_the_active_run_on_a_crash(self):
+        with neutral_tmp() as tmp:
+            root = Path(tmp) / 'run'
+            root.mkdir()
+            (root / 'late.step').write_bytes(self.DIRTY)
+            (root / 'run.log').write_bytes(self.DIRTY)
+            with mock.patch.object(runtime, 'ACTIVE_RUN', (root, {})), mock.patch.object(runtime, '_main', side_effect=OSError('/home/alex/x')), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(runtime.main([]), 1)
+            self.assertFalse((root / 'late.step').exists())
+            self.assertEqual((root / 'run.log').read_bytes(), runtime.NOTICE.encode())
+
+
+class SwallowToEndTest(unittest.TestCase):
+    """After the head of a user-folder, home or network path everything up to the end of the line, a quote, < > or | goes."""
+
+    @as_machine
+    def test_spaces_and_dots_in_the_last_segment(self):
+        cases = {
+            'C:\\Users\\bob\\Dropbox (Acme Corp). next': '<user folder>',
+            'C:\\Users\\bob\\My Part.x': '<user folder>',
+            'at C:\\Users\\bob\\My Part.x\nnext line': 'at <user folder>\nnext line',
+            'x /Users/John Smith/My Part.x. then <b>': 'x <user folder><b>',
+            '/home/bob/Acme Corp.old': '<user folder>',
+            '/home/alex/My Part.x and more': '~',
+            '"/home/alex/My Part.x" and more': '"~" and more',
+            "'/home/alex/My Part.x' and more": "'~' and more",
+            'a|/home/bob/x y|b': 'a|<user folder>|b',
+            'read \\\\fileserver\\projects\\My Part.x. now': 'read <share>',
+        }
+        for text, expected in cases.items():
+            out = runtime.scrub(text)
+            self.assertEqual(out, expected, text)
+            for leak in ('Acme', 'Part.x', ' Smith', ' and more' if 'alex' in text and '"' not in text and "'" not in text else 'zzzz'):
+                self.assertNotIn(leak, out, text)
+
+    def test_needles_swallow_too(self):
+        env = {'OneDriveCommercial': 'D:\\AcmeSync\\OneDrive - Acme Corp'}
+        with mock.patch.object(runtime, 'home_dir', lambda: 'C:\\Users\\jsmith.ACME'), mock.patch.object(runtime.getpass, 'getuser', return_value='jsmith'), \
+                mock.patch.object(runtime, 'machine_names', lambda: []), mock.patch.object(runtime, 'shell_documents', lambda: 'E:\\Docs\\jsmith-docs'), \
+                mock.patch.dict(os.environ, env):
+            for text, expected in {'D:\\AcmeSync\\OneDrive - Acme Corp\\My Part.x. end': '<user folder>',
+                                   'E:\\Docs\\jsmith-docs\\My Part.x': '<user folder>',
+                                   'V:/OneDrive - Acme Corp/My Part.x ok': 'V:/<user folder>',
+                                   'C:\\Users\\jsmith.ACME\\My Part.x. end': '%USERPROFILE%'}.items():
+                self.assertEqual(runtime.scrub(text), expected, text)
+
+
+class SharedFolderNameTest(unittest.TestCase):
+    @as_alex
+    def test_only_the_exact_names_are_exempt(self):
+        for text in ('C:\\Users\\Public\\x', 'C:\\Users\\Default\\x', 'C:\\Users\\All Users\\x', '/Users/Shared/x', '/Users/Shared',
+                     'c:/users/public/FixtureOut'):
+            self.assertEqual(runtime.scrub(text), text, text)
+            self.assertEqual(runtime.privacy_kinds(text.encode()), set(), text)
+        for text in ('C:\\Users\\Public.ACME\\x', '/Users/Shared.old/x', '/home/Default.x/y', 'C:\\Users\\All Users.old\\x',
+                     'C:\\Users\\Public-1\\x', '/Users/Shared2'):
+            self.assertEqual(runtime.scrub(text), '<user folder>', text)
+            self.assertTrue(runtime.privacy_kinds(text.encode()), text)
+            self.assertTrue(runtime.privacy_kinds(text.encode('utf-16-le')), text)
+
+
+class WordBorderTest(unittest.TestCase):
+    """The user name, the profile leaf, the machine name and the account name are found as words: whatever is not a letter
+    or a digit borders them, a length byte and the start of the data included."""
+
+    POSITIONS = ('{}', '{}\nrest', 'first\n{}\nlast', 'a\t{}', '["{}"]', '\x05{}', '{}, rest', '{}:')
+
+    def person(self, test):
+        env = {'COMPUTERNAME': 'KESTREL-07', 'USERDOMAIN': '', 'LOGONSERVER': ''}
+        with mock.patch.object(runtime, 'home_dir', lambda: '/home/jsmith.ACME'), mock.patch.object(runtime.getpass, 'getuser', return_value='alexander'), \
+                mock.patch.object(runtime.socket, 'gethostname', return_value='kestrel-07'), mock.patch.dict(os.environ, env), \
+                mock.patch.object(runtime, 'ACCOUNT_STRINGS', ('Ariadne Wells',)):
+            return test()
+
+    def forms(self, text):
+        raw = text.encode('utf-16-le')
+        return {'utf-8': text.encode(), 'utf-16 even': raw, 'utf-16 odd': b'\x07' + raw, 'utf-16 after a length byte': b'\x05' + raw,
+                'zlib': b'\x00' * 40 + zlib.compress(PAD + text.encode() + PAD) + b'\x00' * 40}
+
+    def test_every_position_and_encoding(self):
+        needles = (('alexander', 'user-name'), ('jsmith.ACME', 'user-name'), ('jsmith', 'user-name'), ('Kestrel-07', 'machine-name'),
+                   ('ariadne  wells', 'account-identity'))
+
+        def check():
+            for needle, kind in needles:
+                for position in self.POSITIONS:
+                    for form, data in self.forms(position.format(needle)).items():
+                        self.assertIn(kind, runtime.privacy_kinds(data), (needle, position, form))
+        self.person(check)
+
+    def test_a_letter_or_digit_next_to_it_is_not_a_hit(self):
+        def check():
+            for text in ('xalexander', 'alexander9', 'alexandrine', 'ajsmith', 'kestrel-070', 'xkestrel-07', 'ariadnewells', 'Ariadne Wellsx'):
+                for form, data in self.forms('{ ' + text + ' }').items():
+                    self.assertEqual(runtime.privacy_kinds(data), set(), (text, form))
+        self.person(check)
+
+    def test_short_names_keep_the_path_rule_only(self):
+        with mock.patch.object(runtime, 'home_dir', lambda: '/home/bob'), mock.patch.object(runtime.getpass, 'getuser', return_value='bob'), \
+                mock.patch.object(runtime, 'machine_names', lambda: []):
+            self.assertEqual(runtime.privacy_kinds(b'a bob here'), set())
+            self.assertIn('user-name', runtime.privacy_kinds(b'/srv/bob'))
+
+    def test_scrub_replaces_the_bare_name(self):
+        def check():
+            self.assertEqual(runtime.scrub('hello\talexander,\nKESTREL-07'), 'hello\t~,\n<machine>')
+        self.person(check)
+
+
+class StrayFileSweepTest(unittest.TestCase):
+    @as_alex
+    def test_any_extension_and_none(self):
+        dirty = b'copied from /home/alex/secret'
+        with neutral_tmp() as tmp:
+            root = Path(tmp)
+            names = ['stray.tmp', 'noext', 'a.b.c', '.hidden', 'x.PART', 'data.bin', 'sub/deep/y.dat', 'sub/zzz']
+            for name in names:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_bytes(dirty)
+            (root / 'clean.tmp').write_bytes(b'nothing')
+            problems, removed = runtime.sweep_folder(root, {})
+            self.assertEqual(sorted(removed), sorted(names))
+            self.assertEqual(len(problems), len(names))
+            self.assertEqual(sorted(p.name for p in root.rglob('*') if p.is_file()), ['clean.tmp'])
+
+    @as_alex
+    def test_run_sweeps_a_stray_tmp_and_extensionless_file(self):
+        def stop(self, op):
+            for name in ('late.tmp', 'late'):
+                (CrashSweepTest.root / name).write_bytes(b'x /home/alex/y')
+            raise KeyboardInterrupt()
+        d = design()
+        with neutral_tmp() as tmp, mock.patch.object(runtime.Builder, 'run', stop), contextlib.redirect_stdout(io.StringIO()):
+            real = runtime.new_output_folder
+
+            def spy(parent, base):
+                CrashSweepTest.root = real(parent, base)
+                return CrashSweepTest.root
+            with mock.patch.object(runtime, 'new_output_folder', spy), self.assertRaises(KeyboardInterrupt):
+                runtime.run(Application(d), Path(tmp) / 'out', designs=[d])
+            self.assertEqual(sorted(p.name for p in CrashSweepTest.root.iterdir()), ['results.json', 'run.log', 'trace.json'])
