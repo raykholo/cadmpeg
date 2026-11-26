@@ -28,7 +28,8 @@ pub(crate) const SCAN_DONE: i64 = 1;
 /// `privacy_scan` column: 2 = the scan stopped at its cap (the file is held private).
 pub(crate) const SCAN_CAPPED: i64 = 2;
 
-/// Limits for one scan.
+/// Limits for one scan. The time, bytes, attempts and files are shared by every file of the scan, so a pair of many
+/// files cannot take N times the time.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
     /// Wall-clock time for the whole file (all streams and members).
@@ -43,8 +44,10 @@ pub(crate) struct Limits {
     pub members: usize,
     /// How deep zips inside zips are opened.
     pub depth: u8,
-    /// Candidate stream starts tried (an inflate attempt each) in one file.
+    /// Candidate stream starts tried (an inflate attempt each) in one scan.
     pub attempts: u64,
+    /// Files one scan covers (a pair's files share these limits and one clock); more than this is held.
+    pub files: usize,
 }
 
 impl Limits {
@@ -57,11 +60,13 @@ impl Limits {
         members: 20_000,
         depth: 3,
         attempts: 60_000_000,
+        files: 64,
     };
     /// The backfill runs offline, one file at a time, so it may take longer.
     pub(crate) const BACKFILL: Limits = Limits {
         time: Duration::from_secs(90),
         attempts: 240_000_000,
+        files: 256,
         ..Limits::INTAKE
     };
 }
@@ -108,7 +113,7 @@ fn patterns() -> &'static [Pattern] {
                 &["public", "default", "all users", "shared"],
                 true,
             ),
-            (r"(?-u)/(?:home|Users)/([^/\x00]{1,255})/", &["Shared", "Public"], false),
+            (r"(?-u)/(?:home|Users)/([^/\x00]{1,255})/", &["shared", "public"], true),
             (r"(?-u)(?i:OneDrive)", &[], false),
             (r"(?-u)\\\\[A-Za-z0-9._-]{2,}\\", &[], false),
         ];
@@ -129,27 +134,38 @@ impl Pattern {
         if self.not_a_person.is_empty() {
             return self.re.is_match(buf);
         }
-        // The cheap automaton finds the candidates; the slow capture machinery runs only on each small match.
-        self.re.find_iter(buf).any(|m| {
-            let Some(c) = self.re.captures(m.as_bytes()) else {
+        // Matches may overlap (`\Users\Public\Users\bob\`): after one that names no person, the search resumes one
+        // byte after its start, not after its end.
+        let mut at = 0usize;
+        while at <= buf.len() {
+            let Some(c) = self.re.captures_at(buf, at) else {
+                return false;
+            };
+            let Some(whole) = c.get(0) else {
                 return true;
             };
-            let Some(name) = c.get(1).map(|g| g.as_bytes()) else {
-                return true;
+            let person = match c.get(1).map(|g| g.as_bytes()) {
+                None => true,
+                Some(name) => !self.not_a_person.iter().any(|n| {
+                    if self.fold {
+                        name.eq_ignore_ascii_case(n.as_bytes())
+                    } else {
+                        name == n.as_bytes()
+                    }
+                }),
             };
-            !self.not_a_person.iter().any(|n| {
-                if self.fold {
-                    name.eq_ignore_ascii_case(n.as_bytes())
-                } else {
-                    name == n.as_bytes()
-                }
-            })
-        })
+            if person {
+                return true;
+            }
+            at = whole.start() + 1;
+        }
+        false
     }
 }
 
 /// Whether `buf` holds a path, as ascii and as utf-16-le at either byte alignment (a stream, a member or a
-/// string table may start on an odd byte).
+/// string table may start on an odd byte). Callers hand it at most one slice (`SLICE` plus the overlap), so one
+/// call is short; `State::text` cuts a bigger buffer and watches the clock between slices.
 fn text_hit(buf: &[u8]) -> bool {
     let p = patterns();
     if p.iter().any(|r| r.found(buf)) {
@@ -170,8 +186,13 @@ fn text_hit(buf: &[u8]) -> bool {
     false
 }
 
-/// Text carried from the end of one chunk to the start of the next, so a path split across them is seen.
-const OVERLAP: usize = 512;
+/// Bytes of a buffer matched in one go; the clock is read between slices.
+const SLICE: usize = 1 << 20;
+/// Bytes carried into the next slice (and chunk), so a path split across the cut is seen. Even, so the utf-16
+/// alignment of a slice is the same as in the whole buffer.
+const OVERLAP: usize = 1024;
+/// Most bytes of one stream's output kept to scan the streams inside it; a longer one is held.
+const NEST_CAP: usize = 64 << 20;
 
 struct State {
     started: Instant,
@@ -180,10 +201,44 @@ struct State {
     attempts: u64,
     hit: bool,
     complete: bool,
+    /// Looking only for whether a stream sits inside the output of a stream at the deepest level (then the scan
+    /// stops, held) instead of scanning it.
+    probing: bool,
     out_buf: Vec<u8>,
 }
 
 impl State {
+    fn new(limits: Limits) -> State {
+        State {
+            started: Instant::now(),
+            limits,
+            output: 0,
+            attempts: 0,
+            hit: false,
+            complete: true,
+            probing: false,
+            out_buf: Vec::new(),
+        }
+    }
+    /// `text_hit` over a buffer of any size, in slices, with the clock checked between them.
+    fn text(&mut self, buf: &[u8]) -> bool {
+        if buf.len() <= SLICE + OVERLAP {
+            return text_hit(buf);
+        }
+        let mut at = 0usize;
+        while at < buf.len() {
+            if self.expired() {
+                self.stop();
+                return false;
+            }
+            let end = (at + SLICE).min(buf.len());
+            if text_hit(&buf[at..(end + OVERLAP).min(buf.len())]) {
+                return true;
+            }
+            at = end;
+        }
+        false
+    }
     fn expired(&self) -> bool {
         self.started.elapsed() >= self.limits.time
     }
@@ -195,13 +250,19 @@ impl State {
     }
 }
 
-/// Scans a buffer: its raw bytes, every deflate stream in it, and the zip members when it is a zip.
+/// Scans a buffer: its raw bytes, every deflate stream in it (and the streams inside those, to `depth` levels),
+/// and the zip members when it is a zip.
 fn scan_buffer(s: &mut State, data: &[u8], depth: u8) {
-    if text_hit(data) {
+    if s.text(data) {
         s.hit = true;
         return;
     }
-    scan_streams(s, data);
+    scan_nested(s, data, depth);
+}
+
+/// The streams and zip members of a buffer whose own bytes were already matched.
+fn scan_nested(s: &mut State, data: &[u8], depth: u8) {
+    scan_streams(s, data, depth);
     if !s.hit && looks_like_zip(data) {
         scan_zip(s, data, depth);
     }
@@ -346,17 +407,84 @@ fn fixed_header(b: &[u8]) -> bool {
     true
 }
 
+/// Canonical Huffman code description: how many codes of each length, and the symbols by code order. On the stack:
+/// this runs for a large share of the offsets of a file, so it must not allocate.
+struct Canon {
+    count: [u16; 16],
+    symbol: [u16; 320],
+}
+
+/// zlib's rules for a set of code lengths (at most 320 of them): not over-subscribed, and complete unless it is one
+/// code of length 1 (or none at all). None when the set is not acceptable.
+fn canon(lengths: &[u8]) -> Option<Canon> {
+    let mut count = [0u16; 16];
+    for l in lengths {
+        count[usize::from(*l)] += 1;
+    }
+    let used = lengths.len() as u16 - count[0];
+    let mut left: i32 = 1;
+    for c in &count[1..] {
+        left = (left << 1) - i32::from(*c);
+        if left < 0 {
+            return None;
+        }
+    }
+    if left > 0 && used > 0 && !(used == 1 && count[1] == 1) {
+        return None;
+    }
+    let mut offs = [0u16; 16];
+    for len in 1..15 {
+        offs[len + 1] = offs[len] + count[len];
+    }
+    let mut symbol = [0u16; 320];
+    for (sym, l) in lengths.iter().enumerate() {
+        if *l != 0 {
+            symbol[usize::from(offs[usize::from(*l)])] = sym as u16;
+            offs[usize::from(*l)] += 1;
+        }
+    }
+    Some(Canon { count, symbol })
+}
+
+/// Decodes one symbol at bit `pos` (codes are read most significant bit first). Err(()) when the bits run out,
+/// Ok(None) for a code that is not in the set.
+fn decode(b: &[u8], pos: &mut usize, c: &Canon, max: usize) -> Result<Option<u16>, ()> {
+    let (mut code, mut first, mut index) = (0i32, 0i32, 0i32);
+    for len in 1..=max {
+        code |= bits_lsb(b, *pos, 1).ok_or(())? as i32;
+        *pos += 1;
+        let count = i32::from(c.count[len]);
+        if code - count < first {
+            return Ok(c.symbol.get((index + (code - first)) as usize).copied());
+        }
+        index += count;
+        first += count;
+        first <<= 1;
+        code <<= 1;
+    }
+    Ok(None)
+}
+
+/// A dynamic block header, read as far as its code lengths: the same checks zlib makes (no repeat with nothing to
+/// repeat, no run past the end, an end-of-block code, codes that are not over-subscribed or incomplete). Random
+/// bytes pass about one time in a thousand. When the bits run out the candidate is kept.
 fn dynamic_header(b: &[u8]) -> bool {
+    const ORDER: [usize; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+    let Some(head) = bits_lsb(b, 3, 14) else { return false };
+    let (nlen, ndist, ncode) = (257 + (head & 31) as usize, 1 + ((head >> 5) & 31) as usize, 4 + ((head >> 10) & 15) as usize);
+    if nlen > 286 || ndist > 30 {
+        return false;
+    }
+    // The code-length code must be complete (zlib's rule), which random bytes seldom form: a cheap test that
+    // rejects most offsets before anything is decoded.
     let v = load(b, 0);
-    let (hlit, hdist, hclen) = ((v >> 3) & 31, (v >> 8) & 31, ((v >> 13) & 15) as usize);
-    if hlit > 29 || hdist > 29 || (17 + 3 * (hclen + 4)).div_ceil(8) > b.len() {
+    if (17 + 3 * ncode).div_ceil(8) > b.len() {
         return false;
     }
     let mut count = [0i32; 8];
-    for k in 0..hclen + 4 {
+    for k in 0..ncode {
         count[((v >> (17 + 3 * k)) & 7) as usize] += 1;
     }
-    // The code-length code must be complete (zlib's rule), which random bytes seldom form.
     let mut left: i32 = 1;
     for c in &count[1..] {
         left = (left << 1) - c;
@@ -364,10 +492,51 @@ fn dynamic_header(b: &[u8]) -> bool {
             return false;
         }
     }
-    count[1..].iter().any(|c| *c > 0) && left == 0
+    if left != 0 {
+        return false;
+    }
+    let mut cl = [0u8; 19];
+    for (k, sym) in ORDER.iter().take(ncode).enumerate() {
+        cl[*sym] = ((v >> (17 + 3 * k)) & 7) as u8;
+    }
+    let Some(code) = canon(&cl) else { return false };
+    let mut pos = 17 + 3 * ncode;
+    let mut lengths = [0u8; 316];
+    let mut index = 0usize;
+    while index < nlen + ndist {
+        let sym = match decode(b, &mut pos, &code, 7) {
+            Err(()) => return true,
+            Ok(None) => return false,
+            Ok(Some(sym)) => sym,
+        };
+        if sym < 16 {
+            lengths[index] = sym as u8;
+            index += 1;
+            continue;
+        }
+        let (value, bits, base) = match sym {
+            16 => {
+                if index == 0 {
+                    return false;
+                }
+                (lengths[index - 1], 2, 3)
+            }
+            17 => (0, 3, 3),
+            _ => (0, 7, 11),
+        };
+        let Some(extra) = bits_lsb(b, pos, bits) else { return true };
+        pos += bits;
+        let run = base + extra as usize;
+        if index + run > nlen + ndist {
+            return false;
+        }
+        lengths[index..index + run].fill(value);
+        index += run;
+    }
+    lengths[256] != 0 && canon(&lengths[..nlen]).is_some() && canon(&lengths[nlen..nlen + ndist]).is_some()
 }
 
-fn scan_streams(s: &mut State, data: &[u8]) {
+fn scan_streams(s: &mut State, data: &[u8], depth: u8) {
     let n = data.len();
     let mut i = 0usize;
     let mut tick = 0u32;
@@ -395,7 +564,7 @@ fn scan_streams(s: &mut State, data: &[u8]) {
                 return;
             }
             d.reset(zlib);
-            if let Some(used) = inflate_scan(s, d, window) {
+            if let Some(used) = inflate_scan(s, d, window, depth) {
                 advance = used.max(1);
                 break;
             }
@@ -407,12 +576,16 @@ fn scan_streams(s: &mut State, data: &[u8]) {
     }
 }
 
-/// Inflates one candidate stream at the start of `input`, scanning its output in chunks. Returns how many input
-/// bytes the stream used when it is a real stream (so the caller skips past it), `None` when it is not one.
-fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8]) -> Option<usize> {
+/// Inflates one candidate stream at the start of `input`, scanning its output in chunks, and then the streams
+/// inside that output (`depth` more levels). Returns how many input bytes the stream used when it is a real
+/// stream (so the caller skips past it), `None` when it is not one.
+fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8], depth: u8) -> Option<usize> {
     const CHUNK: usize = 1 << 20;
     let mut buf = std::mem::take(&mut s.out_buf);
     let mut tail: Vec<u8> = Vec::new();
+    // The whole output, to scan what is nested in it (until it is longer than NEST_CAP).
+    let mut acc: Vec<u8> = Vec::new();
+    let mut nest_over = false;
     let mut total_out = 0u64;
     let mut accepted = false;
     let mut consumed = 0usize;
@@ -424,6 +597,14 @@ fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8]) -> Option<usize
         consumed = usize::try_from(d.total_in()).unwrap_or(input.len()).min(input.len());
         total_out += buf.len() as u64;
         s.output = s.output.saturating_add(buf.len() as u64);
+        if !nest_over {
+            if acc.len() + buf.len() <= NEST_CAP {
+                acc.extend_from_slice(&buf);
+            } else {
+                nest_over = true;
+                acc = Vec::new();
+            }
+        }
         let end = matches!(status, Ok(Status::StreamEnd));
         let progressed = !buf.is_empty() || d.total_in() > before;
         if !accepted {
@@ -442,8 +623,13 @@ fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8]) -> Option<usize
         }
         let mut joined = std::mem::take(&mut tail);
         joined.extend_from_slice(&buf);
-        if text_hit(&joined) {
+        if !s.probing && s.text(&joined) {
             s.hit = true;
+            break Some(consumed);
+        }
+        if s.probing && total_out >= 1024 {
+            // A stream inside a stream at the deepest level: not scanned, so the file is held.
+            s.stop();
             break Some(consumed);
         }
         let keep = joined.len().saturating_sub(OVERLAP);
@@ -460,13 +646,28 @@ fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8]) -> Option<usize
         }
     };
     s.out_buf = buf;
+    if accepted && !s.hit && !s.probing && total_out >= 1024 {
+        if nest_over {
+            // Too long to look inside for more streams: held.
+            s.stop();
+        } else if depth > 0 {
+            scan_nested(s, &acc, depth - 1);
+        } else {
+            s.probing = true;
+            scan_streams(s, &acc, 0);
+            s.probing = false;
+        }
+    }
     // A tiny "stream" is easily chance (a handful of random bytes can form a valid block), and skipping past it
     // could skip the start of a real stream that begins inside it. Only a stream with real output is skipped.
     result.map(|used| if total_out < 1024 { 1 } else { used })
 }
 
 fn scan_zip(s: &mut State, data: &[u8], depth: u8) {
+    // Something that looks like a zip but whose directory cannot be read (a damaged central directory) is
+    // unscanned content: held, not clean.
     let Ok(mut zip) = zip::ZipArchive::new(std::io::Cursor::new(data)) else {
+        s.stop();
         return;
     };
     // A zip inside zips inside zips: not opened further than the depth limit, and the scan says so.
@@ -518,22 +719,17 @@ fn scan_zip(s: &mut State, data: &[u8], depth: u8) {
     }
 }
 
-/// Scans bytes already in memory.
-pub(crate) fn scan_bytes(data: &[u8], limits: Limits) -> Scan {
-    let mut s = State {
-        started: Instant::now(),
-        limits,
-        output: 0,
-        attempts: 0,
-        hit: false,
-        complete: true,
-        out_buf: Vec::new(),
-    };
-    let cut = (limits.input as usize).min(data.len());
+/// Scans one buffer with a state already running.
+fn scan_into(s: &mut State, data: &[u8]) {
+    let cut = usize::try_from(s.limits.input).unwrap_or(usize::MAX).min(data.len());
     if cut < data.len() {
         s.stop();
     }
-    scan_buffer(&mut s, &data[..cut], limits.depth);
+    let depth = s.limits.depth;
+    scan_buffer(s, &data[..cut], depth);
+}
+
+fn finish(s: &State) -> Scan {
     Scan {
         hit: s.hit,
         // A hit is a hit however far the scan got.
@@ -541,37 +737,89 @@ pub(crate) fn scan_bytes(data: &[u8], limits: Limits) -> Scan {
     }
 }
 
+/// The scan did not run to the end because it stopped unexpectedly: the file is held, never clean.
+const UNFINISHED: Scan = Scan {
+    hit: false,
+    complete: false,
+};
+
+/// Scans bytes already in memory. A panic inside the scan holds the file (and is logged without the content).
+pub(crate) fn scan_bytes(data: &[u8], limits: Limits) -> Scan {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut s = State::new(limits);
+        scan_into(&mut s, data);
+        finish(&s)
+    }))
+    .unwrap_or_else(|_| {
+        eprintln!("privacy scan stopped unexpectedly; the content is held private");
+        UNFINISHED
+    })
+}
+
 /// Scans a file on disk. A file that cannot be read is reported incomplete (held private).
+#[cfg(test)]
 pub(crate) fn scan_file(path: &Path, limits: Limits) -> Scan {
-    let read = std::fs::File::open(path).and_then(|f| {
-        let mut buf = Vec::new();
-        f.take(limits.input.saturating_add(1)).read_to_end(&mut buf)?;
-        Ok(buf)
-    });
-    match read {
-        Ok(buf) => scan_bytes(&buf, limits),
-        Err(_) => Scan {
-            hit: false,
-            complete: false,
-        },
+    scan_files([path], limits)
+}
+
+fn read_capped(path: &Path, limit: u64) -> std::io::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    std::fs::File::open(path)?.take(limit.saturating_add(1)).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
+/// Scans several files (a design with its companions, or every file of a pair) under ONE set of limits and one
+/// clock: the result holds if any file hits, any is unreadable, any scan stops at a cap, or there are more files
+/// than `limits.files`. A panic inside the scan holds the files and is logged without the content.
+pub(crate) fn scan_files<'a>(paths: impl IntoIterator<Item = &'a Path>, limits: Limits) -> Scan {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut s = State::new(limits);
+        for (n, p) in paths.into_iter().enumerate() {
+            if n >= limits.files {
+                s.stop();
+                break;
+            }
+            #[cfg(test)]
+            if p.to_string_lossy().contains("panic-poison") {
+                panic!("a poison file, for the test of the panic guard");
+            }
+            match read_capped(p, limits.input) {
+                Ok(buf) => scan_into(&mut s, &buf),
+                Err(_) => s.stop(),
+            }
+            if s.hit {
+                break;
+            }
+        }
+        finish(&s)
+    }))
+    .unwrap_or_else(|_| {
+        eprintln!("privacy scan stopped unexpectedly; the files are held private");
+        UNFINISHED
+    })
+}
+
+/// `scan_files` off the async threads. A task that fails to finish (a panic that was not caught, a runtime that is
+/// shutting down) holds the files; it is logged, never swallowed.
+pub(crate) async fn scan_files_blocking(files: Vec<std::path::PathBuf>, limits: Limits) -> Scan {
+    match tokio::task::spawn_blocking(move || scan_files(files.iter().map(|p| p.as_path()), limits)).await {
+        Ok(scan) => scan,
+        Err(e) => {
+            eprintln!("privacy scan task failed: {e}; the files are held private");
+            UNFINISHED
+        }
     }
 }
 
-/// Scans several files (a design with its companions, or every file of a pair); the result holds if any does.
-pub(crate) fn scan_files<'a>(paths: impl IntoIterator<Item = &'a Path>, limits: Limits) -> Scan {
-    let mut all = Scan {
-        hit: false,
-        complete: true,
-    };
-    for p in paths {
-        let one = scan_file(p, limits);
-        all.hit |= one.hit;
-        all.complete &= one.complete;
-        if all.hit {
-            break;
+/// `scan_bytes` off the async threads, held on a failed task.
+pub(crate) async fn scan_bytes_blocking(bytes: Vec<u8>, limits: Limits) -> Scan {
+    match tokio::task::spawn_blocking(move || scan_bytes(&bytes, limits)).await {
+        Ok(scan) => scan,
+        Err(e) => {
+            eprintln!("privacy scan task failed: {e}; the content is held private");
+            UNFINISHED
         }
     }
-    all
 }
 
 /// Builders for the tests of this module and of the backfill.
@@ -825,6 +1073,120 @@ mod tests {
         }
         let r = scan(&broken);
         assert!(!r.hit && !r.complete && r.hold(), "an undecodable member is held, never clean");
+    }
+
+    #[test]
+    fn a_stream_inside_a_stream_is_scanned_to_the_depth_limit_and_deeper_is_held() {
+        // Compressed twice, three times: the path is two or three levels down, behind an outer stream whose
+        // output is itself a deflate stream.
+        let once = raw_deflate(&document(WIN));
+        let twice = raw_deflate(&[document("nothing"), once.clone()].concat());
+        assert!(scan(&wrapped(&twice)).hit, "found in a stream in a stream");
+        let thrice = raw_deflate(&[document("nothing"), twice.clone()].concat());
+        assert!(scan(&wrapped(&thrice)).hit, "found three levels down");
+        // Beyond the limit nothing is looked at, so the file is held, never clean.
+        let shallow = Limits { depth: 1, ..Limits::INTAKE };
+        let r = scan_bytes(&wrapped(&thrice), shallow);
+        assert!(r.hold(), "a stream below the depth limit holds the file");
+        // The same with a zlib stream inside a zip member.
+        let member = zip_of(&[("m.bin", zlib(&[document("x"), raw_deflate(&document(WIN))].concat()))], false);
+        assert!(scan(&member).hit);
+        // A clean stream in a stream stays clean and complete.
+        let clean = raw_deflate(&[document("a"), raw_deflate(&document("b"))].concat());
+        let r = scan(&wrapped(&clean));
+        assert_eq!((r.hit, r.complete), (false, true));
+    }
+
+    #[test]
+    fn a_damaged_zip_is_held_never_clean() {
+        let zstd = zip::CompressionMethod::Zstd;
+        let good = zip_with(&[("a.bin", document(WIN))], zstd);
+        assert!(scan(&good).hit);
+        // Damage the central directory (the end record and the directory before it are cut off).
+        let end = good.windows(4).rposition(|w| w == b"PK\x05\x06").expect("end record");
+        let cd = good.windows(4).rposition(|w| w == b"PK\x01\x02").expect("central directory");
+        let mut damaged = good.clone();
+        damaged.truncate(cd + 10);
+        damaged.extend_from_slice(&good[end..]);
+        let r = scan(&damaged);
+        assert!(!r.complete && r.hold(), "a zip whose directory cannot be read is unscanned: held");
+        // Cut off the end record: still looks like a zip (it starts with PK), cannot be opened, held.
+        let cut = good[..end].to_vec();
+        let r = scan(&cut);
+        assert!(!r.complete && r.hold());
+        // A clean zip is complete.
+        let clean = zip_with(&[("a.bin", document("a bracket"))], zstd);
+        assert_eq!((scan(&clean).hit, scan(&clean).complete), (false, true));
+    }
+
+    #[test]
+    fn matching_watches_the_clock_between_slices() {
+        // 40 MiB of text with no path: a zero time budget stops it at the first slice boundary and holds it.
+        let text = vec![b'a'; 40 << 20];
+        let none = Limits { time: Duration::ZERO, ..Limits::INTAKE };
+        let started = Instant::now();
+        let r = scan_bytes(&text, none);
+        assert!(!r.complete && r.hold());
+        assert!(started.elapsed() < Duration::from_secs(5), "stopped early, not after matching all of it");
+        // With time, the same buffer is scanned to the end, and a path past the first slice is found.
+        let mut with_path = text.clone();
+        with_path.extend_from_slice(WIN.as_bytes());
+        assert!(scan(&with_path).hit);
+        // A path split across two slices (the cut is at 1 MiB) is still found: the slices overlap.
+        let mut split = vec![b'a'; (1 << 20) - 6];
+        split.extend_from_slice(WIN.as_bytes());
+        split.extend(vec![b'a'; 3 << 20]);
+        assert!(scan(&split).hit);
+        // And in utf-16 at an odd offset across the cut.
+        let wide: Vec<u8> = WIN.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let mut split16 = vec![b'a'; (1 << 20) - 11];
+        split16.extend_from_slice(&wide);
+        split16.extend(vec![b'a'; 3 << 20]);
+        assert!(scan(&split16).hit);
+    }
+
+    #[test]
+    fn the_files_of_one_scan_share_one_clock_and_a_cap_on_how_many() {
+        let dir = std::env::temp_dir().join(format!("privscan-files-{}-{:x}", std::process::id(), rand::random::<u64>()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let mut paths = Vec::new();
+        for n in 0..5 {
+            let p = dir.join(format!("f{n}.bin"));
+            std::fs::write(&p, noise(2000, n)).expect("write");
+            paths.push(p);
+        }
+        let all = || paths.iter().map(|p| p.as_path());
+        assert!(!scan_files(all(), Limits::INTAKE).hold());
+        // More files than the cap: held.
+        let few = Limits { files: 3, ..Limits::INTAKE };
+        assert!(scan_files(all(), few).hold());
+        // One clock: with no time left, the first file already stops the scan, and the rest are not read.
+        let none = Limits { time: Duration::ZERO, ..Limits::INTAKE };
+        assert!(scan_files(all(), none).hold());
+        // One total of output bytes shared by the files: five zip members, each fine alone, hit the shared cap.
+        let member = zip_of(&[("a", vec![7u8; 100_000])], true);
+        let mut zips = Vec::new();
+        for n in 0..5 {
+            let p = dir.join(format!("z{n}.zip"));
+            std::fs::write(&p, &member).expect("write");
+            zips.push(p);
+        }
+        let one = Limits { output: 250_000, ..Limits::INTAKE };
+        assert!(!scan_files(zips.iter().take(2).map(|p| p.as_path()), one).hold());
+        assert!(scan_files(zips.iter().map(|p| p.as_path()), one).hold(), "the output cap is shared");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exempt_folders_match_without_case_and_overlapping_names_are_seen() {
+        for exempt in [&b"/Users/shared/x"[..], b"/Users/SHARED/x", b"/home/Public/x", b"C:\\USERS\\public\\x"] {
+            assert!(!text_hit(exempt), "{}", String::from_utf8_lossy(exempt));
+        }
+        // An exempt folder first, a person's right after it, sharing the "Users" word.
+        assert!(text_hit(b"C:\\Users\\Public\\Users\\bob\\x"));
+        assert!(text_hit(b"/Users/Shared/Users/bob/x"));
+        assert!(text_hit(b"\\Users\\All Users\\Users\\bob\\x"));
+        assert!(!text_hit(b"C:\\Users\\Public\\Users\\Default\\x"));
     }
 
     #[test]

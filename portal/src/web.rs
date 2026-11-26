@@ -5538,14 +5538,7 @@ async fn store_upload_noticed(
     let scan = {
         let mut files = vec![stored.clone()];
         files.extend(up.extras.iter().map(|(e, _)| stored.with_extension(e)));
-        tokio::task::spawn_blocking(move || {
-            crate::privacy_scan::scan_files(
-                files.iter().map(|p| p.as_path()),
-                crate::privacy_scan::Limits::INTAKE,
-            )
-        })
-        .await
-        .map_err(|e| format!("privacy scan task: {e}"))?
+        crate::privacy_scan::scan_files_blocking(files, crate::privacy_scan::Limits::INTAKE).await
     };
     if s.is_cam() && !matches!(ext.as_str(), "f3d" | "f3z") {
         let outcome = Outcome {
@@ -18131,6 +18124,76 @@ esac
             privacy_note(hit[0].privacy_scan),
             "This file contains a folder path from your computer, so we keep it private. A newer Fixture Builder avoids this."
         );
+    }
+
+    fn pair_privacy(st: &Arc<AppState>, id: i64) -> (String, String, bool, Option<i64>) {
+        st.conn()
+            .unwrap()
+            .query_row(
+                "SELECT consent,status,privacy_hit,privacy_scan FROM pairs WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?)),
+            )
+            .unwrap()
+    }
+
+    /// A STEP, a companion or a note attachment added after the pair was sent is scanned too; one that holds a folder
+    /// path makes the whole pair private for good, even a pair sent as CC0 whose first files were clean.
+    #[tokio::test]
+    async fn late_attachments_are_scanned_and_a_hit_keeps_a_cc0_pair_private() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().pair_inspector = Some(|prog, path, ext| {
+            if ext == "stp" {
+                Ok(("STEP".into(), None))
+            } else {
+                crate::pairs::fixture_inspect(prog, path, ext)
+            }
+        });
+        let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
+        for i in 0..6 {
+            let native = format!(r#"{{"format":"creo","version":"{i}","title":"clean"}}"#);
+            let r = pair_upload(&st, &[("native", "part.prt", &native)], &user).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            assert_eq!(pair_privacy(&st, i + 1), ("cc0".into(), "new".into(), false, Some(1)));
+        }
+        let owner = [("discord_user_id", "12345678901234567")];
+        let clean_step = "ISO-10303-21; HEADER; FILE_SCHEMA(('AP242')); ENDSEC;";
+        let dirty_step = "ISO-10303-21; HEADER; FILE_NAME('C:\\Users\\alice\\Documents\\part.step'); ENDSEC;";
+        // A clean late STEP changes nothing.
+        let r = pair_attach(&st, 1, &[("step", "part.stp", clean_step)], &owner).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        // A late STEP with a path: attached, but the pair is private and flagged.
+        let r = pair_attach(&st, 2, &[("step", "part.stp", dirty_step)], &owner).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_privacy(&st, 2), ("private".into(), "new".into(), true, Some(1)));
+        // It cannot be handed to the public runner afterwards either.
+        let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"x","metrics":{},"losses":[]}).to_string();
+        let r = bot_call(&st, "/api/check/pairs/2/status", Some("check-secret"), Some(&handed)).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        // A late companion with a path.
+        let path = "/api/bot/pairs/3/files";
+        let upload = |name: &str, body: &str| pair_body(&[("companion", name, body)], &[]);
+        let clean = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("a.nc", "G0 X0").into()).await;
+        assert_eq!(clean.status(), StatusCode::CREATED);
+        assert_eq!(pair_privacy(&st, 3), ("cc0".into(), "new".into(), false, Some(1)));
+        let dirty = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("b.nc", "(C:\\Users\\alice\\job.nc)").into()).await;
+        assert_eq!(dirty.status(), StatusCode::CREATED);
+        assert_eq!(pair_privacy(&st, 3), ("private".into(), "new".into(), true, Some(1)));
+        // A pair that was already handed to the public runner goes back to the ordinary check when a late file hits.
+        let r = bot_call(&st, "/api/check/pairs/4/status", Some("check-secret"), Some(&handed)).await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        assert_eq!(pair_privacy(&st, 4).1, "public");
+        let path4 = "/api/bot/pairs/4/files";
+        let dirty = pair_call(&st, "POST", path4, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("c.nc", "/home/alice/job/").into()).await;
+        assert_eq!(dirty.status(), StatusCode::CREATED);
+        assert_eq!(pair_privacy(&st, 4), ("private".into(), "new".into(), true, Some(1)));
+        // A note attachment with a path flags its pair (the newest one from that person).
+        let r = latest_note(&st, &[("file", "note.txt", "C:\\Users\\alice\\x")], &[("discord_user_id", "12345678901234567")]).await;
+        assert!(r.status().is_success(), "{}", r.status());
+        let flagged: Vec<i64> = (1..=6).filter(|i| pair_privacy(&st, *i).2).collect();
+        assert!(flagged.contains(&6), "the newest pair took the note: {flagged:?}");
+        assert_eq!(pair_privacy(&st, 5), ("cc0".into(), "new".into(), false, Some(1)));
     }
 
     /// A pair that holds a folder path is stored, listed to the checkers as private and flagged, never handed

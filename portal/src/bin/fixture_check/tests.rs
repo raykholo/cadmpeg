@@ -1261,6 +1261,7 @@ mod public_worker {
             is_test: false,
             consent: "cc0".into(),
             privacy_hit: false,
+            privacy_scan: Some(1),
         }
     }
     fn result() -> Value {
@@ -1536,6 +1537,7 @@ fn the_vm_checker_hands_cc0_pairs_to_the_public_runner_and_keeps_private_ones() 
         is_test,
         consent: consent.into(),
         privacy_hit: false,
+        privacy_scan: Some(1),
     };
     // A pair the portal's privacy scan flagged is never handed to the public runner, whatever its consent says.
     let flagged = Pair {
@@ -1543,6 +1545,14 @@ fn the_vm_checker_hands_cc0_pairs_to_the_public_runner_and_keeps_private_ones() 
         ..pair("cc0", false)
     };
     assert!(!hands_to_public(&flagged));
+    // Not scanned yet, or a scan that stopped at a cap, is not released either.
+    for scan in [None, Some(2), Some(0)] {
+        let unscanned = Pair {
+            privacy_scan: scan,
+            ..pair("cc0", false)
+        };
+        assert!(!hands_to_public(&unscanned), "{scan:?}");
+    }
     assert!(hands_to_public(&pair("cc0", false)));
     assert!(!hands_to_public(&pair("private", false)));
     assert!(!hands_to_public(&pair("cc0", true)));

@@ -676,42 +676,65 @@ pub const PRIVACY_TABLES: [&str; 2] = ["uploads", "pairs"];
 /// never hold `consent='cc0'`, whoever writes it (an insert, an update, the backfill, the `consent` command, a
 /// future code path). A pair that was already handed to the public runner goes back to the ordinary checker.
 fn migrate_privacy(c: &Connection) -> Res<()> {
-    for table in PRIVACY_TABLES {
-        for (col, def) in [
-            ("privacy_hit", "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))"),
-            ("privacy_scan", "INTEGER"),
-        ] {
-            let has: bool = c
-                .prepare(&format!(
-                    "SELECT 1 FROM pragma_table_info('{table}') WHERE name='{col}'"
-                ))
-                .and_then(|mut s| s.exists([]))
-                .map_err(e)?;
-            if !has {
-                c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}"))
+    // One transaction, so a copy opening at the same time (the two portal copies start together) sees all of it or
+    // none: the second waits for the first, finds the columns there, and recreates the same triggers.
+    c.execute_batch("BEGIN IMMEDIATE").map_err(e)?;
+    let result = (|| -> Res<()> {
+        for table in PRIVACY_TABLES {
+            for (col, def) in [
+                ("privacy_hit", "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))"),
+                ("privacy_scan", "INTEGER"),
+            ] {
+                let has: bool = c
+                    .prepare(&format!(
+                        "SELECT 1 FROM pragma_table_info('{table}') WHERE name='{col}'"
+                    ))
+                    .and_then(|mut s| s.exists([]))
                     .map_err(e)?;
+                if !has {
+                    match c.execute_batch(&format!("ALTER TABLE {table} ADD COLUMN {col} {def}")) {
+                        Ok(()) => {}
+                        // Another copy added it between the check and the ALTER.
+                        Err(err) if err.to_string().contains("duplicate column") => {}
+                        Err(err) => return Err(e(err)),
+                    }
+                }
             }
+            let (release, update_of, or_public) = match table {
+                "uploads" => (
+                    "consent='private',consent_note=NULL,consent_at=NULL",
+                    "consent,privacy_hit",
+                    "",
+                ),
+                // Only columns every pairs table has, so an older table can still have columns dropped or rebuilt.
+                // A status set to 'public' on a flagged pair is turned back too.
+                _ => (
+                    "consent='private',status=CASE WHEN status='public' THEN 'new' ELSE status END",
+                    "consent,privacy_hit,status",
+                    " OR NEW.status='public'",
+                ),
+            };
+            c.execute_batch(&format!(
+                "DROP TRIGGER IF EXISTS privacy_{table}_insert;
+                 DROP TRIGGER IF EXISTS privacy_{table}_update;
+                 CREATE TRIGGER privacy_{table}_insert AFTER INSERT ON {table}
+                   WHEN NEW.privacy_hit=1 AND (NEW.consent='cc0'{or_public})
+                   BEGIN UPDATE {table} SET {release} WHERE id=NEW.id; END;
+                 CREATE TRIGGER privacy_{table}_update AFTER UPDATE OF {update_of} ON {table}
+                   WHEN NEW.privacy_hit=1 AND (NEW.consent='cc0'{or_public})
+                   BEGIN UPDATE {table} SET {release} WHERE id=NEW.id; END;"
+            ))
+            .map_err(e)?;
         }
-        let release = match table {
-            "uploads" => "consent='private',consent_note=NULL,consent_at=NULL",
-            // Only columns every pairs table has, so an older table can still have columns dropped or rebuilt.
-            "pairs" => "consent='private',status=CASE WHEN status='public' THEN 'new' ELSE status END",
-            _ => "consent='private'",
-        };
-        let or_public = if table == "pairs" { " OR NEW.status='public'" } else { "" };
-        c.execute_batch(&format!(
-            "DROP TRIGGER IF EXISTS privacy_{table}_insert;
-             DROP TRIGGER IF EXISTS privacy_{table}_update;
-             CREATE TRIGGER privacy_{table}_insert AFTER INSERT ON {table}
-               WHEN NEW.privacy_hit=1 AND (NEW.consent='cc0'{or_public})
-               BEGIN UPDATE {table} SET {release} WHERE id=NEW.id; END;
-             CREATE TRIGGER privacy_{table}_update AFTER UPDATE OF consent,privacy_hit ON {table}
-               WHEN NEW.privacy_hit=1 AND (NEW.consent='cc0'{or_public})
-               BEGIN UPDATE {table} SET {release} WHERE id=NEW.id; END;"
-        ))
-        .map_err(e)?;
+        Ok(())
+    })();
+    match result {
+        Ok(()) => c.execute_batch("COMMIT").map_err(e),
+        Err(err) => {
+            let _ = c.execute_batch("ROLLBACK");
+            Err(err)
+        }
     }
-    Ok(())
 }
 
 /// Records a finished privacy scan for one row. A hit (or an unfinished scan) also takes any CC0 choice back, by
