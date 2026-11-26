@@ -22,8 +22,8 @@ except ImportError:
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.11.25.2'
-LAST_PUBLISHED = '2026.11.21.1'
+BUILDER_VERSION = '2026.11.26.1'
+LAST_PUBLISHED = '2026.11.25.2'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
