@@ -16,19 +16,37 @@ $PROBE_VERSION = '2026.11.26.1'
 $ErrorActionPreference = 'Stop'
 # Privacy (shared by probe_creo.ps1 and pack_creo.ps1; builders/gen/creo_privacy.ps1). CAD programs write the folder
 # they saved in into the file, often inside a compressed stream, so a file is scanned raw and inflated.
-# What names this person: the profile path, the user name (as a folder, or inside a folder name such as D:\ray-work),
-# the PC name. C:\Users\Public and /Users/Shared name nobody.
-$Secrets = @()
-if ($env:USERPROFILE -and $env:USERPROFILE.Length -ge 3) { $Secrets += $env:USERPROFILE }
-if ($env:COMPUTERNAME -and $env:COMPUTERNAME.Length -ge 4) { $Secrets += $env:COMPUTERNAME }
+# What names this person: their folders, the user name (as a folder, or inside a folder name such as D:\ray-work), the
+# profile folder's name, the PC, domain and logon server names. C:\Users\Public and /Users/Shared name nobody.
+$CommonNames = @('admin', 'administrator', 'user', 'users', 'owner', 'public', 'shared', 'guest', 'default', 'test', 'home',
+                 'work', 'data', 'local', 'system', 'dev', 'cad', 'creo', 'ptc', 'pc', 'workgroup', 'azuread', 'domain')
+# A word that names someone or something of theirs, as a pattern: letters and digits around it do not count
+# (D:\ray-work is a hit, array is not). Too short or a common word: none.
+function WordPattern([string]$word) {
+    if (-not $word) { return $null }
+    $w = $word.Trim('\', '/', ' ')
+    if ($w.Length -lt 3 -or $CommonNames -contains $w.ToLower()) { return $null }
+    return '(?<![\p{L}\p{N}])' + [regex]::Escape($w) + '(?![\p{L}\p{N}])'
+}
+# This person's folders: the profile (also when it is not under C:\Users), OneDrive wherever it lives, a home share,
+# and Documents and the Desktop when they are redirected.
+$PersonalFolders = @()
+foreach ($folder in @($env:USERPROFILE, $env:OneDrive, $env:OneDriveCommercial, $env:OneDriveConsumer, $env:HOMESHARE,
+                      [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('Desktop'))) {
+    if ($folder -and $folder.Length -ge 4 -and $folder -notmatch '^[A-Za-z]:[\\/]+Users[\\/]+Public([\\/]|$)') { $PersonalFolders += $folder.TrimEnd('\', '/') }
+}
+$PersonalFolders = @($PersonalFolders | Sort-Object Length -Descending -Unique)
+$Secrets = @($PersonalFolders)
 if ($env:USERNAME -and $env:USERNAME.Length -ge 2) { $Secrets += ('\' + $env:USERNAME + '\'); $Secrets += ('/' + $env:USERNAME + '/') }
 $Secrets = @($Secrets | Sort-Object Length -Descending)
-# The user name as a word of its own (D:\ray-work, ray.log), when it is long enough and not a common word.
-$CommonNames = @('admin', 'administrator', 'user', 'users', 'owner', 'public', 'shared', 'guest', 'default', 'test', 'home',
-                 'work', 'data', 'local', 'system', 'dev', 'cad', 'creo', 'ptc', 'pc')
-$NamePattern = $null
-if ($env:USERNAME -and $env:USERNAME.Length -ge 3 -and $CommonNames -notcontains $env:USERNAME.ToLower()) {
-    $NamePattern = '(?<![\p{L}\p{N}])' + [regex]::Escape($env:USERNAME) + '(?![\p{L}\p{N}])'
+# Words: the user name, the profile folder's own name (often not the user name: jsmith.ACME), the PC name, the domain
+# and the logon server; each with the placeholder it is scrubbed to.
+$Words = [ordered]@{}
+$profileLeaf = if ($env:USERPROFILE) { [IO.Path]::GetFileName($env:USERPROFILE.TrimEnd('\', '/')) } else { '' }
+foreach ($pair in @(@($env:USERNAME, '%USERNAME%'), @($profileLeaf, '%USERNAME%'), @($env:COMPUTERNAME, '%COMPUTERNAME%'),
+                    @($env:USERDOMAIN, '%USERDOMAIN%'), @($env:LOGONSERVER, '%LOGONSERVER%'))) {
+    $pattern = WordPattern $pair[0]
+    if ($pattern -and -not $Words.Contains($pattern)) { $Words[$pattern] = $pair[1] }
 }
 # Any profile folder but Public/Default/All Users (also 8.3 names like JOSEPE~1 and JSON-escaped backslashes), any
 # OneDrive, any home folder but /Users/Shared: a path that names a person.
@@ -42,37 +60,37 @@ $PersonalPattern = $ProfilePattern + '|OneDrive|' + $HomePattern + '|' + $UncPat
 # A folder whose path names the person (their profile, OneDrive, their user or PC name).
 function Personal([string]$path) {
     if (-not $path) { return $false }
-    if ($env:USERPROFILE -and $path.StartsWith($env:USERPROFILE, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    foreach ($folder in $PersonalFolders) { if ($path.StartsWith($folder, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
     foreach ($secret in $Secrets) { if (($path + '\').IndexOf($secret, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
-    if ($NamePattern -and [regex]::IsMatch($path, $NamePattern, 'IgnoreCase')) { return $true }
+    foreach ($pattern in $Words.Keys) { if ([regex]::IsMatch($path, $pattern, 'IgnoreCase')) { return $true } }
     return [regex]::IsMatch($path, $PersonalPattern, 'IgnoreCase')
 }
 
-# Text with the person taken out: %USERPROFILE%, %USERNAME%, %COMPUTERNAME% (also JSON-escaped paths).
+# Text with the person taken out. A personal path goes WHOLE, with the rest of it (C:\Users\bob\Dropbox (Acme Corp)\x
+# leaves nothing of Acme), up to a quote or the end of the line; then the words. JSON-escaped paths alike.
+$Tail = '(?:[^"''<>|\r\n\\]|\\(?!"))*'
 function Scrub([object]$text) {
     if ($null -eq $text) { return $null }
     $s = [string]$text
-    if ($env:USERPROFILE) {
-        foreach ($form in @($env:USERPROFILE, $env:USERPROFILE.Replace('\', '\\'), $env:USERPROFILE.Replace('\', '/'))) {
-            $s = [regex]::Replace($s, [regex]::Escape($form), '%USERPROFILE%', 'IgnoreCase')
+    foreach ($folder in $PersonalFolders) {
+        foreach ($form in @($folder, $folder.Replace('\', '\\'), $folder.Replace('\', '/'))) {
+            $s = [regex]::Replace($s, [regex]::Escape($form) + $Tail, '%USERPROFILE%', 'IgnoreCase')
         }
     }
-    $s = [regex]::Replace($s, $ProfilePattern, '%USERPROFILE%', 'IgnoreCase')
-    $s = [regex]::Replace($s, $HomePattern, '/%USERPROFILE%')
-    $s = [regex]::Replace($s, 'OneDrive[^\\/"<>|\r\n]*', '%OneDrive%', 'IgnoreCase')
-    $s = [regex]::Replace($s, $UncPattern, '%SHARE%\')
-    if ($env:COMPUTERNAME) { $s = [regex]::Replace($s, [regex]::Escape($env:COMPUTERNAME), '%COMPUTERNAME%', 'IgnoreCase') }
-    if ($env:USERDOMAIN -and $env:USERDOMAIN.Length -ge 3) { $s = [regex]::Replace($s, [regex]::Escape($env:USERDOMAIN), '%USERDOMAIN%', 'IgnoreCase') }
+    $s = [regex]::Replace($s, $ProfilePattern + $Tail, '%USERPROFILE%', 'IgnoreCase')
+    $s = [regex]::Replace($s, $HomePattern + $Tail, '/%USERPROFILE%')
+    $s = [regex]::Replace($s, 'OneDrive' + $Tail, '%OneDrive%', 'IgnoreCase')
+    $s = [regex]::Replace($s, '\\\\+[^\\/"<>|\r\n]+\\+[^\\/"<>|\r\n]*', '%SHARE%')
     if ($env:USERNAME -and $env:USERNAME.Length -ge 2) {
         $s = [regex]::Replace($s, '(?<=[\\/])' + [regex]::Escape($env:USERNAME) + '(?=[\\/])', '%USERNAME%', 'IgnoreCase')
     }
-    if ($NamePattern) { $s = [regex]::Replace($s, $NamePattern, '%USERNAME%', 'IgnoreCase') }
+    foreach ($pattern in $Words.Keys) { $s = [regex]::Replace($s, $pattern, $Words[$pattern], 'IgnoreCase') }
     return $s
 }
 
 function HitText([string]$text) {
     foreach ($secret in $Secrets) { if ($text.IndexOf($secret, [StringComparison]::OrdinalIgnoreCase) -ge 0) { return $true } }
-    if ($NamePattern -and [regex]::IsMatch($text, $NamePattern, 'IgnoreCase')) { return $true }
+    foreach ($pattern in $Words.Keys) { if ([regex]::IsMatch($text, $pattern, 'IgnoreCase')) { return $true } }
     return [regex]::IsMatch($text, $PersonalPattern, 'IgnoreCase')
 }
 # Bytes read every way a name can be stored: Latin-1, UTF-8, this PC's ANSI code page (Cyrillic, CJK ... names), and
@@ -442,6 +460,11 @@ try {
         if (Leaks $file.FullName) { Say ("left out of the zip (it contains your user folder, user or PC name): " + $file.Name); continue }
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, "CreoProbe-$label/" + $file.Name)
     }
+} catch {
+    # A half-written zip never stays behind to be sent by mistake.
+    $zip.Dispose()
+    Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+    throw
 } finally { $zip.Dispose() }
 $shown = $ZipPath
 if ($env:USERPROFILE -and $ZipPath.StartsWith($env:USERPROFILE + '\')) { $shown = '~' + $ZipPath.Substring($env:USERPROFILE.Length) }

@@ -305,6 +305,11 @@ try {
         if (Leaks $file.FullName) { Say ("left out of the zip (it contains your user folder, user or PC name): " + $file.Name); continue }
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $file.FullName, "CreoProbe-$label/" + $file.Name)
     }
+} catch {
+    # A half-written zip never stays behind to be sent by mistake.
+    $zip.Dispose()
+    Remove-Item -LiteralPath $ZipPath -Force -ErrorAction SilentlyContinue
+    throw
 } finally { $zip.Dispose() }
 $shown = $ZipPath
 if ($env:USERPROFILE -and $ZipPath.StartsWith($env:USERPROFILE + '\')) { $shown = '~' + $ZipPath.Substring($env:USERPROFILE.Length) }

@@ -89,6 +89,11 @@ try {
         $writer = [IO.StreamWriter]::new($zip.CreateEntry("$label/$name").Open(), [Text.UTF8Encoding]::new($false))
         try { $writer.Write($clean) } finally { $writer.Dispose() }
     }
+} catch {
+    # A half-written zip never stays behind to be sent by mistake.
+    $zip.Dispose()
+    Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+    throw
 } finally { $zip.Dispose() }
 foreach ($name in $left) { Write-Host "left out of the zip (it contains your user folder, user or PC name): $name" }
 
