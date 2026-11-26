@@ -1136,7 +1136,11 @@ mod tests {
         // With time, the same buffer is scanned to the end, and a path past the first slice is found.
         let mut with_path = text.clone();
         with_path.extend_from_slice(WIN.as_bytes());
-        assert!(scan(&with_path).hit);
+        // A generous budget: this checks matching to the end, not the speed of a busy CI runner (an unoptimized
+        // 40 MiB scan can outlast the 25 s intake budget there; CI run 864).
+        let plenty = Limits { time: Duration::from_secs(600), ..Limits::INTAKE };
+        let r = scan_bytes(&with_path, plenty);
+        assert!(r.complete && r.hit);
         // A path split across two slices (the cut is at 1 MiB) is still found: the slices overlap.
         let mut split = vec![b'a'; (1 << 20) - 6];
         split.extend_from_slice(WIN.as_bytes());
