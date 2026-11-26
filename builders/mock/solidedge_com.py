@@ -1168,7 +1168,7 @@ def private_pattern(profile):
     r"""Get-PrivatePattern / PrivatePattern in the host: <drive>:\Users\<anyone but Public> with single, doubled or forward
     slashes, plus the profile folder itself when it is not under \Users."""
     sep=r'[\\/]{1,4}'
-    parts=['(?:[a-z]:)?'+sep+'users'+sep+r'(?!(?:public|default|all users|shared)(?:\\|/|$))[^\\/:*?"<>|\r\n\x00]{1,80}']
+    parts=['(?:[a-z]:)?'+sep+'users'+sep+r'''(?!(?:public|default|all users|shared)(?=[\\/\s"'<>|;,\x00]|$))[^\\/:*?"<>|\r\n\x00]{1,80}''']
     profile=(profile or '').rstrip('\\')
     if len(profile)>3 and not re.match('(?i)^[a-z]:'+sep+'users'+sep,profile):
         parts+=[re.escape(f) for f in (profile,profile.replace('\\','\\\\'),profile.replace('\\','/'))]
@@ -1281,6 +1281,7 @@ def run(designs, app, output):
                     for suffix in (d.get('suffix','.par'), '.step', '.pdf', '.dxf', '.zip'):
                         (folder/(d['id']+suffix)).unlink(missing_ok=True)
                 row['seconds'] = time.monotonic()-start
+                row['started_utc']=time.strftime('%Y-%m-%dT%H:%M:%S',time.gmtime(row_start+2))+'Z'   # as the VB host: when the recipe began
                 rows.append(row)
                 (folder/'results.json').write_text(json.dumps(rows))
                 app.snapshots.append(json.loads((folder/'results.json').read_text()))

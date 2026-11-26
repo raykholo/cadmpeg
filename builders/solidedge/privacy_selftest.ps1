@@ -1,6 +1,7 @@
-# privacy_selftest.ps1: runs the privacy functions of build_solidedge.ps1 (the block between its '---- privacy functions'
-# markers, loaded from the script itself) on made-up files. Needs Windows PowerShell 5.1, no Solid Edge. Prints one line per
-# check and exits 1 when any fails. Usage:
+# privacy_selftest.ps1: runs the privacy code of build_solidedge.ps1 on made-up files. It loads the PowerShell block between
+# the '---- privacy functions' markers and compiles the builder's VB module (its byte scan inflates compressed streams), both
+# from the builder itself. Needs Windows PowerShell 5.1 and .NET 4.x, no Solid Edge. Prints one line per check and exits 1
+# when any fails. Usage:
 #   powershell.exe -NoProfile -ExecutionPolicy Bypass -File privacy_selftest.ps1 [-Builder <path of build_solidedge.ps1>]
 param([string]$Builder = (Join-Path $PSScriptRoot '..\dist\solidedge\build_solidedge.ps1'))
 $ErrorActionPreference = 'Stop'
@@ -9,6 +10,11 @@ $a = $text.IndexOf('# ---- privacy functions (begin) ----')
 $b = $text.IndexOf('# ---- privacy functions (end) ----')
 if ($a -lt 0 -or $b -lt $a) { throw 'privacy block not found' }
 . ([ScriptBlock]::Create($text.Substring($a, $b - $a)))
+$v = $text.IndexOf("`$source = @'")
+$w = $text.IndexOf("`n'@", $v)
+if (-not ('SolidEdgeFixtureBuilder' -as [type])) {
+    Add-Type -TypeDefinition $text.Substring($v + 13, $w - $v - 13) -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll'
+}
 Add-Type -AssemblyName System.Web.Extensions
 
 $script:failures = 0
@@ -16,64 +22,106 @@ function Check([string]$name, [bool]$ok) {
     if ($ok) { Write-Output ('PASS ' + $name) } else { Write-Output ('FAIL ' + $name); $script:failures++ }
 }
 $realUser = $env:USERNAME
-$env:USERNAME = 'jdoezz'   # a made-up account name for the name checks; restored at the end
+$env:USERNAME = 'jdoezz'   # a made-up account name; restored at the end
+$latin = [Text.Encoding]::GetEncoding(28591)
+function Deflate([byte[]]$data) {
+    $ms = New-Object IO.MemoryStream
+    $z = New-Object IO.Compression.DeflateStream($ms, [IO.Compression.CompressionMode]::Compress, $true)
+    $z.Write($data, 0, $data.Length); $z.Dispose()
+    return $ms.ToArray()
+}
 
-# 1. Output folders: refused inside any user folder or when a folder name holds the user name; Public is fine.
-Check 'refuse C:\Users\<name>\Documents' ([bool](Test-PrivateOutputFolder 'C:\Users\someone\Documents\FixtureOut'))
-Check 'refuse an 8.3 user folder' ([bool](Test-PrivateOutputFolder 'C:\Users\JOSEPE~1\out'))
-Check 'refuse a name inside a folder name' ([bool](Test-PrivateOutputFolder 'D:\jdoezz-work\out'))
-Check 'accept C:\Users\Public\FixtureOut' (-not (Test-PrivateOutputFolder 'C:\Users\Public\FixtureOut'))
-Check 'accept D:\FixtureOut' (-not (Test-PrivateOutputFolder 'D:\FixtureOut'))
-Check 'refuse a user folder without a drive letter' ([bool](Test-PrivateOutputFolder '\\server\Users\someone\out'))
-Check 'accept C:\Users\Shared and C:\Users\Default' ((-not (Test-PrivateOutputFolder 'C:\Users\Shared\out')) -and (-not (Test-PrivateOutputFolder 'C:\Users\Default\out')))
-$env:USERNAME = 'admin'
-Check 'a common account name is not searched' (-not (Test-PrivateOutputFolder 'D:\admin-tools\out'))
+# 0. One pattern: the host's and the VB module's are the same text.
+Check 'host and VB pattern are the same' ((Get-PrivatePattern) -eq [SolidEdgeFixtureBuilder]::PrivatePatternText())
+
+# 1. Where the builder builds: straight in a folder under C:\Users\Public that names no one, else in C:\Users\Public\FixtureOut.
+Check 'build in C:\Users\Public\FixtureOut' (-not (Test-BuildFolder 'C:\Users\Public\FixtureOut'))
+Check 'not in C:\Users\<name>\Documents' ([bool](Test-BuildFolder 'C:\Users\someone\Documents\FixtureOut'))
+Check 'not in an 8.3 user folder' ([bool](Test-BuildFolder 'C:\Users\JOSEPE~1\out'))
+Check 'not in a custom folder (D:\Acme\out)' ([bool](Test-BuildFolder 'D:\Acme\out'))
+Check 'not in a Public folder holding the user name' ([bool](Test-BuildFolder 'C:\Users\Public\jdoezz-work'))
+Check 'not on a share' ([bool](Test-BuildFolder '\\server\Users\someone\out'))
+
+# 2. The pattern: exemptions end at any delimiter; user folders without a drive; Cyrillic names.
+Check 'quoted C:\Users\Public is exempt' (-not ('"C:\Users\Public"; C:\Users\Public x' -match (Get-PrivatePattern)))
+Check 'C:\Users\Shared and Default are exempt' (-not ('C:\Users\Shared\x C:\Users\Default\y' -match (Get-PrivatePattern)))
+Check 'a share''s \Users\<name> matches' ('\\server\Users\someone\x' -match (Get-PrivatePattern))
+$cyr = -join ([char[]](0x0418, 0x0432, 0x0430, 0x043D))   # a Cyrillic name, built from code points (the file stays ASCII)
+Check 'a Cyrillic user folder matches' (('C:\Users\' + $cyr + '\x') -match (Get-PrivatePattern))
+Check 'scan: a Cyrillic user folder in UTF-8 bytes' ([bool](Test-PrivateBytes ([Text.Encoding]::UTF8.GetBytes('C:\Users\' + $cyr + '\x'))))
+
+# 3. Console and log text.
+$shown = Hide-PrivatePath ("Exception at C:\Users\someone\OneDrive - Acme Corp\Documents\x.ps1:3`r`nfolder D:\jdoezz-work\out, see C:\Users\JOSEPE~1. on " + $env:COMPUTERNAME)
+Check 'console: no user folder' ($shown -notmatch '(?i)users\\(someone|JOSEPE)')
+Check 'console: the OneDrive company name goes with the path' ($shown -notmatch '(?i)Acme')
+Check 'console: no user name' ($shown -notmatch '(?i)jdoezz')
+Check 'console: no computer name' ($env:COMPUTERNAME.Length -lt 3 -or $shown.IndexOf($env:COMPUTERNAME, [StringComparison]::OrdinalIgnoreCase) -lt 0)
+Check 'words that contain the name survive' ((Hide-PrivatePath 'Array of jdoezzle') -eq 'Array of jdoezzle')
+Check 'Public paths stay' ((Hide-PrivatePath 'C:\Users\Public\FixtureOut') -eq 'C:\Users\Public\FixtureOut')
+$env:USERNAME = 'status'
+$json = '{"status":"ok","files":["D:\\status\\x.par"]}'
+$clean = Hide-PrivatePath $json -Json
+Check 'JSON: a key equal to the user name survives' ($clean.StartsWith('{"status":"ok"'))
+Check 'JSON: the name inside a path is hidden' ($clean -match '<private>' -and -not (Test-PrivateText $clean -Json))
 $env:USERNAME = 'jdoezz'
 
-# 2. Console text: user folders, the user name and the machine name are hidden, also at the end of a sentence.
-$shown = Hide-PrivatePath ("Exception at C:\Users\someone\Documents\x.ps1:3`r`nfolder D:\jdoezz-work, see C:\Users\JOSEPE~1. on " + $env:COMPUTERNAME)
-Check 'traceback: no user folder' ($shown -notmatch '(?i)users\\(someone|JOSEPE)')
-Check 'traceback: no user name' ($shown -notmatch '(?i)jdoezz')
-Check 'traceback: no machine name' ($env:COMPUTERNAME.Length -lt 3 -or $shown.IndexOf($env:COMPUTERNAME, [StringComparison]::OrdinalIgnoreCase) -lt 0)
-Check 'words that contain the name survive' ((Hide-PrivatePath 'Array of jdoezzle') -eq 'Array of jdoezzle')
-Check 'traceback: Public paths stay' ((Hide-PrivatePath 'C:\Users\Public\FixtureOut') -eq 'C:\Users\Public\FixtureOut')
+# 4. The byte scan (VB), including compressed streams.
+$path = 'C:\Users\someone\Documents\P01a.par'
+Check 'scan: plain UTF-16 at an odd offset' ([bool](Test-PrivateBytes ([byte[]](@(7) + [Text.Encoding]::Unicode.GetBytes($path)))))
+$z = Deflate ([Text.Encoding]::Unicode.GetBytes($path))
+Check 'scan: a zlib stream' ([bool](Test-PrivateBytes ([byte[]](@(1, 2, 3, 0x78, 0x9C) + $z))))
+$gz = New-Object IO.MemoryStream; $g = New-Object IO.Compression.GZipStream($gz, [IO.Compression.CompressionMode]::Compress, $true); $raw = $latin.GetBytes($path); $g.Write($raw, 0, $raw.Length); $g.Dispose()
+Check 'scan: a gzip member' ([bool](Test-PrivateBytes ([byte[]](@(9, 9) + $gz.ToArray()))))
+$zipFile = [IO.Path]::Combine($env:PUBLIC, 'privacy-selftest-' + [Guid]::NewGuid().ToString('N') + '.zip')
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$za = [IO.Compression.ZipFile]::Open($zipFile, 'Create'); $e = $za.CreateEntry('a.txt'); $s = $e.Open(); $s.Write($raw, 0, $raw.Length); $s.Dispose(); $za.Dispose()
+Check 'scan: a zip entry' ([bool](Test-PrivateBytes ([IO.File]::ReadAllBytes($zipFile))))
+[IO.File]::Delete($zipFile)
+Check 'scan: a compressed Public path is clean' (-not (Test-PrivateBytes ([byte[]](@(0x78, 0x9C) + (Deflate ($latin.GetBytes('C:\Users\Public\FixtureOut\x.par')))))))
 
-# 3. The sweep, on a made-up run folder.
+# 5. The sweep, on a made-up run folder.
 $run = Join-Path $env:PUBLIC ('privacy-selftest-' + [Guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory((Join-Path $run 'sub'))
-$latin = [Text.Encoding]::GetEncoding(28591)
+$t0 = [DateTime]::UtcNow
 [IO.File]::WriteAllBytes((Join-Path $run 'A01a.asm'), [byte[]](@(0, 1, 2) + [Text.Encoding]::Unicode.GetBytes('C:\Users\someone\Documents\P01a.par')))
 [IO.File]::WriteAllBytes((Join-Path $run 'sub\A12-sub.asm'), $latin.GetBytes('link C:/Users/someone/x.par'))
-[IO.File]::WriteAllBytes((Join-Path $run 'P01a.step'), $latin.GetBytes('FILE_NAME(''C:\\Users\\JOSEPE~1\\P01a.step'')'))
 [IO.File]::WriteAllBytes((Join-Path $run 'P02a.par'), $latin.GetBytes('clean C:\Users\Public\FixtureOut\P02a.par'))
-[IO.File]::WriteAllBytes((Join-Path $run 'F01a.par'), [byte[]](@(7) + [Text.Encoding]::Unicode.GetBytes('\Users\someone\x.par')))   # UTF-16 at an odd offset, no drive
-[IO.File]::WriteAllBytes((Join-Path $run 'A01a.log'), $latin.GetBytes("Source File: C:\Users\someone\Documents\A01a.step`r`nUser: jdoezz`r`n"))
+[IO.File]::WriteAllBytes((Join-Path $run 'F01a.par'), [byte[]](@(7) + [Text.Encoding]::Unicode.GetBytes('\Users\someone\x.par')))
+[IO.File]::WriteAllBytes((Join-Path $run 'S01a.par'), [byte[]](@(0x78, 0x9C) + (Deflate ($latin.GetBytes('C:\Users\someone\x')))))
+$step = "ISO-10303-21;`r`nHEADER;`r`nFILE_DESCRIPTION((''),'2;1');`r`nFILE_NAME('D:\\Acme Corp\\out\\P02a.step','2026-11-25T10:00:00',`r`n('jdoezz'),('Acme Corp'),'ST-DEVELOPER','Solid Edge','Acme');`r`nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));`r`nENDSEC;`r`nDATA;`r`nENDSEC;`r`nEND-ISO-10303-21;`r`n"
+[IO.File]::WriteAllBytes((Join-Path $run 'P02a.step'), $latin.GetBytes($step))
+[IO.File]::WriteAllBytes((Join-Path $run 'A01a.log'), $latin.GetBytes("Source File: C:\Users\someone\OneDrive - Acme Corp\A01a.step`r`nUser: jdoezz`r`n"))
 [IO.File]::WriteAllBytes((Join-Path $run 'P01a.log'), [byte[]]([Text.Encoding]::Unicode.GetPreamble() + [Text.Encoding]::Unicode.GetBytes('Source File: C:\Users\someone\P01a.step')))
 [IO.File]::WriteAllBytes((Join-Path $run 'P03a.par'), $latin.GetBytes('locked C:\Users\someone\x'))
 $rows = @(
-    @{ id = 'A01a'; status = 'ok'; files = @('A01a.asm', 'A01a.step') },
-    @{ id = 'P02a'; status = 'ok'; files = @('P02a.par') },
-    @{ id = 'P03a'; status = 'ok'; files = @('P03a.par') })
+    @{ id = 'A01a'; status = 'ok'; files = @('A01a.asm', 'A01a.step'); started_utc = $t0.AddSeconds(-60).ToString('o'); seconds = 1.0 },
+    @{ id = 'A12a'; status = 'ok'; files = @('A12a.asm'); started_utc = $t0.AddSeconds(-1).ToString('o'); seconds = 30.0 },
+    @{ id = 'P02a'; status = 'ok'; files = @('P02a.par', 'P02a.step'); started_utc = $t0.AddSeconds(-120).ToString('o'); seconds = 1.0 },
+    @{ id = 'P03a'; status = 'ok'; files = @('P03a.par'); started_utc = $t0.AddSeconds(-180).ToString('o'); seconds = 1.0 })
 [IO.File]::WriteAllText((Join-Path $run 'results.json'), (New-Object System.Web.Script.Serialization.JavaScriptSerializer).Serialize($rows))
 $lock = [IO.File]::Open((Join-Path $run 'P03a.par'), 'Open', 'ReadWrite', 'None')   # unreadable and undeletable while open
 try { Invoke-PrivacySweep $run } finally { $lock.Dispose() }
 Update-PrivacyResults $run
-Check 'linked file with the path (UTF-16) removed' (-not (Test-Path (Join-Path $run 'A01a.asm')))
-Check 'unlisted file in a subfolder removed' (-not (Test-Path (Join-Path $run 'sub\A12-sub.asm')))
-Check 'STEP with a doubled-slash 8.3 path removed' (-not (Test-Path (Join-Path $run 'P01a.step')))
-Check 'UTF-16 path at an odd offset, no drive letter, removed' (-not (Test-Path (Join-Path $run 'F01a.par')))
-Check 'file with only a Public path kept' ((Test-Path (Join-Path $run 'P02a.par')) -and -not $script:PrivacyDropped.ContainsKey((Join-Path $run 'P02a.par')))
+Check 'sweep: a linked file with the path (UTF-16) removed' (-not (Test-Path (Join-Path $run 'A01a.asm')))
+Check 'sweep: an unlisted file in a subfolder removed' (-not (Test-Path (Join-Path $run 'sub\A12-sub.asm')))
+Check 'sweep: UTF-16 at an odd offset without a drive removed' (-not (Test-Path (Join-Path $run 'F01a.par')))
+Check 'sweep: a path inside a zlib stream removed' (-not (Test-Path (Join-Path $run 'S01a.par')))
+Check 'sweep: a file with only a Public path kept' ((Test-Path (Join-Path $run 'P02a.par')) -and -not $script:PrivacyDropped.ContainsKey((Join-Path $run 'P02a.par')))
+$st = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'P02a.step')))
+Check 'STEP: FILE_NAME is the bare file name' ($st -match "FILE_NAME\('P02a\.step','2026-11-25T10:00:00',\(''\),\(''\),'ST-DEVELOPER','Solid Edge',''\)")
+Check 'STEP: no custom folder, author or organisation left' ($st -notmatch '(?i)Acme|jdoezz')
 $log = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'A01a.log')))
-Check 'ANSI log kept and scrubbed' ($log -match 'Source File: %USERPROFILE%' -and $log -notmatch '(?i)someone|jdoezz')
+Check 'log: kept and scrubbed (OneDrive company name too)' ($log -match 'Source File: %USERPROFILE%' -and $log -notmatch '(?i)someone|jdoezz|Acme')
 $u = [IO.File]::ReadAllBytes((Join-Path $run 'P01a.log'))
-Check 'UTF-16 log keeps its BOM and is scrubbed' ($u[0] -eq 0xFF -and $u[1] -eq 0xFE -and [Text.Encoding]::Unicode.GetString($u, 2, $u.Length - 2) -notmatch '(?i)someone')
-Check 'locked file fails closed (left out of the zip)' ($script:PrivacyDropped.ContainsKey((Join-Path $run 'P03a.par')))
+Check 'log: UTF-16 keeps its BOM and is scrubbed' ($u[0] -eq 0xFF -and $u[1] -eq 0xFE -and [Text.Encoding]::Unicode.GetString($u, 2, $u.Length - 2) -notmatch '(?i)someone')
+Check 'a locked file fails closed (left out of the zip)' ($script:PrivacyDropped.ContainsKey((Join-Path $run 'P03a.par')))
 $back = (New-Object System.Web.Script.Serialization.JavaScriptSerializer).DeserializeObject([IO.File]::ReadAllText((Join-Path $run 'results.json')))
 $byId = @{}; foreach ($r in $back) { $byId[$r['id']] = $r }
 Check 'results: A01a failed, its files cleared' ($byId['A01a']['status'] -eq 'failed' -and @($byId['A01a']['files']).Count -eq 0)
+Check 'results: the unlisted sub\A12-sub.asm fails A12a, the recipe running when it was written' ($byId['A12a']['status'] -eq 'failed')
 Check 'results: P03a failed' ($byId['P03a']['status'] -eq 'failed')
 Check 'results: P02a still ok' ($byId['P02a']['status'] -eq 'ok')
-Check 'notes name files, not paths' (@($script:PrivacyNotes | Where-Object { $_ -match '(?i)someone|jdoezz' }).Count -eq 0 -and $script:PrivacyNotes.Count -ge 4)
+Check 'notes name files, not paths or names' (@($script:PrivacyNotes | Where-Object { $_ -match '(?i)someone|jdoezz|Acme' }).Count -eq 0 -and $script:PrivacyNotes.Count -ge 5)
 
 [IO.Directory]::Delete($run, $true)
 $env:USERNAME = $realUser

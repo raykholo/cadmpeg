@@ -1059,19 +1059,31 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertEqual(rows['A01a']['status'],'ok')
         # the generated host: neutral default folder, the same check before the failure cleanup, text logs scrubbed before the zip
         source=module_source(self.spec);ps=emit(self.spec)['builders/dist/solidedge/build_solidedge.ps1']
-        self.assertIn("param([string]$OutputFolder = (Join-Path $env:PUBLIC 'FixtureOut'))",ps);self.assertNotIn('MyDocuments',ps)
-        self.assertLess(source.index('If UserPathIn(f) <> "" Then leaks.Add(f)'),source.index("' Close first: Windows may lock a partially saved document."))
+        self.assertIn("param([string]$OutputFolder = '')",ps);self.assertIn("return (Join-Path $public 'FixtureOut')",ps)
+        self.assertLess(source.index('Dim hit As String = UserPathIn(f)'),source.index("' Close first: Windows may lock a partially saved document."))
         self.assertIn('Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)',source)
         self.assertIn("System.IO.File.GetLastWriteTimeUtc(f) >= rowStart",source)
-        # host order: refuse a private output folder before anything is built; sweep, fail rows, then zip without dropped files;
-        # every error reaches the console through Hide-PrivatePath. The diagnostics close the same catch.
-        order=[ps.index(x) for x in ('function Invoke-PrivacySweep','$why = Test-PrivateOutputFolder','Add-Type -TypeDefinition','[SolidEdgeFixtureBuilder]::Run(',
-                                     'Invoke-PrivacySweep $run','Update-PrivacyResults $run','[IO.Compression.ZipFile]::Open(','if ($script:PrivacyDropped.ContainsKey($f.FullName)) { continue }',
+        # host order: choose the build folder (neutral unless the chosen one is under Public and names no one), build, sweep and
+        # fail rows even after a crash, rethrow, zip without dropped files, copy the zip to the chosen folder; every error
+        # reaches the console through Hide-PrivatePath. The diagnostics build in their own neutral folder and sweep it.
+        order=[ps.index(x) for x in ('function Invoke-PrivacySweep','$buildParent = if (Test-BuildFolder $chosen) { $publicRoot } else { $chosen }',
+                                     'Add-Type -TypeDefinition','try { [SolidEdgeFixtureBuilder]::Run($buildParent, $designs) } catch { $crash = $_ }',
+                                     'if ($run -and [IO.Directory]::Exists($run)) { Invoke-PrivacySweep $run; Update-PrivacyResults $run }','if ($crash) { throw $crash }',
+                                     '[IO.Compression.ZipFile]::Open(','if ($script:PrivacyDropped.ContainsKey($f.FullName)) { continue }','[IO.File]::Copy($zip, $copy)',
                                      "Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))")]
         self.assertEqual(order,sorted(order))
+        self.assertNotIn('Directory.Move',ps);self.assertIn('while ([IO.File]::Exists($copy))',ps)   # the zip copy never overwrites
         for name in ('diagnose_loft.ps1','diagnose_flange.ps1'):
             diag=emit(self.spec)['builders/dist/solidedge/'+name]
-            self.assertIn('$why = Test-PrivateOutputFolder',diag);self.assertTrue(diag.rstrip().endswith('exit 1\n}'.rstrip()))
+            self.assertIn("$work = Join-Path $publicRoot ('diagnose-",diag);self.assertIn('Invoke-PrivacySweep $work',diag)
+            self.assertLess(diag.index('::Diagnose'),diag.index('Invoke-PrivacySweep $work'));self.assertTrue(diag.rstrip().endswith('exit 1\n}'.rstrip()))
+        # STEP headers keep the bare file name; the VB scan inflates zlib, gzip and zip-deflate streams, and a limit is a hit
+        self.assertIn("function Update-StepHeader",ps)
+        self.assertIn("$header = \"FILE_NAME('\" + $bare + \"',\"",ps)
+        for text in ('System.IO.Compression.DeflateStream','System.IO.Compression.GZipStream','Return "unchecked: too many compressed-stream candidates"',
+                     'Return "unchecked: more compressed data than the check allows"','If hit.StartsWith("unchecked") Then','HashSet(Of String)(StringComparer.OrdinalIgnoreCase)',
+                     'row("started_utc") = rowStart.AddSeconds(2).ToString("o")','Public Function PrivatePatternText() As String'):
+            self.assertIn(text,source)
         # the Windows self-test loads the privacy block from the builder by its markers
         selftest=(Path(__file__).resolve().parents[1]/'solidedge'/'privacy_selftest.ps1').read_text()
         for marker in ('# ---- privacy functions (begin) ----','# ---- privacy functions (end) ----'):
