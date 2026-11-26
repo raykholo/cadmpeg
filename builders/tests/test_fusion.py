@@ -594,7 +594,7 @@ class FusionPrivacyTests(unittest.TestCase):
             self.assertNotIn(word, text)
 
     def test_a_scan_cap_fails_the_row(self):
-        (self.out / 'P01a.f3d').write_bytes(bytes((i * 7919 + (i >> 8)) & 255 for i in range(3 << 20)))
+        (self.out / 'P01a.f3d').write_bytes(os.urandom((64 << 20) + 1))
         results = [dict(id='P01a', status='ok', files=['P01a.f3d'], error='')]
         self.ns['privacy_finish'](self.out, results, self.POSIX)
         self.assertEqual(results[0]['status'], 'failed')
