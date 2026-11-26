@@ -306,8 +306,12 @@ class Mirror2023(Round19bBase):
         self.assertIn('ItemAt(fresh, lower, entry, nameText)', vba_body(macro, 'Function MirrorMade('))
         mirror = vba_body(macro, 'Sub MirrorComponent(')
         for text in ('ArrayItems(corner, cornerLower, cornerUpper)', 'ArrayItems(orientationList, orientLower, orientUpper)', 'CDbl(corner(cornerLower + c))',
-                     'CLng(orientationList(orientLower + number))', 'ArrayItems(values, valueLower, valueUpper)', 'top-level component(s) before'):
+                     'CLng(orientationList(orientLower + number))', 'top-level component(s) before'):
             self.assertIn(text, mirror)
+        # Round 25: the corner test moved into MirrorCheck (the loop and the ladder share it); its transform read is guarded the same way.
+        check = vba_body(macro, 'Function MirrorCheck(')
+        for text in ('ArrayItems(values, valueLower, valueUpper)', 'CDbl(corner(cornerLower + c))', 'values(valueLower + 9 + r)'):
+            self.assertIn(text, check)
         self.assertNotIn('UBound(orientationList)', mirror)
         fillet = vba_body(macro, 'Function FilletAxis(')
         for text in ('ArrayItems(params, paramLower, paramUpper)', 'ArrayItems(total, totalLower, totalUpper)'):
