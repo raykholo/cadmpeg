@@ -310,7 +310,7 @@ def append_count_confirms(doc, before, after_select4=None):
     return True
 
 def log_line(folder, label, text):
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -365,7 +365,7 @@ def make_zip(app, folder, results, archive):
 
     def error_head():
         try:
-            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+            return scrub_text(' '.join(error_file.read_text(encoding='ascii', errors='replace').split()))[:300] or 'no error text'
         except Exception:
             return 'no error text'
 
@@ -596,9 +596,14 @@ def property_manager(doc, config):
     return Dispatch(extension._oleobj_.Invoke(dispatch, 0, 2, True, config))
 
 def privacy(doc):
-    for field in (2, 4, 5):
+    for field, value in ((2, NEUTRAL_VALUE), (3, ''), (4, '')):
         set_step('Invoke', 'privacy')
-        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, '')
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, value)
+    try:
+        set_step('Invoke', 'privacy')
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, 5, NEUTRAL_VALUE)
+    except Exception:
+        pass
     set_step('GetConfigurationNames', 'privacy')
     for config in [''] + list(doc.GetConfigurationNames() or ()):
         manager = property_manager(doc, config)
@@ -619,15 +624,16 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    summary_readback(doc)
 
 def safe_error(exc):
     if isinstance(exc, TemplateError):
-        return str(exc)
+        return scrub_text(str(exc))
     text = str(exc)
     text = re.sub('[A-Za-z]:[\\\\/][^\\s\\"\\\']*', '<path>', text)
     text = re.sub('\\\\\\\\[^\\s\\"\\\']+', '<path>', text)
     text = re.sub('(^|[\\s\\"\\\'(\\[=,;:])/[^\\s\\"\\\']+', '\\1<path>', text)
-    return text
+    return scrub_text(text)
 
 def write_results(folder, results):
     pending = folder / 'results.json.tmp'
@@ -641,7 +647,7 @@ def log_error(folder, exc):
     while trace is not None:
         frames.append(trace.tb_lineno)
         trace = trace.tb_next
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': safe_error(exc)})
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': scrub_text(safe_error(exc))})
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -669,6 +675,94 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
             app.CloseDoc(title)
         except Exception as exc:
             failed(exc)
+COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home')
+NEUTRAL_VALUE = 'Fixture Builder'
+
+def environment_value(name):
+    """The one place the twin reads the environment (the VBA reads it with WScript.Shell); tests replace it. MYDOCUMENTS is the (possibly
+    redirected) Documents folder, which has no environment variable."""
+    value = os.environ.get(name, '').strip()
+    if name == 'MYDOCUMENTS' and (not value) and (sys.platform == 'win32'):
+        try:
+            import ctypes
+            buffer = ctypes.create_unicode_buffer(1024)
+            set_step('SHGetFolderPathW', 'environment_value')
+            ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer)
+            value = buffer.value.strip()
+        except Exception:
+            value = ''
+    return value
+
+def _backslashes(text):
+    return str(text).strip().replace('/', '\\').lower().rstrip('\\')
+
+def name_inside_components(user):
+    """A word-matched name: 4 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a whole
+    path segment. This holds for the user name, the profile folder's own name and the computer, domain and logon-server names."""
+    return len(user) >= 4 and user not in COMMON_NAMES
+
+def leaf_of(normal):
+    return normal.rsplit('\\', 1)[-1]
+
+def identity_names():
+    """The Windows user name and the profile folder's own name (jsmith.ACME is often not the user name)."""
+    return [n for n in (environment_value('USERNAME'), leaf_of(_backslashes(environment_value('USERPROFILE')))) if n]
+
+def identity_machines():
+    return [m for m in (environment_value('COMPUTERNAME'), environment_value('USERDOMAIN'), environment_value('LOGONSERVER').replace('\\', '')) if m]
+
+def identity_roots():
+    return [environment_value(n) for n in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'MYDOCUMENTS') if environment_value(n)]
+_TAIL_END = '(?=[.,;)]*(?:["\\\'\\r\\n<>|]|$))'
+_USERS_HEAD = '(?i)([\\\\/]Users[\\\\/]+)(?!(?:public|default|all users|shared)(?:[\\\\/"\\\'\\r\\n<>|]|$))[^\\\\/"\\\'\\r\\n<>|:*?]+?'
+_USERS_TAIL = re.compile(_USERS_HEAD + '([\\\\/]+)[^"\\\'\\r\\n<>|]*')
+_USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
+_UNC_SHARE = re.compile('(^|[^\\\\\\w:])(?:\\\\\\\\){1,2}[^\\\\/\\s"\\\'<>|:*?]+[\\\\/]+[^"\\\'\\r\\n<>|]*')
+
+def root_pattern(root):
+    """A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms."""
+    return re.escape(root).replace('\\\\\\\\', '[\\\\/]+')
+
+def scrub_needle(result, needle, replacement):
+    if name_inside_components(needle.lower()):
+        return re.sub('(?i)(^|[^A-Za-z0-9])' + re.escape(needle) + '(?=[^A-Za-z0-9]|$)', '\\1' + replacement, result)
+    return re.sub('(?i)([\\\\/])' + re.escape(needle) + '(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))', '\\1' + replacement, result)
+
+def scrub_text(text):
+    """Same as PrivacyScrub in the VBA. In order: after a \\Users\\<x> head (Public, Default, All Users and Shared exactly are exempt) everything
+    to the end of the line, a quote or one of < > | becomes <user>\\<path> (spaces and parentheses included); so do the profile, OneDrive and
+    Documents folders; the Windows user name and the profile folder's own name become <user> (longest first), the computer, domain and
+    logon-server names <host>, each as a word (4+ characters, not a common word: no letter or digit next to it) or else as a whole folder
+    name; a \\\\server\\share head and everything after it on the line becomes <share>."""
+    result = str(text)
+    result = _USERS_TAIL.sub('\\1<user>\\2<path>', result)
+    result = _USERS_FOLDER.sub('\\1<user>', result)
+    for root in identity_roots() + ([environment_value('USERPROFILE')] if environment_value('USERPROFILE') else []):
+        pattern = root_pattern(root)
+        result = re.sub(pattern + '([\\\\/]+)[^"\\\'\\r\\n<>|]*', '<user>\\1<path>', result, flags=re.IGNORECASE)
+        result = re.sub(pattern, '<user>', result, flags=re.IGNORECASE)
+    for user in sorted(identity_names(), key=len, reverse=True):
+        result = scrub_needle(result, user, '<user>')
+    for machine in identity_machines():
+        result = scrub_needle(result, machine, '<host>')
+    return _UNC_SHARE.sub('\\1<share>', result)
+run_folder = []
+SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
+READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
+readback_state = {}
+
+def summary_readback(doc):
+    """After a save: each summary field is ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours."""
+    for field, label in SUMMARY_FIELDS:
+        try:
+            set_step('Invoke', 'summary_readback')
+            value = doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 2, 1, field)
+        except Exception:
+            continue
+        status = 'blank' if not str(value or '').strip() else NEUTRAL_VALUE if str(value) == NEUTRAL_VALUE else 'set by SolidWorks (redacted)'
+        if READBACK_RANK[status] > READBACK_RANK.get(readback_state.get(label), 0):
+            readback_state[label] = status
 RUN_PREFIX = 'FixtureBuilder-SolidWorks-'
 OUTPUT_PREFIX = 'FixtureDrawings-SolidWorks-'
 LOG_FILE = 'FixtureDrawings.log'
