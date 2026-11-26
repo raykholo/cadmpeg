@@ -11,9 +11,11 @@ import hmac
 import http.client
 import json
 import math
+import ntpath
 import os
 import re
 import secrets
+import socket
 import subprocess
 import sys
 import time
@@ -2090,7 +2092,9 @@ SCAN_MAX_TOTAL = 256 * 1024 * 1024  # all bytes looked at in one file
 SCAN_MAX_DEPTH = 6
 SCAN_MAX_SECONDS = 180.0
 MIN_STREAM = 4  # an inflated stream shorter than the shortest pattern ("/abc") cannot hold one
-MIN_NAME = 3
+MIN_NAME = 3  # characters of an ASCII name
+MIN_NAME_WIDE = 2  # a name with a non-ASCII letter (Cyrillic, CJK) is distinctive from two characters
+STEP_HEADER_MAX = 4 * 1024 * 1024  # the HEADER section of a STEP file must end inside this many bytes
 GENERIC_NAMES = frozenset({"public", "shared", "user", "users", "admin", "administrator", "guest", "default", "root", "home"})
 TEXT_OUTPUTS = ("run.log", "results.json", "trace.json")
 NOTICE = "removed by the privacy scan\n"
@@ -2109,14 +2113,18 @@ def home_dir():
 
 
 def user_names():
-    """The user name and the last component of the home folder, never empty."""
+    """The user name, the last component of the home folder (a profile leaf such as jsmith.ACME can differ from the user
+    name) and that leaf without its .DOMAIN suffix, never empty."""
     names = []
     try:
         names.append(getpass.getuser())
     except Exception:
         pass
     home = home_dir().replace("\\", "/").rstrip("/")
-    names.append(home.rsplit("/", 1)[-1])
+    leaf = home.rsplit("/", 1)[-1]
+    names.append(leaf)
+    if "." in leaf.strip("."):
+        names.append(leaf.split(".", 1)[0])
     out = []
     for name in names:
         if name and name not in out and name.casefold() not in {n.casefold() for n in out}:
@@ -2124,9 +2132,80 @@ def user_names():
     return out
 
 
+GENERIC_MACHINES = frozenset({"localhost", "localdomain", "workgroup", "local", "mshome", "lan", "internal", "domain", "none",
+                              "unknown", "nt authority", "builtin", "windows", "linux", "macos", "darwin", "ubuntu", "debian",
+                              "fedora", "localhost.localdomain"})
+
+
+def machine_names():
+    """The names of this computer and its domain: host name, COMPUTERNAME, USERDOMAIN and LOGONSERVER, each also as its
+    first DNS label. 3 characters or more (2 for a non-ASCII name) and not a generic word such as localhost or WORKGROUP."""
+    raw = []
+    try:
+        raw.append(socket.gethostname())
+    except Exception:
+        pass
+    for key in ("COMPUTERNAME", "USERDOMAIN", "LOGONSERVER"):
+        raw.append(os.environ.get(key, "").strip().lstrip("\\/"))
+    out, seen = [], set()
+    for value in raw:
+        for needle in (value.strip(), value.split(".", 1)[0].strip()):
+            key = needle.casefold()
+            if needle and name_long_enough(needle) and key not in seen and key not in GENERIC_NAMES and key not in GENERIC_MACHINES:
+                seen.add(key)
+                out.append(needle)
+    return out
+
+
+def shell_documents():
+    """The Documents folder when Windows redirects it (the Shell Folders registry key Personal); '' elsewhere."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders") as key:
+            value, _kind = winreg.QueryValueEx(key, "Personal")
+        return ntpath.expandvars(str(value)).strip()
+    except Exception:
+        return ""
+
+
+def account_folders():
+    """(folder, leaf name or '') for every OneDrive* environment variable value and the redirected Documents folder: places
+    in the account that name the person or the employer and lie outside the home folder."""
+    found = []
+    try:
+        for key, value in sorted(os.environ.items()):
+            if key.upper().startswith("ONEDRIVE") and isinstance(value, str) and value.strip():
+                found.append(value.strip())
+    except Exception:
+        pass
+    documents = shell_documents()
+    if documents:
+        found.append(documents)
+    home_parts = [part.casefold() for part in _split(home_dir())]
+    out, seen = [], set()
+    for path in found:
+        parts = _split(path)
+        key = tuple(part.casefold() for part in parts)
+        if not parts or key in seen or list(key) == home_parts:
+            continue
+        seen.add(key)
+        leaf = parts[-1] if len(parts) > 1 else ""
+        if leaf and (not name_long_enough(leaf) or leaf.casefold() in GENERIC_NAMES or leaf.casefold() == "onedrive"
+                     or leaf.casefold() == "documents" or leaf.endswith(":")):
+            leaf = ""
+        out.append((path, leaf))
+    return out
+
+
 def pattern_names():
     """The user names safe to search for inside a longer text: 3 characters or more and not a generic word."""
-    return [name for name in user_names() if len(name) >= MIN_NAME and name.casefold() not in GENERIC_NAMES]
+    return [name for name in user_names() if name_long_enough(name) and name.casefold() not in GENERIC_NAMES]
+
+
+def name_long_enough(name):
+    return len(name) >= (MIN_NAME if name.isascii() else MIN_NAME_WIDE)
 
 
 def _split(path):
@@ -2147,12 +2226,22 @@ def output_refusal(output):
         pass
     exact = {name.casefold() for name in user_names() if name.casefold() not in GENERIC_NAMES}
     inside = [name.casefold() for name in pattern_names()]
+    folders = []
+    for folder, leaf in account_folders():
+        folders.append(([part.casefold() for part in _split(folder)], leaf.casefold()))
+        try:
+            folders.append(([part.casefold() for part in _split(Path(folder).resolve())], leaf.casefold()))
+        except (OSError, RuntimeError, ValueError):
+            pass
     for text in sorted(candidates):
         parts = [part.casefold() for part in _split(text)]
         for home in homes:
             home_parts = [part.casefold() for part in _split(home)]
             if home_parts and parts[:len(home_parts)] == home_parts:
                 return "inside your home folder"
+        for folder_parts, leaf in folders:
+            if (folder_parts and parts[:len(folder_parts)] == folder_parts) or (leaf and leaf in parts):
+                return "is inside a folder of your account (OneDrive or Documents)"
         if any(part in exact for part in parts) or any(name in part for part in parts for name in inside):
             return "has your user name in a folder name"
         if "onedrive" in text.casefold():
@@ -2174,36 +2263,73 @@ def _flexible(text):
 
 
 _PART = r"[^\\/\s\"'<>|:;,!?()\[\]{}*]"  # one path component in running text
-_WIN_PART = r"[^\\/\"'<>|:;,*?()\[\]{}\r\n]"  # the same after C:\Users\, where a profile name may hold spaces
-_NOT_A_PERSON = r"(?!(?:Public|Default|All Users|Shared)(?![A-Za-z0-9_~\-]))"  # shared profile folders
-_WIN_USERS = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+" + _NOT_A_PERSON + "(" + _WIN_PART + "+)", re.I)
-_POSIX_USERS = re.compile(r"[\\/]+(?:Users|home)[\\/]+" + _NOT_A_PERSON + "(" + _PART + "+)", re.I)
+_TERM = "\"'<>|\r\n\0"  # a quote, a bracket of a path, a pipe or a line end ends a path
+_REST = "[^" + _TERM + "]*"  # after the head of a user-folder path: to the end of the line or a quote, <, > or |
+_NOT_A_PERSON = r"(?!(?:Public|Default|All Users|Shared)(?![A-Za-z0-9_~.\-]))"  # only these exact folder names are shared
+_WIN_USERS = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+" + _NOT_A_PERSON + r"([^\\/" + _TERM + "]+)" + _REST, re.I)
+_POSIX_USERS = re.compile(r"[\\/]+(?:Users|home)[\\/]+" + _NOT_A_PERSON + r"([^\\/" + _TERM + "]+)" + _REST, re.I)
+_UNC = re.compile(r"(?<![:A-Za-z0-9._\\])\\{2,}[A-Za-z0-9._$~-]{2,}(?=[\\/])" + _REST)
+MACHINE = "<machine>"
+SHARE = "<share>"
+USER = "<user>"
+_NOT_ALNUM_BEFORE = r"(?<![^\W_])"  # not a letter or digit (of any script) before
+_NOT_ALNUM_AFTER = r"(?![^\W_])"
+
+
+def _words(names):
+    """A word match: the names, not inside a longer run of letters and digits. A binary length byte, a tab, a quote, a
+    line start or the start of the data before it all count as a border."""
+    return _NOT_ALNUM_BEFORE + "(?:" + "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True)) + ")" + _NOT_ALNUM_AFTER
+
+
+def word_long_enough(name):
+    """A name searched for as a word anywhere in a text: 4 characters or more (2 for a non-ASCII name)."""
+    return len(name) >= (4 if name.isascii() else MIN_NAME_WIDE)
+
+
+def word_names():
+    return [name for name in pattern_names() if word_long_enough(name)]
 
 
 def scrub(text):
-    """Replace the home folder with ~ (or %USERPROFILE% for a Windows path), any other C:\\Users\\<x>, /Users/<x> or
-    /home/<x> and any path component that holds the user name with <user folder>."""
+    """Replace the home folder, any other C:\\Users\\<x>, /Users/<x> or /home/<x>, a \\\\server\\share path and the OneDrive
+    and Documents folders of the account, each with everything after it, with a token (~ or %USERPROFILE% for the home
+    folder, <user folder>, <share>); a path component that holds the user name, and the machine name. The rest of a path
+    runs to the end of the line, a quote, <, > or |, spaces and dots included."""
     text = str(text)
     home = home_dir()
     windows = "\\" in home or bool(re.match(r"[A-Za-z]:", home)) or sys.platform == "win32"
     token = "%USERPROFILE%" if windows else "~"
     own = {name.casefold() for name in user_names()}
     if _split(home):
-        text = re.sub(_flexible_home(home), lambda _m: token, text, flags=re.I)
+        text = re.sub(_flexible_home(home) + _REST, lambda m: token, text, flags=re.I)
+
+    def is_own(first):
+        first = first.casefold()
+        return any(first.startswith(name) and not first[len(name):len(name) + 1].isalnum() for name in own)
+
+    def users(match):
+        return token if is_own(match.group(1)) else USER_FOLDER
 
     def folder(name):
         core = name.rstrip(". ")
         return (token if core.casefold() in own else USER_FOLDER) + name[len(core):]
-
-    def users(match):
-        if match.group(1).rstrip(". ").casefold() in ("public", "shared", "default", "all users"):
-            return match.group(0)
-        return folder(match.group(1))
     text = _WIN_USERS.sub(users, text)
     text = _POSIX_USERS.sub(users, text)
+    text = _UNC.sub(SHARE, text)
+    for path, leaf in account_folders():
+        text = re.sub(_flexible_home(path) + _REST, USER_FOLDER, text, flags=re.I)
+        if leaf:
+            text = re.sub(r"(?<=[\\/])" + re.escape(leaf) + r"(?![A-Za-z0-9_\-])" + _REST, USER_FOLDER, text, flags=re.I)
     for name in pattern_names():
         text = re.sub(r"(?<=[\\/])" + _PART + "*" + re.escape(name) + _PART + "*", lambda m: folder(m.group(0)), text,
                       flags=re.I)
+    names = word_names()
+    if names:
+        text = re.sub(_words(names), lambda m: token if m.group(0).casefold() in own else USER_FOLDER, text, flags=re.I)
+    names = machine_names()
+    if names:
+        text = re.sub(_words(names), MACHINE, text, flags=re.I)
     return text
 
 
@@ -2237,7 +2363,7 @@ def identity_strings(info):
     out, seen = [], set()
     for value in values:
         value = " ".join(value.split())[:200]
-        if len(value) >= MIN_NAME and value.casefold() not in GENERIC_NAMES and value.casefold() not in seen:
+        if name_long_enough(value) and value.casefold() not in GENERIC_NAMES and value.casefold() not in seen:
             seen.add(value.casefold())
             out.append(value)
     return out
@@ -2252,26 +2378,42 @@ class PrivacyLimit(Exception):
     pass
 
 
+_SHARED_PROFILE = r"(?:Shared|Public|Default|All Users)(?![A-Za-z0-9_~.\-])"  # profile folders that are not a person
+
+
 def privacy_patterns():
-    """Byte patterns by kind, built for the current user. Kinds are the only thing ever reported."""
+    """Text patterns by kind, built for the current user from text (never from latin-1 bytes, so a Cyrillic or CJK name is
+    a pattern like any other). They run on text views of the bytes: UTF-8, latin-1 and UTF-16LE at both alignments. Kinds
+    are the only thing ever reported."""
     patterns = {
         # with or without a drive letter, either slash; Public, Default, All Users and Shared are not a person
-        "windows-users-path": re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:Public|Default|All Users|Shared)"
-                                         rb"(?![A-Za-z0-9_~.\-]))[^\\/\0\"<>|:*?\r\n]{1,64}", re.I),
-        "posix-home-path": re.compile(rb"/(?:home|Users)/(?!(?:Shared|Public)(?![A-Za-z0-9_~\-]))[^/\0\s]{1,64}", re.I),
-        "onedrive": re.compile(rb"OneDrive", re.I),
-        "unc-path": re.compile(rb"\\\\[A-Za-z0-9._-]{2,}\\"),
+        "windows-users-path": re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!" + _SHARED_PROFILE + r")[^\\/\0\"<>|:*?\r\n]{1,64}", re.I),
+        "posix-home-path": re.compile(r"/(?:home|Users)/(?!" + _SHARED_PROFILE + r")[^/\0\s]{1,64}", re.I),
+        "onedrive": re.compile(r"OneDrive", re.I),
+        "unc-path": re.compile(r"\\\\[A-Za-z0-9._-]{2,}\\"),
     }
     home = home_dir()
     if _split(home):
-        lead = b"" if re.match(r"[A-Za-z]:", home) else rb"[\\/]+"
-        patterns["home-path"] = re.compile(lead + _flexible(home).encode("latin-1", "replace"), re.I)
-    names = [name.encode("latin-1", "replace") for name in pattern_names()]
+        lead = "" if re.match(r"[A-Za-z]:", home) else r"[\\/]+"
+        patterns["home-path"] = re.compile(lead + _flexible(home), re.I)
+    names = pattern_names()
     if names:
-        patterns["user-name"] = re.compile(rb"[\\/]+(?:" + b"|".join(re.escape(n) for n in names) + rb")(?![A-Za-z0-9_.\-])", re.I)
-    words = [rb"\s+".join(re.escape(w.encode("utf-8", "replace")) for w in value.split()) for value in ACCOUNT_STRINGS]
-    if words:  # letter-bounded, so "ari" does not match "variable"
-        patterns["account-identity"] = re.compile(rb"(?<![A-Za-z])(?:" + b"|".join(words) + rb")(?![A-Za-z])", re.I)
+        slash = r"[\\/]+(?:" + "|".join(re.escape(n) for n in names) + r")(?![\w.\-])"
+        words = word_names()
+        patterns["user-name"] = re.compile(slash + ("|" + _words(words) if words else ""), re.I)
+    machines = machine_names()
+    if machines:  # not inside a longer word; the first DNS label counts too
+        patterns["machine-name"] = re.compile(_words(machines), re.I)
+    places = []
+    for folder, leaf in account_folders():
+        places.append(("" if re.match(r"[A-Za-z]:", folder) else r"[\\/]+") + _flexible(folder))
+        if leaf:
+            places.append(r"[\\/]+" + re.escape(leaf))
+    if places:
+        patterns["user-folder"] = re.compile("(?:" + "|".join(places) + r")(?![\w])", re.I)
+    words = [r"\s+".join(re.escape(w) for w in value.split()) for value in ACCOUNT_STRINGS]
+    if words:  # bounded by anything but a letter or digit, so "ari" does not match "variable"
+        patterns["account-identity"] = re.compile(_NOT_ALNUM_BEFORE + "(?:" + "|".join(words) + ")" + _NOT_ALNUM_AFTER, re.I)
     return patterns
 
 
@@ -2295,6 +2437,7 @@ _TEXT_RE = re.compile(rb"[\t\n\r\x20-\x7e]{24}")  # a deflate stream does not st
 class PrivacyScan:
     def __init__(self, patterns=None):
         self.patterns = patterns or privacy_patterns()
+        self.wide = any(not pattern.pattern.isascii() for pattern in self.patterns.values())
         self.total = 0
         self.deadline = time.monotonic() + SCAN_MAX_SECONDS
 
@@ -2303,42 +2446,59 @@ class PrivacyScan:
         if self.total > SCAN_MAX_TOTAL or time.monotonic() > self.deadline:
             raise PrivacyLimit("scan-limit")
 
+    def views(self, data):
+        """Text views of the bytes, one at a time: ASCII, else UTF-8 and latin-1; and UTF-16LE at both alignments when the
+        data holds a zero byte or a pattern holds a non-ASCII letter (a CJK name in UTF-16 holds no zero byte)."""
+        if data.isascii():
+            yield data.decode("ascii")
+        else:
+            yield data.decode("utf-8", "replace")
+            yield data.decode("latin-1")
+        if self.wide or 0 in data:
+            for start in (0, 1):
+                yield data[start:].decode("utf-16-le", "replace")
+
     def kinds(self, data):
         found = set()
-        views = [data]
-        if 0 in data:
-            for start in (0, 1):
-                views.append(data[start:].decode("utf-16-le", "replace").encode("latin-1", "replace"))
-        for view in views:
+        for view in self.views(data):
             for kind, pattern in self.patterns.items():
                 if kind not in found and pattern.search(view):
                     found.add(kind)
         return found
 
     def inflate(self, view, size, offset, mode):
-        """(inflated bytes, offset where the stream ends) of the stream that starts at offset, or None. A stream that runs
-        to the end of the data without finishing (a cut-off file) gives what it inflated so far."""
+        """(inflated bytes, offset where the stream ends, finished) of the stream that starts at offset, or None. A stream
+        that runs to the end of the data without finishing (a cut-off file) gives what it inflated so far, finished False:
+        its bytes are looked at but not counted and not scanned for streams of their own. Only a stream that decodes counts: a candidate header that ends in an error, or in fewer than MIN_STREAM bytes, gives None and its output is
+        not counted. A stream that decodes past SCAN_MAX_BYTES is kept out of memory but still followed to its end: when
+        it finishes or runs to the end of the data it is a scan-limit, when it ends in an error it was no stream."""
         decoder = zlib.decompressobj(mode)
-        chunks, cursor, got = [], offset, 0
+        chunks, cursor, got, over, pending = [], offset, 0, False, b""
         try:
-            stop = min(cursor + 64, size)
-            part = decoder.decompress(view[cursor:stop], SCAN_MAX_BYTES + 1)
-            cursor = stop
             while True:
-                chunks.append(part)
+                if not pending:
+                    if decoder.eof or cursor >= size:
+                        break
+                    stop = min(cursor + (64 if cursor == offset else 65536), size)
+                    pending = view[cursor:stop]
+                    cursor = stop
+                self.tick(0)
+                part = decoder.decompress(pending, 1 << 20)
+                pending = decoder.unconsumed_tail
                 got += len(part)
                 if got > SCAN_MAX_BYTES:
-                    raise PrivacyLimit("scan-limit")
-                if decoder.eof or cursor >= size:
+                    over, chunks = True, []
+                elif not over:
+                    chunks.append(part)
+                if decoder.eof:
                     break
-                stop = min(cursor + 65536, size)
-                part = decoder.decompress(view[cursor:stop], SCAN_MAX_BYTES - got + 1)
-                cursor = stop
         except zlib.error:
             return None
+        if over:
+            raise PrivacyLimit("scan-limit")
         if got < MIN_STREAM:
             return None
-        return b"".join(chunks), (cursor - len(decoder.unused_data) if decoder.eof else size)
+        return b"".join(chunks), (cursor - len(decoder.unused_data) if decoder.eof else size), decoder.eof
 
     def streams(self, data):
         """Yield the inflated bytes of every zlib, gzip and raw-deflate stream, and each ZIP local-header name, bounded.
@@ -2361,7 +2521,7 @@ class PrivacyScan:
             method = data[offset + 8] | data[offset + 9] << 8
             name_len = data[offset + 26] | data[offset + 27] << 8
             extra_len = data[offset + 28] | data[offset + 29] << 8
-            yield b"/" + bytes(data[offset + 30:offset + 30 + name_len])
+            yield b"/" + bytes(data[offset + 30:offset + 30 + name_len]), False
             if method == 8:
                 heads.append((offset + 30 + name_len + extra_len, -15))
         heads.sort()
@@ -2376,7 +2536,7 @@ class PrivacyScan:
                 continue
             spans.append((offset, found[1]))
             consumed = max(found[1], offset + 1)
-            yield found[0]
+            yield found[0], found[2]
         pos, index, count = 0, 0, 0
         while True:
             match = _RAW_RE.search(data, pos)
@@ -2398,7 +2558,7 @@ class PrivacyScan:
             if found is None:
                 continue
             pos = max(found[1], offset + 1)
-            yield found[0]
+            yield found[0], found[2]
 
     def scan(self, data, depth=0):
         if depth > SCAN_MAX_DEPTH or len(data) > SCAN_MAX_BYTES:
@@ -2425,8 +2585,11 @@ class PrivacyScan:
                         raise PrivacyLimit("scan-limit")
                     found |= self.scan(member, depth + 1)
             return found  # members are the inflated form of every deflate stream a ZIP holds
-        for stream in self.streams(data):
-            found |= self.scan(stream, depth + 1)
+        for stream, finished in self.streams(data):
+            if finished:
+                found |= self.scan(stream, depth + 1)
+            else:  # a cut-off stream, or a ZIP member name: looked at, not counted, no streams inside it
+                found |= self.kinds(stream)
         return found
 
 
@@ -2466,19 +2629,50 @@ def _step_strings(text):
     return out
 
 
-def step_author_problem(data):
-    """True when a STEP file's FILE_NAME names an author or organization other than 'Fixture Builder'. A header that
-    cannot be read counts as a problem."""
-    head = data[:262144].decode("latin-1")
-    start = head.find("FILE_NAME")
-    if start < 0:
-        return False
-    start = head.find("(", start)
-    if start < 0:
-        return True
-    depth, end, quoted = 0, None, False
-    for index in range(start, len(head)):
-        char = head[index]
+STEP_SUFFIXES = (".step", ".stp")
+# a STEP string escape that holds a backslash but is not a path separator: \X2\...\X0\, \X4\...\X0\, \X\HH, \S\c, \P?\
+_STEP_ESCAPE = re.compile(r"\\X2\\(?:[0-9A-Fa-f]{4})+\\X0\\|\\X4\\(?:[0-9A-Fa-f]{8})+\\X0\\|\\X\\[0-9A-Fa-f]{2}|\\S\\.|\\P[A-I]\\")
+
+
+def is_step_name(name):
+    return str(name).lower().endswith(STEP_SUFFIXES)
+
+
+def _step_name_has_path(value):
+    return bool(re.search(r"[\\/]", _STEP_ESCAPE.sub("", value)))
+
+
+def _step_bare_name(value):
+    """The file name of a STEP name field holding a path, or None when it cannot be told safely. STEP writes one backslash
+    as two; runs of either slash are one separator."""
+    out, pos = [], 0
+    for match in _STEP_ESCAPE.finditer(value):
+        out.append((value[pos:match.start()], False))
+        out.append((match.group(0), True))
+        pos = match.end()
+    out.append((value[pos:], False))
+    # split at separators outside the escapes
+    parts, current = [], ""
+    for text, escape in out:
+        if escape:
+            current += text
+            continue
+        pieces = re.split(r"[\\/]+", text)
+        current += pieces[0]
+        for piece in pieces[1:]:
+            parts.append(current)
+            current = piece
+    name = re.sub(r"^[A-Za-z]:", "", current)
+    if not name.strip() or name in (".", ".."):
+        return None
+    return name
+
+
+def _step_matching(text, start):
+    """The index of the ')' that closes the '(' at start, outside quotes; None when it does not close."""
+    depth, quoted = 0, False
+    for index in range(start, len(text)):
+        char = text[index]
         if char == "'":
             quoted = not quoted
         elif not quoted and char == "(":
@@ -2486,11 +2680,13 @@ def step_author_problem(data):
         elif not quoted and char == ")":
             depth -= 1
             if depth == 0:
-                end = index
-                break
-    if end is None:
-        return True
-    body, fields, depth, quoted, cut = head[start + 1:end], [], 0, False, 0
+                return index
+    return None
+
+
+def _step_fields(body):
+    """(start, end) spans of the top-level, comma-separated fields of a parameter list body."""
+    spans, depth, quoted, cut = [], 0, False, 0
     for index, char in enumerate(body):
         if char == "'":
             quoted = not quoted
@@ -2499,31 +2695,171 @@ def step_author_problem(data):
         elif not quoted and char == ")":
             depth -= 1
         elif not quoted and depth == 0 and char == ",":
-            fields.append(body[cut:index])
+            spans.append((cut, index))
             cut = index + 1
-    fields.append(body[cut:])
-    if len(fields) < 4:
+    spans.append((cut, len(body)))
+    return spans
+
+
+def _step_header(data):
+    """(text, header end, FILE_NAME entities as (open paren, close paren)) of a STEP file's HEADER section, or None when
+    the file has no HEADER section, or 'open' when the section does not end inside STEP_HEADER_MAX bytes or an entity does
+    not parse. The whole section is read, not a prefix."""
+    text = bytes(data[:STEP_HEADER_MAX]).decode("latin-1")
+    start = text.find("HEADER;")
+    if start < 0:
+        return None
+    end = None
+    for match in re.finditer(r"ENDSEC\s*;", text[start:]):
+        if text.count("'", start, start + match.start()) % 2 == 0:
+            end = start + match.start()
+            break
+    if end is None:
+        return "open"
+    entities = []
+    for match in re.finditer(r"FILE_NAME\s*\(", text[start:end]):
+        if text.count("'", start, start + match.start()) % 2:
+            continue
+        open_at = start + match.end() - 1
+        close = _step_matching(text, open_at)
+        if close is None or close >= end:
+            return "open"
+        entities.append((open_at, close))
+    return text, end, entities
+
+
+def step_author_problem(data):
+    """True when a STEP file's FILE_NAME holds a path in its name field, or names an author or organization other than
+    'Fixture Builder'. The whole HEADER section is read (up to STEP_HEADER_MAX bytes); a header that does not end there, or
+    that cannot be read, counts as a problem."""
+    header = _step_header(data)
+    if header is None:
+        return False
+    if header == "open":
         return True
-    for field in fields[2:4]:
-        values = _step_strings(field)
-        if values is None or any(value.strip() not in STEP_AUTHOR_OK for value in values):
+    text, _, entities = header
+    for open_at, close in entities:
+        body = text[open_at + 1:close]
+        fields = [body[a:b] for a, b in _step_fields(body)]
+        if len(fields) < 4:
             return True
+        names = _step_strings(fields[0])
+        if names is None or len(names) > 1 or any(_step_name_has_path(n) for n in names):
+            return True
+        for field in fields[2:4]:
+            values = _step_strings(field)
+            if values is None or any(value.strip() not in STEP_AUTHOR_OK for value in values):
+                return True
     return False
 
 
-def step_kinds(name, data):
-    """'step-author' for a kept STEP file, or a bundle's export.step member, whose header names an author."""
+def step_rewrite_header(data):
+    """The STEP bytes with every FILE_NAME name field cut to a bare file name and every author and organization list set to
+    ('') , the rest byte-identical; None when the header cannot be rewritten safely (it does not end, an entity does not
+    parse, a name field is not one string, a path leaves no file name)."""
+    header = _step_header(data)
+    if header is None:
+        return bytes(data)
+    if header == "open":
+        return None
+    text, _, entities = header
+    edits = []
+    for open_at, close in entities:
+        body = text[open_at + 1:close]
+        spans = _step_fields(body)
+        if len(spans) < 4:
+            return None
+        a, b = spans[0]
+        names = _step_strings(body[a:b])
+        if names is None or len(names) != 1 or body[a:b].strip().count("'") < 2:
+            return None
+        if _step_name_has_path(names[0]):
+            bare = _step_bare_name(body[a:b].strip()[1:-1])
+            if bare is None:
+                return None
+            lead = body[a:b][:len(body[a:b]) - len(body[a:b].lstrip())]
+            edits.append((open_at + 1 + a, open_at + 1 + b, lead + "'" + bare + "'"))
+        for index in (2, 3):
+            a, b = spans[index]
+            values = _step_strings(body[a:b])
+            if values is None or any(value.strip() not in STEP_AUTHOR_OK for value in values):
+                lead = body[a:b][:len(body[a:b]) - len(body[a:b].lstrip())]
+                edits.append((open_at + 1 + a, open_at + 1 + b, lead + "('')"))
+    out, pos = [], 0
+    for a, b, new in sorted(edits):
+        out.append(text[pos:a])
+        out.append(new)
+        pos = b
+    out.append(text[pos:])
+    head_len = len(text)
+    result = ("".join(out)).encode("latin-1", "strict") + bytes(data[head_len:])
+    return None if step_author_problem(result) else result
+
+
+def clean_step_file(path):
+    """Rewrite a loose STEP file's header in place when it needs it. Silent when it cannot: the scan then fails the file."""
     try:
-        if name.endswith(".step"):
+        data = Path(path).read_bytes()
+        if step_author_problem(data):
+            new = step_rewrite_header(data)
+            if new is not None:
+                Path(path).write_bytes(new)
+    except Exception:
+        pass
+
+
+def clean_step_members(path):
+    """The same for each STEP member of a ZIP bundle: the bundle is written again with that member's header changed and
+    every other member, name, date and compression kept."""
+    tmp = None
+    try:
+        with zipfile.ZipFile(path) as archive:
+            infos = archive.infolist()
+            changed = {}
+            for info in infos:
+                if is_step_name(info.filename) and not info.is_dir() and info.file_size <= SCAN_MAX_BYTES:
+                    data = archive.read(info)
+                    if step_author_problem(data):
+                        new = step_rewrite_header(data)
+                        if new is not None:
+                            changed[info.filename] = new
+            if not changed:
+                return
+            tmp = str(path) + ".rewrite"
+            with zipfile.ZipFile(tmp, "w") as out:
+                out.comment = archive.comment
+                for info in infos:
+                    new = changed.get(info.filename)
+                    out.writestr(info, new if new is not None else archive.read(info), compress_type=info.compress_type)
+        os.replace(tmp, path)
+        tmp = None
+    except Exception:
+        pass
+    finally:
+        if tmp:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def step_kinds(name, data):
+    """'step-author' for a kept STEP file, or a STEP member of a bundle, whose header names an author, holds a path in the
+    name field or does not end in time; 'scan-limit' for a STEP member too large to read; 'scan-error' for a ZIP that
+    cannot be read."""
+    try:
+        if is_step_name(name):
             return {"step-author"} if step_author_problem(data) else set()
         if data[:4] == b"PK\x03\x04":
             with zipfile.ZipFile(BytesIO(data)) as archive:
                 for info in archive.infolist():
-                    if info.filename.endswith("export.step") and info.file_size <= SCAN_MAX_BYTES:
+                    if is_step_name(info.filename):
+                        if info.file_size > SCAN_MAX_BYTES:
+                            return {"scan-limit"}
                         if step_author_problem(archive.read(info)):
                             return {"step-author"}
     except Exception:
-        return set()  # the byte scan reports what it cannot read
+        return {"scan-error"}
     return set()
 
 
@@ -2610,6 +2946,10 @@ def privacy_check_files(root, names, verified=None):
     problems, kept = [], []
     for name in names:
         path = Path(root) / name
+        if is_step_name(name):
+            clean_step_file(path)
+        elif name.endswith(".onshape-bundle"):
+            clean_step_members(path)
         kinds = scan_file(path)
         if not kinds:
             if verified is not None:
@@ -2628,7 +2968,9 @@ def sweep_folder(root, verified=None):
     problems, removed, paths = [], [], []
     root = Path(root)
     try:
-        for base, dirs, files in os.walk(root):
+        def unreadable(exc):
+            raise exc  # a folder that cannot be listed is a failure, not an empty folder
+        for base, dirs, files in os.walk(root, onerror=unreadable):
             paths.extend(Path(base) / name for name in files)
             paths.extend(Path(base) / name for name in dirs if os.path.islink(Path(base) / name))
     except Exception:
@@ -2646,6 +2988,8 @@ def sweep_folder(root, verified=None):
             continue
         else:
             kinds = scan_file(path)
+            if not kinds and verified is not None:
+                verified[str(path)] = fingerprint(path)  # a later sweep of the same folder does not scan it again
         if kinds:
             problems.append(refuse_file(path, path.name, kinds))
             removed.append(rel.as_posix())
@@ -3274,26 +3618,52 @@ def fetch_bundle(dutchman, url, root, design_id):
         raise RuntimeError("dutchman onshape fetch failed: " + (proc.stderr or proc.stdout)[-300:])
     privacy_check_files(root, [bundle.name])  # before anything is taken out of it
     with zipfile.ZipFile(bundle) as z:
-        steps = [n for n in z.namelist() if n.endswith("/export.step")]
+        steps = [n for n in z.namelist() if n.endswith("/export.step")]  # kept as written: Dutchman's own member name
         if len(steps) != 1:
             raise RuntimeError("bundle holds %d STEP members" % len(steps))
         (root / (design_id + ".step")).write_bytes(z.read(steps[0]))
     return [bundle.name, design_id + ".step"], calls
 
 
-def run(client, output, designs=None, dutchman=None, document_name=None, document=None):
-    require_output_outside_profile(output)  # before the folder is made and before any API call
-    root = new_output_folder(output, SCRIPT_NAME + "-Onshape-" + BUILDER_VERSION)
-    log_path = root / "run.log"
-    log_path.write_text(scrub(root) + "\n", encoding="utf-8")
+ACTIVE_RUN = None  # (run folder, verified) of the run in progress: what the last-resort sweep covers
 
-    def log(text):
-        with log_path.open("a", encoding="utf-8") as handle:
-            handle.write(scrub(text) + "\n")
+
+def last_resort_sweep(active=None):
+    """Sweep the run folder of a run that ends in any way, a crash in the run's own end included: every file the checks
+    have not cleared is scanned and a hit is removed, and the three text outputs are byte-scanned. Never raises."""
+    active = active or ACTIVE_RUN
+    if not active:
+        return
+    root, verified = active
+    try:
+        sweep_folder(root, verified)
+    except BaseException:
+        pass
+    for name in TEXT_OUTPUTS:
+        try:
+            if (Path(root) / name).is_file():
+                scan_text_output(Path(root) / name)
+        except BaseException:
+            pass
+
+
+def run(client, output, designs=None, dutchman=None, document_name=None, document=None):
+    global ACTIVE_RUN
+    ACTIVE_RUN = None
+    require_output_outside_profile(output)  # before the folder is made and before any API call
     designs = DESIGNS if designs is None else designs
     state = dict(results=[], trace=[], stopped=None)
     verified = {}
+    active = None
     try:
+        root = new_output_folder(output, SCRIPT_NAME + "-Onshape-" + BUILDER_VERSION)
+        active = ACTIVE_RUN = (root, verified)
+        log_path = root / "run.log"
+        log_path.write_text(scrub(root) + "\n", encoding="utf-8")
+
+        def log(text):
+            with log_path.open("a", encoding="utf-8") as handle:
+                handle.write(scrub(text) + "\n")
         try:
             run_designs(client, output, root, log, designs, dutchman, document_name, document, state, verified)
         except BaseException as exc:
@@ -3313,6 +3683,9 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
             raise
         return finish_run(client, output, root, log, state, verified)
     finally:
+        # whatever happened above, in the run or in its own end, no file the checks have not cleared stays in the folder
+        # (the account strings are still set: the sweep needs them)
+        last_resort_sweep(active)
         set_account(())
 
 
@@ -3528,12 +3901,19 @@ def read_key(path):
 def main(argv=None):
     try:
         return _main(argv)
-    except (SystemExit, KeyboardInterrupt):
+    except SystemExit:
+        last_resort_sweep()
         raise
+    except KeyboardInterrupt:
+        last_resort_sweep()
+        # run() has already written the results of the run
+        print("interrupted", file=sys.stderr)
+        return 130
     except OutputFolderError as exc:
         print("error: " + scrub(exc), file=sys.stderr)
         return 1
-    except Exception:
+    except BaseException:
+        last_resort_sweep()
         # no traceback leaves the script with a profile path in it; run() has already written the results of the run
         print("error: " + scrub(traceback.format_exc()), file=sys.stderr)
         return 1
