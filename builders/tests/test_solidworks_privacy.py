@@ -19,6 +19,8 @@ from builders.tests.test_solidworks_round21_sm2021 import vba_body
 from builders.tests.test_solidworks_round4 import Round4Base
 
 PROFILE = 'C:\\Users\\jdoe'
+NOTICE = ("SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; "
+          'to keep your name out of the files entirely, run SolidWorks under a neutral Windows account.')
 ENV = dict(USERPROFILE=PROFILE, USERNAME='jdoe', PUBLIC='C:\\Users\\Public')
 
 # (folder, a fragment of the reason): every refusal rule, on its own.
@@ -499,8 +501,7 @@ class WholeRun(Round4Base):
                 rows = self.scope['run'](app, output)
             entries, _ = self.log(output)
         self.assertEqual(len(rows), 3)
-        self.assertEqual(asked, ['SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
-                                 'to avoid this, run SolidWorks under a neutral Windows account.'])
+        self.assertEqual(asked, [NOTICE])
         self.assertIn('user name notice: shown, answer OK', [e['Err.Description'] for e in entries])
 
     def test_cancel_at_the_notice_builds_nothing(self):
@@ -593,8 +594,7 @@ class VbaAddenda(Round4Base):
         return text.split('Public Sub main()', 1)[1].split('\nEnd Sub', 1)[0]
 
     def test_the_notice_text_is_the_same_in_the_builder_the_launcher_and_the_twin(self):
-        text = ('SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
-                'to avoid this, run SolidWorks under a neutral Windows account.')
+        text = NOTICE
         for macro in (self.builder, self.launcher):
             self.assertIn('"' + text + '"', macro)
         self.assertEqual(self.scope['USER_NAME_NOTICE'], text)

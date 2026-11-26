@@ -6588,7 +6588,7 @@ class PersonalPathError(RuntimeError):
 USERS_EXEMPT = ('public', 'default', 'all users', 'shared')
 COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab', 'app', 'sys', 'doc', 'docs', 'temp', 'office', 'pc', 'laptop', 'desktop')
 NEUTRAL_VALUE = 'Fixture Builder'
-USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
+USER_NAME_NOTICE = "SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; to keep your name out of the files entirely, run SolidWorks under a neutral Windows account."
 
 def environment_value(name):
     """The one place the twin reads the environment (the VBA reads it with WScript.Shell); tests replace it. MYDOCUMENTS is the (possibly
@@ -7484,6 +7484,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (sum((p.startswith('pass') for p in checked)), sum((p.startswith('fail') for p in checked))))
         log_line(folder, 'summary', readback_text())
         log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        log_line(folder, 'summary', "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean.")
         swept[:] = [True]
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)

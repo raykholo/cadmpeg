@@ -6729,8 +6729,7 @@ USERS_EXEMPT = ('public', 'default', 'all users', 'shared')      # exactly these
 COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab', 'app',
                 'sys', 'doc', 'docs', 'temp', 'office', 'pc', 'laptop', 'desktop')
 NEUTRAL_VALUE = 'Fixture Builder'
-USER_NAME_NOTICE = ('SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
-                    'to avoid this, run SolidWorks under a neutral Windows account.')
+USER_NAME_NOTICE = ("SolidWorks writes your Windows user name into each file it saves. We keep these native files private and publish only STEP and files we've checked clean; to keep your name out of the files entirely, run SolidWorks under a neutral Windows account.")
 
 
 def environment_value(name):
@@ -7727,6 +7726,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
                 sum(p.startswith('pass') for p in checked), sum(p.startswith('fail') for p in checked)))
         log_line(folder, 'summary', readback_text())
         log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        log_line(folder, 'summary', "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean.")
         swept[:] = [True]
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
@@ -8010,6 +8010,7 @@ Public Sub main()
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
     AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()
     AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks stamps the saving user in each file: not removable by the API"
+    AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks also records its Windows temp folder (under your user profile) in each native file; we keep native files private and publish only STEP and files we've checked clean."
     ' Before the zip: every file in the output folder, listed or not, is scrubbed (see PrivacySweep).
     swept = True
     sweepNotes = PrivacySweep(folder)
