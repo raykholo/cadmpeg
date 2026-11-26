@@ -116,7 +116,7 @@ ENUMS = {
     'swDragOperatorTransformType': {'swDragTransformTranslation': 0},
     'swDragOperatorDragMode': {'swDragModeMinimumMove': 0},
     'swMateWidthOptions_e': {'swMateWidth_Centered': 0},
-    'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 4, 'swSumInfoComment': 5},
+    'swSummInfoField_e': {'swSumInfoAuthor': 2, 'swSumInfoKeywords': 3, 'swSumInfoComment': 4, 'swSumInfoSavedBy': 5},
     'swCustomInfoType_e': {'swCustomInfoText': 30},
     'swCustomPropertyAddOption_e': {'swCustomPropertyReplaceValue': 2},
     'swTangencyType_e': {'swTangencyNone': 0},
@@ -1894,23 +1894,44 @@ class FeatureManager:
 
 
 class Summary(InterfaceDispatch):
+    """The summary fields of a document. SolidWorks stamps the saving Windows user into saved-by (5) at every SaveAs, whatever a macro
+    wrote there (app.restamp_saved_by, on by default; app.windows_user_name is the name it stamps), and refuses a write to it when
+    app.saved_by_read_only is set."""
+    SAVED_BY = 5
+
     def __init__(self, app, owner):
         self.app, self.owner = app, owner
+        self.values = {}
 
     def __setitem__(self, key, value):
         validate_call('IModelDoc2', 'SummaryInfo', (key, value), 'put')
         self.app.dispatch_calls.append(('IModelDoc2', 'SummaryInfo', (key, value), 'put'))
         self.app.record('SummaryInfo', key, value)
+        if key == self.SAVED_BY and getattr(self.app, 'saved_by_read_only', False):
+            raise RuntimeError('SummaryInfo(swSumInfoSavedBy) is read-only')
+        self.values[key] = value
+
+    def __getitem__(self, key):
+        return self.values.get(key, '')
+
+    def restamp(self):
+        if getattr(self.app, 'restamp_saved_by', True):
+            self.values[self.SAVED_BY] = getattr(self.app, 'windows_user_name', 'mock-windows-user')
 
     def GetIDsOfNames(self, name):
         if name != 'SummaryInfo':
             raise AssertionError(name)
         return 42
 
-    def Invoke(self, dispatch, lcid, flags, result, field, value):
-        if (dispatch, lcid, flags, result) != (42, 0, 4, 0):
-            raise AssertionError('expected indexed DISPATCH_PROPERTYPUT')
-        self[field] = value
+    def Invoke(self, dispatch, lcid, flags, result, field, *value):
+        if dispatch != 42 or lcid != 0:
+            raise AssertionError('unexpected SummaryInfo dispatch')
+        if (flags, result) == (4, 0):
+            self[field] = value[0]
+            return None
+        if flags == 2:
+            return self[field]
+        raise AssertionError('expected indexed DISPATCH_PROPERTYPUT or PROPERTYGET')
 
 
 class Properties:
@@ -2172,6 +2193,9 @@ class Extension:
         pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
         if self.owner is not None and not errors.value:
             self.owner.state.dirty = False
+        stamped = self.owner if self.owner is not None else getattr(self.app, 'currentdoc', None)
+        if stamped is not None and not errors.value and hasattr(stamped, 'SummaryInfo'):
+            stamped.SummaryInfo.restamp()
         if str(path).endswith('.sldasm') and not errors.value:
             self.app.saved_states[pathlib.Path(path).name] = self.app.currentdoc.state.snapshot()
         if str(path).endswith('.sldprt') and not errors.value and getattr(self.owner, 'extrusion_dimension', None) is not None:

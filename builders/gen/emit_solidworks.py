@@ -1248,7 +1248,7 @@ CHILD_ROUTES = ('GetChildren of the instance from the build', 'GetChildren of th
 
 def log_line(folder, label, text):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity,
-                 step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
+                 step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -1321,7 +1321,7 @@ def make_zip(app, folder, results, archive):
 
     def error_head():
         try:
-            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+            return scrub_text(' '.join(error_file.read_text(encoding='ascii', errors='replace').split()))[:300] or 'no error text'
         except Exception:
             return 'no error text'
 
@@ -6432,10 +6432,15 @@ def property_manager(doc, config):
 
 
 def privacy(doc):
-    # swSummInfoField_e: author=2, keywords=4, comment=5.
-    # Indexed COM property puts are not Python item assignments on late binding.
-    for field in (2, 4, 5):
-        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, '')
+    # swSummInfoField_e: title=0, subject=1, author=2, keywords=3, comment=4, savedby=5. The neutral name "Fixture Builder" goes into author
+    # and (when SolidWorks lets it be written) saved-by; keywords and comment are blank. SolidWorks stamps the saving user again at SaveAs
+    # (summary_readback after the save logs what it left). Indexed COM property puts are not Python item assignments on late binding.
+    for field, value in ((2, NEUTRAL_VALUE), (3, ''), (4, '')):
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, value)
+    try:
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, 5, NEUTRAL_VALUE)
+    except Exception:
+        pass            # saved-by is documented as read-only in the SolidWorks API examples; a refusal is not an error
     for config in [''] + list(doc.GetConfigurationNames() or ()):
         manager = property_manager(doc, config)
         for name in ('Author', 'Company', 'DrawnBy', 'CheckedBy'):
@@ -6455,19 +6460,20 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    summary_readback(doc)
 
 
 def safe_error(exc):
     # Template diagnostics intentionally include the paths the operator must fix.
     if isinstance(exc, TemplateError):
-        return str(exc)
+        return scrub_text(str(exc))
     # Other COM errors can contain unrelated personal paths.
     text = str(exc)
     # A drive path, a UNC path, or a "/" that begins a word ("mid/pair/block", an instance path in a placement report, is not one).
     text = re.sub(r'[A-Za-z]:[\\/][^\s\"\']*', '<path>', text)
     text = re.sub(r'\\\\[^\s\"\']+', '<path>', text)
     text = re.sub(r'(^|[\s\"\'(\[=,;:])/[^\s\"\']+', r'\1<path>', text)
-    return text
+    return scrub_text(text)
 
 
 def write_results(folder, results):
@@ -6486,7 +6492,7 @@ def log_error(folder, exc):
         trace = trace.tb_next
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity,
                  step=step, Erl=frames[-1] if frames else 0,
-                 **{'Err.Number': number, 'Err.Description': safe_error(exc)})
+                 **{'Err.Number': number, 'Err.Description': scrub_text(safe_error(exc))})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -6513,8 +6519,21 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
             failed(exc)
 
 
+class UserCancelled(RuntimeError):
+    """Cancel at the up-front notice: nothing is built."""
+
+
+notices = []
+
+
 class PersonalPathError(RuntimeError):
-    """The output folder would put a personal path inside every assembly and drawing; nothing is built."""
+    """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
+
+
+COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home')
+NEUTRAL_VALUE = 'Fixture Builder'
+USER_NAME_NOTICE = ('SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
+                    'to avoid this, run SolidWorks under a neutral Windows account.')
 
 
 def environment_value(name):
@@ -6526,19 +6545,24 @@ def _backslashes(text):
     return str(text).strip().replace('/', '\\').lower().rstrip('\\')
 
 
+def name_inside_components(user):
+    """A user name of 3 or more characters that is not a common word is matched inside a folder name; any other only as a whole one."""
+    return len(user) >= 3 and user not in COMMON_NAMES
+
+
 def default_output_root():
     public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
     return public + '\\Documents\\FixtureBuilder' if public else 'C:\\FixtureBuilder'
 
 
-def personal_path_refusal(path, why):
-    return ('Output folder refused: ' + str(path).strip() + '\nIt is not used because ' + why + '. '
-            "SolidWorks stores this folder's path inside every assembly and drawing it saves, so the files you send would show it. "
-            'Choose a neutral folder instead, for example ' + default_output_root() + '. Nothing was built.')
+def personal_path_refusal(what, why):
+    return ('The ' + what + ' was refused because ' + why + '. '
+            "SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. "
+            'Choose a neutral one instead, for example ' + default_output_root() + ' for the output folder. Nothing was built.')
 
 
-def personal_path_reason(path):
-    """'' when the folder is neutral, else the refusal text. Same rules and order as PersonalPathReason in the VBA."""
+def personal_why(path):
+    """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA."""
     p = _backslashes(path)
     profile = _backslashes(environment_value('USERPROFILE'))
     user = environment_value('USERNAME').lower()
@@ -6546,13 +6570,180 @@ def personal_path_reason(path):
     why = ''
     if profile and (p == profile or p.startswith(profile + '\\')):
         why = 'it is inside your user profile folder'
-    if not why and user and user in parts:
-        why = 'a folder in its path is named after your Windows user name'
+    if not why and user and any(part == user or (name_inside_components(user) and user in part) for part in parts):
+        why = 'a folder in its path contains your Windows user name'
     if not why and any('onedrive' in part for part in parts):
         why = 'a folder in its path is a OneDrive folder'
     if not why and any(part == 'users' and following and following != 'public' for part, following in zip(parts, parts[1:])):
         why = 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
-    return personal_path_refusal(path, why) if why else ''
+    return why
+
+
+def personal_path_reason(path):
+    """'' when the output folder is neutral, else the refusal text (which never repeats the folder)."""
+    why = personal_why(path)
+    return personal_path_refusal('output folder', why) if why else ''
+
+
+def personal_template_reason(kind, path):
+    why = personal_why(path)
+    if not why:
+        return ''
+    return ('The ' + kind + ' template SolidWorks would use was refused because ' + why + '. '
+            'A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. '
+            'In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder '
+            '(for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.')
+
+
+_USERS_FOLDER = re.compile(r'(?i)([\\/]Users[\\/]+)(?!public(?:[\\/\s"\'<>|:*?.,;)]|$))[^\\/\s"\'<>|:*?]+?(?=[.,;)]*(?:[\\/\s"\'<>|:*?]|$))')
+
+
+def scrub_text(text):
+    """Replace the profile folder, the folder after \\Users\\ (not Public), and the Windows user name with <user>. Same as PrivacyScrub in the VBA."""
+    result = str(text)
+    profile = environment_value('USERPROFILE')
+    if profile:
+        for form in (profile, profile.replace('\\', '\\\\'), profile.replace('\\', '/')):
+            result = re.sub(re.escape(form), '<user>', result, flags=re.IGNORECASE)
+    result = _USERS_FOLDER.sub(r'\1<user>', result)
+    user = environment_value('USERNAME')
+    if user:
+        if name_inside_components(user.lower()):
+            result = re.sub(re.escape(user), '<user>', result, flags=re.IGNORECASE)
+        else:
+            result = re.sub(r'(?i)([\\/])' + re.escape(user) + r'(?=[.,;)]*(?:[\\/\s"\'<>|:*?]|$))', r'\1<user>', result)
+    return result
+
+
+def scrubbed_traceback(exc):
+    import traceback
+    return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+
+
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv')
+TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
+
+
+def sweep_read(path):
+    return pathlib.Path(path).read_text(encoding='utf-8', errors='replace')
+
+
+def sweep_write(path, text):
+    pathlib.Path(path).write_text(text, encoding='utf-8')
+
+
+def sweep_truncate(path):
+    pathlib.Path(path).write_bytes(b'')
+
+
+def sweep_delete(path):
+    pathlib.Path(path).unlink()
+
+
+def sweep_try(action, *args, tries=3):
+    """True when the action worked within a few tries."""
+    for _ in range(tries):
+        try:
+            action(*args)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def sweep_file(path):
+    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises."""
+    name = pathlib.Path(path).name
+    suffix = pathlib.Path(path).suffix.lower()
+    try:
+        if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
+            if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():
+                return ''
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (could not be removed)' % name
+            return 'privacy sweep: %s could not be removed' % name
+        if suffix not in TEXT_SUFFIXES:
+            return ''
+        def clean():
+            text = sweep_read(path)
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned)
+        if sweep_try(clean):
+            return ''
+        if sweep_try(sweep_truncate, path):
+            return 'privacy sweep: %s truncated (unreadable)' % name
+        if sweep_try(sweep_delete, path):
+            return 'privacy sweep: %s removed (unreadable)' % name
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+    except Exception:
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+
+
+def privacy_sweep(folder):
+    """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
+    truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
+    notes = []
+    try:
+        paths = sorted(p for p in pathlib.Path(folder).rglob('*') if p.is_file())
+    except Exception:
+        return ['privacy sweep: the folder could not be listed']
+    for path in paths:
+        note = sweep_file(path)
+        if note:
+            notes.append(note)
+    return notes
+
+
+def ask_ok_cancel(text):
+    """The up-front notice: OK or Cancel. No window for an unattended run (FIXTURE_UNATTENDED=1 or no console)."""
+    if unattended():
+        return None
+    import ctypes
+    return ctypes.windll.user32.MessageBoxW(0, text, 'SolidWorks fixtures', 0x41) == 1
+
+
+def confirm_user_name_notice():
+    """Once per run. Returns (go, note): note says whether it was shown and the answer; Cancel means nothing is built."""
+    answer = ask_ok_cancel(USER_NAME_NOTICE)
+    if answer is None:
+        return True, 'user name notice: not shown (unattended run)'
+    return bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel')
+
+
+def check_templates(app):
+    """A template under a personal path is refused before anything is built (a drawing keeps its template path)."""
+    for kind in ('part', 'assembly', 'drawing'):
+        try:
+            path = resolve_template(app, kind)
+        except TemplateError:
+            continue
+        reason = personal_template_reason(kind, path)
+        if reason:
+            raise PersonalPathError(reason)
+
+
+SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
+READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
+readback_state = {}
+
+
+def summary_readback(doc):
+    """After a save: each summary field is ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours."""
+    for field, label in SUMMARY_FIELDS:
+        try:
+            value = doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 2, 1, field)
+        except Exception:
+            continue
+        status = 'blank' if not str(value or '').strip() else NEUTRAL_VALUE if str(value) == NEUTRAL_VALUE else 'set by SolidWorks (redacted)'
+        if READBACK_RANK[status] > READBACK_RANK.get(readback_state.get(label), 0):
+            readback_state[label] = status
+
+
+def readback_text():
+    if not readback_state:
+        return 'summary info read-back: no file was saved'
+    return 'summary info read-back after save: ' + ' '.join('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS)
 
 
 def run(app, output=None, run_mode='left', previous=None):
@@ -6561,6 +6752,12 @@ def run(app, output=None, run_mode='left', previous=None):
     reason = personal_path_reason(output)
     if reason:
         raise PersonalPathError(reason)
+    check_templates(app)
+    go, notice_note = confirm_user_name_notice()
+    if not go:
+        raise UserCancelled('Cancelled at the user name notice; nothing was built.')
+    readback_state.clear()
+    notices[:] = [notice_note]
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
         app.SetUserPreferenceToggle(swInputDimValOnCreate, False)
@@ -6743,6 +6940,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
     folder = new_output_folder(output)
     log_setup(folder, revision)
+    log_line(folder, 'setup', 'template path: neutral')
+    for note in notices:
+        log_line(folder, 'setup', note)
     results = []
     write_results(folder, results)
     # Crash guard: an attempt that crashed SolidWorks in an earlier run left inprogress.txt; it is skipped from here on.
@@ -6980,8 +7180,15 @@ def run_quiet(app, output, run_mode='left', previous=None):
         if checked:
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (
                 sum(p.startswith('pass') for p in checked), sum(p.startswith('fail') for p in checked)))
+        log_line(folder, 'summary', readback_text())
+        log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        for note in privacy_sweep(folder):
+            log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
         zip_made = make_zip(app, folder, results, archive)
+        zip_error = folder.parent / (folder.name + '-zip-error.txt')
+        if zip_error.exists():
+            sweep_file(zip_error)
         # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
         LAST_ZIP[:] = [archive] if zip_made else []
         LAST_FOLDER[:] = [folder]
@@ -6999,7 +7206,11 @@ if __name__ == '__main__':
     import win32com.client
     application = win32com.client.Dispatch('SldWorks.Application')
     application.Visible = True
-    outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
+    try:
+        outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else None)
+    except Exception as exc:
+        print(scrubbed_traceback(exc), file=sys.stderr)       # a volunteer may screenshot this: no user name in it
+        raise SystemExit(1)
     if LAST_FINISH:
         print(LAST_FINISH[0])
         if not unattended():
@@ -7012,6 +7223,8 @@ Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
 ' Fixture Builder version @@BUILDER_VERSION@@ (sheet metal, expect.json checks, round 5).
 Private Const BUILDER_VERSION As String = "@@BUILDER_VERSION@@"
+' The neutral value written into the summary fields SolidWorks lets a macro set (author, saved-by) before each save.
+Private Const NEUTRAL_VALUE As String = "Fixture Builder"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
@@ -7029,6 +7242,7 @@ Private Const BASEFLANGE_INITIALIZE_FROM As Long = 30
 SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
+Private rbStatus(2 To 5) As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -7144,6 +7358,7 @@ Public Sub main()
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
     Dim fatalNumber As Long, fatalLine As Long
     Dim finishText As String, launched As Boolean, zipMade As Boolean
+    Dim noticeNote As String, sweepNotes As String, zipError As String
     On Error GoTo Fatal
     currentIdentity = "setup"
     ' First of all, before a preference is touched or a folder made: an output folder that carries a personal path is refused.
@@ -7154,6 +7369,18 @@ Public Sub main()
     Set app = Application.SldWorks
     ' The launcher sets LaunchedBy first and shows the finish text itself, so the builder stays quiet then.
     launched = (GetSetting("DutchmanFixtures", "SolidWorksBuilder", "LaunchedBy", "") = "launcher")
+    ' A template under a personal path is refused before anything is built (a drawing keeps the path of its template).
+    finalMessage = TemplateRefusal()
+    If Len(finalMessage) > 0 Then GoTo Cleanup
+    ' The up-front notice, once per run (the launcher shows it itself): Cancel builds nothing.
+    noticeNote = NoticeStep(launched)
+    If Len(noticeNote) = 0 Then
+        finalMessage = "Cancelled at the user name notice. Nothing was built."
+        GoTo Cleanup
+    End If
+    For i = 2 To 5
+        rbStatus(i) = ""
+    Next i
     ' Ask once (a launcher macro normally sets RunMode first); the answer is remembered.
     If Len(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "")) = 0 Then
         If MsgBox("Build only the recipes that haven't built yet on this SolidWorks version? (No = build everything)", vbYesNo + vbQuestion + vbDefaultButton1) = vbYes Then
@@ -7204,6 +7431,8 @@ Public Sub main()
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
     AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder & "; personal-path check: passed"
+    AppendLog folder, "setup", "template path", 0, 0, "template path: neutral"
+    AppendLog folder, "setup", "user name notice", 0, 0, noticeNote
     Set skipBuilt = CreateObject("Scripting.Dictionary")
     runBuild = build
     runVersion = version
@@ -7223,7 +7452,14 @@ Public Sub main()
     Next i
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
+    AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()
+    AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks stamps the saving user in each file: not removable by the API"
+    ' Before the zip: every file in the output folder, listed or not, is scrubbed (see PrivacySweep).
+    sweepNotes = PrivacySweep(folder)
+    If Len(sweepNotes) > 0 Then AppendLog folder, "setup", "privacy sweep", 0, 0, sweepNotes
     zipMade = MakeZip(folder)
+    zipError = folder & "-zip-error.txt"
+    If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes
     If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
     finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped_built"), _
         CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip", zipMade, folder)
@@ -7257,7 +7493,7 @@ Cleanup:
     Err.Clear
     ' FIXTURE_UNATTENDED=1: no Explorer window and no message box, only the log line written above.
     If Len(finalMessage) > 0 Then
-        If Not IsUnattended() Then MsgBox finalMessage
+        If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage)
     ElseIf Len(finishText) > 0 And Not launched And Not IsUnattended() Then
         ' A person is at the screen: show the zip in Explorer (never waits, errors ignored), then the message.
         If zipMade Then
@@ -7266,7 +7502,7 @@ Cleanup:
             CreateObject("WScript.Shell").Run "explorer.exe """ & folder & """", 1, False
         End If
         Err.Clear
-        MsgBox finishText, vbInformation, "SolidWorks fixtures"
+        MsgBox PrivacyScrub(finishText), vbInformation, "SolidWorks fixtures"
     End If
 End Sub
 
@@ -7323,7 +7559,7 @@ Private Function ZipErrorHead(ByVal errorFile As String) As String
     text = Trim$(Replace(Replace(text, vbCr, " "), vbLf, " "))
     If Len(text) > 300 Then text = Left$(text, 300)
     If Len(text) = 0 Then text = "no error text"
-    ZipErrorHead = text
+    ZipErrorHead = PrivacyScrub(text)
     Err.Clear
 End Function
 
@@ -8127,13 +8363,213 @@ Private Sub SaveFile(ByVal path As String)
     Dim errors As Long, warnings As Long, success As Boolean
     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
+    RecordReadback
 End Sub
+
+
+Private Function SummaryStatus(ByVal field As Long) As String
+    ' Ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours.
+    Dim value As String, result As String
+    On Error Resume Next
+    value = CStr(doc.SummaryInfo(field))
+    If Err.Number <> 0 Then
+        Err.Clear
+        result = "not read"
+    ElseIf Len(Trim$(value)) = 0 Then
+        result = "blank"
+    ElseIf value = NEUTRAL_VALUE Then
+        result = NEUTRAL_VALUE
+    Else
+        result = "set by SolidWorks (redacted)"
+    End If
+    SummaryStatus = result
+End Function
+
+Private Function StatusRank(ByVal status As String) As Long
+    Dim rank As Long
+    Select Case status
+        Case "blank": rank = 1
+        Case NEUTRAL_VALUE: rank = 2
+        Case "set by SolidWorks (redacted)": rank = 3
+        Case Else: rank = 0
+    End Select
+    StatusRank = rank
+End Function
+
+Private Sub RecordReadback()
+    Dim field As Long, status As String
+    For field = 2 To 5
+        status = SummaryStatus(field)
+        If StatusRank(status) > StatusRank(rbStatus(field)) Then rbStatus(field) = status
+    Next field
+End Sub
+
+Private Function ReadbackText() As String
+    Dim field As Long, labels As Variant, text As String, status As String
+    labels = Array("author", "keywords", "comment", "savedby")
+    For field = 2 To 5
+        status = rbStatus(field)
+        If Len(status) = 0 Then status = "not read"
+        text = text & " " & CStr(labels(field - 2)) & "=" & status
+    Next field
+    ReadbackText = "summary info read-back after save:" & text
+End Function
+
+Private Function TemplateRefusal() As String
+    Dim kind As Variant, path As String, result As String
+    For Each kind In Array("part", "assembly", "drawing")
+        If Len(result) = 0 Then
+            path = ""
+            On Error Resume Next
+            path = ResolveTemplate(CStr(kind))
+            Err.Clear
+            On Error GoTo 0
+            If Len(path) > 0 Then result = PersonalTemplateReason(CStr(kind), path)
+        End If
+    Next kind
+    TemplateRefusal = result
+End Function
+
+Private Function NoticeStep(ByVal launched As Boolean) As String
+    ' "" means Cancel: nothing is built. Otherwise the line for the log: whether the notice was shown, and the answer.
+    Dim note As String
+    If launched Then
+        note = "user name notice: shown by the launcher, answer " & GetSetting("DutchmanFixtures", "SolidWorksBuilder", "NoticeAnswer", "OK")
+    ElseIf IsUnattended() Then
+        note = "user name notice: not shown (unattended run)"
+    ElseIf MsgBox(UserNameNotice(), vbOKCancel + vbInformation, "SolidWorks fixtures") = vbOK Then
+        note = "user name notice: shown, answer OK"
+    End If
+    NoticeStep = note
+End Function
+
+Private Function SweepRead(ByVal path As String) As String
+    Dim stream As Object, text As String
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "utf-8"
+    stream.Open
+    stream.LoadFromFile path
+    text = stream.ReadText
+    stream.Close
+    SweepRead = text
+End Function
+
+Private Function SweepDelete(ByVal fs As Object, ByVal path As String) As Boolean
+    Dim attempt As Long, done As Boolean
+    For attempt = 1 To 3
+        If Not done Then
+            On Error Resume Next
+            Err.Clear
+            If fs.FileExists(path) Then fs.DeleteFile path, True
+            done = (Err.Number = 0 And Not fs.FileExists(path))
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next attempt
+    SweepDelete = done
+End Function
+
+Private Function SweepTruncate(ByVal fs As Object, ByVal path As String) As Boolean
+    Dim attempt As Long, done As Boolean
+    For attempt = 1 To 3
+        If Not done Then
+            On Error Resume Next
+            Err.Clear
+            fs.CreateTextFile(path, True).Close
+            done = (Err.Number = 0)
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next attempt
+    SweepTruncate = done
+End Function
+
+Private Sub SweepNote(ByRef notes As String, ByVal note As String)
+    If Len(notes) > 0 Then notes = notes & " | "
+    notes = notes & note
+End Sub
+
+Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As String)
+    ' Scrub one file. A text file that cannot be read or written (a lock, no permission) is retried, then truncated to zero bytes, then
+    ' deleted; the note says which. Lock files (~$*) and temporary files are deleted. Never raises, so the whole list is always finished.
+    Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean
+    fileName = fs.GetFileName(path)
+    ext = LCase$(fs.GetExtensionName(path))
+    If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
+        If Not SweepDelete(fs, path) Then
+            If SweepTruncate(fs, path) Then
+                SweepNote notes, "privacy sweep: " & fileName & " truncated (could not be removed)"
+            Else
+                SweepNote notes, "privacy sweep: " & fileName & " could not be removed"
+            End If
+        End If
+        Exit Sub
+    End If
+    If ext <> "log" And ext <> "json" And ext <> "txt" And ext <> "csv" Then Exit Sub
+    For attempt = 1 To 3
+        If Not done Then
+            On Error Resume Next
+            Err.Clear
+            text = SweepRead(path)
+            If Err.Number = 0 Then
+                cleaned = PrivacyScrub(text)
+                If cleaned <> text Then WriteUtf8 path, cleaned
+            End If
+            done = (Err.Number = 0)
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next attempt
+    If done Then Exit Sub
+    If SweepTruncate(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " truncated (unreadable)"
+    ElseIf SweepDelete(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " removed (unreadable)"
+    Else
+        SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+    End If
+End Sub
+
+Private Sub SweepFolder(ByVal fs As Object, ByVal dirPath As String, ByRef notes As String)
+    Dim item As Object, list As String, entries As Variant, i As Long
+    On Error Resume Next
+    For Each item In fs.GetFolder(dirPath).Files
+        list = list & item.Path & vbLf
+    Next item
+    entries = Split(list, vbLf)
+    For i = 0 To UBound(entries)
+        If Len(entries(i)) > 0 Then SweepFile fs, CStr(entries(i)), notes
+    Next i
+    list = ""
+    For Each item In fs.GetFolder(dirPath).SubFolders
+        list = list & item.Path & vbLf
+    Next item
+    entries = Split(list, vbLf)
+    For i = 0 To UBound(entries)
+        If Len(entries(i)) > 0 Then SweepFolder fs, CStr(entries(i)), notes
+    Next i
+End Sub
+
+Private Function PrivacySweep(ByVal folder As String) As String
+    ' Before the zip: EVERY file in the output folder, listed in results.json or not. Returns the notes (files truncated or removed).
+    Dim fs As Object, notes As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    SweepFolder fs, folder, notes
+    PrivacySweep = notes
+End Function
 
 Private Sub BlankProperties()
     Dim configs As Variant, config As Variant, manager As Object, name As Variant
-    doc.SummaryInfo(2) = ""
+    ' swSummInfoField_e: author 2, keywords 3, comment 4, saved-by 5. The neutral name goes into author and (if SolidWorks lets a macro
+    ' write it) saved-by; keywords and comment are blank. SolidWorks stamps the saving user again at SaveAs: see RecordReadback.
+    doc.SummaryInfo(2) = NEUTRAL_VALUE
+    doc.SummaryInfo(3) = ""
     doc.SummaryInfo(4) = ""
-    doc.SummaryInfo(5) = ""
+    On Error Resume Next
+    doc.SummaryInfo(5) = NEUTRAL_VALUE
+    Err.Clear
+    On Error GoTo 0
     Set manager = doc.Extension.CustomPropertyManager("")
     For Each name In Array("Author", "Company", "DrawnBy", "CheckedBy")
         manager.Delete2 CStr(name)
@@ -8166,7 +8602,7 @@ End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
-    If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
+    If InStr(text, "Paths tried: ") > 0 Then CleanError = PrivacyScrub(text): Exit Function
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     ' A drive path, a UNC path, or a "/" that begins a word ("mid/pair/block", an instance path in a placement report, is not one).
@@ -8175,7 +8611,7 @@ Private Function CleanError(ByVal text As String) As String
     regex.Pattern = "\\\\[^\s""']+"
     text = regex.Replace(text, "<path>")
     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
-    CleanError = regex.Replace(text, "$1<path>")
+    CleanError = PrivacyScrub(regex.Replace(text, "$1<path>"))
 End Function
 
 Private Sub WriteUtf8(ByVal path As String, ByVal text As String)

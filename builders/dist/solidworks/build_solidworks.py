@@ -835,7 +835,7 @@ def verify_expect(doc, expect):
 CHILD_ROUTES = ('GetChildren of the instance from the build', 'GetChildren of the top-level instance found again by name', 'GetComponentByName with the path form', "the top assembly's component tree")
 
 def log_line(folder, label, text):
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -901,7 +901,7 @@ def make_zip(app, folder, results, archive):
 
     def error_head():
         try:
-            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+            return scrub_text(' '.join(error_file.read_text(encoding='ascii', errors='replace').split()))[:300] or 'no error text'
         except Exception:
             return 'no error text'
 
@@ -6303,9 +6303,14 @@ def property_manager(doc, config):
     return Dispatch(extension._oleobj_.Invoke(dispatch, 0, 2, True, config))
 
 def privacy(doc):
-    for field in (2, 4, 5):
+    for field, value in ((2, NEUTRAL_VALUE), (3, ''), (4, '')):
         set_step('Invoke', 'privacy')
-        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, '')
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, value)
+    try:
+        set_step('Invoke', 'privacy')
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, 5, NEUTRAL_VALUE)
+    except Exception:
+        pass
     set_step('GetConfigurationNames', 'privacy')
     for config in [''] + list(doc.GetConfigurationNames() or ()):
         manager = property_manager(doc, config)
@@ -6326,15 +6331,16 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    summary_readback(doc)
 
 def safe_error(exc):
     if isinstance(exc, TemplateError):
-        return str(exc)
+        return scrub_text(str(exc))
     text = str(exc)
     text = re.sub('[A-Za-z]:[\\\\/][^\\s\\"\\\']*', '<path>', text)
     text = re.sub('\\\\\\\\[^\\s\\"\\\']+', '<path>', text)
     text = re.sub('(^|[\\s\\"\\\'(\\[=,;:])/[^\\s\\"\\\']+', '\\1<path>', text)
-    return text
+    return scrub_text(text)
 
 def write_results(folder, results):
     pending = folder / 'results.json.tmp'
@@ -6348,7 +6354,7 @@ def log_error(folder, exc):
     while trace is not None:
         frames.append(trace.tb_lineno)
         trace = trace.tb_next
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': safe_error(exc)})
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': scrub_text(safe_error(exc))})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
         stream.write(json.dumps(entry) + '\n')
 
@@ -6377,8 +6383,15 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
         except Exception as exc:
             failed(exc)
 
+class UserCancelled(RuntimeError):
+    """Cancel at the up-front notice: nothing is built."""
+notices = []
+
 class PersonalPathError(RuntimeError):
-    """The output folder would put a personal path inside every assembly and drawing; nothing is built."""
+    """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
+COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home')
+NEUTRAL_VALUE = 'Fixture Builder'
+USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
 
 def environment_value(name):
     """The one place the twin reads the environment (the VBA reads it with Environ$); tests replace it."""
@@ -6387,15 +6400,19 @@ def environment_value(name):
 def _backslashes(text):
     return str(text).strip().replace('/', '\\').lower().rstrip('\\')
 
+def name_inside_components(user):
+    """A user name of 3 or more characters that is not a common word is matched inside a folder name; any other only as a whole one."""
+    return len(user) >= 3 and user not in COMMON_NAMES
+
 def default_output_root():
     public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
     return public + '\\Documents\\FixtureBuilder' if public else 'C:\\FixtureBuilder'
 
-def personal_path_refusal(path, why):
-    return 'Output folder refused: ' + str(path).strip() + '\nIt is not used because ' + why + ". SolidWorks stores this folder's path inside every assembly and drawing it saves, so the files you send would show it. Choose a neutral folder instead, for example " + default_output_root() + '. Nothing was built.'
+def personal_path_refusal(what, why):
+    return 'The ' + what + ' was refused because ' + why + '. SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. Choose a neutral one instead, for example ' + default_output_root() + ' for the output folder. Nothing was built.'
 
-def personal_path_reason(path):
-    """'' when the folder is neutral, else the refusal text. Same rules and order as PersonalPathReason in the VBA."""
+def personal_why(path):
+    """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA."""
     p = _backslashes(path)
     profile = _backslashes(environment_value('USERPROFILE'))
     user = environment_value('USERNAME').lower()
@@ -6403,19 +6420,170 @@ def personal_path_reason(path):
     why = ''
     if profile and (p == profile or p.startswith(profile + '\\')):
         why = 'it is inside your user profile folder'
-    if not why and user and (user in parts):
-        why = 'a folder in its path is named after your Windows user name'
+    if not why and user and any((part == user or (name_inside_components(user) and user in part) for part in parts)):
+        why = 'a folder in its path contains your Windows user name'
     if not why and any(('onedrive' in part for part in parts)):
         why = 'a folder in its path is a OneDrive folder'
     if not why and any((part == 'users' and following and (following != 'public') for part, following in zip(parts, parts[1:]))):
         why = 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
-    return personal_path_refusal(path, why) if why else ''
+    return why
+
+def personal_path_reason(path):
+    """'' when the output folder is neutral, else the refusal text (which never repeats the folder)."""
+    why = personal_why(path)
+    return personal_path_refusal('output folder', why) if why else ''
+
+def personal_template_reason(kind, path):
+    why = personal_why(path)
+    if not why:
+        return ''
+    return 'The ' + kind + ' template SolidWorks would use was refused because ' + why + '. A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder (for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.'
+_USERS_FOLDER = re.compile('(?i)([\\\\/]Users[\\\\/]+)(?!public(?:[\\\\/\\s"\\\'<>|:*?.,;)]|$))[^\\\\/\\s"\\\'<>|:*?]+?(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))')
+
+def scrub_text(text):
+    """Replace the profile folder, the folder after \\Users\\ (not Public), and the Windows user name with <user>. Same as PrivacyScrub in the VBA."""
+    result = str(text)
+    profile = environment_value('USERPROFILE')
+    if profile:
+        for form in (profile, profile.replace('\\', '\\\\'), profile.replace('\\', '/')):
+            result = re.sub(re.escape(form), '<user>', result, flags=re.IGNORECASE)
+    result = _USERS_FOLDER.sub('\\1<user>', result)
+    user = environment_value('USERNAME')
+    if user:
+        if name_inside_components(user.lower()):
+            result = re.sub(re.escape(user), '<user>', result, flags=re.IGNORECASE)
+        else:
+            result = re.sub('(?i)([\\\\/])' + re.escape(user) + '(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))', '\\1<user>', result)
+    return result
+
+def scrubbed_traceback(exc):
+    import traceback
+    return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv')
+TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
+
+def sweep_read(path):
+    return pathlib.Path(path).read_text(encoding='utf-8', errors='replace')
+
+def sweep_write(path, text):
+    pathlib.Path(path).write_text(text, encoding='utf-8')
+
+def sweep_truncate(path):
+    pathlib.Path(path).write_bytes(b'')
+
+def sweep_delete(path):
+    pathlib.Path(path).unlink()
+
+def sweep_try(action, *args, tries=3):
+    """True when the action worked within a few tries."""
+    for _ in range(tries):
+        try:
+            action(*args)
+            return True
+        except Exception:
+            continue
+    return False
+
+def sweep_file(path):
+    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises."""
+    name = pathlib.Path(path).name
+    suffix = pathlib.Path(path).suffix.lower()
+    try:
+        if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
+            if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():
+                return ''
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (could not be removed)' % name
+            return 'privacy sweep: %s could not be removed' % name
+        if suffix not in TEXT_SUFFIXES:
+            return ''
+
+        def clean():
+            text = sweep_read(path)
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned)
+        if sweep_try(clean):
+            return ''
+        if sweep_try(sweep_truncate, path):
+            return 'privacy sweep: %s truncated (unreadable)' % name
+        if sweep_try(sweep_delete, path):
+            return 'privacy sweep: %s removed (unreadable)' % name
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+    except Exception:
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+
+def privacy_sweep(folder):
+    """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
+    truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
+    notes = []
+    try:
+        paths = sorted((p for p in pathlib.Path(folder).rglob('*') if p.is_file()))
+    except Exception:
+        return ['privacy sweep: the folder could not be listed']
+    for path in paths:
+        note = sweep_file(path)
+        if note:
+            notes.append(note)
+    return notes
+
+def ask_ok_cancel(text):
+    """The up-front notice: OK or Cancel. No window for an unattended run (FIXTURE_UNATTENDED=1 or no console)."""
+    if unattended():
+        return None
+    import ctypes
+    set_step('MessageBoxW', 'ask_ok_cancel')
+    return ctypes.windll.user32.MessageBoxW(0, text, 'SolidWorks fixtures', 65) == 1
+
+def confirm_user_name_notice():
+    """Once per run. Returns (go, note): note says whether it was shown and the answer; Cancel means nothing is built."""
+    answer = ask_ok_cancel(USER_NAME_NOTICE)
+    if answer is None:
+        return (True, 'user name notice: not shown (unattended run)')
+    return (bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel'))
+
+def check_templates(app):
+    """A template under a personal path is refused before anything is built (a drawing keeps its template path)."""
+    for kind in ('part', 'assembly', 'drawing'):
+        try:
+            path = resolve_template(app, kind)
+        except TemplateError:
+            continue
+        reason = personal_template_reason(kind, path)
+        if reason:
+            raise PersonalPathError(reason)
+SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
+READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
+readback_state = {}
+
+def summary_readback(doc):
+    """After a save: each summary field is ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours."""
+    for field, label in SUMMARY_FIELDS:
+        try:
+            set_step('Invoke', 'summary_readback')
+            value = doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 2, 1, field)
+        except Exception:
+            continue
+        status = 'blank' if not str(value or '').strip() else NEUTRAL_VALUE if str(value) == NEUTRAL_VALUE else 'set by SolidWorks (redacted)'
+        if READBACK_RANK[status] > READBACK_RANK.get(readback_state.get(label), 0):
+            readback_state[label] = status
+
+def readback_text():
+    if not readback_state:
+        return 'summary info read-back: no file was saved'
+    return 'summary info read-back after save: ' + ' '.join(('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS))
 
 def run(app, output=None, run_mode='left', previous=None):
     output = output or default_output_root()
     reason = personal_path_reason(output)
     if reason:
         raise PersonalPathError(reason)
+    check_templates(app)
+    go, notice_note = confirm_user_name_notice()
+    if not go:
+        raise UserCancelled('Cancelled at the user name notice; nothing was built.')
+    readback_state.clear()
+    notices[:] = [notice_note]
     set_step('GetUserPreferenceToggle', 'run')
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
@@ -6581,6 +6749,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
     build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
     folder = new_output_folder(output)
     log_setup(folder, revision)
+    log_line(folder, 'setup', 'template path: neutral')
+    for note in notices:
+        log_line(folder, 'setup', note)
     results = []
     write_results(folder, results)
     current_identity = 'setup'
@@ -6811,8 +6982,15 @@ def run_quiet(app, output, run_mode='left', previous=None):
         checked = [r['placements'] for r in results if r.get('placements')]
         if checked:
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (sum((p.startswith('pass') for p in checked)), sum((p.startswith('fail') for p in checked))))
+        log_line(folder, 'summary', readback_text())
+        log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        for note in privacy_sweep(folder):
+            log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
         zip_made = make_zip(app, folder, results, archive)
+        zip_error = folder.parent / (folder.name + '-zip-error.txt')
+        if zip_error.exists():
+            sweep_file(zip_error)
         LAST_ZIP[:] = [archive] if zip_made else []
         LAST_FOLDER[:] = [folder]
         LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
@@ -6830,7 +7008,11 @@ if __name__ == '__main__':
     application = win32com.client.Dispatch('SldWorks.Application')
     set_step('Visible')
     application.Visible = True
-    outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
+    try:
+        outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else None)
+    except Exception as exc:
+        print(scrubbed_traceback(exc), file=sys.stderr)
+        raise SystemExit(1)
     if LAST_FINISH:
         print(LAST_FINISH[0])
         if not unattended():

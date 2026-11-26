@@ -8,10 +8,12 @@ the same message text; test_solidworks_privacy.py holds the two together.
 """
 
 PERSONAL_PATH_VBA = r'''' ---------------------------------------------------------------- personal-path check
-' SolidWorks stores the full path of every file an assembly or a drawing references inside that file, so an output folder under the
-' person's profile (or a OneDrive folder) would put their user name into every file in the zip. Rules, in order, on the lower-cased
-' path: inside %USERPROFILE%; a folder named %USERNAME% (a whole folder name, never a part of one); a folder whose name contains
-' "onedrive"; a folder under \Users\<name> where <name> is not Public. Returns "" when the folder is neutral, else the refusal text.
+' SolidWorks stores the full path of every file an assembly or a drawing references inside that file (a drawing also keeps its sheet
+' format and template path), so an output folder or a template under the person's profile, a OneDrive folder or a folder named after
+' them would put their user name into every file in the zip. Rules, in order, on the lower-cased path: inside %USERPROFILE%; a folder
+' whose name is, or (for a user name of 3 or more characters that is not a common word) contains, %USERNAME%; a folder whose name
+' contains "onedrive"; a folder under \Users\<name> (any drive, 8.3 short names included) where <name> is not Public.
+' PersonalPathReason returns "" when the folder is neutral, else the refusal text, which never repeats the folder.
 Private Function EnvText(ByVal variable As String) As String
     Dim value As String
     value = Trim$(Environ$(variable))
@@ -32,14 +34,26 @@ Private Function DefaultOutputRoot() As String
     DefaultOutputRoot = result
 End Function
 
-Private Function PersonalPathRefusal(ByVal path As String, ByVal why As String) As String
-    PersonalPathRefusal = "Output folder refused: " & path & vbLf & "It is not used because " & why & ". " & _
-        "SolidWorks stores this folder's path inside every assembly and drawing it saves, so the files you send would show it. " & _
-        "Choose a neutral folder instead, for example " & DefaultOutputRoot() & ". Nothing was built."
+Private Function UserNameNotice() As String
+    UserNameNotice = "SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account."
 End Function
 
-Private Function PersonalPathReason(ByVal path As String) As String
-    Dim p As String, profile As String, user As String, parts As Variant, i As Long, why As String
+Private Function NameInsideComponents(ByVal user As String) As Boolean
+    ' A short user name or a common word is matched only as a whole folder name; anything else also inside a folder name.
+    Dim inside As Boolean
+    inside = (Len(user) >= 3)
+    If InStr("|admin|user|users|owner|public|default|test|cad|work|data|home|", "|" & user & "|") > 0 Then inside = False
+    NameInsideComponents = inside
+End Function
+
+Private Function PersonalPathRefusal(ByVal what As String, ByVal why As String) As String
+    PersonalPathRefusal = "The " & what & " was refused because " & why & ". " & _
+        "SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. " & _
+        "Choose a neutral one instead, for example " & DefaultOutputRoot() & " for the output folder. Nothing was built."
+End Function
+
+Private Function PersonalWhy(ByVal path As String) As String
+    Dim p As String, profile As String, user As String, parts As Variant, i As Long, why As String, inside As Boolean
     p = LCase$(Replace(Trim$(path), "/", "\"))
     Do While Len(p) > 0 And Right$(p, 1) = "\"
         p = Left$(p, Len(p) - 1)
@@ -54,8 +68,10 @@ Private Function PersonalPathReason(ByVal path As String) As String
         If p = profile Or Left$(p, Len(profile) + 1) = profile & "\" Then why = "it is inside your user profile folder"
     End If
     If Len(why) = 0 And Len(user) > 0 Then
+        inside = NameInsideComponents(user)
         For i = 0 To UBound(parts)
-            If parts(i) = user Then why = "a folder in its path is named after your Windows user name"
+            If parts(i) = user Then why = "a folder in its path contains your Windows user name"
+            If inside And InStr(parts(i), user) > 0 Then why = "a folder in its path contains your Windows user name"
         Next i
     End If
     If Len(why) = 0 Then
@@ -68,10 +84,68 @@ Private Function PersonalPathReason(ByVal path As String) As String
             If parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public" Then why = "it is inside the personal folder of a Windows user (a Users\<name> folder)"
         Next i
     End If
+    PersonalWhy = why
+End Function
+
+Private Function PersonalPathReason(ByVal path As String) As String
+    Dim why As String
+    why = PersonalWhy(path)
     If Len(why) = 0 Then
         PersonalPathReason = ""
     Else
-        PersonalPathReason = PersonalPathRefusal(Trim$(path), why)
+        PersonalPathReason = PersonalPathRefusal("output folder", why)
     End If
+End Function
+
+Private Function PersonalTemplateReason(ByVal kind As String, ByVal path As String) As String
+    Dim why As String
+    why = PersonalWhy(path)
+    If Len(why) = 0 Then
+        PersonalTemplateReason = ""
+    Else
+        PersonalTemplateReason = "The " & kind & " template SolidWorks would use was refused because " & why & ". " & _
+            "A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. " & _
+            "In SolidWorks, under Tools > Options > Default Templates, choose a " & kind & " template in a neutral folder (for example the SolidWorks install folder or C:\ProgramData). Nothing was built."
+    End If
+End Function
+
+Private Function EscapeRegex(ByVal text As String) As String
+    Dim i As Long, ch As String, result As String
+    For i = 1 To Len(text)
+        ch = Mid$(text, i, 1)
+        If InStr("\.+*?^$()[]{}|-", ch) > 0 Then result = result & "\"
+        result = result & ch
+    Next i
+    EscapeRegex = result
+End Function
+
+Private Function PrivacyScrub(ByVal text As String) As String
+    ' Every message a volunteer might screenshot, every log line and every text file in the output goes through this. It replaces
+    ' %USERPROFILE% (also in its doubled-backslash JSON and forward-slash forms), the folder after \Users\ unless it is Public (8.3 short
+    ' names included, a path ending a sentence too), and the Windows user name (anywhere for a name of 3 or more characters that is not a
+    ' common word; else only as a whole folder name) with <user>.
+    Dim regex As Object, profile As String, user As String, result As String
+    result = text
+    profile = EnvText("USERPROFILE")
+    If Len(profile) > 0 Then
+        result = Replace(result, profile, "<user>", 1, -1, vbTextCompare)
+        result = Replace(result, Replace(profile, "\", "\\"), "<user>", 1, -1, vbTextCompare)
+        result = Replace(result, Replace(profile, "\", "/"), "<user>", 1, -1, vbTextCompare)
+    End If
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.IgnoreCase = True
+    regex.Pattern = "([\\/]Users[\\/]+)(?!public(?:[\\/\s""'<>|:*?.,;)]|$))[^\\/\s""'<>|:*?]+?(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
+    result = regex.Replace(result, "$1<user>")
+    user = EnvText("USERNAME")
+    If Len(user) > 0 Then
+        If NameInsideComponents(LCase$(user)) Then
+            result = Replace(result, user, "<user>", 1, -1, vbTextCompare)
+        Else
+            regex.Pattern = "([\\/])" & EscapeRegex(user) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
+            result = regex.Replace(result, "$1<user>")
+        End If
+    End If
+    PrivacyScrub = result
 End Function
 '''
