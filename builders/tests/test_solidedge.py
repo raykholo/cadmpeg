@@ -215,7 +215,7 @@ class SolidEdgeTests(unittest.TestCase):
     def test_standalone_flange_diagnostic_matrix_and_readings(self):
         output=emit(self.spec)
         diagnostic=output['builders/dist/solidedge/diagnose_flange.ps1']
-        self.assertIn('[SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)',diagnostic)
+        self.assertIn('[SolidEdgeFixtureBuilder]::DiagnoseFlange($work)',diagnostic)
         self.assertNotIn('[SolidEdgeFixtureBuilder]::Run(',diagnostic)
         source=module_source(self.spec)
         body=source[source.index('    Public Sub DiagnoseFlange'):source.index('    Private Sub ValidateLoftSections')]
@@ -282,7 +282,7 @@ class SolidEdgeTests(unittest.TestCase):
     def test_runtime_shape_search_and_standalone_diagnostic(self):
         output=emit(self.spec);source=module_source(self.spec)
         diagnostic=output['builders/dist/solidedge/diagnose_loft.ps1']
-        self.assertIn('[SolidEdgeFixtureBuilder]::DiagnoseLoft($OutputFolder)',diagnostic)
+        self.assertIn('[SolidEdgeFixtureBuilder]::DiagnoseLoft($work)',diagnostic)
         self.assertNotIn('[SolidEdgeFixtureBuilder]::Run(',diagnostic)
         for code in ('For profileKind As Integer = 0 To 1', 'For typeKind As Integer = 0 To 2',
                      'For originKind As Integer = 0 To 2', 'For mapKind As Integer = 0 To 1',
