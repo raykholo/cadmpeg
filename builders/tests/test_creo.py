@@ -236,9 +236,14 @@ class CreoPrivacyTest(unittest.TestCase):
         cleaned = json.loads(profile.sub('%USERPROFILE%', doc))
         self.assertNotIn('Acme', cleaned['error'])
         self.assertEqual(cleaned['n'], 1)
-        share = re.compile(r'\\\\+[^\\/"<>|\r\n]+\\+[^\\/"<>|\r\n]*')
-        self.assertEqual(share.sub('%SHARE%', 'opened \\\\fs01\\Acme Projects\\x.prt'), 'opened %SHARE%\\x.prt')
-        self.assertIn("$s = [regex]::Replace($s, '\\\\\\\\+[^\\\\/\"<>|\\r\\n]+\\\\+[^\\\\/\"<>|\\r\\n]*', '%SHARE%')", self.BLOCK)
+        self.assertIn("$s = [regex]::Replace($s, '\\\\\\\\+[A-Za-z0-9._$-]{2,}[\\\\/]' + $Tail, '%SHARE%')", self.BLOCK)
+        share = re.compile(r'\\\\+[A-Za-z0-9._$-]{2,}[\\/]' + tail)
+        for text in ('opened \\\\fs01\\Acme Projects\\My Part.x', 'opened \\\\fs01\\Acme Projects\\x. next'):
+            self.assertEqual(share.sub('%SHARE%', text), 'opened %SHARE%', text)
+        for text in ('C:\\Users\\bob\\Dropbox (Acme Corp). next', 'C:\\Users\\bob\\My Part.x', '\\Users\\bob\\a b'):
+            self.assertEqual(profile.sub('%USERPROFILE%', 'x ' + text), 'x %USERPROFILE%', text)
+        for exempt, kept in (('C:\\Users\\Public\\x', True), ('C:\\Users\\Public.acme\\x', False), ('C:\\Users\\Shared.bob\\x', False)):
+            self.assertEqual(profile.sub('%USERPROFILE%', exempt) == exempt, kept, exempt)
 
     def test_a_failed_pack_or_probe_leaves_no_half_written_zip(self):
         for name, var in (('pack_creo.ps1', '$zipPath'), ('probe_creo.ps1', '$ZipPath')):
@@ -408,7 +413,8 @@ class CreoBuilderLogicTest(unittest.TestCase):
         self.assertEqual(rows['P02a']['error'], 'Creo.JS has no revolve call')
         self.assertEqual(rows['P03a']['status'], 'failed')
         self.assertNotIn('someone', rows['P03a']['error'])
-        self.assertIn('boom', rows['P03a']['error'])
+        # A personal path goes whole, its tail included (the lead's rule), so the placeholder is all that is left.
+        self.assertIn('%USERPROFILE%', rows['P03a']['error'])
 
     def test_a_twin_whose_number_matches_several_dimensions_is_refused(self):
         # A base whose extrude depth equals another of its dimensions: the parent will not guess which one to change.
@@ -445,10 +451,13 @@ class CreoBuilderLogicTest(unittest.TestCase):
     def test_error_text_names_nobody_even_with_spaces_and_shared_folders_stay(self):
         recipes = ("var RECIPES = { P01a: (ctx) => { throw new Error('cannot open C:\\\\Users\\\\Alice Smith\\\\OneDrive - Acme\\\\x.prt'); },"
                    " P02a: (ctx) => { throw new Error('cannot open C:\\\\Users\\\\JOSEPE~1\\\\x.prt.'); },"
-                   " P03a: (ctx) => { throw new Error('cannot open /Users/Shared/x.prt'); } };")
-        rows = self.run_builder({'options': {'only': 'P01a P02a P03a'}, 'recipes': recipes})['rows']
-        for fid in ('P01a', 'P02a'):
-            self.assertNotRegex(rows[fid]['error'], 'Alice|Smith|Acme|JOSEPE', fid)
+                   " P03a: (ctx) => { throw new Error('cannot open /Users/Shared/x.prt'); },"
+                   " P04a: (ctx) => { throw new Error('cannot open C:\\\\Users\\\\bob\\\\Dropbox (Acme Corp). next'); },"
+                   " P05a: (ctx) => { throw new Error('cannot open \\\\\\\\fs01\\\\Acme Projects\\\\My Part.x'); },"
+                   " P06a: (ctx) => { throw new Error('cannot open C:\\\\Users\\\\Public.acme\\\\x.prt'); } };")
+        rows = self.run_builder({'options': {'only': 'P01a P02a P03a P04a P05a P06a'}, 'recipes': recipes})['rows']
+        for fid in ('P01a', 'P02a', 'P04a', 'P05a', 'P06a'):
+            self.assertNotRegex(rows[fid]['error'], 'Alice|Smith|Acme|acme|JOSEPE|bob|Part|fs01', fid)
         self.assertIn('/Users/Shared/x.prt', rows['P03a']['error'])
 
     BLOCK = {'model': 'p01a.prt', 'dims': [20, 30, 10]}

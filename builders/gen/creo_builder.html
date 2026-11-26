@@ -40,9 +40,9 @@ function NotScripted(reason) { this.reason = reason; }
 // Paths that name a person become placeholders; any other drive path is cut down to its file name.
 function scrubText(text) {
   return String(text)
-    .replace(/[A-Za-z]:[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users)([\\\/"]|$))[^\\\/"'<>|\r\n]+/gi, '%USERPROFILE%')
-    .replace(/\/(home|Users)\/(?!Shared(\/|$))[^\/"'<>|\r\n]+/g, '/%USERPROFILE%')
-    .replace(/OneDrive[^\\\/"'<>|\r\n]*/gi, '%OneDrive%')
+    .replace(/(?:[A-Za-z]:)?[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users|Shared)([\\\/"]|$))[^\\\/"'<>|\r\n]+(?:[^"'<>|\r\n\\]|\\(?!"))*/gi, '%USERPROFILE%')
+    .replace(/\/(home|Users)\/(?!(Shared|Public)(\/|$))[^\/"'<>|\r\n]+(?:[^"'<>|\r\n\\]|\\(?!"))*/g, '/%USERPROFILE%')
+    .replace(/OneDrive(?:[^"'<>|\r\n\\]|\\(?!"))*/gi, '%OneDrive%').replace(/\\\\[^\\\/"'<>|\r\n]+\\(?:[^"'<>|\r\n\\]|\\(?!"))*/g, '%SHARE%')
     .replace(/[A-Za-z]:\\[^"'<>|\r\n]*\\/g, '').replace(/\\\\[^\\"'<>|\r\n]+\\[^"'<>|\r\n]*\\/g, '');
 }
 function errorText(e) {
@@ -336,8 +336,8 @@ function runBuilder(optionsText) {
   var last = null;
   // The same as scrubText in the builder: people screenshot this page.
   function pageScrub(text) {
-    return text.replace(/[A-Za-z]:[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users)([\\\/"]|$))[^\\\/"'<>|\r\n]+/gi, '%USERPROFILE%')
-      .replace(/\/(home|Users)\/(?!Shared(\/|$))[^\/"'<>|\r\n]+/g, '/%USERPROFILE%').replace(/OneDrive[^\\\/"'<>|\r\n]*/gi, '%OneDrive%');
+    return text.replace(/(?:[A-Za-z]:)?[\\\/]+(Users|Documents and Settings)[\\\/]+(?!(Public|Default|All Users|Shared)([\\\/"]|$))[^\\\/"'<>|\r\n]+(?:[^"'<>|\r\n\\]|\\(?!"))*/gi, '%USERPROFILE%')
+      .replace(/\/(home|Users)\/(?!(Shared|Public)(\/|$))[^\/"'<>|\r\n]+(?:[^"'<>|\r\n\\]|\\(?!"))*/g, '/%USERPROFILE%').replace(/OneDrive(?:[^"'<>|\r\n\\]|\\(?!"))*/gi, '%OneDrive%').replace(/\\\\[^\\\/"'<>|\r\n]+\\(?:[^"'<>|\r\n\\]|\\(?!"))*/g, '%SHARE%');
   }
   function run() {
     var opts = { version: document.getElementById('version').value.trim(), build: document.getElementById('build').value.trim(),

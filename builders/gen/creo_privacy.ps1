@@ -64,7 +64,8 @@ function Scrub([object]$text) {
     $s = [regex]::Replace($s, $ProfilePattern + $Tail, '%USERPROFILE%', 'IgnoreCase')
     $s = [regex]::Replace($s, $HomePattern + $Tail, '/%USERPROFILE%')
     $s = [regex]::Replace($s, 'OneDrive' + $Tail, '%OneDrive%', 'IgnoreCase')
-    $s = [regex]::Replace($s, '\\\\+[^\\/"<>|\r\n]+\\+[^\\/"<>|\r\n]*', '%SHARE%')
+    # A network share goes whole too: \\server\share\My Part.x leaves nothing.
+    $s = [regex]::Replace($s, '\\\\+[A-Za-z0-9._$-]{2,}[\\/]' + $Tail, '%SHARE%')
     if ($env:USERNAME -and $env:USERNAME.Length -ge 2) {
         $s = [regex]::Replace($s, '(?<=[\\/])' + [regex]::Escape($env:USERNAME) + '(?=[\\/])', '%USERNAME%', 'IgnoreCase')
     }
