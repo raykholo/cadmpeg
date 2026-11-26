@@ -2896,8 +2896,9 @@ PUBLIC_OUTPUT = "C:\\Users\\Public\\FixtureOut"
 PRIVACY_ENV = None   # tests give the environment to read (USERPROFILE, USERNAME); None reads the real one
 SEPARATORS = rb"[\\/]"
 # C:\Users\<anything>, not C:\Users\Public: also an 8.3 short name (JOSEPE~1) and a path that ends a sentence
-GENERIC_PROFILE = re.compile(rb"[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
-PROFILE_TEXT = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
+# \Users\<name>\ with or without a drive letter, either slash; the shared profiles (Public, Default, All Users, Shared) are exempt
+GENERIC_PROFILE = re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
+PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
 ONEDRIVE = re.compile(rb"OneDrive", re.IGNORECASE)
 # a user name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
 COMMON_NAMES = {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home",
@@ -2995,6 +2996,17 @@ def privacy_hits(path, env=None):
     total = privacy_hits_in(data, paths, names)
     for stream in zlib_streams(data):
         total += privacy_hits_in(stream, paths, names)
+    if zipfile.is_zipfile(path):   # members of an archive (an .iam or .idw is not one, but a kept zip would be)
+        with zipfile.ZipFile(path) as archive:
+            for member in archive.namelist():
+                try:
+                    body = archive.read(member)
+                except Exception:
+                    total += 1   # a member that cannot be read counts as a hit
+                    continue
+                total += privacy_hits_in(body, paths, names)
+                for stream in zlib_streams(body):
+                    total += privacy_hits_in(stream, paths, names)
     return total
 
 

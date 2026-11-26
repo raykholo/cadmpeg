@@ -474,7 +474,7 @@ End Function
 Function PrivacyPatterns() As List(Of Regex)
     Dim patterns As New List(Of Regex)()
     Dim ci As RegexOptions = RegexOptions.IgnoreCase
-    patterns.Add(New Regex("[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))[^\\/\s""'<>|*?:\x00]", ci))
+    patterns.Add(New Regex("(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))[^\\/\s""'<>|*?:\x00]", ci))
     patterns.Add(New Regex("OneDrive", ci))
     For Each profile As String In ProfilePaths()
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
@@ -593,7 +593,7 @@ Function ScrubText(text As String) As String
         Next
     Next
     ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
-    text = Regex.Replace(text, "[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
+    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
     For Each name As String In UserNames()
         text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
     Next

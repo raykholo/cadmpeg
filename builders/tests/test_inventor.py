@@ -1682,6 +1682,30 @@ class InventorPrivacyTests(unittest.TestCase):
             target.write_bytes(data)
             self.assertEqual(self.module.privacy_hits(target), 0, data)
 
+    def test_a_utf16_path_at_an_odd_offset_a_path_without_a_drive_letter_and_one_in_a_zip_member_are_found_and_the_shared_profiles_pass(self):
+        import zlib as z
+        self.with_env(self.ENV)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        wide = 'C:\\Users\\carol\\Documents\\x'.encode('utf-16-le')
+        cases = {'odd offset': b'x' + wide, 'even offset': b'xy' + wide, 'no drive letter': b'\\Users\\carol\\x', 'forward slashes': b'/Users/carol/x',
+                 'odd offset, no drive, forward': b'z' + '/Users/carol/x'.encode('utf-16-le'),
+                 'odd offset in a zlib stream': b'q' + z.compress(b'k' + wide * 3), 'profile path of the user, odd': b'q' + 'C:\\Users\\bob'.encode('utf-16-le')}
+        for label, data in cases.items():
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        import zipfile as zf
+        with zf.ZipFile(directory/'k.zip', 'w') as archive:
+            archive.writestr('inner.txt', b'see C:\\Users\\carol\\x')
+            archive.writestr('wide.bin', b'o' + wide)
+        self.assertGreater(self.module.privacy_hits(directory/'k.zip'), 1)
+        for exempt in ('Public', 'Default', 'All Users', 'Shared'):
+            for data in (('C:\\Users\\' + exempt + '\\x').encode(), ('/Users/' + exempt + '/x').encode(), b'o' + ('C:\\Users\\' + exempt + '\\x').encode('utf-16-le')):
+                target.write_bytes(data)
+                self.assertEqual(self.module.privacy_hits(target), 0, (exempt, data))
+        self.assertEqual(self.module.scrub_text('in \\Users\\carol\\x and /Users/dave/y'), 'in %USERPROFILE%\\x and %USERPROFILE%/y')
+
     def test_a_user_name_that_is_a_common_word_or_too_short_is_not_looked_for_but_the_profile_path_still_is(self):
         for name in ('ab', 'admin', 'Public', 'Users', 'Documents', 'Fixture'):
             self.with_env({'USERPROFILE': 'C:\\Users\\' + name, 'USERNAME': name})
