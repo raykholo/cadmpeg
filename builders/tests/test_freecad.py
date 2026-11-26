@@ -1659,6 +1659,74 @@ class PrivacyTests(unittest.TestCase):
             self.assertEqual(scan(d / 't.txt', WIN)[0], set(), text)
         self.assertEqual(self.rt['privacy_scrub_text']('see \\Users\\bob\\x', WIN), 'see %USERPROFILE%\\x')
 
+    # ---- third review round: STEP header, non-latin names, caps are hits
+    def test_step_header_keeps_only_the_bare_file_name_and_neutral_author_and_organisation(self):
+        p = self.tmp() / 'P01a.step'
+        p.write_text("HEADER;\nFILE_DESCRIPTION(('x'),'2;1');\nFILE_NAME('/home/alice/OneDrive/out/P01a.step','2026',('Alice Example'),('Acme Ltd'),'pp','FreeCAD','');\nENDSEC;\n")
+        self.rt['clean_step'](p)
+        text = p.read_text()
+        self.assertIn("FILE_NAME('P01a.step','',('Fixture Builder'),('Fixture Builder'),'','','');", text)
+        for word in ('alice', 'Alice', 'Acme', 'OneDrive'):
+            self.assertNotIn(word, text)
+
+    def test_non_latin_names_are_found_as_utf8_and_utf16_at_both_alignments_and_scrubbed(self):
+        d = self.tmp()
+        ident = {'home': '/home/Юрий', 'user': 'Юрий', 'windows': False}
+        junk = bytes((i * 37) % 251 for i in range(1500))
+        needle = '/home/Юрий/проект/a'
+        cases = {'utf8': needle.encode('utf-8'), 'le': needle.encode('utf-16-le'), 'le-odd': b'.' + needle.encode('utf-16-le'),
+                 'be': needle.encode('utf-16-be'), 'name-only': 'created by Юрий'.encode('utf-8')}
+        for name, payload in cases.items():
+            blob = junk + payload + junk
+            (d / (name + '.bin')).write_bytes(blob)
+            (d / (name + '.z')).write_bytes(b'xx' + zlib.compress(blob))
+            for suffix in ('.bin', '.z'):
+                self.assertTrue(self.rt['privacy_scan_file'](d / (name + suffix), ident)[0], name + suffix)
+        self.assertEqual(self.rt['privacy_scrub_text'](needle, ident), '~/проект/a')
+        self.assertEqual(self.rt['privacy_scrub_bytes'](needle.encode('utf-8'), ident), '~/проект/a'.encode('utf-8'))
+        (d / 'clean.bin').write_bytes(junk + 'Юра'.encode('utf-8'))
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'clean.bin', ident)[0], set())
+
+    def test_a_scan_cap_is_a_hit_never_clean(self):
+        d = self.tmp()
+        scan = self.rt['privacy_scan_file']
+        (d / 'big.bin').write_bytes(bytes((i * 7919 + (i >> 8)) & 255 for i in range(3 << 20)))      # binary, past the raw-hunt size
+        self.assertIn('scan-cap', scan(d / 'big.bin', WIN)[0])
+        (d / 'bomb.z').write_bytes(zlib.compress(bytes(40 << 20)))                                     # inflates past the read limit
+        self.assertIn('scan-cap', scan(d / 'bomb.z', WIN)[0])
+        data = b'x'
+        for n in range(5):                                                                              # zips nested past the depth limit
+            buf = io.BytesIO()
+            with zipfile.ZipFile(buf, 'w') as z:
+                z.writestr('m.bin', data)
+            data = buf.getvalue()
+        (d / 'deep.zip').write_bytes(data)
+        self.assertIn('scan-cap', scan(d / 'deep.zip', WIN)[0])
+        (d / 'small.bin').write_bytes(bytes((i * 37) % 251 for i in range(100000)))
+        self.assertEqual(scan(d / 'small.bin', WIN)[0], set())
+        old = self.rt['PRIVACY_SECONDS']
+        self.rt['PRIVACY_SECONDS'] = -1
+        try:
+            self.assertIn('scan-cap', scan(d / 'small.bin', WIN)[0])                                    # out of time
+        finally:
+            self.rt['PRIVACY_SECONDS'] = old
+        results = [dict(id='P01a', status='ok', files=['big.bin'], error='')]
+        self.rt['privacy_finish'](d, results, WIN)
+        self.assertEqual(results[0]['status'], 'failed')
+        self.assertFalse((d / 'big.bin').exists())
+
+    def test_a_big_text_file_is_scanned_clean_in_bounded_time_and_a_big_binary_is_capped_fast(self):
+        d = self.tmp()
+        line = b"#12 = CARTESIAN_POINT('',(1.0,2.5,3.25));\n"
+        (d / 'big.step').write_bytes(line * ((50 << 20) // len(line)))
+        started = time.monotonic()
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'big.step', WIN)[0], set())
+        self.assertLess(time.monotonic() - started, 60)
+        (d / 'big.bin').write_bytes(os.urandom(50 << 20))
+        started = time.monotonic()
+        self.assertIn('scan-cap', self.rt['privacy_scan_file'](d / 'big.bin', WIN)[0])
+        self.assertLess(time.monotonic() - started, 60)
+
 
 if __name__ == '__main__':
     unittest.main()

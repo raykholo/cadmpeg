@@ -583,6 +583,22 @@ class FusionPrivacyTests(unittest.TestCase):
         for word in ('alice', 'Acme', 'OneDrive'):
             self.assertNotIn(word, str(ctx.exception))
 
+    def test_step_header_keeps_only_the_bare_file_name_and_neutral_author_and_organisation(self):
+        p = self.out / 'P01a.step'
+        p.write_text("HEADER;\nFILE_NAME('/Users/alice/OneDrive/out/P01a.step','2026',('Alice'),('Acme'),'pp','Fusion','');\nENDSEC;\n")
+        self.ns['clean_step'](p)
+        text = p.read_text()
+        self.assertIn("FILE_NAME('P01a.step','',('Fixture Builder'),('Fixture Builder'),'','','');", text)
+        for word in ('alice', 'Alice', 'Acme', 'OneDrive'):
+            self.assertNotIn(word, text)
+
+    def test_a_scan_cap_fails_the_row(self):
+        (self.out / 'P01a.f3d').write_bytes(bytes((i * 7919 + (i >> 8)) & 255 for i in range(3 << 20)))
+        results = [dict(id='P01a', status='ok', files=['P01a.f3d'], error='')]
+        self.ns['privacy_finish'](self.out, results, self.POSIX)
+        self.assertEqual(results[0]['status'], 'failed')
+        self.assertFalse((self.out / 'P01a.f3d').exists())
+
 
 if __name__ == '__main__':
     unittest.main()

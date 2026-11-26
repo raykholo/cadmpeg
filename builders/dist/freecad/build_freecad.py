@@ -482,8 +482,9 @@ def identity_words():
 def clean_step(path):
     """STEP FILE_NAME and FILE_DESCRIPTION can carry the account, host and paths: neutral values only."""
     text = Path(path).read_text(encoding='utf-8', errors='replace')
+    bare = re.sub(r"[^A-Za-z0-9._ -]", '_', Path(path).name)    # the exporter writes the full output path here; keep only the file name
     text, count = re.subn(r"FILE_NAME\s*\(.*?\)\s*;",
-                          "FILE_NAME('%s','',('%s'),('%s'),'','','');" % (NEUTRAL, NEUTRAL, NEUTRAL), text, count=1, flags=re.S)
+                          "FILE_NAME('%s','',('%s'),('%s'),'','','');" % (bare, NEUTRAL, NEUTRAL), text, count=1, flags=re.S)
     if count != 1:
         raise RuntimeError('STEP FILE_NAME header missing; privacy cleanup failed')
     text = re.sub(r"FILE_DESCRIPTION\s*\(.*?\)\s*;", "FILE_DESCRIPTION(('%s'),'2;1');" % NEUTRAL, text, count=1, flags=re.S)
@@ -528,7 +529,7 @@ import traceback
 import zlib
 
 PRIVACY_REASON = 'a file still contains your user folder path; it was not kept'
-PRIVACY_TEXT_EXT = ('.log', '.json', '.txt', '.dxf', '.xml', '.svg', '.csv', '.ini', '.config', '.html', '.table')
+PRIVACY_TEXT_EXT = ('.step', '.stp', '.log', '.json', '.txt', '.dxf', '.xml', '.svg', '.csv', '.ini', '.config', '.html', '.table')
 PRIVACY_ZIP_EXT = ('.fcstd', '.f3d', '.f3z', '.zip')
 PRIVACY_NEUTRAL = 'Fixture Builder'
 # document properties that hold a person's name (FreeCAD: CreatedBy, LastModifiedBy, Company; Fusion metadata: author and account fields)
@@ -562,10 +563,6 @@ def privacy_default_parent(ident, posix_default):
     if ident['windows']:
         return Path(os.environ.get('PUBLIC') or 'C:\\Users\\Public') / 'FixtureOut'
     return posix_default
-
-
-def privacy_word(name):
-    return r'(?<![A-Za-z0-9])' + re.escape(name) + r'(?![A-Za-z0-9])'
 
 
 def privacy_name_in_components(ident):
@@ -650,9 +647,12 @@ def privacy_scrub_bytes(data, ident, props=False):
         if new == text:
             return data
         return data[:2] + new.encode('utf-16-le' if data[:2] == b'\xff\xfe' else 'utf-16-be')
-    text = data.decode('latin-1')
+    try:
+        text, enc = data.decode('utf-8'), 'utf-8'
+    except UnicodeDecodeError:
+        text, enc = data.decode('latin-1'), 'latin-1'
     new = fix(text)
-    return data if new == text else new.encode('latin-1')
+    return data if new == text else new.encode(enc)
 
 
 def _privacy_profile_value(value, ident):
@@ -764,24 +764,50 @@ def privacy_remove(path):
         return False
 
 
+def privacy_word(name):
+    return r'(?<![^\W_])' + re.escape(name) + r'(?![^\W_])'
+
+
+def _privacy_variants(literal):
+    """Every byte form a text value can take in a file: UTF-8, UTF-16 little and big endian, and the legacy ANSI code pages when the
+    text fits them (a name that cannot be written in a legacy code page cannot appear in it), each in its own case. An encode
+    error is never skipped: it raises, and the file counts as a leak."""
+    out = set()
+    for text in {literal, literal.lower(), literal.upper(), literal.title()}:
+        for enc in ('utf-8', 'utf-16-le', 'utf-16-be'):
+            out.add(text.encode(enc, 'surrogatepass'))
+        for enc in ('cp1252', 'latin-1'):
+            try:
+                out.add(text.encode(enc))
+            except UnicodeEncodeError:
+                pass
+    return sorted((v for v in out if v), key=len, reverse=True)
+
+
 def privacy_patterns(ident):
-    """[(kind, needles, regex)]: each regex runs only on data that holds one of its lowercase literal needles, so a big file costs
-    a few memory scans, not a regex pass per pattern. The user name counts as a word only with printable text around it (three
+    """[(kind, needles, regex, exact)]: patterns built from TEXT, so non-latin names and folders match as UTF-8 and UTF-16 bytes at
+    any alignment. A regex runs only on data that holds one of its literal needles (lowercase for ASCII ones), so a big file costs a
+    few memory scans, not a regex pass per pattern. An ASCII user name counts as a word only with printable text around it (three
     letters inside compressed or binary data are not a name); inside a folder name only when long and uncommon."""
     pats = []
-    home = [f.encode('latin-1', 'ignore') for f in _privacy_home_forms(ident['home'])]
-    if home:
-        pats.append(('home', [h.lower() for h in home], re.compile(b'|'.join(re.escape(h) for h in home), re.I if ident['windows'] else 0)))
+    homes = [v for form in _privacy_home_forms(ident['home']) for v in _privacy_variants(form)]
+    if homes:
+        pats.append(('home', homes, re.compile(b'|'.join(re.escape(h) for h in homes), re.I), True))
     pats.append(('win-users', [b'users'], re.compile(
-        rb'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^\\/\0\s]', re.I)))
-    pats.append(('posix-home', [b'/home/', b'/users/'], re.compile(rb'/home/(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^/\0\s]{1,64}')))
-    pats.append(('onedrive', [b'onedrive'], re.compile(rb'OneDrive', re.I)))
-    user = ident['user'].encode('latin-1', 'ignore')
-    if user:
-        pats.append(('user-name', [user.lower()], re.compile(
-            rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])' + re.escape(user) + rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])', re.I)))
+        rb'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^\\/\0\s]', re.I), False))
+    pats.append(('posix-home', [b'/home/', b'/users/'], re.compile(
+        rb'/home/(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^/\0\s]{1,64}'), False))
+    pats.append(('onedrive', [b'onedrive'], re.compile(rb'OneDrive', re.I), False))
+    user = ident['user']
+    if user and user.isascii():
+        u = user.encode('ascii')
+        pats.append(('user-name', [u.lower()], re.compile(
+            rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])' + re.escape(u) + rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])', re.I), False))
         if privacy_name_in_components(ident):
-            pats.append(('user-folder', [user.lower()], re.compile(rb'[\\/][^\\/\0\s]*' + re.escape(user) + rb'[^\\/\0\s]*', re.I)))
+            pats.append(('user-folder', [u.lower()], re.compile(rb'[\\/][^\\/\0\s]*' + re.escape(u) + rb'[^\\/\0\s]*', re.I), False))
+    elif user:
+        names = _privacy_variants(user)
+        pats.append(('user-name', names, re.compile(b'|'.join(re.escape(n) for n in names)), True))
     return pats
 
 
@@ -793,39 +819,63 @@ def privacy_kinds(buf, pats):
         views.append(buf.replace(b'\0', b''))
     for view in views:
         low = view.lower()
-        for kind, needles, pat in pats:
-            if kind not in out and any(n in low for n in needles) and pat.search(view):
+        for kind, needles, pat, exact in pats:
+            if kind in out:
+                continue
+            if any(n in (view if exact else low) for n in needles) and pat.search(view):
                 out.add(kind)
     return out
 
 
 _ZLIB_HEADER = re.compile(rb'\x78[\x01\x5e\x9c\xda]')
+PRIVACY_RAW_MAX = 2 << 20          # headerless deflate is hunted in blobs up to this size; a bigger binary blob is a scan cap
+PRIVACY_OUT_MAX = 1 << 23          # inflated bytes read from one stream; a stream with more is a scan cap
+PRIVACY_SECONDS = 240              # time one file's scan may take; longer is a scan cap
 
 
-def privacy_streams(data, budget, limit=1 << 22):
-    """Yield the output of every zlib stream (found by its header) and every raw deflate stream inside data. Only offsets that
-    can start a stream are tried: a valid zlib header, or a byte that can start a deflate block whose table sizes are legal and
-    whose first 512 bytes then decode. Slices are views, never copies; a found stream is skipped over. budget (a one-item list,
-    shared by every blob of one file) counts down the raw attempts, about a second of work in all, so a 50 MB file costs bounded
-    time; zlib streams are found by header and are never capped."""
+def _privacy_texty(data):
+    """Mostly printable text (NULs count: utf-16): no hidden deflate stream worth hunting."""
+    sample = data[:65536] + data[len(data) // 2:len(data) // 2 + 65536]
+    if not sample:
+        return True
+    ok = sum(1 for b in sample if 32 <= b < 127 or b in (0, 9, 10, 13) or b >= 128)
+    return ok >= 0.97 * len(sample) and sum(1 for b in sample if b >= 128) <= 0.3 * len(sample)
+
+
+def privacy_streams(data, state, limit=1 << 22):
+    """Yield the output of every zlib stream (found by its header; never capped) and every raw deflate stream inside data (tried
+    at each byte that can start a block, only in blobs up to PRIVACY_RAW_MAX that are not mostly text). Slices are views, never
+    copies; a found stream is skipped over. Anything left unchecked is recorded as state['capped'] (a scan cap), which the caller
+    reports as a hit: too big a binary blob for the raw hunt, a stream that inflates past PRIVACY_OUT_MAX, or the time running out."""
     view = memoryview(data)
     n = len(data)
-    i = 0
     zl = [m.start() for m in _ZLIB_HEADER.finditer(data)]
+    raw = True
+    if _privacy_texty(data):
+        raw = False                      # text holds no hidden deflate stream (utf-16 text is text too)
+    elif n > PRIVACY_RAW_MAX and not data.startswith(b'%PDF'):
+        state['capped'] = True           # a big binary blob: the raw hunt would not finish, so say so
+        raw = False
+    i = 0
     zl_i = 0
+    steps = 0
     while i < n - 2:
         found = False
         while zl_i < len(zl) and zl[zl_i] < i:
             zl_i += 1
-        if budget[0] <= 0:
+        if not raw:
             if zl_i >= len(zl):
                 break
-            i = zl[zl_i]      # raw attempts are used up: only zlib headers are left to try
+            i = zl[zl_i]
+        steps += 1
+        if steps % 4096 == 0 and _privacy_time.monotonic() > state['deadline']:
+            state['capped'] = True
+            break
         attempts = []
         if zl_i < len(zl) and zl[zl_i] == i:
             attempts.append(15)
         b0 = data[i]
-        if budget[0] > 0 and (b0 & 6) != 6:
+        if raw and (b0 & 6) != 6:
             if (b0 & 6) == 4:
                 bits = b0 | (data[i + 1] << 8)
                 if ((bits >> 3) & 31) <= 29 and ((bits >> 8) & 31) <= 29:
@@ -833,8 +883,6 @@ def privacy_streams(data, budget, limit=1 << 22):
             elif (b0 & 7) == 3:
                 attempts.append(-15)
         for wbits in attempts:
-            if wbits < 0:
-                budget[0] -= 1
             try:
                 d = zlib.decompressobj(wbits)
                 head = view[i:i + 512]
@@ -842,8 +890,10 @@ def privacy_streams(data, budget, limit=1 << 22):
                 fed = len(head)
                 if not d.eof and len(head) == 512:
                     tail = view[i + 512:i + limit]
-                    out += d.decompress(tail, 1 << 23)
+                    out += d.decompress(tail, PRIVACY_OUT_MAX)
                     fed += len(tail)
+                    if len(out) >= PRIVACY_OUT_MAX or (len(tail) == limit - 512 and not d.eof):
+                        state['capped'] = True
                 if len(out) >= 16 and (d.eof or len(out) > 256):
                     yield out
                     i += max(fed - len(d.unused_data), 1)
@@ -857,9 +907,12 @@ def privacy_streams(data, budget, limit=1 << 22):
 
 def _privacy_scan_blob(data, pats, depth, state):
     hit = privacy_kinds(data, pats)
-    for stream in privacy_streams(data, state['budget']):
+    for stream in privacy_streams(data, state):
         hit |= privacy_kinds(stream, pats)
-    if depth < 3 and data[:2] == b'PK':
+    if data[:2] == b'PK':
+        if depth >= 3:
+            state['capped'] = True
+            return hit
         try:
             z = zipfile.ZipFile(io.BytesIO(data))
         except Exception:
@@ -872,12 +925,13 @@ def _privacy_scan_zip(z, pats, depth, state):
     hit = set()
     with z:
         for info in z.infolist():
-            hit |= privacy_kinds(info.filename.encode('utf-8', 'ignore'), pats)
+            hit |= privacy_kinds(info.filename.encode('utf-8', 'surrogatepass'), pats)
             if info.is_dir():
                 continue
+            if info.file_size > (1 << 28):
+                state['capped'] = True
+                continue
             try:
-                if info.file_size > (1 << 28):
-                    raise ValueError('too large')
                 data = z.read(info)
             except Exception:
                 state['unread'] += 1
@@ -888,21 +942,15 @@ def _privacy_scan_zip(z, pats, depth, state):
 
 def privacy_scan_file(path, ident):
     """(kinds, unread): the pattern kinds found in the file's raw bytes, in every inflated stream inside it and in every zip
-    member (nested zips too), and how many zip members could not be read here (a compression this Python lacks).
-    Only kinds and counts come back, never the matched text."""
+    member (nested zips too), and how many zip members could not be read here (a compression this Python lacks). A scan that hit a
+    cap and so did not look at everything reports the kind 'scan-cap': a cap is a hit, never clean. Only kinds and counts come
+    back, never the matched text."""
     pats = privacy_patterns(ident)
-    state = {'unread': 0, 'budget': [100000]}
+    state = {'unread': 0, 'capped': False, 'deadline': _privacy_time.monotonic() + PRIVACY_SECONDS}
     data = Path(path).read_bytes()
-    hit = privacy_kinds(data, pats)
-    for stream in privacy_streams(data, state['budget']):
-        hit |= privacy_kinds(stream, pats)
-    if data[:2] == b'PK':
-        try:
-            z = zipfile.ZipFile(path)
-        except Exception:
-            z = None
-        if z is not None:
-            hit |= _privacy_scan_zip(z, pats, 1, state)
+    hit = _privacy_scan_blob(data, pats, 1, state)
+    if state['capped']:
+        hit = hit | {'scan-cap'}
     return hit, state['unread']
 
 
