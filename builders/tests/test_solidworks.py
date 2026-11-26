@@ -1,4 +1,5 @@
 """Run with TMPDIR set to this lane's scratch directory; no CAD or pywin32 needed."""
+from builders.gen.emit_solidworks import BUILDER_VERSION
 import json
 import os
 from pathlib import Path
@@ -236,17 +237,17 @@ class SolidWorksTests(unittest.TestCase):
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
-        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.25.3.zip')
+        self.assertEqual(archive.name, f'FixtureBuilder-SolidWorks-{BUILDER_VERSION}.zip')
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
             for row in rows:
                 self.assertEqual(row['version'], '2018')
                 self.assertEqual(row['build'], '5-0')
                 for name in row['files']:
-                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.3/'+name,names)
-            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.25.3/results.json'))
+                    self.assertIn(f'FixtureBuilder-SolidWorks-{BUILDER_VERSION}/'+name,names)
+            stored = json.loads(bundle.read(f'FixtureBuilder-SolidWorks-{BUILDER_VERSION}/results.json'))
             self.assertEqual(stored, rows)
-            self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.3/FixtureBuilder.log', names)
+            self.assertIn(f'FixtureBuilder-SolidWorks-{BUILDER_VERSION}/FixtureBuilder.log', names)
             # A subassembly file (A12-sub.sldasm) is listed by every recipe that builds it and zipped once.
             self.assertEqual(len(names),2+len({name for r in rows for name in r['files']}))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))

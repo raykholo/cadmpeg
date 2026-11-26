@@ -6,6 +6,7 @@ builders/mock/solidworks_com.py, "Round 7"). It is not a kernel: where a test ne
 misbehave (a dimension to the circle's tangent, a DXF with no data, an extra dimension, a Select4 that
 returns False, entities in view coordinates) it injects exactly that.
 """
+from builders.gen.emit_solidworks import BUILDER_VERSION
 import json
 import math
 import os
@@ -90,15 +91,15 @@ class ScopeTests(Round4Base):
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.25.3')
+        self.assertEqual(self.scope['BUILDER_VERSION'], f'{BUILDER_VERSION}')
         import builders.gen.emit_solidworks as emitter
         self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
         # 2026.11.25.3 follows the published 2026.11.25.2 on the same day (version_guard.next_version).
         import datetime
         self.assertEqual(emitter.next_version('2026.11.25.2', datetime.date(2026, 11, 25)), emitter.BUILDER_VERSION)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.25.3')
+        self.assertEqual(emitter.BUILDER_VERSION, f'{BUILDER_VERSION}')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.25.3"', macro)
+        self.assertIn(f'Private Const BUILDER_VERSION As String = "{BUILDER_VERSION}"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -522,7 +523,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.25.3'
+VERSION = f'{BUILDER_VERSION}'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 
