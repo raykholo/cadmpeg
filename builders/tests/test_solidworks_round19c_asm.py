@@ -436,8 +436,8 @@ class NoFolderOrUserInResults(Round19bBase):
         self.assertEqual(safe('cannot read /home/jdoe/a.sldprt now'), 'cannot read <path> now')
         # Privacy round (#437 review): after a user-folder head the scrub swallows to the end of the line (a path may hold spaces).
         self.assertEqual(safe('open (/Users/jdoe/a.sldprt failed'), 'open (<path>')
-        self.assertEqual(safe('C:\\Users\\jdoe\\a.sldprt: bad'), '<path> bad')
-        self.assertEqual(safe('\\\\server\\share\\a.sldprt failed'), '<path> failed')
+        self.assertEqual(safe('C:\\Users\\jdoe\\a.sldprt: bad'), '<path>')
+        self.assertEqual(safe('\\\\server\\share\\a.sldprt failed'), '<share>')
 
     def test_the_macro_reports_file_names_and_cleans_every_text_it_writes(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
