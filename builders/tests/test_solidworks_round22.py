@@ -1,7 +1,7 @@
 """Round 22: the field run of 2026.11.24.6 on SolidWorks 2023 (revision 31): 142 recipes ok, 6 failed (A05a, A20a-c, A24a-b).
 
 What the run showed, and what the mock now models (so the builder as it was fails these tests):
-  1. A24 FLEXIBLE DRAG (a, b). The handle of the pin found through the top assembly reads GetTotalTransform (50,0,10), Transform2 (50,0,10) and box centre
+  1. A24 FLEXIBLE DRAG (a, b). The handle of the pin found through the top assembly reads GetTotalTransform (50,0,10), Transform2 (50,0,10) and box center
      (50,0,20): its Transform2 is already the WORLD pose (app.child_transform2_world). The check carried the instance (X=50) onto that Transform2 and
      expected (100,0,10), so every handle was called the wrong one. SetTransformAndSolve2 (world and local transform) and a Transform2 put answered True
      and moved nothing (app.flexible_solve_ignored); the assembly's drag operator moves it (app.drag_operator_available).
@@ -35,7 +35,7 @@ class FlexibleDrag2023(Round19bBase):
         lines = self.locates(entries)
         self.assertEqual(len(lines), 1, lines)
         self.assertEqual(lines[0], 'locate pair2/pin: GetChildren of the instance from the build found the part before the move: GetTotalTransform (50,0,10) mm, '
-                                   'Transform2 (50,0,10) mm, box centre (50,0,20) mm, carried by its instance it should read (50,0,10) mm: it is the part in the top assembly')
+                                   'Transform2 (50,0,10) mm, box center (50,0,20) mm, carried by its instance it should read (50,0,10) mm: it is the part in the top assembly')
         self.assertNotIn('flexible-child-from-top-instance', rows['A24a']['mitigations'])
 
     def test_the_old_expected_pose_counted_the_instance_twice(self):
@@ -87,7 +87,7 @@ class FlexibleDrag2023(Round19bBase):
         (text,) = self.moves(entries)
         self.assertEqual(text, 'move pair2/pin by [6, 0, 0] mm, IDragOperator: AddComponent returned True, CollisionDetectionEnabled = False, '
                                'BeginDrag returned True, Drag returned True, EndDrag called: Transform2 (56,0,10), GetTotalTransform (56,0,10), '
-                               'box centre (56,0,20), wanted (56,0,10); the box says moved')
+                               'box center (56,0,20), wanted (56,0,10); the box says moved')
         kept = [t for t in self.options(entries, 'A24a') if t.startswith('kept handle of pair2/pin after IDragOperator')]
         self.assertEqual(len(kept), 1, kept)
 
@@ -102,7 +102,7 @@ class FlexibleDrag2023(Round19bBase):
         (text,) = self.moves(entries)
         self.assertIn('wanted (56,0,10); the box says moved', text)
         kept = [t for t in self.options(entries, 'A24a') if t.startswith('kept handle of pair2/pin after')]
-        self.assertIn('GetTotalTransform (0,0,10), box centre (0,0,20)', kept[0])        # the kept handle reads the old pose
+        self.assertIn('GetTotalTransform (0,0,10), box center (0,0,20)', kept[0])        # the kept handle reads the old pose
 
     def test_a_handle_of_the_subassembly_documents_own_tree_given_to_the_operator_drags_nothing(self):
         # Review: the operator was given the route's handle, which can be the subassembly document's own. It must get the part found through the top assembly.
