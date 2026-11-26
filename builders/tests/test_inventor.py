@@ -341,7 +341,7 @@ class InventorContractTests(unittest.TestCase):
     def assertOnlyPrivacyDeletes(self, vb):
         # the only file the rule ever deletes goes through RemoveFile (delete, then truncate): a row whose kept file carried the profile path or
         # user name, or a file the final sweep found it in
-        body = vb.split('Sub RemoveFile(', 1)[1].split('End Sub', 1)[0]
+        body = vb.split('Function RemoveFile(', 1)[1].split('End Function', 1)[0]
         self.assertEqual(vb.count('File.Delete'), body.count('File.Delete'))
         self.assertEqual(body.count('File.Delete'), 1)
         self.assertNotIn('Directory.Delete', vb)
@@ -1667,9 +1667,9 @@ class InventorPrivacyTests(unittest.TestCase):
     def test_scrubbing_and_scanning_cover_other_users_short_names_forward_slashes_and_a_path_that_ends_a_sentence(self):
         self.with_env(self.ENV)
         scrub = self.module.scrub_text
-        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x.'), 'see %USERPROFILE%\\AppData\\x.')
+        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x.'), 'see %USERPROFILE%\\<path>.')   # the whole path goes, the sentence's full stop stays
         self.assertEqual(scrub('it is in C:\\Users\\alice.'), 'it is in %USERPROFILE%.')
-        self.assertEqual(scrub('C:/Users/carol/x and d:\\users\\dave\\y'), '%USERPROFILE%/x and %USERPROFILE%\\y')
+        self.assertEqual(scrub('C:/Users/carol/x\nd:\\users\\dave\\y'), '%USERPROFILE%\\<path>\n%USERPROFILE%\\<path>')
         self.assertEqual(scrub('C:\\Users\\Public\\Documents\\x'), 'C:\\Users\\Public\\Documents\\x')   # the shared profile is exempt
         self.assertNotEqual(scrub('C:\\Users\\PublicFoo\\x'), 'C:\\Users\\PublicFoo\\x')
         directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
@@ -1704,7 +1704,7 @@ class InventorPrivacyTests(unittest.TestCase):
             for data in (('C:\\Users\\' + exempt + '\\x').encode(), ('/Users/' + exempt + '/x').encode(), b'o' + ('C:\\Users\\' + exempt + '\\x').encode('utf-16-le')):
                 target.write_bytes(data)
                 self.assertEqual(self.module.privacy_hits(target), 0, (exempt, data))
-        self.assertEqual(self.module.scrub_text('in \\Users\\carol\\x and /Users/dave/y'), 'in %USERPROFILE%\\x and %USERPROFILE%/y')
+        self.assertEqual(self.module.scrub_text('in \\Users\\carol\\x\nand /Users/dave/y'), 'in %USERPROFILE%\\<path>\nand %USERPROFILE%\\<path>')
 
     def test_the_step_header_never_carries_the_output_folder_or_the_windows_users_names(self):
         design = self.designs['P03a']
@@ -1764,8 +1764,111 @@ class InventorPrivacyTests(unittest.TestCase):
         self.assertNotIn('fileserver', shown)
         self.assertNotIn('projects', shown)
         vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
-        for text in ('app.GeneralOptions.UserName = "Fixture Builder"', 'app.GeneralOptions.UserName = previousUser', 'Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))',
+        for text in ('app.GeneralOptions.UserName = "Fixture Builder"', 'app.GeneralOptions.UserName = previousUser', 'Function SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object)) As Integer',
                      'row("status") = "failed"', '(?:public|default|all users|shared)(?![a-z0-9_~$.-])'):
+            self.assertIn(text, vb)
+
+    def test_computer_name_domain_logon_server_and_unc_prefixes_are_scanned_scrubbed_and_refused(self):
+        self.with_env({'USERPROFILE': 'C:\\Users\\jsmith', 'USERNAME': 'jsmith', 'COMPUTERNAME': 'DESKTOP-AB12CD', 'USERDOMAIN': 'ACMECORP', 'LOGONSERVER': '\\\\DC01X'})
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        for label, data in (('computer', b'host DESKTOP-AB12CD ok'), ('computer lower utf-16', b'q' + 'host desktop-ab12cd ok'.encode('utf-16-le')), ('logon server', b'srv=DC01X;'),
+                            ('domain as a part', b'D:\\x\\ACMECORP\\y'), ('domain utf-8', 'D:\\x\\acmecorp\\y'.encode('utf-8'))):
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        target.write_bytes(b'DESKTOP-AB12CDEF and xDC01X and nothing')   # a longer word is another word
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        scrubbed = self.module.scrub_text('on DESKTOP-AB12CD via \\\\fileserver\\share\\a\\b and \\\\?\\C:\\x')
+        self.assertNotIn('DESKTOP', scrubbed)
+        self.assertNotIn('fileserver', scrubbed)
+        self.assertIn('%COMPUTERNAME%', scrubbed)
+        self.assertIn('%UNC%', scrubbed)
+        self.assertIn('\\\\?\\C:\\x', scrubbed)   # an extended-length prefix is not a server
+        for bad in ('\\\\DESKTOP-AB12CD\\share\\out', 'D:\\ACMECORP\\out'):
+            with self.assertRaisesRegex(ValueError, 'user profile or OneDrive'):
+                self.module.refuse_private_output(bad)
+        # a computer name that is an ordinary word is not looked for
+        self.with_env({'USERPROFILE': 'C:\\Users\\jsmith', 'USERNAME': 'jsmith', 'COMPUTERNAME': 'Output', 'USERDOMAIN': 'WORKGROUP'})
+        self.assertEqual(self.module.profile_terms()[2], [])
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        for text in ('Function ComputerWords()', '"COMPUTERNAME"', '"LOGONSERVER"', '"USERDOMAIN"', '"%UNC%"', '"%COMPUTERNAME%"'):
+            self.assertIn(text, vb)
+
+    def test_the_whole_path_after_a_user_folder_is_scrubbed_and_a_name_with_a_space_leaves_nothing(self):
+        self.with_env({'USERPROFILE': 'C:\\Users\\John Smith', 'USERNAME': 'John Smith'})
+        scrub = self.module.scrub_text
+        for text in ('C:\\Users\\John Smith\\Dropbox (Acme Corp)\\Parts\\x.ipt', 'C:\\Users\\bob\\Dropbox (Acme Corp)\\Parts\\x.ipt',
+                     'D:\\data\\John Smith\\Dropbox (Acme Corp)\\x', 'C:/Users/John Smith/OneDrive - Acme Corp/x'):
+            shown = scrub('opened ' + text + ' and failed')
+            for word in ('Acme', 'Smith', 'Corp', 'Dropbox', 'bob', 'Parts'):
+                self.assertNotIn(word, shown, text)
+            self.assertTrue(shown.startswith('opened ') and shown.endswith(' and failed'), shown)   # the sentence around it stays
+        self.assertEqual(scrub('see C:\\Users\\alice.'), 'see %USERPROFILE%.')
+        self.assertEqual(scrub('in C:\\Users\\carol\\Documents\\x.ipt.'), 'in %USERPROFILE%\\<path>.')
+        self.assertEqual(scrub('C:\\Users\\Public\\Documents\\x'), 'C:\\Users\\Public\\Documents\\x')
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        for text in ('Const PathTail As String', 'Function ShortenTail(', '"\\<path>"'):
+            self.assertIn(text, vb)
+
+    def test_the_profile_folders_leaf_a_relocated_onedrive_and_a_redirected_documents_folder_are_scanned_scrubbed_and_refused(self):
+        self.with_env({'USERPROFILE': 'C:\\Users\\jsmith.ACME', 'USERNAME': 'jsmith', 'OneDrive': 'D:\\Cloud\\OneDrive - Acme', 'OneDriveCommercial': 'D:\\Cloud\\Work',
+                       'FIXTURE_DOCUMENTS': 'E:\\Redirected\\Docs', 'HOMESHARE': '\\\\filer\\home\\jsmith'})
+        names = self.module.profile_terms()[1]
+        self.assertIn('jsmith.ACME', names)    # the profile folder's leaf is not the user name
+        self.assertIn('jsmith', names)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        for label, data in (('leaf', b'X:\\mnt\\jsmith.ACME\\y'), ('leaf utf-16 odd', b'q' + 'X:\\mnt\\jsmith.ACME\\y'.encode('utf-16-le')), ('onedrive root', b'D:\\Cloud\\Work\\p\\q'),
+                            ('documents', b'E:\\Redirected\\Docs\\a.ipt'), ('documents utf-16', 'E:\\Redirected\\Docs\\a.ipt'.encode('utf-16-le')), ('network home', b'\\\\filer\\home\\jsmith\\z')):
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        shown = self.module.scrub_text('E:\\Redirected\\Docs\\Acme Plans\\a.ipt and D:\\Cloud\\OneDrive - Acme\\x\\y and X:\\mnt\\jsmith.ACME\\q')
+        for word in ('Redirected', 'Acme', 'jsmith'):
+            self.assertNotIn(word, shown)
+        for bad in ('E:\\Redirected\\Docs\\out', 'D:\\Cloud\\Work', 'X:\\mnt\\jsmith.ACME\\out', '\\\\filer\\home\\jsmith\\out'):
+            with self.assertRaisesRegex(ValueError, 'user profile or OneDrive'):
+                self.module.refuse_private_output(bad)
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        for text in ('"HOMESHARE"', 'Environment.SpecialFolder.MyDocuments', 'profile.LastIndexOf("\\"c)', '"OneDriveCommercial"'):
+            self.assertIn(text, vb)
+
+    def test_a_crash_or_ctrl_c_still_sweeps_the_folder_and_what_cannot_be_cleaned_is_named_on_the_console(self):
+        import contextlib, io
+        self.with_env(self.ENV)
+        for stuck in (False, True):
+            with self.subTest(stuck=stuck):
+                design = self.designs['P03a']
+                app = mock.Application(design, major=22)
+                app.save_payload = b'C:\\Users\\bob\\Documents\\x.ipt'
+                app.extra_files = {'stray.bin': b'again C:\\Users\\bob\\y'}
+                directory = tempfile.mkdtemp(dir=LANE_TMP)
+                self.addCleanup(shutil.rmtree, directory, True)
+                def interrupt(application, document, target):
+                    raise KeyboardInterrupt()
+                originals = (self.module.export_step, self.module.remove_file)
+                self.module.export_step = interrupt
+                if stuck:
+                    self.module.remove_file = lambda path: False
+                def restore():
+                    self.module.export_step, self.module.remove_file = originals
+                self.addCleanup(restore)
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), self.assertRaises(KeyboardInterrupt):
+                    self.module.run(app, directory, [design])
+                restore()
+                root = Path(directory)/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+                if stuck:
+                    self.assertIn('delete this folder, do not send it', out.getvalue())
+                    self.assertTrue((root/'stray.bin').exists())   # (the stand-in could not remove it: the message says so)
+                else:
+                    self.assertFalse((root/'stray.bin').exists())
+                    self.assertFalse((root/'P03a.ipt').exists())
+                    self.assertIn('This run stopped before it finished', out.getvalue())
+                    self.assertNotIn('bob', (root/'run.log').read_text())
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        for text in ('Private outputRootNow As String', 'delete this folder, do not send it', 'This run stopped before it finished', 'Function RemoveFile(path As String) As Boolean'):
             self.assertIn(text, vb)
 
     def test_a_user_name_that_is_a_common_word_or_too_short_is_not_looked_for_but_the_profile_path_still_is(self):
@@ -1785,7 +1888,7 @@ class InventorPrivacyTests(unittest.TestCase):
         source = (ROOT/'builders/dist/inventor/build_inventor.py').read_text()
         self.assertIn('print(scrub_text(traceback.format_exc()))', source)
         self.with_env(self.ENV)
-        self.assertEqual(self.module.scrub_text('Traceback File "C:\\Users\\bob\\Downloads\\build_inventor.py", line 1'), 'Traceback File "%USERPROFILE%\\Downloads\\build_inventor.py", line 1')
+        self.assertEqual(self.module.scrub_text('Traceback File "C:\\Users\\bob\\Downloads\\build_inventor.py", line 1'), 'Traceback File "%USERPROFILE%\\<path>", line 1')
         import random, time as clock
         random.seed(1)
         chunk = random.randbytes(1 << 20)
@@ -1804,7 +1907,7 @@ class InventorPrivacyTests(unittest.TestCase):
         directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
         self.addCleanup(shutil.rmtree, directory, True)
         target = directory/'run.log'
-        target.write_text('open C:\\Users\\bob\\Documents\\x.ipt and c:/users/BOB/y and \\bob\\z and C:\\\\Users\\\\bob\\\\q', encoding='utf-8')
+        target.write_text('open C:\\Users\\bob\\Documents\\x.ipt\nc:/users/BOB/y\n\\bob\\z\nC:\\\\Users\\\\bob\\\\q', encoding='utf-8')
         self.module.redact_profile(target)
         text = target.read_text(encoding='utf-8')
         self.assertNotRegex(text.lower(), r'bob')

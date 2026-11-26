@@ -2936,7 +2936,13 @@ SEPARATORS = rb"[\\/]"
 # C:\Users\<anything>, not C:\Users\Public: also an 8.3 short name (JOSEPE~1) and a path that ends a sentence
 # \Users\<name>\ with or without a drive letter, either slash; the shared profiles (Public, Default, All Users, Shared) are exempt
 GENERIC_PROFILE = re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
-PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
+SHARED_PROFILE = r"(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))"
+PATH_CHARS = r"[^\\/\r\n\"'<>|*?:\x00]"
+# the whole path tail after a folder: inner parts may hold spaces and brackets (Dropbox (Acme Corp)), the last part stops at a space
+PATH_TAIL = r"(?:[\\/]" + PATH_CHARS + r"*(?=[\\/]))*(?:[\\/][^\\/\s\"'<>|*?:\x00]*)?"
+# C:\Users\<name>: a name with a space (John Smith) when a separator follows it, else a name up to the next space; then the tail
+PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+" + SHARED_PROFILE + r"(?P<name>" + PATH_CHARS + r"+(?=[\\/])|[^\\/\s\"'<>|*?:\x00]+)(?P<tail>" + PATH_TAIL + r")", re.IGNORECASE)
+UNC_TEXT = re.compile(r"\\\\[^\\/\s\"'<>|*?:\x00]+[\\/][^\\/\s\"'<>|*?:\x00]+")   # \\server\share
 ONEDRIVE = re.compile(rb"OneDrive", re.IGNORECASE)
 # a user name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
 COMMON_NAMES = {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home",
@@ -2944,25 +2950,57 @@ COMMON_NAMES = {"public", "default", "system", "administrator", "admin", "user",
                 "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}
 
 
+def redirected_documents(env):
+    """The Documents folder when it is not under the profile (folder redirection): from the environment key FIXTURE_DOCUMENTS (tests) or,
+    on Windows with the real environment, from the shell."""
+    value = str(env.get("FIXTURE_DOCUMENTS", "")).strip()
+    if value or env is not os.environ or sys.platform != "win32":
+        return value
+    try:
+        import ctypes
+        buffer = ctypes.create_unicode_buffer(1024)
+        if ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer) == 0:   # CSIDL_PERSONAL
+            return buffer.value
+    except Exception:
+        pass
+    return ""
+
+
 def profile_terms(env=None):
-    """([profile paths], [user names]) of this machine, from the Windows environment (USERPROFILE, USERNAME, OneDrive roots)."""
+    """([paths], [names], [words]) of this machine from the Windows environment.
+    paths: the profile, a network home, every OneDrive root, a redirected Documents folder.
+    names (looked for as a path part): the user name, the profile folder's leaf (often not the user name: jsmith.ACME), the domain.
+    words (looked for as a whole word): the computer name and the logon server."""
     env = (PRIVACY_ENV if PRIVACY_ENV is not None else os.environ) if env is None else env
     paths = []
-    for key in ("USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
-        value = str(env.get(key, "")).strip().rstrip("\\/")
+    for value in [env.get(key, "") for key in ("USERPROFILE", "HOMESHARE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial")] + [redirected_documents(env)]:
+        value = str(value).strip().rstrip("\\/")
         if len(value) > 3 and value not in paths:
             paths.append(value)
-    user = str(env.get("USERNAME", "")).strip()
-    names = [user] if len(user) >= 3 and user.lower() not in COMMON_NAMES else []
-    return paths, names
+    def guarded(value):
+        value = str(value).strip().strip("\\/")
+        return value if len(value) >= 3 and value.lower() not in COMMON_NAMES else ""
+    names = []
+    profile = str(env.get("USERPROFILE", "")).strip().rstrip("\\/").replace("/", "\\")
+    for candidate in (env.get("USERNAME", ""), profile.rsplit("\\", 1)[-1] if "\\" in profile else "", env.get("USERDOMAIN", "")):
+        value = guarded(candidate)
+        if value and value.lower() not in [n.lower() for n in names]:
+            names.append(value)
+    words = []
+    for candidate in (env.get("COMPUTERNAME", ""), str(env.get("LOGONSERVER", "")).lstrip("\\/")):
+        value = guarded(candidate)
+        if len(value) >= 4 and value.lower() not in [w.lower() for w in words + names]:
+            words.append(value)
+    return paths, names, words
 
 
 def refuse_private_output(output, env=None):
-    """The output folder must not be inside the user profile or OneDrive, nor have the user name as a path part: a clear refusal."""
-    paths, names = profile_terms(env)
+    """The output folder must not be inside the user profile, OneDrive or a redirected Documents folder, nor have the user name, the profile
+    leaf, the domain or the computer name as a path part: a clear refusal."""
+    paths, names, words = profile_terms(env)
     text = str(output).replace("/", "\\").lower()
     inside = any(text == path.replace("/", "\\").lower() or text.startswith(path.replace("/", "\\").lower() + "\\") for path in paths)
-    named = any(("\\" + name.lower() + "\\") in (text + "\\") for name in names)
+    named = any(("\\" + name.lower() + "\\") in (text + "\\") for name in names + words)
     foreign = bool(PROFILE_TEXT.search(text + "\\"))
     if inside or named or foreign or "onedrive" in text:
         raise ValueError("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. "
@@ -3013,7 +3051,7 @@ def spelled(value, encoding):
 PRIVACY_ENCODINGS = ("latin-1", "utf-8", "utf-16-le")
 
 
-def privacy_patterns(paths, names):
+def privacy_patterns(paths, names, words=()):
     """Patterns for the bytes as they are. A path or a name is built from the str and matched as latin-1, UTF-8 and UTF-16-LE bytes, so a
     Cyrillic or accented user name is found too (the UTF-16 form at either alignment: a regex on bytes finds it wherever it sits)."""
     patterns = [GENERIC_PROFILE, ONEDRIVE]
@@ -3031,30 +3069,37 @@ def privacy_patterns(paths, names):
                 if body and back and forward:
                     separator = b"(?:" + back + b"|" + forward + b")"
                     patterns.append(re.compile(separator + body + separator))
+    for word in words:   # a computer name or logon server: a whole word, wherever it stands
+        for variant in text_variants(word):
+            for encoding in PRIVACY_ENCODINGS:
+                body = spelled(variant, encoding)
+                if body:
+                    patterns.append(re.compile(b"(?<![A-Za-z0-9])" + body + b"(?![A-Za-z0-9])"))
     return patterns
 
 
-def privacy_words(paths, names):
+def privacy_words(paths, names, words=()):
     """The plain words (every spelling, every encoding) a file must hold for any pattern to match."""
-    words = {b"users", b"onedrive", "users".encode("utf-16-le"), "onedrive".encode("utf-16-le")}
-    for term in list(paths) + list(names):
+    found = {b"users", b"onedrive", "users".encode("utf-16-le"), "onedrive".encode("utf-16-le")}
+    for term in list(paths) + list(names) + list(words):
         for variant in text_variants(term):
             for encoding in PRIVACY_ENCODINGS:
                 try:
-                    words.add(variant.encode(encoding))
+                    found.add(variant.encode(encoding))
                 except UnicodeEncodeError:
                     pass
-    return words
+    return found
 
 
-def privacy_hits_in(data, paths, names):
-    """How many times the profile path, the user name as a path part, a foreign C:\\Users\\<name> or OneDrive appear in the bytes (counts
-    only): in the bytes as they are (also a UTF-8 or UTF-16 spelling, at either alignment) and read as UTF-16 text. The busiest reading counts."""
+def privacy_hits_in(data, paths, names, words=()):
+    """How many times the profile path, the user name (or profile leaf, domain) as a path part, the computer name as a word, a foreign
+    C:\\Users\\<name> or OneDrive appear in the bytes (counts only): in the bytes as they are (also a UTF-8 or UTF-16 spelling, at either
+    alignment) and read as UTF-16 text. The busiest reading counts."""
     # nearly every file holds none of the words the patterns need: look for the plain words first and stop there
     lowered = data.lower()
-    if not any(word in lowered or word in data for word in privacy_words(paths, names)):
+    if not any(word in lowered or word in data for word in privacy_words(paths, names, words)):
         return 0
-    patterns = privacy_patterns(paths, names)
+    patterns = privacy_patterns(paths, names, words)
     best = sum(len(pattern.findall(data)) for pattern in patterns)
     for raw in (data, data[1:]):
         wide = raw.decode("utf-16-le", "ignore").encode("latin-1", "ignore")
@@ -3063,12 +3108,12 @@ def privacy_hits_in(data, paths, names):
 
 
 def privacy_hits(path, env=None, stream_cap=300000):
-    paths, names = profile_terms(env)
+    paths, names, words = profile_terms(env)
     data = Path(path).read_bytes()
-    total = privacy_hits_in(data, paths, names)
+    total = privacy_hits_in(data, paths, names, words)
     state = {}
     for stream in zlib_streams(data, most=stream_cap, state=state):
-        total += privacy_hits_in(stream, paths, names)
+        total += privacy_hits_in(stream, paths, names, words)
     if state.get("capped"):
         total += 1   # fail closed: streams past the cap were never inflated
     if zipfile.is_zipfile(path):   # members of an archive (an .iam or .idw is not one, but a kept zip would be)
@@ -3079,26 +3124,36 @@ def privacy_hits(path, env=None, stream_cap=300000):
                 except Exception:
                     total += 1   # a member that cannot be read counts as a hit
                     continue
-                total += privacy_hits_in(body, paths, names)
+                total += privacy_hits_in(body, paths, names, words)
                 for stream in zlib_streams(body):
-                    total += privacy_hits_in(stream, paths, names)
+                    total += privacy_hits_in(stream, paths, names, words)
     return total
 
 
 def scrub_text(text, env=None):
-    """The profile path becomes %USERPROFILE%, any other C:\\Users\\<name> too (also an 8.3 name, also at the end of a sentence), and the
-    user name as a path part %USERNAME%."""
-    paths, names = profile_terms(env)
-    for profile in paths:
+    """The profile path (and a network home, OneDrive roots, a redirected Documents folder) with the WHOLE path after it becomes
+    %USERPROFILE%\\<path>, any other C:\\Users\\<name> too (a name with a space, an 8.3 name, a path that ends a sentence), \\\\server\\share
+    becomes %UNC%, the user name, profile leaf and domain as a path part become %USERNAME%, the computer name %COMPUTERNAME%."""
+    paths, names, words = profile_terms(env)
+    def shortened(tail, marker):
+        kept = tail.rstrip(".,;!)]}") if tail else ""
+        return marker + ("\\<path>" if kept else "") + tail[len(kept):]
+    text = UNC_TEXT.sub("%UNC%", text)
+    for profile in sorted(paths, key=len, reverse=True):
         for form in {profile, profile.replace("\\", "/"), profile.replace("/", "\\"), profile.replace("\\", "\\\\")}:
-            text = re.sub(re.escape(form), lambda match: "%USERPROFILE%", text, flags=re.IGNORECASE)
+            text = re.sub(re.escape(form) + r"(?P<tail>" + PATH_TAIL + r")", lambda match: shortened(match.group("tail"), "%USERPROFILE%"), text, flags=re.IGNORECASE)
     def foreign(match):
-        name = match.group(1)
+        # no tail: the name itself may carry the sentence's last punctuation
+        tail, name = match.group("tail"), match.group("name")
+        if tail:
+            return shortened(tail, "%USERPROFILE%")
         kept = name.rstrip(".,;!)]}")
         return "%USERPROFILE%" + name[len(kept):]
     text = PROFILE_TEXT.sub(foreign, text)
     for name in names:
-        text = re.sub(r"([\\/])" + re.escape(name) + r"(?=[\\/])", lambda match: match.group(1) + "%USERNAME%", text, flags=re.IGNORECASE)
+        text = re.sub(r"(?P<lead>[\\/])" + re.escape(name) + r"(?P<tail>(?=[\\/])" + PATH_TAIL + r")", lambda match: match.group("lead") + shortened(match.group("tail"), "%USERNAME%"), text, flags=re.IGNORECASE)
+    for word in words:
+        text = re.sub(r"(?<![A-Za-z0-9])" + re.escape(word) + r"(?![A-Za-z0-9])", lambda match: "%COMPUTERNAME%", text, flags=re.IGNORECASE)
     return text
 
 
@@ -3158,8 +3213,9 @@ TEXT_SUFFIXES = (".json", ".log", ".txt", ".csv", ".md", ".ini")
 
 def sweep_output(root, rows):
     """Last look before the zip: EVERY file under the output folder (not only those the rows list; the zip itself excepted) is scrubbed if
-    it is text and byte-scanned. A file with a hit is removed, and a row that listed it fails. Returns the number of files removed."""
-    removed = 0
+    it is text and byte-scanned. A file with a hit is removed, and a row that listed it fails. Returns the files that could neither be
+    removed nor emptied (a list; empty when all is clean)."""
+    stuck = []
     names = {}
     for row in rows:
         for name in row.get("files", []):
@@ -3177,14 +3233,15 @@ def sweep_output(root, rows):
             except Exception:
                 pass
         if file_leaks(target):
-            remove_file(target)
-            removed += 1
+            if not remove_file(target):
+                stuck.append(relative)
             row = names.get(relative)
             if row is not None and row.get("status") == "ok":
                 for kept in row["files"]:
-                    remove_file(Path(root) / kept)
+                    if not remove_file(Path(root) / kept):
+                        stuck.append(kept)
                 row.update(status="failed", files=[], error=relative + " carries the profile path or user name of this machine: its files were removed, not shipped")
-    return removed
+    return stuck
 
 
 def run(app, output, designs=None):
@@ -3250,7 +3307,41 @@ def reveal_file(path):
         pass
 
 
+def finish_cleanup(state):
+    """Whatever ended the run (it finished, an error, Ctrl+C): every file in the output folder gets its last look. If anything cannot be
+    cleaned the console says so; a run that stopped early has no zip."""
+    root = state.get("root")
+    if root is None:
+        return
+    interrupted = sys.exc_info()[0] is not None
+    stuck = []
+    if not state.get("swept"):
+        for text_file in ("results.json", "run.log"):
+            if (root / text_file).is_file():
+                try:
+                    redact_profile(root / text_file)
+                except Exception:
+                    pass
+        try:
+            stuck = sweep_output(root, state.get("rows", []))
+        except Exception:
+            stuck = ["(the sweep itself failed)"]
+    stuck = stuck or state.get("stuck", [])
+    if stuck:
+        print("Some files of this run carry your user profile and could not be removed: delete this folder, do not send it: " + scrub_text(str(root)))
+    elif interrupted:
+        print("This run stopped before it finished. The folder was cleaned but holds no zip: do not send it.")
+
+
 def run_recipes(app, output, designs=None, only=None, shared=None):
+    state = {"root": None, "rows": [], "swept": False, "stuck": []}
+    try:
+        return run_recipes_inner(app, output, designs, only, shared, state)
+    finally:
+        finish_cleanup(state)
+
+
+def run_recipes_inner(app, output, designs, only, shared, state):
     WRITTEN_THIS_RUN.clear()
     refuse_private_output(output)
     only = recipe_filter_from_env() if only is None else only
@@ -3265,6 +3356,7 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
         root.mkdir(parents=True, exist_ok=True)
     else:
         root = new_output_folder(output, SCRIPT_NAME + "-Inventor-" + BUILDER_VERSION)
+    state["root"] = root
     log_path = root / "run.log"
     if not (shared and log_path.is_file()):
         log_path.write_text(str(root) + "\n", encoding="utf-8")  # first line: the full output folder
@@ -3274,6 +3366,7 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
         with log_path.open("a", encoding="utf-8") as log:
             log.write(stamp() + " run mode: %d recipes selected%s\n" % (len(selected), ", shared folder" if shared else ""))
     results = []
+    state["rows"] = results
     for design in selected:
         if design["id"] in built:
             results.append(dict(id=design["id"], status="skipped_built", error="", built_in=root.name, files=[], app="Inventor",
@@ -3351,9 +3444,11 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
     final = merge_results(prior, results) if shared else results
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
-    sweep_output(root, final)
+    state["rows"] = final
+    state["stuck"] = sweep_output(root, final)
     (root / "results.json").write_text(scrub_text(json.dumps(final, indent=2)), encoding="utf-8")
-    sweep_output(root, final)   # results.json has changed: the same look at it again
+    state["stuck"] = sweep_output(root, final) or state["stuck"]   # results.json has changed: the same look at it again
+    state["swept"] = True
     zip_path = root / (folder_name + ".zip")
     with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         # Files named by the rows, in their sub folders too (an iPart's member files live under its factory's name).
