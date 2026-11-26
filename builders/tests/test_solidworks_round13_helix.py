@@ -4,8 +4,8 @@ Field evidence: the profile plane was right everywhere (0 rad off the tangent, t
 sweep was short (W01a/d/e 681-683 mm3 of 792.06, bbox max Y 18.48-18.61 of 21.0; W01g 18.56; W01f 1285 of 1580.5; W01b 98 mm3, half a turn
 of four) and the counterclockwise W01c start-plane sweep was a 4.9 mm3 stub at the helix END (x -1.66..0.18, y from 18.88). Those are the
 numbers of a circle sitting at another crossing of the profile plane with the helix (the plane cuts four turns nine times): the Pierce
-relation between the circle centre and the helix lets the sketch solver move it. The first candidates leave that relation out and the
-probe note records the helix length, the curve ends, the plane, the circle centre and the planar faces of the sweep, so the next run settles
+relation between the circle center and the helix lets the sketch solver move it. The first candidates leave that relation out and the
+probe note records the helix length, the curve ends, the plane, the circle center and the planar faces of the sweep, so the next run settles
 it. The mock reproduces the move (pierce_moves_circle); the volume of a short sweep is injected with candidate_volume_extra.
 """
 import re
@@ -58,16 +58,16 @@ class PierceRelation(Round10Base):
         self.assertTrue(all(t.startswith('Pierce relation added') for t in log[len(NO_PIERCE):]), log)
 
     def test_a_pierce_relation_that_moves_the_circle_shows_in_the_note(self):
-        # Field: the solver moved the centre to another crossing of the plane with the helix; 17.5 mm up along the axis here.
+        # Field: the solver moved the center to another crossing of the plane with the helix; 17.5 mm up along the axis here.
         row, app, entries = self.build_one('W01a', pierce_moves_circle=(0.0, -0.0175, 0.0), **FIELD)
         n = notes(row)
         centre = lambda text: re.search(r' C=(\S+)', text).group(1)
         start = re.search(r' S=(\S+) ', n[PLANE_NAMES[0]]).group(1)
-        self.assertEqual(centre(n[PLANE_NAMES[0]]), start)  # without the relation the centre is the helix start
-        self.assertNotEqual(centre(n['edge-start-vertex']), start)  # with it the centre moved
+        self.assertEqual(centre(n[PLANE_NAMES[0]]), start)  # without the relation the center is the helix start
+        self.assertNotEqual(centre(n['edge-start-vertex']), start)  # with it the center moved
         self.assertIn('pierce=off', n[PLANE_NAMES[0]])
         self.assertIn('pierce=on', n['edge-start-vertex'])
-        self.assertIn('model (mm)', ' '.join(self.log(entries, 'circle centre')))
+        self.assertIn('model (mm)', ' '.join(self.log(entries, 'circle center')))
 
 
 class Diagnostics(Round10Base):
@@ -84,7 +84,7 @@ class Diagnostics(Round10Base):
         row, app, entries = self.build_one('W01a', **FIELD)
         self.assertIn('1 edge(s), ICurve length 252.1 mm', self.log(entries, 'helix length')[0])
         self.assertIn('2 planar face(s) at (mm) 0,0,10; 0,20,10', self.log(entries, 'end faces')[0])
-        self.assertEqual(self.log(entries, 'circle centre')[0], 'sketch (m) = 0,0,0; model (mm) = 0,0,10')
+        self.assertEqual(self.log(entries, 'circle center')[0], 'sketch (m) = 0,0,0; model (mm) = 0,0,10')
         self.assertTrue(app.calls.count(('GetLength3', 0.0, 1.0)) >= 1)
         self.assertTrue(any(c[0] == 'GetBox' for c in app.calls))
 
@@ -93,7 +93,7 @@ class Diagnostics(Round10Base):
         first = row['probes'][0]
         self.assertFalse(first['ok'])
         self.assertIn('volume', first['error'])
-        self.assertIn(' F=', first['note'])  # the face centres were read before the volume check failed
+        self.assertIn(' F=', first['note'])  # the face centers were read before the volume check failed
         self.assertTrue(row['probes'][1]['ok'])
         self.assertEqual(row['probe_kept'], PLANE_NAMES[1])
 
@@ -194,7 +194,7 @@ class MacroTwin(Round10Base):
 
     def test_the_python_twin_and_the_macro_log_the_same_new_steps(self):
         python = self.artifacts['builders/dist/solidworks/build_solidworks.py']
-        for step in ('helix length', 'circle centre', 'end faces'):
+        for step in ('helix length', 'circle center', 'end faces'):
             self.assertIn('"%s"' % step, self.macro())
             self.assertIn("'%s'" % step, python)
 

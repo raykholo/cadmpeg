@@ -90,15 +90,15 @@ class ScopeTests(Round4Base):
         self.assertNotIn(('CreateDefinition', 0), app.calls)
 
     def test_version_is_the_one_being_published(self):
-        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.25.3')
+        self.assertEqual(self.scope['BUILDER_VERSION'], '2026.11.26.1')
         import builders.gen.emit_solidworks as emitter
-        self.assertEqual(emitter.BUILDER_VERSION, emitter.LAST_PUBLISHED)
-        # 2026.11.25.3 follows the published 2026.11.25.2 on the same day (version_guard.next_version).
+        # 2026.11.26.1 is the first of its day after the published 2026.11.25.3 (version_guard.next_version).
         import datetime
-        self.assertEqual(emitter.next_version('2026.11.25.2', datetime.date(2026, 11, 25)), emitter.BUILDER_VERSION)
-        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.25.3')
+        self.assertEqual(emitter.LAST_PUBLISHED, '2026.11.25.3')
+        self.assertEqual(emitter.next_version('2026.11.25.3', datetime.date(2026, 11, 26)), emitter.BUILDER_VERSION)
+        self.assertEqual(emitter.BUILDER_VERSION, '2026.11.26.1')
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.25.3"', macro)
+        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.26.1"', macro)
 
 
 class DrawingBuildTests(Round4Base):
@@ -113,7 +113,7 @@ class DrawingBuildTests(Round4Base):
     D05A_DIMENSIONS = ['drawing dimension 40: base view Drawing View1, line, entity coordinates were model coordinates, measured 40.000000 mm', 'drawing dimension 30: base view Drawing View1, line, entity coordinates were model coordinates, measured 30.000000 mm', 'drawing dimension 5: base view Drawing View1, line, entity coordinates were model coordinates, measured 5.000000 mm', 'drawing dimension 25: vertical view Drawing View2, line + circle, entity coordinates were model coordinates, measured 25.000000 mm']
 
     def test_d05a_makes_exactly_the_selections_it_made_before_and_whatever_circleparams_axis_solidworks_reports(self):
-        # CircleParams[3:6] (the circle's axis) has never been checked in the field: D05a's hole-centre dimension (25) must not depend on it. The new
+        # CircleParams[3:6] (the circle's axis) has never been checked in the field: D05a's hole-center dimension (25) must not depend on it. The new
         # plan forms (a diameter, edge-on circles) run only after D05a's own plan finds nothing, and an axis that is zero or not a unit vector is unknown.
         for flags in ({}, {'circle_axis_mode': 'zero'}, {'circle_axis_mode': 'scaled'}, {'circle_axis_mode': 'view'},
                       {'circle_axis_mode': 'view', 'view_space_entities': True}, {'circle_axis_mode': 'zero', 'view_space_entities': True}):
@@ -522,7 +522,7 @@ class MacroTests(Round4Base):
         self.assertIn('identity & ".dxf"', run)
 
 
-VERSION = '2026.11.25.3'
+VERSION = '2026.11.26.1'
 FOLDER = 'FixtureBuilder-SolidWorks-' + VERSION
 DOCS = Path(__file__).resolve().parents[1] / 'docs' / 'solidworks.md'
 
@@ -672,7 +672,7 @@ class TangentCentreTests(Round4Base):
             ok, text = side(box, (0, 0, 1), (0.0, 0.0, .01), wanted_outside, .0025)
             self.assertEqual(ok, expected, text)
         ok, text = side(outside_box, (0, 0, 1), (0.0, 0.0, .01), True, .0025)
-        for part in ('-0.4401..5.4401 mm', 'centre 2.5000 mm', 'cylinder radius 2.5000 mm', 'wanted outside'):
+        for part in ('-0.4401..5.4401 mm', 'center 2.5000 mm', 'cylinder radius 2.5000 mm', 'wanted outside'):
             self.assertIn(part, text)
 
     def test_the_tolerance_is_five_hundredths_of_a_millimetre(self):
@@ -692,9 +692,9 @@ class TangentCentreTests(Round4Base):
         sides = [e['Err.Description'] for e in entries if e['Err.Description'].startswith('tangent mate side check')]
         self.assertEqual(len(sides), 2)
         self.assertIn('alignment 1: component box along the plane normal +Z is -0.4400..5.4400 mm', sides[0])
-        self.assertIn('centre 2.5000 mm', sides[0])
+        self.assertIn('center 2.5000 mm', sides[0])
         self.assertIn('alignment 0', sides[1])
-        self.assertIn('centre -2.5000 mm', sides[1])
+        self.assertIn('center -2.5000 mm', sides[1])
 
     def test_the_macro_judges_by_the_centre_and_reads_the_radius(self):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']

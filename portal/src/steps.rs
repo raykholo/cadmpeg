@@ -547,7 +547,7 @@ pub fn title(recipe: &str) -> &'static str {
         "A07" => "Component pattern",
         "A08" => "Model state",
         "A09" => "View representation",
-        "A10" => "Colour override",
+        "A10" => "Color override",
         "A11" => "Same part twice",
         "A12" => "Nested subassembly, 2 levels",
         "A13" => "Nested subassembly, 3 levels",

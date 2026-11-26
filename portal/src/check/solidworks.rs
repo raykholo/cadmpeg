@@ -98,7 +98,7 @@ pub fn read_sheet(dump: &Value) -> Sheet {
         values("Sheet-Metal", "D1", true)
     };
     // Sheet-Metal's D7 can override the historical "Thickness" dimension. Untyped
-    // native scalars are not reliable lengths (some are stored in metres).
+    // native scalars are not reliable lengths (some are stored in meters).
     let has_override = features
         .iter()
         .filter(|f| f["suppressed"] != true && feature_kind(f) == Some("Sheet-Metal"))
@@ -270,7 +270,7 @@ pub fn decode(tools: &Tools, file: &Path, work: &Path) -> Result<(Readings, Stri
     .map_err(|e| format!("{log}\n{e}"))?;
     if dump["units"]["length"] != "millimeter" {
         return Err(format!(
-            "{log}\nSolidWorks document units are not millimetres"
+            "{log}\nSolidWorks document units are not millimeters"
         ));
     }
     let mut readings = Readings {

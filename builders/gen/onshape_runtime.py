@@ -75,13 +75,13 @@ SLEEP = time.sleep  # replaced by a test
 SHEET_INCHES = (11.69, 8.27)
 VIEW_POSITION = {"base": (4.2, 5.4), "right": (1.5, 5.4), "top": (4.2, 2.9), "iso": (8.4, 2.9), "section": (8.4, 5.9)}
 INCH_M = 0.0254
-# A model point (x, y, z) in mm is seen in each orthographic view at (u, v) metres: front (x, z), top (x, y), right (y, z).
+# A model point (x, y, z) in mm is seen in each orthographic view at (u, v) meters: front (x, z), top (x, y), right (y, z).
 # The sign of each axis is a convention the sitting confirms (Top: back up; Right: seen from +x, so +y runs right).
 VIEW_AXES = {"front": ((0, 1), (2, 1)), "top": ((0, 1), (1, 1)), "right": ((1, 1), (2, 1))}  # view -> ((axis, sign) of u, of v)
-SNAP_TOL_M = 1e-6  # a model point and the edge point it lands on agree to this (metres)
+SNAP_TOL_M = 1e-6  # a model point and the edge point it lands on agree to this (meters)
 DIM_TOL_MM = 1e-6  # a dimension's two points are the recipe's distance apart (mm)
 MEASURE_TOL_MM = 1e-3  # the measured value Onshape reports for a dimension
-DIM_TEXT_OFFSET_M = 0.012  # the dimension text stands this far (view metres) from the part, outside it
+DIM_TEXT_OFFSET_M = 0.012  # the dimension text stands this far (view meters) from the part, outside it
 ERROR_STATE_FAIL = 3  # errorState value of a view or an annotation that is in error
 
 
@@ -253,10 +253,10 @@ def cross2(a, b):
 
 
 def arc_ends(e, frame):
-    """(start, end, centre) in sketch mm of the counter-clockwise arc a recipe arc entity states.
+    """(start, end, center) in sketch mm of the counter-clockwise arc a recipe arc entity states.
 
-    A recipe arc is a, b and either a point it passes through or its centre c (the minor arc then). Onshape
-    stores an arc counter-clockwise about its centre, so a clockwise recipe arc swaps its ends."""
+    A recipe arc is a, b and either a point it passes through or its center c (the minor arc then). Onshape
+    stores an arc counter-clockwise about its center, so a clockwise recipe arc swaps its ends."""
     a, b = frame.local(e["a"]), frame.local(e["b"])
     if "through" in e:
         t = frame.local(e["through"])
@@ -268,7 +268,7 @@ def arc_ends(e, frame):
             raise ValueError("arc radius %s does not reach its start point" % e["r"])
         ccw = cross2((a[0] - c[0], a[1] - c[1]), (b[0] - c[0], b[1] - c[1])) > 0
     if abs(math.hypot(b[0] - c[0], b[1] - c[1]) - math.hypot(a[0] - c[0], a[1] - c[1])) > TOL_MM:
-        raise ValueError("arc ends are not on one circle about the centre")
+        raise ValueError("arc ends are not on one circle about the center")
     return (a, b, c) if ccw else (b, a, c)
 
 
@@ -390,7 +390,7 @@ class Frame:
 
 def sketch_origin(plane):
     """Where a sketch on a face puts its origin: the world origin projected onto the face plane, not the point evPlane
-    reports (a planar face's evPlane origin is a point on the face, near its centre)."""
+    reports (a planar face's evPlane origin is a point on the face, near its center)."""
     n = plane["normal"]
     length = math.sqrt(dot(n, n))
     n = [c / length for c in n]
@@ -566,7 +566,7 @@ def sketch_checks(op):
         if e["type"] not in SKETCH_ENTITIES:
             raise NotScripted("sketch entity %s is not scripted for Onshape yet" % e["type"])
         if e["type"] == "arc" and not ("through" in e or "c" in e):
-            raise NotScripted("sketch arc states neither a through point nor a centre")
+            raise NotScripted("sketch arc states neither a through point nor a center")
         if e.get("construction") and e["type"] in ("rect_center", "rect_2pt", "point"):
             raise NotScripted("construction %s is not scripted for Onshape yet" % e["type"])
 
@@ -634,7 +634,7 @@ def parse_scale(text):
 
 
 def drawing_checks(op):
-    """Raise NotScripted for a drawing the runtime does not make. The model's own operations are analysed with the model."""
+    """Raise NotScripted for a drawing the runtime does not make. The model's own operations are analyzed with the model."""
     if not isinstance(op.get("model"), str):
         raise NotScripted("a drawing needs the model recipe it shows")
     if (op.get("standard"), op.get("units"), op.get("sheet"), op.get("orientation")) != ("ISO", "mm", "A4", "landscape"):
@@ -669,7 +669,7 @@ def drawing_checks(op):
 
 def analyse(ops, components=None):
     """Raise NotScripted for the first operation the builder does not script. Mirrors Builder.
-    `components` maps a recipe id to its part design (ops, expect); an assembly design is analysed with them."""
+    `components` maps a recipe id to its part design (ops, expect); an assembly design is analyzed with them."""
     if any(op.get("type") == "assembly" for op in ops):
         return analyse_assembly(ops, components or {})
     sketches, named, features, variables = [], {}, set(), set()
@@ -1507,7 +1507,7 @@ def check_expect(expect, measured):
 
 # ---------- drawings ----------
 def project(view, point):
-    """The (u, v) metres at which a model point (mm) is seen in an orthographic view."""
+    """The (u, v) meters at which a model point (mm) is seen in an orthographic view."""
     (au, su), (av, sv) = VIEW_AXES[view]
     return su * point[au] / 1000.0, sv * point[av] / 1000.0
 
@@ -1529,7 +1529,7 @@ def edge_points(edge):
 
 def snap_candidates(edges, uv, direction):
     """Where the view point uv sits on the view's geometry: (rank, edge, snapPointType) of the best landing, or None.
-    Rank 0: an end of a line edge, a circle centre or a circle quadrant. Rank 1: anywhere on a line edge that crosses the
+    Rank 0: an end of a line edge, a circle center or a circle quadrant. Rank 1: anywhere on a line edge that crosses the
     dimension's direction (a ModeNear snap on an edge parallel to it would measure along the edge, not across it)."""
     best = None
     for edge in edges:
@@ -1569,7 +1569,7 @@ def reference_point(edge, uv, mode, view_id):
 
 def plan_dimension(index, dim, geometry):
     """Choose the orthographic view that carries both points of a dimension and return its two reference points.
-    The view is the one whose two points land best (end or centre before a point on an edge); a tie goes to Front, Top, Right."""
+    The view is the one whose two points land best (end or center before a point on an edge); a tie goes to Front, Top, Right."""
     p, q = dim["between"]
     distance = math.dist(p, q)
     if abs(distance - dim["value"]) > DIM_TOL_MM:
@@ -1589,7 +1589,7 @@ def plan_dimension(index, dim, geometry):
         if best is None or rank < best[0]:
             best = (rank, view, a, b, first, second)
     if best is None:
-        raise RuntimeError("dimension %d (%s mm between %s and %s): no view shows both points on an edge end, a circle centre or an edge"
+        raise RuntimeError("dimension %d (%s mm between %s and %s): no view shows both points on an edge end, a circle center or an edge"
                            % (index + 1, dim["value"], p, q))
     _, view, a, b, first, second = best
     got = math.dist(a, b) * 1000.0
@@ -1599,7 +1599,7 @@ def plan_dimension(index, dim, geometry):
 
 
 def dimension_text(a, b, lo, hi, view_id, views):
-    """The dimension text, in paper coordinates: beside the part, outside its extent, away from the part's centre."""
+    """The dimension text, in paper coordinates: beside the part, outside its extent, away from the part's center."""
     mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
     d = (b[0] - a[0], b[1] - a[1])
     length = math.hypot(d[0], d[1]) or 1.0
@@ -1610,7 +1610,7 @@ def dimension_text(a, b, lo, hi, view_id, views):
     info = views[view_id]
     if info.get("matrix"):
         return view_to_paper(spot, info["matrix"])
-    # No matrix in the views response: the view's sheet position (inches to metres) plus the point at the view's scale.
+    # No matrix in the views response: the view's sheet position (inches to meters) plus the point at the view's scale.
     x, y = info["position"]
     return [x * INCH_M + spot[0] * info["scale"], y * INCH_M + spot[1] * info["scale"], 0.0]
 
@@ -3042,7 +3042,7 @@ ASM_NEW = "/assemblies/d/%s/w/%s"  # POST {name} -> {id}
 ASM_BASE = "/assemblies/d/%s/w/%s/e/%s"  # GET -> rootAssembly.instances and rootAssembly.occurrences (path, transform, fixed, hidden)
 ASM_INSTANCES = "/instances"  # POST {documentId, elementId, isWholePartStudio | isAssembly}
 ASM_INSTANCE_ID = ("instanceId", "id")  # sitting: the field of the insert response that holds the new instance id
-ASM_TRANSFORMS = "/occurrencetransforms"  # POST {occurrences: [{path}], transform: 16 numbers row-major in metres, isRelative: false}
+ASM_TRANSFORMS = "/occurrencetransforms"  # POST {occurrences: [{path}], transform: 16 numbers row-major in meters, isRelative: false}
 ASM_OCCURRENCES = "/occurrences"  # sitting: POST {occurrences: [{path}], fixed | hidden | suppressed: bool}
 ASM_FEATURES = "/features"  # POST {feature}
 OFF_TO_SIDE = (70.0, 0.0, 0.0)  # mm: where every program puts a part placed "off_to_side_default"
@@ -3133,12 +3133,12 @@ def rotation_of(turns):
 
 
 def transform_16(rot, t):
-    """Onshape's 16 numbers, row-major, translation in metres."""
+    """Onshape's 16 numbers, row-major, translation in meters."""
     return [round(v, 12) + 0.0 for row, c in zip(rot, t) for v in list(row) + [c / 1000.0]] + [0.0, 0.0, 0.0, 1.0]
 
 
 def transform_parts(flat):
-    """(R, t in mm) of a row-major 16-number transform in metres."""
+    """(R, t in mm) of a row-major 16-number transform in meters."""
     return [[float(flat[4 * i + j]) for j in range(3)] for i in range(3)], [float(flat[4 * i + 3]) * 1000.0 for i in range(3)]
 
 
@@ -3209,7 +3209,7 @@ def solve_joint(j, fixed, moving):
 
 
 def parse_assembly(ops, built=()):
-    """The normalised plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
+    """The normalized plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
     `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
     plan = {"subs": [], "inserts": [], "mates": [], "joints": []}
     names, files, mates = {}, set(built), {}

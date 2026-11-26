@@ -2416,7 +2416,7 @@ async fn vol_home(State(st): St, Path(token): Path<String>) -> R {
         }
     }
     body.push_str(&format!(
-        r#"<p class="muted" style="margin-top:20px">Green: done. Blue-grey: received, we check it by hand. Red: needs another look. Purple: we asked for it again. Yellow: skipped. Faded: waits for the file it starts from.</p>
+        r#"<p class="muted" style="margin-top:20px">Green: done. Blue-gray: received, we check it by hand. Red: needs another look. Purple: we asked for it again. Yellow: skipped. Faded: waits for the file it starts from.</p>
 <p class="linkrow"><a href="{}">Add or remove an app</a> · <a href="{}">{}</a></p>"#,
         vurl(&v, "/apps"),
         vurl(&v, "/about"),
@@ -2794,13 +2794,13 @@ pub fn truncate(s: &str, n: usize) -> String {
 /// Three small pictures of the whole job: build, make the twin, and upload it to be checked.
 /// Our own drawings; no app screenshots or icons.
 const WELCOME_ART: &str = r##"<div class="steps3">
-<figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="A small block, 20 by 30 by 10 millimetres">
+<figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="A small block, 20 by 30 by 10 millimeters">
 <polygon points="110,88 165.4,120 82.3,168 26.9,136" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/>
 <polygon points="26.9,168 82.3,200 82.3,168 26.9,136" fill="#c9dfd5" stroke="#1d2321" stroke-width="1.5"/>
 <polygon points="165.4,152 82.3,200 82.3,168 165.4,120" fill="#b3d1c4" stroke="#1d2321" stroke-width="1.5"/>
 <text x="96" y="218" text-anchor="middle" class="lbl">20 × 30 × 10 mm</text>
 </svg><figcaption><b>1 · Build a tiny part</b>Follow the recipe on screen. Example: <span class="mono">P01a</span> is a 20 × 30 mm rectangle pulled up 10 mm.</figcaption></figure>
-<figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="The same block, now 12 millimetres tall">
+<figure class="art"><svg viewBox="10 72 180 150" role="img" aria-label="The same block, now 12 millimeters tall">
 <polygon points="110,81.6 165.4,113.6 82.3,161.6 26.9,129.6" fill="#e2efe9" stroke="#1d2321" stroke-width="1.5"/>
 <polygon points="26.9,168 82.3,200 82.3,161.6 26.9,129.6" fill="#c9dfd5" stroke="#1d2321" stroke-width="1.5"/>
 <polygon points="165.4,152 82.3,200 82.3,161.6 165.4,113.6" fill="#b3d1c4" stroke="#1d2321" stroke-width="1.5"/>
@@ -2823,7 +2823,7 @@ const WELCOME_ART: &str = r##"<div class="steps3">
 /// The rules, one row each, in plain words, with a small drawing of our own.
 const RULES: &str = r##"<div class="rulebox">
 <div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true"><path d="M30 10 L30 50 L40 41 L47 56 L54 53 L47 38 L60 38 Z" fill="#fff" stroke="#1d2321" stroke-width="1.8" stroke-linejoin="round"/></svg>
-<div><b>By hand, from the default millimetre template</b><p>Start each new part from your app's standard metric (mm) template, and build it yourself: no scripts, macros, plugins, AI tools, or downloaded or library parts. Templates carry their own materials and settings into the file, so the default keeps everyone's files comparable. Using a different one? That's fine, just tell us when you pick your app.</p></div></div>
+<div><b>By hand, from the default millimeter template</b><p>Start each new part from your app's standard metric (mm) template, and build it yourself: no scripts, macros, plugins, AI tools, or downloaded or library parts. Templates carry their own materials and settings into the file, so the default keeps everyone's files comparable. Using a different one? That's fine, just tell us when you pick your app.</p></div></div>
 <div class="rrow"><svg viewBox="0 0 80 64" aria-hidden="true">
 <line x1="24" y1="30" x2="53" y2="13" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/><line x1="25" y1="32" x2="52" y2="32" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/><line x1="24" y1="34" x2="53" y2="51" stroke="#1d2321" stroke-width="1.5" marker-end="url(#ar)"/>
 <circle cx="15" cy="32" r="10" fill="#1f6f5c"/><text x="15" y="36.5" class="gw">a</text>
@@ -3209,7 +3209,7 @@ fn apps_page(v: &Volunteer, coverage: &str) -> String {
             ("default metric", "the default metric (mm) one"),
             (
                 "another template",
-                "some other one (customised, or from work or school)",
+                "some other one (customized, or from work or school)",
             ),
             ("not sure", "not sure"),
         ] {
@@ -3485,7 +3485,7 @@ struct CheckForm {
 }
 
 /// "That's my build": confirms (or changes) the app build for this session. A change keeps the
-/// old build in the card's history, so files made before it stay labelled with it.
+/// old build in the card's history, so files made before it stay labeled with it.
 async fn vol_version_check(
     State(st): St,
     Path((token, app)): Path<(String, String)>,
@@ -3591,7 +3591,7 @@ async fn vol_flow(State(st): St, Path((token, app)): Path<(String, String)>) -> 
 {fresh}
 <p>One question first: which version of {l} are you using? Files from different versions look different inside, so this matters to us.</p>
 <label for="ver">{l} version <span class="muted">(Help → About shows it)</span></label><input type="text" id="ver" name="version" required maxlength="300" placeholder="e.g. {ph}">
-<label for="tpl">Starting template <span class="muted">(optional)</span></label><select id="tpl" name="template"><option value="">the default metric (mm) one</option><option value="another template">some other one (customised, or from work or school)</option><option>not sure</option></select>
+<label for="tpl">Starting template <span class="muted">(optional)</span></label><select id="tpl" name="template"><option value="">the default metric (mm) one</option><option value="another template">some other one (customized, or from work or school)</option><option>not sure</option></select>
 <div class="row"><button>Start</button></div></form>"#,
             l = app.label(),
             fresh = fresh_release_note(app),
@@ -3871,7 +3871,7 @@ fn step_items(p: &Progress, s: &Step, folder: &str) -> (String, Vec<String>) {
         }
         if s.app.kind == Kind::Onshape {
             items.push(format!(
-                r#"Create a new Onshape document named <b class="mono">{}</b>, units millimetres, and work in its Part Studio."#,
+                r#"Create a new Onshape document named <b class="mono">{}</b>, units millimeters, and work in its Part Studio."#,
                 esc(&p.fid(s))
             ));
         }
@@ -4458,7 +4458,7 @@ fn toc_html(p: &Progress, v: &Volunteer, app: App, current: Option<&str>) -> Str
         p: &Progress,
         v: &Volunteer,
         current: Option<&str>,
-        // In "We need these", a group's baseline file is listed once more, greyed, for its place.
+        // In "We need these", a group's baseline file is listed once more, grayed, for its place.
         in_baseline: bool,
     ) -> String {
         let b = &p.booklet;
@@ -21149,7 +21149,7 @@ esac
         ] {
             assert!(!toc.contains(label), "{label}");
         }
-        // In section 2, P03's baseline twin is listed greyed, pointing back to section 1.
+        // In section 2, P03's baseline twin is listed grayed, pointing back to section 1.
         let needed = toc
             .split("<section ")
             .find(|section| section.contains(Priority::Needed.heading()))

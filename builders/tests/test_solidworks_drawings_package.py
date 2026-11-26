@@ -9,9 +9,9 @@ drawing_package_steps(). Most tests run D11a alone (the L bracket, D04a: it is t
   D04a is the L of recipes D04: on XZ the profile (0,0) (40,0) (40,5) (5,5) (5,30) (0,30), extruded 30 along Y, with a hole of diameter 6 at (25, 15) through
   the base (z 0..5); expect.json bbox [[0,0,0],[40,30,30]]. The L is seen along model Y with X to the right and Z up, which is SolidWorks' *Bottom (D05a's *Top shows Z pointing down), so the booklet name of that
   view is Front (recipe world, Z up: Front looks along Y; SolidWorks' Top plane is the recipe's XZ plane): base orientation "Front", scale 1:1.
-  Its horizontal model axis is X and its vertical one Z. The section line goes through the hole's centre, x = 25 (inside the box 0..40, and 25 - 25 < the
+  Its horizontal model axis is X and its vertical one Z. The section line goes through the hole's center, x = 25 (inside the box 0..40, and 25 - 25 < the
   hole radius 3), and is vertical in that view (a vertical line sits at an X coordinate), which is the D03a convention: its `x` is the model X in
-  millimetres and the cut plane is x = const (emit_freecad's add_section_view: SectionNormal (1,0,0), SectionOrigin x = line.x; emit_solidedge's draft
+  millimeters and the cut plane is x = const (emit_freecad's add_section_view: SectionNormal (1,0,0), SectionOrigin x = line.x; emit_solidedge's draft
   macro: the cutting line is drawn at base view origin + line.x). The section view therefore looks along X. The four dimensions are D05a's, unchanged.
 """
 import contextlib
@@ -345,8 +345,8 @@ class HappyPathTests(PackageBase):
         rows, app, out, entries, run = self.run_package()
         self.assertEqual(rows[0]['status'], 'ok', rows[0])
         line = self.calls(app, 'CreateLine')[0]
-        # The base view is placed at (0.34, 0.60) of the 0.297 x 0.21 m sheet with the model box centre (x 20 mm) there; the L is 40 mm wide at 1:1, so the
-        # line x = 25 mm lands 5 mm right of the view's centre, and it runs 10 mm beyond the view's outline (30 mm tall) top and bottom.
+        # The base view is placed at (0.34, 0.60) of the 0.297 x 0.21 m sheet with the model box center (x 20 mm) there; the L is 40 mm wide at 1:1, so the
+        # line x = 25 mm lands 5 mm right of the view's center, and it runs 10 mm beyond the view's outline (30 mm tall) top and bottom.
         centre_x, centre_y = 0.34 * 0.297, 0.45 * 0.21
         self.assertAlmostEqual(line[1], centre_x + 0.005, places=9)
         self.assertAlmostEqual(line[4], centre_x + 0.005, places=9)
@@ -942,9 +942,9 @@ class DocsTests(unittest.TestCase):
 # D10a (F04a) is D13a's block and hole, so the same five; D12a (D06a) is the plate on XY with a sloped corner: its 20 along Y is the straight right edge
 # (60, 0)-(60, 20), a line in the Right view; its hole's 20 from the left face is read in the Top view.
 #   line               a line whose two ends are the recipe's two points (its length);
-#   line + circle      an edge and a circle seen face-on: the edge to the circle's centre (the hole);
+#   line + circle      an edge and a circle seen face-on: the edge to the circle's center (the hole);
 #   line + line        two parallel edges (a shell's outer and inner wall: the wall thickness);
-#   circle + circle    two circles seen face-on, centre to centre (two holes, or the disc and a hole);
+#   circle + circle    two circles seen face-on, center to center (two holes, or the disc and a hole);
 #   circle             one circle seen face-on, selected alone: a diameter dimension (the disc, 60);
 #   circle + circle    in the Front view for D16's 5: the disc's two rims seen edge-on (they show as two parallel lines).
 SELECTIONS = {
@@ -1028,29 +1028,29 @@ class CompanionRecipeTests(PackageBase):
                 box = design['expect']['bbox']
                 self.assertEqual(line['direction'], 'vertical')
                 if recipe in ('D11a', 'D12a'):
-                    self.assertEqual(line['x'], hole['at'][0])              # through the hole's centre (D06a's: x = 20, the plate's sloped corner is at x = 40..60)
+                    self.assertEqual(line['x'], hole['at'][0])              # through the hole's center (D06a's: x = 20, the plate's sloped corner is at x = 40..60)
                 elif recipe == 'D15a':
                     self.assertEqual(line['x'], hole['at'][0])              # the first column of the 3 x 2 pattern (x = 5, 15, 25)
                 elif recipe == 'D16a':
                     self.assertEqual(line['x'], hole['at'][0])              # the hole on the x axis (20, 0)
                 elif recipe in ('D10a', 'D13a', 'D14a'):
-                    self.assertEqual((line['x'], hole['at'][0]), (0, 0))     # the hole at the centre of the block
+                    self.assertEqual((line['x'], hole['at'][0]), (0, 0))     # the hole at the center of the block
                 else:
-                    self.assertEqual(line['x'], (box[0][0] + box[1][0]) / 2)  # the shell's pocket is centred
+                    self.assertEqual(line['x'], (box[0][0] + box[1][0]) / 2)  # the shell's pocket is centered
                 self.assertTrue(box[0][0] <= line['x'] <= box[1][0])
 
     def test_the_edge_on_pair_logs_what_solidworks_reported_so_a_first_real_run_shows_what_happened(self):
         rows, app, out, log, cuts = self.run_one('D16a')
         self.assertEqual(rows[0]['status'], 'ok', rows[0])
         line = next(l for l in log if l.startswith('edge-on circles: '))
-        # Each circle's CircleParams raw (centre, axis, radius in metres), the selection count and swDimensionType_e of the dimension made (the mock says 3).
+        # Each circle's CircleParams raw (center, axis, radius in meters), the selection count and swDimensionType_e of the dimension made (the mock says 3).
         self.assertRegex(line, r'^edge-on circles: circle 1 CircleParams 0, 0, 0, 0, 0, 1, 0\.03; circle 2 CircleParams 0, 0, 0\.005, 0, 0, 1, 0\.03; '
                                r'2 edges selected; dimension type \(swDimensionType_e\) 3$')
         self.assertEqual(len(self.calls(app, 'GetType')), 1)
 
     def test_an_edge_on_pair_that_measures_wrong_says_so_in_those_words(self):
         rows, app, out, log, cuts = self.run_one('D16a', circle_tangent=True)
-        self.assertRegex(rows[0]['error'], r'edge-on circles: SolidWorks measured -55\.000000 mm, not centre to centre \(5 mm\): ')
+        self.assertRegex(rows[0]['error'], r'edge-on circles: SolidWorks measured -55\.000000 mm, not center to center \(5 mm\): ')
 
     def test_rims_that_come_back_as_lines_are_dimensioned_by_the_ordinary_plan_first(self):
         # Where the disc's rims come back as line edges (the straight projection of the circle), D05a's own plan makes both dimensions: no new form is used.
@@ -1159,7 +1159,7 @@ class MockGeometryTests(unittest.TestCase):
         self.assertTrue(any(abs(l[0] + 8.0) < 1e-9 for l in lines('P06b', '*Front')))
 
     def test_f04a_is_p03a_and_d06a_is_a_five_line_plate_with_a_hole(self):
-        # F04a: the 20 x 30 centred rectangle extruded 10 with a 5 mm through hole at the centre, the same edges as P03a in every view.
+        # F04a: the 20 x 30 centered rectangle extruded 10 with a 5 mm through hole at the center, the same edges as P03a in every view.
         for orientation in ('*Front', '*Top', '*Right', '*Bottom', '*Back'):
             self.assertEqual(self.summary('F04a', orientation), self.summary('P03a', orientation), orientation)
         self.assertEqual(sorted(round(e.circle[6] * 1000, 6) for e in self.edges('F04a', '*Front') if e.kind_of_edge == 'circle'), [2.5])

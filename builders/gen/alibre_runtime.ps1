@@ -274,7 +274,7 @@ function PrivatePathReason($p) {   # why a folder may not hold the output, or ''
     }
     return ''
 }
-function NeutralStepHeader($path, $name) {   # FILE_NAME: the bare file name, author and organisation empty (the timestamp stays)
+function NeutralStepHeader($path, $name) {   # FILE_NAME: the bare file name, author and organization empty (the timestamp stays)
     $l1 = [Text.Encoding]::GetEncoding(28591)
     $t = [IO.File]::ReadAllText($path, $l1)
     $c = '(/\*[^*]*\*/\s*)?'; $q = "'(?:[^']|'')*'"; $lst = "\((?:[^()']|" + $q + ")*\)"
@@ -405,7 +405,7 @@ if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: 
     Check 'removes a file whose compressed stream is too large to check (a cap is a hit)' ($left -notcontains 'too-large.bin')
     Check 'removes a compound file that cannot be read whole' ($left -notcontains 'broken.AD_PRT')
     $hs = [IO.File]::ReadAllText((Join-Path $dir 'header.step'))
-    Check 'rewrites the STEP FILE_NAME to the bare name, author and organisation empty' (($hs -match "/\* name \*/ 'header\.step',") -and ($hs -notmatch 'Acme|Doe') -and ($hs -match "2026-11-25T10:00:00"))
+    Check 'rewrites the STEP FILE_NAME to the bare name, author and organization empty' (($hs -match "/\* name \*/ 'header\.step',") -and ($hs -notmatch 'Acme|Doe') -and ($hs -match "2026-11-25T10:00:00"))
     Check 'keeps Default, All Users and Shared folders' ($left -contains 'exempt.bin')
     Check 'removes UTF-16 text at an odd byte offset' ($left -notcontains 'utf16odd.bin')
     Check 'removes odd-aligned UTF-16 inside a deflate stream' ($left -notcontains 'deflated16odd.bin')
@@ -466,7 +466,7 @@ Say ('engine started in process ' + $PID + '; Alibre windows already open: ' + $
 $ver = (Get-Item (Join-Path $Program 'Alibre Design.exe')).VersionInfo.FileVersion
 $AX = [AppDomain]::CurrentDomain.GetAssemblies() | Where-Object { $_.GetName().Name -eq 'AlibreX' } | Select-Object -First 1
 
-# AlibreX lengths are centimetres (Alibre's own STEP export of an API-built part declares SI_UNIT(.CENTI.,.METRE.), and a 20 mm
+# AlibreX lengths are centimeters (Alibre's own STEP export of an API-built part declares SI_UNIT(.CENTI.,.METRE.), and a 20 mm
 # parameter reads RawValue 2 through AlibreScript); volumes are cm3. Every length crosses the API through these two names.
 $MMPerUnit = 10.0
 function MM($v) { [double]$v / $MMPerUnit }
@@ -668,7 +668,7 @@ function BuildDesign($d, $ses, $state) {
                 if ($ds -le $de) { $r0 = $rs.r; $r1 = $re.r } else { $r0 = $re.r; $r1 = $rs.r }
                 $ra = [object[]]@((MM $r0)); $rb = [object[]]@((MM $r1))
                 [void]$ses.Features.AddVariableRadiusFilletFeature((NewCollector @($e)), [ref]$ra, [ref]$rb, $false, ('VarFillet' + $n))
-                # the answer key has no volume for a variable fillet, so check which end is larger: the centre of gravity moves toward the smaller radius
+                # the answer key has no volume for a variable fillet, so check which end is larger: the center of gravity moves toward the smaller radius
                 $zr = @{}; $zr[[math]::Round($rs.at[2], 3)] = $rs.r; $zr[[math]::Round($re.at[2], 3)] = $re.r
                 $zk = @($zr.Keys | Sort-Object)
                 if ($zk.Count -eq 2 -and (Near $e.StartVertex.Point.X $e.EndVertex.Point.X) -and (Near $e.StartVertex.Point.Y $e.EndVertex.Point.Y)) {
@@ -709,13 +709,13 @@ function BuildDesign($d, $ses, $state) {
                     }
                     'parameter' {
                         # a user length parameter: its Value is in its own display unit (mm here); an equation that names it
-                        # evaluates to the API's centimetres, so a sketch dimension or a depth driven by it comes out right
+                        # evaluates to the API's centimeters, so a sketch dimension or a depth driven by it comes out right
                         $p = $op.params
                         $up = $ses.Parameters.NewParameter($p.name, 0)
                         $ses.Parameters.OpenParameterTransaction(); $up.Units = 200; $up.Value = [double]$p.value; $ses.Parameters.CloseParameterTransaction()
                     }
                     'appearance' {
-                        if ($op.params.target -ne 'part') { throw 'only the colour of the whole part is scripted' }
+                        if ($op.params.target -ne 'part') { throw 'only the color of the whole part is scripted' }
                         $rgb = $Rgb[[string]$op.params.color]
                         $ses.Color = [int]$rgb
                         $state.color = $rgb
@@ -867,7 +867,7 @@ function SaveDoc($s, $name, $step) {   # blank the personal properties, save as 
             if (Test-Path $stp) { Move-Item $stp (Join-Path $OutputFolder ($name + '.step')); NeutralStepHeader (Join-Path $OutputFolder ($name + '.step')) ($name + '.step') } else { Say ('  no STEP written for ' + $name) }
         } catch {
             Say ('  STEP export of ' + $name + ' failed: ' + $_.Exception.Message)
-            foreach ($x in @(($name + '.step'), ($name + '.stp'))) { $xp = Join-Path $OutputFolder $x; if (Test-Path $xp) { [void](Purge $xp) } }   # never an un-neutralised STEP
+            foreach ($x in @(($name + '.step'), ($name + '.stp'))) { $xp = Join-Path $OutputFolder $x; if (Test-Path $xp) { [void](Purge $xp) } }   # never an un-neutralized STEP
         }
     }
 }
@@ -907,7 +907,7 @@ function Tgt($asm, $o, $sel) {   # a constraint target: a design plane, a design
 function StepVerticesMM($path) {   # every vertex of an exported STEP, in mm, read from the file itself
     $t = [IO.File]::ReadAllText($path)
     $m = [regex]::Match($t, 'SI_UNIT\(\s*(\$|\.(\w+)\.)\s*,\s*\.METRE\.\s*\)')
-    if (-not $m.Success) { throw 'the exported STEP declares no metre-based length unit' }
+    if (-not $m.Success) { throw 'the exported STEP declares no meter-based length unit' }
     $pre = if ($m.Groups[2].Success) { $m.Groups[2].Value } else { '$' }
     if (-not $StepPrefixMM.ContainsKey($pre)) { throw ('the exported STEP length unit prefix ' + $pre + ' is not known') }
     $f = $StepPrefixMM[$pre]
@@ -1144,7 +1144,7 @@ function AsmOps($ops, $asm, $state) {
                         Say ('  angle limit: moving YZ plane against the fixed ZX plane, bounds ' + (90 - $hi) + ' to ' + (90 - $lo) + ' degrees for the turn ' + $lo + ' to ' + $hi)
                         [void](AddCEx $asm (Tgt $asm $oa $c.a) (Tgt $asm $ob $selB) 4 5 ((90.0 - $hi) * [math]::PI / 180.0) ((90.0 - $lo) * [math]::PI / 180.0) $false 'TurnLimit' $false)
                     } else {
-                        Say ('  no rotation limit stored: an Alibre angle limit bounds at most a 180 degree span centred on a plane pair, and ' + $lo + ' to ' + $hi + ' is not one')
+                        Say ('  no rotation limit stored: an Alibre angle limit bounds at most a 180 degree span centered on a plane pair, and ' + $lo + ' to ' + $hi + ' is not one')
                     }
                 }
                 'axis_align' {
@@ -1252,7 +1252,7 @@ function AsmOps($ops, $asm, $state) {
             $rgb = $Rgb[[string]$op.params.color]
             $o = $occ[$op.params.target.component]
             $o.Color = [int]$rgb
-            Expect (($o.Color -band 0xFFFFFF) -eq $rgb) 'component colour did not stick'
+            Expect (($o.Color -band 0xFFFFFF) -eq $rgb) 'component color did not stick'
             $state.color = $rgb
         } else { throw 'this assembly step is not scripted' }
     }
@@ -1356,7 +1356,7 @@ foreach ($d in $DESIGNS) {
             }
             if ($state.color -ne $null) {
                 $fc = $ses.Features.Item(0).FaceColor
-                if (($fc -band 0xFFFFFF) -ne $state.color -or ($ses.Color -band 0xFFFFFF) -ne $state.color) { throw 'the part colour read back differs from the colour set' }
+                if (($fc -band 0xFFFFFF) -ne $state.color -or ($ses.Color -band 0xFFFFFF) -ne $state.color) { throw 'the part color read back differs from the color set' }
                 $row.color_rgb = ('{0:X6}' -f $state.color)
             }
         } else { $row.placements = $state.placements }

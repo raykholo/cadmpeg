@@ -321,7 +321,7 @@ class MirrorLadder(Round19bBase):
             self.assertEqual(rows[design_id]['status'], 'ok', rows[design_id])
             self.assertEqual(self.counts(rows, design_id, 'mirror-plane-selected'), (1, 1, 1))
         last = self.calls(app, 'MirrorComponents3')[-1]
-        self.assertEqual((last[4], last[11]), (False, 0))              # orient about the centre of mass False, ImportOptions 0
+        self.assertEqual((last[4], last[11]), (False, 0))              # orient about the center of mass False, ImportOptions 0
 
     def test_form_4_passes_the_plane_as_the_irefplane_object(self):
         rows, app, entries = self.build_asm(('A20a', 'A20c'), mirror_only_form=4)
@@ -442,22 +442,22 @@ class FlexibleDragField(Round19bBase):
     def test_every_try_logs_transform2_gettotaltransform_and_the_box_centre(self):
         rows, app, entries = self.build_asm(('A24a',), set_transform_ignored=True)
         for text in self.moves(entries):
-            self.assertRegex(text, r'Transform2 \([^)]*\), GetTotalTransform \([^)]*\), box centre \([^)]*\), wanted \(56,0,10\); ')
+            self.assertRegex(text, r'Transform2 \([^)]*\), GetTotalTransform \([^)]*\), box center \([^)]*\), wanted \(56,0,10\); ')
 
     def test_the_box_is_the_arbiter_when_gettotaltransform_misreports_after_the_drag(self):
         rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
-        # The move is judged by the box (one rung, no fallback); the placement self-check judges X/Y of a flexible child by the box centre too.
+        # The move is judged by the box (one rung, no fallback); the placement self-check judges X/Y of a flexible child by the box center too.
         self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
         self.assertEqual(rows['A24a']['placements'][:4], 'pass')
         text = self.moves(entries)[2]           # [0] is the drag operator rung (none in the default mock), [1] the temporary Concentric mate rung (round 23: it does not move the pin there)
         # The field: the transform read (6,0,10), the unmoved local position, the box says the pin is at X 56.
-        self.assertIn('GetTotalTransform (6,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved, GetTotalTransform disagrees', text)
+        self.assertIn('GetTotalTransform (6,0,10), box center (56,0,20), wanted (56,0,10); the box says moved, GetTotalTransform disagrees', text)
         self.assertEqual(rows['A24a']['mitigations'], {'flexible-move-drag-operator': {'count': 1}, 'flexible-move-temporary-mate': {'count': 1, 'primary_failed': 1, 'fallback_ok': 0}, 'flexible-move-world-transform': {'count': 1}, 'placement-flexible-box': {'count': 1}})
 
     def test_the_placement_check_judges_x_y_of_a_flexible_child_by_the_box_centre(self):
         rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
         texts = self.options(entries, 'A24a')
-        self.assertIn('placement pair2/pin: GetTotalTransform misreports a flexible child; X/Y judged by the box centre', texts)
+        self.assertIn('placement pair2/pin: GetTotalTransform misreports a flexible child; X/Y judged by the box center', texts)
         self.assertEqual(rows['A24a']['placements'][:4], 'pass')
 
     def test_a_box_that_is_wrong_after_the_move_fails_the_recipe(self):
@@ -474,7 +474,7 @@ class FlexibleDragField(Round19bBase):
         self.assertIn('did not move by [6, 0, 0] mm', rows['A24a']['error'])
 
     def test_a_part_that_was_not_moved_is_never_judged_by_its_box(self):
-        # A pin whose box centre is off its origin axis (an asymmetric part), in a flexible instance but not dragged: the transform decides.
+        # A pin whose box center is off its origin axis (an asymmetric part), in a flexible instance but not dragged: the transform decides.
         real = sw.Component.GetBox
         def off_axis(component, *args):
             box = real(component, *args)
@@ -483,7 +483,7 @@ class FlexibleDragField(Round19bBase):
             rows, app, entries = self.build_asm(('A24b',))
         # A24b drags pair2/pin and pair1/pin; every other part keeps GetTotalTransform. All pass: the delta of the box is the delta of the part.
         self.assertEqual(rows['A24b']['status'], 'ok', rows['A24b'])
-        self.assertNotIn('placement pair2/block: GetTotalTransform misreports a flexible child; X/Y judged by the box centre', self.options(entries, 'A24b'))
+        self.assertNotIn('placement pair2/block: GetTotalTransform misreports a flexible child; X/Y judged by the box center', self.options(entries, 'A24b'))
         self.assertEqual(rows['A24b']['mitigations'].get('placement-flexible-box'), None)
 
     def test_an_unreadable_box_keeps_the_transform_verdict_in_the_placement_check(self):
@@ -491,7 +491,7 @@ class FlexibleDragField(Round19bBase):
             raise RuntimeError('no box')
         with patch.object(sw.Component, 'GetBox', unreadable):
             rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
-        # No box: today's behaviour, the transform decides (it misreports, so the move itself is judged not made).
+        # No box: today's behavior, the transform decides (it misreports, so the move itself is judged not made).
         self.assertEqual(rows['A24a']['status'], 'failed')
         self.assertIn('did not move by [6, 0, 0] mm', rows['A24a']['error'])
         self.assertNotIn('placement-flexible-box', rows['A24a']['mitigations'])
@@ -502,7 +502,7 @@ class FlexibleDragField(Round19bBase):
         with patch.object(sw.Component, 'GetBox', unreadable):
             rows, app, entries = self.build_asm(('A24a',))
         self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
-        self.assertIn('box centre (unreadable), wanted (56,0,10); the box is unreadable', self.moves(entries)[0])
+        self.assertIn('box center (unreadable), wanted (56,0,10); the box is unreadable', self.moves(entries)[0])
 
     def test_a_pin_nothing_can_move_names_every_try(self):
         with patch.object(sw.Component, 'Transform2', property(lambda self: self.transform, lambda self, value: None)):
@@ -516,7 +516,7 @@ class FlexibleDragField(Round19bBase):
     def test_the_placement_check_logs_the_box_centre_beside_the_transform_of_a_moved_part(self):
         rows, app, entries = self.build_asm(('A24a',))
         texts = [t for t in self.options(entries, 'A24a') if t.startswith('placement ')]
-        self.assertIn('placement pair2/pin (moved part): GetTotalTransform (56,0,10) mm, box centre (56,0,20) mm, before the move (50,0,10) and (50,0,20), so the part is at (56,0,10)', texts)
+        self.assertIn('placement pair2/pin (moved part): GetTotalTransform (56,0,10) mm, box center (56,0,20) mm, before the move (50,0,10) and (50,0,20), so the part is at (56,0,10)', texts)
         self.assertFalse([t for t in texts if t.startswith('placement pair2/block')], texts)
 
     def test_the_macro_has_the_same_ladder_and_the_box_read(self):
@@ -775,10 +775,10 @@ class ReviewFixes(Round19bBase):
             return tuple(v + (.004 if i in (0, 3) else 0) for i, v in enumerate(box)) if 'P16a' in str(component.name) else box
         with patch.object(sw.Component, 'GetBox', off_axis):
             rows, app, entries = self.build_asm(('A24a',), flexible_total_misreads=True)
-        # The box centre is 4 mm off the pin's axis, but only its change counts: t0 (50) + (60 - 54) = 56.
+        # The box center is 4 mm off the pin's axis, but only its change counts: t0 (50) + (60 - 54) = 56.
         self.assertEqual(rows['A24a']['status'], 'ok', rows['A24a'])
         self.assertEqual(rows['A24a']['placements'][:4], 'pass')
-        self.assertIn('placement pair2/pin: GetTotalTransform misreports a flexible child; X/Y judged by the box centre', self.options(entries, 'A24a'))
+        self.assertIn('placement pair2/pin: GetTotalTransform misreports a flexible child; X/Y judged by the box center', self.options(entries, 'A24a'))
 
     def test_the_macro_keeps_t0_and_b0_of_a_moved_part_only(self):
         child = re.search(r'Private Sub NoteFlexibleChild\(.*?\nEnd Sub', MACRO, re.S).group(0)
@@ -788,7 +788,7 @@ class ReviewFixes(Round19bBase):
         move = re.search(r'Private Sub DragComponent\(.*?\nEnd Sub', MACRO, re.S).group(0)   # round 21: the drag ladder moved there
         self.assertIn('movedParts(path) = Array(before, boxBefore)', move)
         read = re.search(r'Private Function MoveRead\(.*?\nEnd Function', MACRO, re.S).group(0)
-        self.assertIn('CDbl(centre(0)) - CDbl(boxBefore(0))', read)          # the move itself is judged by delta, not by the absolute centre
+        self.assertIn('CDbl(centre(0)) - CDbl(boxBefore(0))', read)          # the move itself is judged by delta, not by the absolute center
 
     # ---- depth axis
     def test_a_geometry_depth_that_is_not_the_extrusion_depth_is_caught(self):

@@ -1,4 +1,4 @@
-//! Shared intake catalogue and reader dispatch. Extensions are case insensitive.
+//! Shared intake catalog and reader dispatch. Extensions are case insensitive.
 use serde::Serialize;
 
 #[derive(Serialize)]

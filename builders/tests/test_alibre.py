@@ -317,7 +317,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
         self.assertIn('vertex heights: ', SCRIPT)
         self.assertNotIn("after the update, not", SCRIPT)
-        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.25.1', '2026.11.24.1'))
+        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.26.1', '2026.11.25.1'))
 
     def test_third_real_run_fixes(self):
         # a bounded Angle between (fixed ZX, moving YZ) planes gives the turn 90 - phi: [lo, hi] is stored as [90 - hi, 90 - lo]; a wider range is not stored
@@ -503,7 +503,7 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertTrue(all(ord(c) < 128 for c in SCRIPT))
         for case in ("removes another user's non-Latin folder in UTF-8", "removes another user's non-Latin folder in UTF-16 at an odd offset",
                      'removes a file whose compressed stream is too large to check (a cap is a hit)', 'removes a compound file that cannot be read whole',
-                     'rewrites the STEP FILE_NAME to the bare name, author and organisation empty', 'refuses a custom folder outside FixtureOut'):
+                     'rewrites the STEP FILE_NAME to the bare name, author and organization empty', 'refuses a custom folder outside FixtureOut'):
             self.assertIn(case, SCRIPT)
         # a private word counts only when long and uncommon enough
         self.assertIn("function PrivWordOk([string]$w) { return ($w.Length -ge 3 -and $PrivCommon -notcontains $w.ToLowerInvariant()) }", SCRIPT)

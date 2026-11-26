@@ -4625,6 +4625,7 @@
         1.0
        ]
       ],
+      "R_scored": false,
       "grounded": false,
       "mirrored_part": true,
       "part": "P04a-mirrored",

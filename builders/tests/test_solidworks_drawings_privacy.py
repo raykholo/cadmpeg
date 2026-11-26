@@ -182,7 +182,7 @@ class NoticeTemplatesReadback(PackageBase):
                  'app.GetUserPreferenceToggle(swInputDimValOnCreate)']
         positions = [main.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))
-        self.assertIn('Cancelled at the user name notice. Nothing was drawn.', main)
+        self.assertIn('Canceled at the user name notice. Nothing was drawn.', main)
         self.assertIn('AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()', main)
         self.assertIn('Private Function PackageRunFolderReason', self.emitted()[BAS])
         self.assertIn(REFUSAL.replace(VERSION, '" & BUILDER_VERSION & "').replace('C:\\Users\\Public\\Documents\\FixtureBuilder', '" & DefaultOutputRoot() & "'),
