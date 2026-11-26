@@ -5061,6 +5061,7 @@ def run_main():
     log_path = out / 'run.log'
     log_path.write_text(str(out) + '\n', encoding='utf-8')
     results = []
+    PRIVACY_RUN.update(out=out, results=results, ident=ident, finished=False)
     for recipe in recipes:
         started = time.monotonic()
         with log_path.open('a', encoding='utf-8') as log:

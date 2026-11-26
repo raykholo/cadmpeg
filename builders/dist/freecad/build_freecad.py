@@ -542,20 +542,67 @@ PRIVACY_COMMON_WORDS = frozenset(('user', 'users', 'admin', 'administrator', 'te
                                   'guest', 'owner', 'demo', 'build', 'cad', 'design', 'model', 'models', 'parts', 'part', 'files',
                                   'file', 'local', 'student', 'engineer', 'office', 'laptop', 'desktop', 'person', 'default'))
 _P_CHARS = r"[^\\/\s'\"<>:*?|]"                        # one character of a folder name
-_P_END = r"(?=[.,;:!?)\]]*(?:[\\/\s'\"<>]|$))"         # a name ends at a slash, a space, a quote, or punctuation that ends a sentence
 _P_SHARED = r"(?:Public|Default|All Users|Shared)(?![\w~-])"
+# one path segment: a middle one may hold spaces and brackets (Dropbox (Acme Corp)); the last one ends at a space or sentence punctuation
+_P_SEG = (r"(?:[^\\/'\"<>|*?\r\n]+(?=[\\/])|[^\s\\/'\"<>|*?]+?(?=[.,;:!?)\]]*(?:[\s'\"<>]|$)))")
+_P_TAIL = r"(?P<tail>(?:[\\/]+" + _P_SEG + r")*)"        # everything below a user or home folder: no folder name there is kept
+PRIVACY_RUN = {}                                          # the run folder in progress, so a crash can still sweep it
 
 
 def privacy_identity():
-    """The account facts the scrub and the scan look for: home folder, user name (only when 3+ characters), platform."""
+    """The account facts the scrub and the scan look for: home folder and the other roots of the profile (USERPROFILE, relocated
+    OneDrive, redirected Documents), user name, the profile folder's leaf name, the machine name, platform."""
     import getpass
+    import socket
     try:
         user = getpass.getuser() or ''
     except Exception:
         user = ''
+    home = str(Path.home())
+    windows = sys.platform.startswith('win')
+    roots = []
+    for key in ('USERPROFILE', 'OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'APPDATA', 'LOCALAPPDATA', 'HOME'):
+        roots.append(os.environ.get(key) or '')
+    roots.append((os.environ.get('HOMEDRIVE') or '') + (os.environ.get('HOMEPATH') or ''))
+    if windows:
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders') as key:
+                for name in ('Personal', 'Desktop', 'My Pictures', 'My Video', 'My Music'):
+                    try:
+                        roots.append(os.path.expandvars(str(winreg.QueryValueEx(key, name)[0])))
+                    except OSError:
+                        pass
+        except Exception:
+            pass
+    roots = sorted({r for r in roots if len(r) >= 6 and r != home and not re.fullmatch(r'[A-Za-z]:[\\/]*', r)})
+    leaf = Path(home).name
+    try:
+        host = os.environ.get('COMPUTERNAME') or socket.gethostname().split('.')[0]
+    except Exception:
+        host = ''
+    good = lambda n: len(n) >= 3 and n.lower() not in PRIVACY_EXEMPT_NAMES and n.lower() not in PRIVACY_COMMON_WORDS
+    names = []
+    for n in (user, leaf):
+        if len(n) >= 3 and n.lower() not in PRIVACY_EXEMPT_NAMES and n not in names:
+            names.append(n)
     if len(user) < 3 or user.lower() in PRIVACY_EXEMPT_NAMES:
         user = ''
-    return {'home': str(Path.home()), 'user': user, 'windows': sys.platform.startswith('win')}
+    return {'home': home, 'roots': roots, 'user': user, 'names': names, 'windows': windows,
+            'host': host if good(host) and host.lower() != 'localhost' else ''}
+
+
+def privacy_names(ident, host=True):
+    """The names to find as words: the user name, the profile folder's leaf (often not the same), and the machine name."""
+    names = list(ident['names']) if ident.get('names') is not None and 'names' in ident else ([ident['user']] if ident.get('user') else [])
+    if host and ident.get('host'):
+        names.append(ident['host'])
+    return sorted({n for n in names if n}, key=len, reverse=True)
+
+
+def privacy_component_names(ident, host=False):
+    """The names long and uncommon enough to count inside a longer folder name (ray-work, alice2023)."""
+    return [n for n in privacy_names(ident, host) if len(n) >= 4 and n.lower() not in PRIVACY_COMMON_WORDS]
 
 
 def privacy_default_parent(ident, posix_default):
@@ -565,32 +612,29 @@ def privacy_default_parent(ident, posix_default):
     return posix_default
 
 
-def privacy_name_in_components(ident):
-    """True when the user name is long and uncommon enough to count inside a longer folder name (ray-work, alice2023)."""
-    user = ident.get('user') or ''
-    return len(user) >= 4 and user.lower() not in PRIVACY_COMMON_WORDS
-
-
 def privacy_check_output(parent, ident, safe_default):
-    """Refuse (RuntimeError) a chosen output folder whose path carries the user name (as a word or inside a folder name) or
-    OneDrive. C:\\Users\\Public and /Users/Shared are exempt. On Mac and Linux the home folder itself is the safe default, so
-    only the part below it is checked there. The message never repeats the path."""
+    """Refuse (RuntimeError) a chosen output folder whose path carries the user name or profile folder name (as a word or inside
+    a folder name) or OneDrive. C:\\Users\\Public and /Users/Shared are exempt. On Mac and Linux the home folder itself is the safe
+    default, so only the part below it is checked there. The message never repeats the path."""
     text = str(parent)
     home = ident['home']
     if not ident['windows'] and home and (text == home or text.startswith(home.rstrip('/') + '/')):
         text = text[len(home):]
     text = re.sub(r'^[A-Za-z]:[\\/]+Users[\\/]+Public(?![\w~-])', '', text, flags=re.I)
     text = re.sub(r'^/Users/Shared(?![\w~-])', '', text)
-    user = ident['user']
     bad = bool(re.search('onedrive', text, re.I))
-    if user:
-        bad = bad or bool(re.search(privacy_word(user), text, re.I))
-        bad = bad or (privacy_name_in_components(ident) and user.lower() in text.lower())
+    for name in privacy_names(ident, host=False):
+        bad = bad or bool(re.search(privacy_word(name), text, re.I))
+    for name in privacy_component_names(ident):
+        bad = bad or name.lower() in text.lower()
     if ident['windows'] and home and text.lower().startswith(home.lower()):
         bad = True
     if bad:
+        shown = str(safe_default)
+        if home and shown.startswith(home):
+            shown = ('%USERPROFILE%' if ident['windows'] else '~') + shown[len(home):]
         raise RuntimeError('The output folder you chose has your user name or a cloud-synced folder in its path, so every file written there '
-                           'would carry it. Nothing was started. Unset FIXTURE_OUTPUT to use the safe default, ' + str(safe_default)
+                           'would carry it. Nothing was started. Unset FIXTURE_OUTPUT to use the safe default, ' + shown
                            + ', or choose a folder whose path has neither.')
 
 
@@ -599,23 +643,44 @@ def _privacy_home_forms(home):
     return sorted((f for f in forms if f), key=len, reverse=True)
 
 
+def _privacy_root_forms(ident):
+    forms = {f for root in [ident['home']] + list(ident.get('roots') or []) for f in _privacy_home_forms(root)}
+    return sorted(forms, key=len, reverse=True)
+
+
 def privacy_scrub_text(text, ident):
-    """Replace the home or profile path with %USERPROFILE% (Windows) or ~ (posix), and every other C:\\Users\\<name> (8.3 short
-    names too) and /home/<name>, /Users/<name>; name any OneDrive folder neutrally; replace the user name where it stands as
-    a word and, for a long uncommon name, inside a folder name. C:\\Users\\Public and /Users/Shared stay."""
+    """Replace the home folder, the other profile roots (relocated OneDrive, redirected Documents) and every C:\\Users\\<name>
+    (8.3 short names, names with spaces) or /home/<name> or /Users/<name>, AND the whole path below it, with %USERPROFILE%
+    (Windows) or ~ plus <path>, so no company or project folder name survives; \\\\server\\share prefixes; any OneDrive folder;
+    the user name, profile folder name and machine name as words and, when long and uncommon, inside folder names.
+    C:\\Users\\Public and /Users/Shared stay."""
     token = '%USERPROFILE%' if ident['windows'] else '~'
+    sep = '\\' if ident['windows'] else '/'
     flags = re.I if ident['windows'] else 0
-    for form in _privacy_home_forms(ident['home']):
-        text = re.sub(re.escape(form), lambda m: token, text, flags=flags)
-    text = re.sub(r'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!' + _P_SHARED + ')' + _P_CHARS + '+?' + _P_END, lambda m: token, text, flags=re.I)
-    text = re.sub(r'/(?:home|Users)/(?!' + _P_SHARED + ')' + _P_CHARS + '+?' + _P_END, lambda m: token, text)
+    forms = _privacy_root_forms(ident)
+    heads = []
+    if forms:
+        heads.append(('(?:' + '|'.join(re.escape(f) for f in forms) + r')(?![\w~-])', flags))
+    heads.append((r'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!' + _P_SHARED + ')', re.I))
+    heads.append((r'(?<![A-Za-z0-9])/home/(?!' + _P_SHARED + ')', re.I))
+
+    def quoted(m):
+        return token + (sep + '<path>' if m.group('tail') else '')
+
+    def bare(m):
+        return token + (m.group('tail')[:1] + '<path>' if m.group('tail') else '')
+    for head, fl in heads:                      # a quoted path is taken whole, spaces and all
+        text = re.sub(r'(?<=[\'"])' + head + r'(?P<tail>[^\'"<>|*?\r\n]*)(?=[\'"])', quoted, text, flags=fl)
+    for head, fl in heads:
+        text = re.sub(head + (r'' if head.startswith('(?:') else '') + (_P_SEG if not head.startswith('(?:') else '') + _P_TAIL, bare, text, flags=fl)
+    text = re.sub(r'(?<![\\\w:])\\{2,4}[^\\/\s\'"<>:*?|]+\\{1,2}[^\\/\s\'"<>:*?|]+' + _P_TAIL,
+                  lambda m: '\\\\<server>\\<share>' + ('\\<path>' if m.group('tail') else ''), text)
     text = re.sub(r"(?<=[\\/])OneDrive[^\\/'\"<>\r\n]*", 'cloud-folder', text, flags=re.I)
     text = re.sub(r'OneDrive', 'cloud-folder', text, flags=re.I)
-    user = ident['user']
-    if user:
-        if privacy_name_in_components(ident):
-            text = re.sub(r'(?<=[\\/])' + _P_CHARS + '*' + re.escape(user) + _P_CHARS + '*', 'user-folder', text, flags=re.I)
-        text = re.sub(privacy_word(user), 'user', text, flags=re.I)
+    for name in privacy_component_names(ident, host=True):
+        text = re.sub(r'(?<=[\\/])' + r"[^\\/'\"<>|*?\r\n]*" + re.escape(name) + r"[^\\/'\"<>|*?\r\n]*", 'user-folder', text, flags=re.I)
+    for name in privacy_names(ident):
+        text = re.sub(privacy_word(name), 'user', text, flags=re.I)
     return text
 
 
@@ -787,10 +852,11 @@ def _privacy_variants(literal):
 def privacy_patterns(ident):
     """[(kind, needles, regex, exact)]: patterns built from TEXT, so non-latin names and folders match as UTF-8 and UTF-16 bytes at
     any alignment. A regex runs only on data that holds one of its literal needles (lowercase for ASCII ones), so a big file costs a
-    few memory scans, not a regex pass per pattern. An ASCII user name counts as a word only with printable text around it (three
-    letters inside compressed or binary data are not a name); inside a folder name only when long and uncommon."""
+    few memory scans, not a regex pass per pattern. The home folder and the other profile roots, the user name, the profile folder
+    name and the machine name are all looked for; an ASCII name counts as a word only with printable text around it (three letters
+    inside compressed or binary data are not a name), and inside a folder name only when long and uncommon."""
     pats = []
-    homes = [v for form in _privacy_home_forms(ident['home']) for v in _privacy_variants(form)]
+    homes = [v for form in _privacy_root_forms(ident) for v in _privacy_variants(form)]
     if homes:
         pats.append(('home', homes, re.compile(b'|'.join(re.escape(h) for h in homes), re.I), True))
     pats.append(('win-users', [b'users'], re.compile(
@@ -798,16 +864,19 @@ def privacy_patterns(ident):
     pats.append(('posix-home', [b'/home/', b'/users/'], re.compile(
         rb'/home/(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^/\0\s]{1,64}'), False))
     pats.append(('onedrive', [b'onedrive'], re.compile(rb'OneDrive', re.I), False))
-    user = ident['user']
-    if user and user.isascii():
-        u = user.encode('ascii')
-        pats.append(('user-name', [u.lower()], re.compile(
-            rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])' + re.escape(u) + rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])', re.I), False))
-        if privacy_name_in_components(ident):
-            pats.append(('user-folder', [u.lower()], re.compile(rb'[\\/][^\\/\0\s]*' + re.escape(u) + rb'[^\\/\0\s]*', re.I), False))
-    elif user:
-        names = _privacy_variants(user)
-        pats.append(('user-name', names, re.compile(b'|'.join(re.escape(n) for n in names)), True))
+    pats.append(('unc', [b'\\\\'], re.compile(rb'(?<![\\\w:])\\{2,4}[A-Za-z0-9._-]{2,}\\{1,2}[^\\\0\s]'), False))
+    components = {n.lower() for n in privacy_component_names(ident, host=True)}
+    for name in privacy_names(ident):
+        kind = 'host-name' if name == ident.get('host') and name != ident.get('user') else 'user-name'
+        if name.isascii():
+            u = name.encode('ascii')
+            pats.append((kind, [u.lower()], re.compile(
+                rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])' + re.escape(u) + rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])', re.I), False))
+            if name.lower() in components:
+                pats.append(('user-folder', [u.lower()], re.compile(rb'[\\/][^\\/\0\s]*' + re.escape(u) + rb'[^\\/\0\s]*', re.I), False))
+        else:
+            names = _privacy_variants(name)
+            pats.append((kind, names, re.compile(b'|'.join(re.escape(n) for n in names)), True))
     return pats
 
 
@@ -1014,12 +1083,15 @@ def privacy_finish(out, results, ident=None):
         leaks = True
     if leaks:
         privacy_remove(results_path)
+    PRIVACY_RUN['finished'] = True
     return failed
 
 
 def privacy_guard(func, *args, **kwargs):
-    """Run the entry point; an uncaught error prints a traceback with the home folder, user name and OneDrive scrubbed, and is
-    raised again with a scrubbed message and no traceback of its own (so nothing unscrubbed reaches the console or Fusion)."""
+    """Run the entry point. An uncaught error prints a traceback with the home folder, user name and OneDrive scrubbed, and is
+    raised again with a scrubbed message and no traceback of its own. Whatever happens (an error, a stop), the run folder is swept
+    in a finally, so a crash never leaves a raw file behind."""
+    PRIVACY_RUN.clear()
     try:
         return func(*args, **kwargs)
     except Exception as exc:
@@ -1034,6 +1106,13 @@ def privacy_guard(func, *args, **kwargs):
         except Exception:
             new = RuntimeError(message)
         raise new.with_traceback(None) from None
+    finally:
+        out = PRIVACY_RUN.get('out')
+        if out is not None and not PRIVACY_RUN.get('finished'):
+            try:
+                privacy_finish(out, PRIVACY_RUN.get('results') or [], PRIVACY_RUN.get('ident'))
+            except BaseException:
+                pass
 
 
 def material_list_bytes(colours):
@@ -5576,6 +5655,7 @@ def run_main():
     log_path = out / 'run.log'
     log_path.write_text(str(out) + '\n', encoding='utf-8')
     results = []
+    PRIVACY_RUN.update(out=out, results=results, ident=ident, finished=False)
     for recipe in recipes:
         started = time.monotonic()
         with log_path.open('a', encoding='utf-8') as log:

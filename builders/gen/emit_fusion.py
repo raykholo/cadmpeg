@@ -3082,6 +3082,7 @@ def run_main(app, adsk):
     (out / 'results.json').write_text('[]\n', encoding='utf-8')
     log_path = out / 'run.log'
     log_path.write_text(str(out) + '\n', encoding='utf-8')  # first line: the full output folder; stays on this computer
+    PRIVACY_RUN.update(out=out, results=results, ident=ident, finished=False)
     # FixtureBuilder.log goes in the zip: the portal reads the builder version from its builder= lines.
     # It never holds a path or a name (run.log does, so run.log is not zipped).
     public_log = out / 'FixtureBuilder.log'

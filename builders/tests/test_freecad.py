@@ -1578,6 +1578,7 @@ class PrivacyTests(unittest.TestCase):
 
     def test_an_uncaught_error_prints_a_scrubbed_traceback_and_raises_a_scrubbed_error(self):
         guard = self.rt['privacy_guard']
+        original = self.rt['privacy_identity']
         self.rt['privacy_guard'].__globals__['privacy_identity'] = lambda: dict(POSIX)
 
         def boom():
@@ -1587,7 +1588,7 @@ class PrivacyTests(unittest.TestCase):
             with mock.patch.object(sys, 'stderr', err), self.assertRaises(ValueError) as ctx:
                 guard(boom)
         finally:
-            self.rt['privacy_guard'].__globals__['privacy_identity'] = self.rt['privacy_identity']
+            self.rt['privacy_guard'].__globals__['privacy_identity'] = original
         for text in (err.getvalue(), str(ctx.exception)):
             self.assertNotIn('alice', text)
             self.assertNotIn('Acme', text)
@@ -1719,6 +1720,70 @@ class PrivacyTests(unittest.TestCase):
         started = time.monotonic()
         self.assertIn('scan-cap', self.rt['privacy_scan_file'](d / 'big.bin', WIN)[0])
         self.assertLess(time.monotonic() - started, 60)
+
+    # ---- fourth review round: machine name, UNC, whole path tails, profile leaf, relocated roots, sweep in a finally
+    def test_the_machine_name_is_a_guarded_word_and_unc_prefixes_are_scrubbed(self):
+        ident = dict(WIN, host='WORKSTN-42')
+        self.assertEqual(self.rt['privacy_scrub_text']('built on WORKSTN-42 today', ident), 'built on user today')
+        self.assertEqual(self.rt['privacy_scrub_text']('x WORKSTN-420', ident), 'x WORKSTN-420')       # a word, not a prefix
+        d = self.tmp()
+        (d / 'h.txt').write_text('host: WORKSTN-42\n')
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'h.txt', ident)[0], {'host-name'})
+        self.assertEqual(self.rt['privacy_scrub_text']('\\\\fileserver\\home\\bob\\proj\\a.txt', WIN), '\\\\<server>\\<share>\\<path>')
+        self.assertEqual(self.rt['privacy_scrub_text']('{"p": "\\\\\\\\fileserver\\\\data\\\\x"}', WIN), '{"p": "\\\\<server>\\<share>\\<path>"}')
+        (d / 'u.txt').write_text('\\\\fileserver\\data\\x')
+        self.assertIn('unc', self.rt['privacy_scan_file'](d / 'u.txt', WIN)[0])
+        for short in ('PC', 'localhost', 'home'):
+            with mock.patch.dict(os.environ, {'COMPUTERNAME': short}):
+                self.assertEqual(self.rt['privacy_identity']()['host'], '')
+
+    def test_the_whole_path_below_a_user_folder_goes_and_a_name_with_a_space_leaves_nothing(self):
+        scrub = self.rt['privacy_scrub_text']
+        out = scrub('opened C:\\Users\\bob\\Dropbox (Acme Corp)\\Projects\\x.FCStd ok', WIN)
+        self.assertEqual(out, 'opened %USERPROFILE%\\<path> ok')
+        self.assertNotIn('Acme', out)
+        smith = {'home': 'C:\\Users\\John Smith', 'user': 'jsmith', 'names': ['jsmith', 'John Smith'], 'windows': True}
+        for text in ('C:\\Users\\John Smith\\x', '"C:\\Users\\John Smith"', '"C:\\Users\\Carol Smith"', 'C:/Users/John Smith/Documents/a'):
+            self.assertNotIn('Smith', scrub(text, smith), text)
+        self.assertNotIn('Smith', scrub('created by John Smith', smith))
+        self.assertEqual(scrub('/home/alice/Dropbox (Acme)/x', POSIX), '~/<path>')
+        self.assertEqual(scrub('"/home/alice/My Docs"', POSIX), '"~/<path>"')
+
+    def test_the_profile_folder_leaf_and_relocated_roots_are_needles_too(self):
+        d = self.tmp()
+        ident = {'home': 'C:\\Users\\jsmith2', 'user': 'john', 'names': ['john', 'jsmith2'], 'windows': True,
+                 'roots': ['D:\\Cloud\\OneDrive - Acme', 'E:\\Docs\\johnny']}
+        (d / 'leaf.txt').write_text('profile jsmith2 here')
+        self.assertIn('user-name', self.rt['privacy_scan_file'](d / 'leaf.txt', ident)[0])
+        (d / 'root.txt').write_text('saved E:\\Docs\\johnny\\Part\\a.FCStd')
+        self.assertIn('home', self.rt['privacy_scan_file'](d / 'root.txt', ident)[0])
+        self.assertEqual(self.rt['privacy_scrub_text']('saved E:\\Docs\\johnny\\Part\\a.FCStd', ident), 'saved %USERPROFILE%\\<path>')
+        self.assertNotIn('Acme', self.rt['privacy_scrub_text']('D:\\Cloud\\OneDrive - Acme\\CAD\\x', ident))
+        self.assertEqual(self.rt['privacy_scrub_text']('profile jsmith2 here', ident), 'profile user here')
+        env = {'USERPROFILE': 'C:\\Users\\jsmith2', 'OneDrive': 'D:\\Cloud\\OneDrive - Acme', 'COMPUTERNAME': 'WORKSTN-42'}
+        with mock.patch.dict(os.environ, env), mock.patch.object(pathlib.Path, 'home', staticmethod(lambda: pathlib.PurePosixPath('/home/jsmith2'))):
+            got = self.rt['privacy_identity']()
+        self.assertIn('jsmith2', got['names'])
+        self.assertIn('D:\\Cloud\\OneDrive - Acme', got['roots'])
+        self.assertEqual(got['host'], 'WORKSTN-42')
+
+    def test_a_crash_never_leaves_raw_files_behind(self):
+        rt = load_runtime()
+        d = self.tmp()
+        mods = {'FreeCAD': FakeFreeCAD(), 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
+
+        def build_design(app, recipe, out, fc, part, sketcher, importer):
+            (out / 'half.FCBak').write_bytes(b'\0 /home/alice/secret/ \0')
+            (out / 'half.log').write_text('at /home/alice/x\n')
+            raise SystemExit('stopped')
+        rt['main'].__globals__['build_design'] = build_design
+        rt['main'].__globals__['privacy_identity'] = lambda: dict(POSIX, home='/home/alice')
+        with mock.patch.dict(os.environ, {'FIXTURE_OUTPUT': str(d / 'out'), 'FIXTURE_FILTER': 'P01a'}), mock.patch.dict(sys.modules, mods), \
+                self.assertRaises(SystemExit):
+            rt['main']()
+        folder = next((d / 'out').iterdir())
+        self.assertFalse((folder / 'half.FCBak').exists())
+        self.assertEqual((folder / 'half.log').read_text(), 'at ~/<path>\n')
 
 
 if __name__ == '__main__':
