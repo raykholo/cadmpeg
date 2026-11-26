@@ -6624,12 +6624,45 @@ TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv')
 TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
 
 
+SWEEP_CAP = 4 * 1024 * 1024
+
+
+def ansi_codepage():
+    return 'mbcs' if sys.platform == 'win32' else 'cp1252'
+
+
+def sweep_decode(data):
+    """(text, encoding) from a file's bytes: UTF-16 or UTF-8 with a byte-order mark, UTF-8 without one, else the ANSI codepage (the VBA log
+    is written in it). A file over the cap, NUL bytes without a UTF-16 mark, or a decode error raises: the sweep counts that as a hit."""
+    if len(data) > SWEEP_CAP:
+        raise ValueError('over the sweep size cap')
+    if data[:2] == b'\xff\xfe':
+        return data[2:].decode('utf-16-le'), 'utf-16-le-bom'
+    if data[:2] == b'\xfe\xff':
+        return data[2:].decode('utf-16-be'), 'utf-16-be-bom'
+    if data[:3] == b'\xef\xbb\xbf':
+        return data[3:].decode('utf-8'), 'utf-8-bom'
+    if b'\x00' in data:
+        raise ValueError('NUL bytes without a UTF-16 byte-order mark')
+    try:
+        return data.decode('utf-8'), 'utf-8'
+    except UnicodeDecodeError:
+        return data.decode(ansi_codepage()), 'ansi'
+
+
+def sweep_encode(text, encoding):
+    """The text back in the encoding it was read in."""
+    return {'utf-16-le-bom': lambda: b'\xff\xfe' + text.encode('utf-16-le'), 'utf-16-be-bom': lambda: b'\xfe\xff' + text.encode('utf-16-be'),
+            'utf-8-bom': lambda: b'\xef\xbb\xbf' + text.encode('utf-8'), 'utf-8': lambda: text.encode('utf-8'),
+            'ansi': lambda: text.encode(ansi_codepage())}[encoding]()
+
+
 def sweep_read(path):
-    return pathlib.Path(path).read_text(encoding='utf-8', errors='replace')
+    return sweep_decode(pathlib.Path(path).read_bytes())
 
 
-def sweep_write(path, text):
-    pathlib.Path(path).write_text(text, encoding='utf-8')
+def sweep_write(path, text, encoding):
+    pathlib.Path(path).write_bytes(sweep_encode(text, encoding))
 
 
 def sweep_truncate(path):
@@ -6665,10 +6698,10 @@ def sweep_file(path):
         if suffix not in TEXT_SUFFIXES:
             return ''
         def clean():
-            text = sweep_read(path)
+            text, encoding = sweep_read(path)
             cleaned = scrub_text(text)
             if cleaned != text:
-                sweep_write(path, cleaned)
+                sweep_write(path, cleaned, encoding)
         if sweep_try(clean):
             return ''
         if sweep_try(sweep_truncate, path):
@@ -6716,11 +6749,81 @@ def check_templates(app):
     for kind in ('part', 'assembly', 'drawing'):
         try:
             path = resolve_template(app, kind)
-        except TemplateError:
-            continue
+        except Exception:
+            continue                # a template that cannot be found is reported by the recipe that needs it, as before
         reason = personal_template_reason(kind, path)
         if reason:
             raise PersonalPathError(reason)
+
+
+STEP_ENTITY = re.compile(r'FILE_NAME\s*\((.*?)\)\s*;', re.S)
+STEP_STRING = re.compile(r"'((?:[^']|'')*)'")
+STEP_CAP = 50 * 1024 * 1024
+
+
+def step_args(body):
+    """The top-level arguments of a STEP entity (commas inside quotes or parentheses do not split)."""
+    args, current, depth, quoted, i = [], [], 0, False, 0
+    while i < len(body):
+        ch = body[i]
+        if quoted:
+            current.append(ch)
+            if ch == "'":
+                if body[i + 1:i + 2] == "'":
+                    current.append("'")
+                    i += 1
+                else:
+                    quoted = False
+        elif ch == "'":
+            quoted = True
+            current.append(ch)
+        elif ch == ',' and depth == 0:
+            args.append(''.join(current))
+            current = []
+        else:
+            depth += (ch == '(') - (ch == ')')
+            current.append(ch)
+        i += 1
+    args.append(''.join(current))
+    return args
+
+
+def step_header_problem(args):
+    """True when FILE_NAME is not a bare name or the author or organisation field holds anything but nothing or the neutral name."""
+    if len(args) < 4:
+        return True
+    name = STEP_STRING.search(args[0])
+    if name is None or '\\' in name.group(1) or '/' in name.group(1):
+        return True
+    return any(value not in ('', NEUTRAL_VALUE) for field in (args[2], args[3]) for value in STEP_STRING.findall(field))
+
+
+def step_header_guard(path):
+    """After every STEP export: the first 4 KB must hold FILE_NAME as a bare file name with an empty (or neutral) author and organisation.
+    Otherwise those fields are rewritten in the file (the bytes are kept as they are: latin-1 maps one byte to one character). Returns True
+    when it rewrote the header; raises when it cannot read or rewrite it, so the row fails."""
+    data = pathlib.Path(path).read_bytes()
+    if len(data) > STEP_CAP:
+        raise RuntimeError('step header: the file is too large to check')
+    text = data.decode('latin-1')
+    found = STEP_ENTITY.search(text[:4096])
+    if found is None:
+        raise RuntimeError('step header: no FILE_NAME in the first 4 KB')
+    args = step_args(found.group(1))
+    if not step_header_problem(args):
+        return False
+    first = STEP_STRING.search(args[0]).group(1) if STEP_STRING.search(args[0]) else ''
+    args[0] = "'" + re.split(r'[\\/]', first)[-1] + "'"
+    for index in (2, 3):
+        if len(args) > index and any(v not in ('', NEUTRAL_VALUE) for v in STEP_STRING.findall(args[index])):
+            args[index] = "('')"
+    rebuilt = 'FILE_NAME(' + ','.join(args) + ');'
+    fixed = text[:found.start()] + rebuilt + text[found.end():]
+    pathlib.Path(path).write_bytes(fixed.encode('latin-1'))
+    again = STEP_ENTITY.search(pathlib.Path(path).read_bytes().decode('latin-1')[:4096])
+    if again is None or step_header_problem(step_args(again.group(1))):
+        raise RuntimeError('step header: the rewrite did not take')
+    return True
 
 
 SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
@@ -6752,7 +6855,6 @@ def run(app, output=None, run_mode='left', previous=None):
     reason = personal_path_reason(output)
     if reason:
         raise PersonalPathError(reason)
-    check_templates(app)
     go, notice_note = confirm_user_name_notice()
     if not go:
         raise UserCancelled('Cancelled at the user name notice; nothing was built.')
@@ -6938,6 +7040,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
+    check_templates(app)
     folder = new_output_folder(output)
     log_setup(folder, revision)
     log_line(folder, 'setup', 'template path: neutral')
@@ -7095,6 +7198,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
                             else:
                                 privacy(doc)
                                 save(doc, folder / step_file)
+                                set_step('step header')
+                                if step_header_guard(folder / step_file):
+                                    log_line(folder, 'step header', 'step header: rewritten')
                             if builder.state_checks:
                                 # Close the assembly, reopen the saved file and read its states back.
                                 set_step('saved-file check')
@@ -8098,6 +8204,8 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
     Else
         BlankProperties
         SaveFile fs.BuildPath(folder, stepFile)
+        step = identity & ": step header"
+        If StepHeaderGuard(fs.BuildPath(folder, stepFile)) Then AppendLog folder, identity, "step header", 0, 0, "step header: rewritten"
     End If
     If stateChecks.Count > 0 Then
         ' Close the assembly, reopen the saved file and read its states back.
@@ -8443,16 +8551,244 @@ Private Function NoticeStep(ByVal launched As Boolean) As String
     NoticeStep = note
 End Function
 
-Private Function SweepRead(ByVal path As String) As String
+Private sweepEncoding As String
+
+Private Function SweepText(ByVal path As String, ByVal charset As String) As String
     Dim stream As Object, text As String
     Set stream = CreateObject("ADODB.Stream")
     stream.Type = 2
-    stream.Charset = "utf-8"
+    stream.Charset = charset
     stream.Open
     stream.LoadFromFile path
     text = stream.ReadText
     stream.Close
+    SweepText = text
+End Function
+
+Private Function SweepReencodes(ByVal text As String, ByRef bytes As Variant) As Boolean
+    ' True when the text, encoded as UTF-8, is byte for byte the file: the file really was UTF-8.
+    Dim stream As Object, again As Variant, i As Long, same As Boolean
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "utf-8"
+    stream.Open
+    stream.WriteText text
+    stream.Position = 0
+    stream.Type = 1
+    stream.Position = 3
+    again = stream.Read
+    stream.Close
+    same = (UBound(again) = UBound(bytes))
+    If same Then
+        For i = 0 To UBound(bytes)
+            If again(i) <> bytes(i) Then same = False: Exit For
+        Next i
+    End If
+    SweepReencodes = same
+End Function
+
+Private Function SweepRead(ByVal path As String) As String
+    ' The file as text, in the encoding it was written in (left in sweepEncoding): UTF-16 or UTF-8 with a byte-order mark, UTF-8 without
+    ' one, else the ANSI codepage the builder's own log is written in. A file over 4 MB, NUL bytes without a UTF-16 mark, or any decode
+    ' error raises: the caller counts that as a hit (truncate or delete), never as clean.
+    Dim stream As Object, bytes As Variant, size As Long, text As String, i As Long, channel As Integer
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 1
+    stream.Open
+    stream.LoadFromFile path
+    size = stream.Size
+    If size > 4194304 Then Err.Raise 5, , "over the sweep size cap"
+    If size = 0 Then
+        stream.Close
+        sweepEncoding = "utf-8"
+        SweepRead = ""
+        Exit Function
+    End If
+    bytes = stream.Read
+    stream.Close
+    If size >= 2 And bytes(0) = 255 And bytes(1) = 254 Then
+        sweepEncoding = "utf-16-le-bom"
+        SweepRead = SweepText(path, "unicode")
+        Exit Function
+    End If
+    If size >= 2 And bytes(0) = 254 And bytes(1) = 255 Then
+        sweepEncoding = "utf-16-be-bom"
+        SweepRead = SweepText(path, "unicodeFFFE")
+        Exit Function
+    End If
+    If size >= 3 Then
+        If bytes(0) = 239 And bytes(1) = 187 And bytes(2) = 191 Then
+            sweepEncoding = "utf-8-bom"
+            SweepRead = SweepText(path, "utf-8")
+            Exit Function
+        End If
+    End If
+    For i = 0 To UBound(bytes)
+        If bytes(i) = 0 Then Err.Raise 5, , "NUL bytes without a UTF-16 byte-order mark"
+    Next i
+    text = SweepText(path, "utf-8")
+    If SweepReencodes(text, bytes) Then
+        sweepEncoding = "utf-8"
+        SweepRead = text
+        Exit Function
+    End If
+    sweepEncoding = "ansi"
+    channel = FreeFile
+    Open path For Binary Access Read As #channel
+    text = Space$(LOF(channel))
+    Get #channel, , text
+    Close #channel
     SweepRead = text
+End Function
+
+Private Sub SweepWrite(ByVal path As String, ByVal text As String)
+    ' Back in the encoding SweepRead found (never a different one).
+    Dim stream As Object, channel As Integer, fs As Object
+    Select Case sweepEncoding
+        Case "utf-8"
+            WriteUtf8 path, text
+        Case "utf-8-bom", "utf-16-le-bom", "utf-16-be-bom"
+            Set stream = CreateObject("ADODB.Stream")
+            stream.Type = 2
+            If sweepEncoding = "utf-16-le-bom" Then
+                stream.Charset = "unicode"
+            ElseIf sweepEncoding = "utf-16-be-bom" Then
+                stream.Charset = "unicodeFFFE"
+            Else
+                stream.Charset = "utf-8"
+            End If
+            stream.Open
+            stream.WriteText text
+            stream.SaveToFile path, 2
+            stream.Close
+        Case Else
+            Set fs = CreateObject("Scripting.FileSystemObject")
+            If fs.FileExists(path) Then fs.DeleteFile path, True
+            channel = FreeFile
+            Open path For Binary Access Write As #channel
+            Put #channel, , text
+            Close #channel
+    End Select
+End Sub
+
+Private Function StepStrings(ByVal text As String) As Object
+    Dim regex As Object
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.Pattern = "'((?:[^']|'')*)'"
+    Set StepStrings = regex.Execute(text)
+End Function
+
+Private Function StepArgs(ByVal body As String) As Variant
+    ' The top-level arguments of a STEP entity (a comma inside quotes or parentheses does not split), as an array.
+    Dim i As Long, ch As String, depth As Long, quoted As Boolean, current As String, joined As String
+    i = 1
+    Do While i <= Len(body)
+        ch = Mid$(body, i, 1)
+        If quoted Then
+            current = current & ch
+            If ch = "'" Then
+                If Mid$(body, i + 1, 1) = "'" Then
+                    current = current & "'"
+                    i = i + 1
+                Else
+                    quoted = False
+                End If
+            End If
+        ElseIf ch = "'" Then
+            quoted = True
+            current = current & ch
+        ElseIf ch = "," And depth = 0 Then
+            joined = joined & current & Chr$(1)
+            current = ""
+        Else
+            If ch = "(" Then depth = depth + 1
+            If ch = ")" Then depth = depth - 1
+            current = current & ch
+        End If
+        i = i + 1
+    Loop
+    StepArgs = Split(joined & current, Chr$(1))
+End Function
+
+Private Function StepFieldBad(ByVal field As String) As Boolean
+    ' True when an author or organisation field holds anything but nothing or the neutral name.
+    Dim found As Object, i As Long, bad As Boolean
+    Set found = StepStrings(field)
+    For i = 0 To found.Count - 1
+        If Len(found(i).SubMatches(0)) > 0 And found(i).SubMatches(0) <> NEUTRAL_VALUE Then bad = True
+    Next i
+    StepFieldBad = bad
+End Function
+
+Private Function StepHeaderProblem(ByRef args As Variant) As Boolean
+    Dim name As Object, problem As Boolean
+    If UBound(args) < 3 Then
+        problem = True
+    Else
+        Set name = StepStrings(CStr(args(0)))
+        If name.Count = 0 Then
+            problem = True
+        ElseIf InStr(name(0).SubMatches(0), "\") > 0 Or InStr(name(0).SubMatches(0), "/") > 0 Then
+            problem = True
+        ElseIf StepFieldBad(CStr(args(2))) Or StepFieldBad(CStr(args(3))) Then
+            problem = True
+        End If
+    End If
+    StepHeaderProblem = problem
+End Function
+
+Private Function StepReadLatin1(ByVal path As String) As String
+    ' Latin-1 maps one byte to one character, so the file is rewritten byte for byte except the header fields.
+    Dim stream As Object, text As String
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "iso-8859-1"
+    stream.Open
+    stream.LoadFromFile path
+    If stream.Size > 50000000 Then Err.Raise 5, , "step header: the file is too large to check"
+    text = stream.ReadText
+    stream.Close
+    StepReadLatin1 = text
+End Function
+
+Private Function StepHeaderGuard(ByVal path As String) As Boolean
+    ' After every STEP export: in the first 4 KB FILE_NAME must be a bare file name and the author and organisation empty (or neutral).
+    ' Otherwise those fields are rewritten in the file. True when it rewrote; raises when it cannot read or rewrite, so the row fails.
+    Dim text As String, regex As Object, found As Object, args As Variant, first As Object, bare As String, i As Long, rebuilt As String
+    Dim stream As Object, entity As String, again As Variant
+    text = StepReadLatin1(path)
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Pattern = "FILE_NAME\s*\(([\s\S]*?)\)\s*;"
+    Set found = regex.Execute(Left$(text, 4096))
+    If found.Count = 0 Then Err.Raise 5, , "step header: no FILE_NAME in the first 4 KB"
+    entity = found(0).Value
+    args = StepArgs(found(0).SubMatches(0))
+    If Not StepHeaderProblem(args) Then Exit Function
+    Set first = StepStrings(CStr(args(0)))
+    If first.Count > 0 Then bare = first(0).SubMatches(0)
+    If InStrRev(bare, "\") > 0 Then bare = Mid$(bare, InStrRev(bare, "\") + 1)
+    If InStrRev(bare, "/") > 0 Then bare = Mid$(bare, InStrRev(bare, "/") + 1)
+    args(0) = "'" & bare & "'"
+    For i = 2 To 3
+        If UBound(args) >= i Then
+            If StepFieldBad(CStr(args(i))) Then args(i) = "('')"
+        End If
+    Next i
+    rebuilt = "FILE_NAME(" & Join(args, ",") & ");"
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "iso-8859-1"
+    stream.Open
+    stream.WriteText Replace(text, entity, rebuilt, 1, 1)
+    stream.SaveToFile path, 2
+    stream.Close
+    text = StepReadLatin1(path)
+    Set found = regex.Execute(Left$(text, 4096))
+    If found.Count = 0 Then Err.Raise 5, , "step header: the rewrite did not take"
+    again = StepArgs(found(0).SubMatches(0))
+    If StepHeaderProblem(again) Then Err.Raise 5, , "step header: the rewrite did not take"
+    StepHeaderGuard = True
 End Function
 
 Private Function SweepDelete(ByVal fs As Object, ByVal path As String) As Boolean
@@ -8514,7 +8850,7 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
             text = SweepRead(path)
             If Err.Number = 0 Then
                 cleaned = PrivacyScrub(text)
-                If cleaned <> text Then WriteUtf8 path, cleaned
+                If cleaned <> text Then SweepWrite path, cleaned
             End If
             done = (Err.Number = 0)
             Err.Clear

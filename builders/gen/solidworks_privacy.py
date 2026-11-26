@@ -15,9 +15,14 @@ PERSONAL_PATH_VBA = r'''' ------------------------------------------------------
 ' contains "onedrive"; a folder under \Users\<name> (any drive, 8.3 short names included) where <name> is not Public.
 ' PersonalPathReason returns "" when the folder is neutral, else the refusal text, which never repeats the folder.
 Private Function EnvText(ByVal variable As String) As String
+    ' WScript.Shell expands the variable as UTF-16: Environ$ would turn a Cyrillic or CJK user name into "?" before any rule saw it.
     Dim value As String
-    value = Trim$(Environ$(variable))
-    EnvText = value
+    On Error Resume Next
+    value = CreateObject("WScript.Shell").ExpandEnvironmentStrings("%" & variable & "%")
+    If Err.Number <> 0 Then value = ""
+    Err.Clear
+    If value = "%" & variable & "%" Then value = ""
+    EnvText = Trim$(value)
 End Function
 
 Private Function DefaultOutputRoot() As String

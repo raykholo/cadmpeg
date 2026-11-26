@@ -1893,6 +1893,21 @@ class FeatureManager:
         return feature
 
 
+def step_file_bytes(app, path):
+    """A STEP file as SolidWorks writes it: FILE_NAME is the bare file name with empty author and organisation (app.step_header = 'neutral', the
+    real 2021/2023/2026 files). 'personal' models a header that carries a path and names (what the guard must rewrite); 'missing' has no
+    FILE_NAME in its first 4 KB."""
+    name = pathlib.Path(path).name
+    mode = getattr(app, 'step_header', 'neutral')
+    if mode == 'personal':
+        file_name = "FILE_NAME('C:\\Users\\jdoe\\Documents\\%s','2026-11-25T10:00:00',('jdoe'),('Acme Tooling'),'SwSTEP 2.0','SolidWorks 2023','');" % name
+    elif mode == 'missing':
+        return b'ISO-10303-21;\nHEADER;\n' + b'/* pad */\n' * 600 + b'FILE_NAME(\'%s\',\'t\',(\'\'),(\'\'),\'\',\'\',\'\');\nENDSEC;\n' % name.encode()
+    else:
+        file_name = "FILE_NAME('%s','2026-11-25T10:00:00',(''),(''),'SwSTEP 2.0','SolidWorks 2023','');" % name
+    return ('ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((\'SwSTEP 2.0\'),\'2;1\');\n' + file_name + '\nFILE_SCHEMA((\'AUTOMOTIVE_DESIGN\'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n').encode('latin-1')
+
+
 class Summary(InterfaceDispatch):
     """The summary fields of a document. SolidWorks stamps the saving Windows user into saved-by (5) at every SaveAs, whatever a macro
     wrote there (app.restamp_saved_by, on by default; app.windows_user_name is the name it stamps), and refuses a write to it when
@@ -2190,7 +2205,10 @@ class Extension:
                 return True
             pathlib.Path(path).write_text('' if self.app.pdf_empty else 'recording fake PDF file', encoding='utf-8')
             return not bool(errors.value)
-        pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
+        if str(path).endswith('.step'):
+            pathlib.Path(path).write_bytes(step_file_bytes(self.app, path))
+        else:
+            pathlib.Path(path).write_text('recording fake CAD file', encoding='utf-8')
         if self.owner is not None and not errors.value:
             self.owner.state.dirty = False
         stamped = self.owner if self.owner is not None else getattr(self.app, 'currentdoc', None)

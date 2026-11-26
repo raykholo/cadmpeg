@@ -6461,12 +6461,38 @@ def scrubbed_traceback(exc):
     return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
 TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv')
 TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
+SWEEP_CAP = 4 * 1024 * 1024
+
+def ansi_codepage():
+    return 'mbcs' if sys.platform == 'win32' else 'cp1252'
+
+def sweep_decode(data):
+    """(text, encoding) from a file's bytes: UTF-16 or UTF-8 with a byte-order mark, UTF-8 without one, else the ANSI codepage (the VBA log
+    is written in it). A file over the cap, NUL bytes without a UTF-16 mark, or a decode error raises: the sweep counts that as a hit."""
+    if len(data) > SWEEP_CAP:
+        raise ValueError('over the sweep size cap')
+    if data[:2] == b'\xff\xfe':
+        return (data[2:].decode('utf-16-le'), 'utf-16-le-bom')
+    if data[:2] == b'\xfe\xff':
+        return (data[2:].decode('utf-16-be'), 'utf-16-be-bom')
+    if data[:3] == b'\xef\xbb\xbf':
+        return (data[3:].decode('utf-8'), 'utf-8-bom')
+    if b'\x00' in data:
+        raise ValueError('NUL bytes without a UTF-16 byte-order mark')
+    try:
+        return (data.decode('utf-8'), 'utf-8')
+    except UnicodeDecodeError:
+        return (data.decode(ansi_codepage()), 'ansi')
+
+def sweep_encode(text, encoding):
+    """The text back in the encoding it was read in."""
+    return {'utf-16-le-bom': lambda: b'\xff\xfe' + text.encode('utf-16-le'), 'utf-16-be-bom': lambda: b'\xfe\xff' + text.encode('utf-16-be'), 'utf-8-bom': lambda: b'\xef\xbb\xbf' + text.encode('utf-8'), 'utf-8': lambda: text.encode('utf-8'), 'ansi': lambda: text.encode(ansi_codepage())}[encoding]()
 
 def sweep_read(path):
-    return pathlib.Path(path).read_text(encoding='utf-8', errors='replace')
+    return sweep_decode(pathlib.Path(path).read_bytes())
 
-def sweep_write(path, text):
-    pathlib.Path(path).write_text(text, encoding='utf-8')
+def sweep_write(path, text, encoding):
+    pathlib.Path(path).write_bytes(sweep_encode(text, encoding))
 
 def sweep_truncate(path):
     pathlib.Path(path).write_bytes(b'')
@@ -6499,10 +6525,10 @@ def sweep_file(path):
             return ''
 
         def clean():
-            text = sweep_read(path)
+            text, encoding = sweep_read(path)
             cleaned = scrub_text(text)
             if cleaned != text:
-                sweep_write(path, cleaned)
+                sweep_write(path, cleaned, encoding)
         if sweep_try(clean):
             return ''
         if sweep_try(sweep_truncate, path):
@@ -6547,11 +6573,76 @@ def check_templates(app):
     for kind in ('part', 'assembly', 'drawing'):
         try:
             path = resolve_template(app, kind)
-        except TemplateError:
+        except Exception:
             continue
         reason = personal_template_reason(kind, path)
         if reason:
             raise PersonalPathError(reason)
+STEP_ENTITY = re.compile('FILE_NAME\\s*\\((.*?)\\)\\s*;', re.S)
+STEP_STRING = re.compile("'((?:[^']|'')*)'")
+STEP_CAP = 50 * 1024 * 1024
+
+def step_args(body):
+    """The top-level arguments of a STEP entity (commas inside quotes or parentheses do not split)."""
+    args, current, depth, quoted, i = ([], [], 0, False, 0)
+    while i < len(body):
+        ch = body[i]
+        if quoted:
+            current.append(ch)
+            if ch == "'":
+                if body[i + 1:i + 2] == "'":
+                    current.append("'")
+                    i += 1
+                else:
+                    quoted = False
+        elif ch == "'":
+            quoted = True
+            current.append(ch)
+        elif ch == ',' and depth == 0:
+            args.append(''.join(current))
+            current = []
+        else:
+            depth += (ch == '(') - (ch == ')')
+            current.append(ch)
+        i += 1
+    args.append(''.join(current))
+    return args
+
+def step_header_problem(args):
+    """True when FILE_NAME is not a bare name or the author or organisation field holds anything but nothing or the neutral name."""
+    if len(args) < 4:
+        return True
+    name = STEP_STRING.search(args[0])
+    if name is None or '\\' in name.group(1) or '/' in name.group(1):
+        return True
+    return any((value not in ('', NEUTRAL_VALUE) for field in (args[2], args[3]) for value in STEP_STRING.findall(field)))
+
+def step_header_guard(path):
+    """After every STEP export: the first 4 KB must hold FILE_NAME as a bare file name with an empty (or neutral) author and organisation.
+    Otherwise those fields are rewritten in the file (the bytes are kept as they are: latin-1 maps one byte to one character). Returns True
+    when it rewrote the header; raises when it cannot read or rewrite it, so the row fails."""
+    data = pathlib.Path(path).read_bytes()
+    if len(data) > STEP_CAP:
+        raise RuntimeError('step header: the file is too large to check')
+    text = data.decode('latin-1')
+    found = STEP_ENTITY.search(text[:4096])
+    if found is None:
+        raise RuntimeError('step header: no FILE_NAME in the first 4 KB')
+    args = step_args(found.group(1))
+    if not step_header_problem(args):
+        return False
+    first = STEP_STRING.search(args[0]).group(1) if STEP_STRING.search(args[0]) else ''
+    args[0] = "'" + re.split('[\\\\/]', first)[-1] + "'"
+    for index in (2, 3):
+        if len(args) > index and any((v not in ('', NEUTRAL_VALUE) for v in STEP_STRING.findall(args[index]))):
+            args[index] = "('')"
+    rebuilt = 'FILE_NAME(' + ','.join(args) + ');'
+    fixed = text[:found.start()] + rebuilt + text[found.end():]
+    pathlib.Path(path).write_bytes(fixed.encode('latin-1'))
+    again = STEP_ENTITY.search(pathlib.Path(path).read_bytes().decode('latin-1')[:4096])
+    if again is None or step_header_problem(step_args(again.group(1))):
+        raise RuntimeError('step header: the rewrite did not take')
+    return True
 SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
 READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
 readback_state = {}
@@ -6578,7 +6669,6 @@ def run(app, output=None, run_mode='left', previous=None):
     reason = personal_path_reason(output)
     if reason:
         raise PersonalPathError(reason)
-    check_templates(app)
     go, notice_note = confirm_user_name_notice()
     if not go:
         raise UserCancelled('Cancelled at the user name notice; nothing was built.')
@@ -6747,6 +6837,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
+    check_templates(app)
     folder = new_output_folder(output)
     log_setup(folder, revision)
     log_line(folder, 'setup', 'template path: neutral')
@@ -6901,6 +6992,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
                             else:
                                 privacy(doc)
                                 save(doc, folder / step_file)
+                                set_step('step header')
+                                if step_header_guard(folder / step_file):
+                                    log_line(folder, 'step header', 'step header: rewritten')
                             if builder.state_checks:
                                 set_step('saved-file check')
                                 closing, doc = (doc, None)
