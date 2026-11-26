@@ -314,7 +314,7 @@ class RuntimeHelperTests(unittest.TestCase):
             p.write_text("HEADER;\nFILE_DESCRIPTION(('x'),'2;1');\nFILE_NAME('/home/me/a.step','2026',('Me'),('Org'),'pp','FreeCAD','');\nENDSEC;\n")
             self.rt['clean_step'](p)
             text = p.read_text()
-            self.assertIn("FILE_NAME('Fixture Builder'", text)
+            self.assertIn("FILE_NAME('a.step','',('Fixture Builder'),('Fixture Builder')", text)
             self.assertNotIn('Me', text.replace('Fixture Builder', ''))
             p.write_text('HEADER;\nENDSEC;\n')
             with self.assertRaisesRegex(RuntimeError, 'FILE_NAME'):
@@ -1379,7 +1379,7 @@ class PrivacyTests(unittest.TestCase):
         data = bytes((i * 7919 + (i >> 8)) & 255 for i in range(6 << 20))
         (d / 'big.bin').write_bytes(data)
         started = time.monotonic()
-        self.assertEqual(self.rt['privacy_scan_file'](d / 'big.bin', WIN)[0], set())
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'big.bin', WIN)[0], {'scan-cap'})      # a big binary is capped, which is a hit
         self.assertLess(time.monotonic() - started, 20)
 
     def test_finish_fails_only_the_row_whose_file_still_holds_a_path(self):
@@ -1605,13 +1605,6 @@ class PrivacyTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {'FIXTURE_OUTPUT': str(d / 'o'), 'FIXTURE_FILTER': 'P01a'}), mock.patch.dict(sys.modules, mods), \
                 mock.patch.object(sys, 'stderr', io.StringIO()), self.assertRaisesRegex(RuntimeError, 'Could not create the output folder'):
             rt['main']()
-
-    def test_a_big_file_is_scanned_in_bounded_time(self):
-        d = self.tmp()
-        (d / 'big.bin').write_bytes(os.urandom(50 << 20))
-        started = time.monotonic()
-        self.assertEqual(self.rt['privacy_scan_file'](d / 'big.bin', WIN)[0], set())
-        self.assertLess(time.monotonic() - started, 60)
 
     def test_document_properties_that_hold_a_name_are_neutral_in_the_fcstd(self):
         p = self.tmp() / 'a.FCStd'
