@@ -2052,12 +2052,17 @@ class Builder:
         return self.remember(op, result)
 
 
+NEUTRAL_AUTHOR = "Fixture Builder"
+NEUTRAL_PROPERTIES = ("Author", "Last Saved By")   # these two carry the neutral name, every other privacy property is blank
+
+
 def blank_properties(doc):
+    """Summary Information Author and Last Saved By get the neutral name, Company, Manager and the other names are blanked."""
     for prop_set in items(doc.PropertySets):
         for prop in items(prop_set):
             if prop.Name in PRIVACY:
                 try:
-                    prop.Value = ""
+                    prop.Value = NEUTRAL_AUTHOR if prop.Name in NEUTRAL_PROPERTIES else ""
                 except Exception:
                     if prop.Name != "Last Saved By":
                         raise
@@ -3030,8 +3035,15 @@ def build_drawing(app, design, root):
 # fails the row and its files are deleted. Counts only: the matched text is never printed or logged.
 PUBLIC_OUTPUT = "C:\\Users\\Public\\FixtureOut"
 PRIVACY_ENV = None   # tests give the environment to read (USERPROFILE, USERNAME); None reads the real one
-GENERIC_PROFILE = re.compile(rb"[A-Za-z]:\\+Users\\+(?!public\\)[^\\\x00]", re.IGNORECASE)
+SEPARATORS = rb"[\\/]"
+# C:\Users\<anything>, not C:\Users\Public: also an 8.3 short name (JOSEPE~1) and a path that ends a sentence
+GENERIC_PROFILE = re.compile(rb"[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
+PROFILE_TEXT = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
 ONEDRIVE = re.compile(rb"OneDrive", re.IGNORECASE)
+# a user name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
+COMMON_NAMES = {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home",
+                "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming",
+                "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}
 
 
 def profile_terms(env=None):
@@ -3043,43 +3055,49 @@ def profile_terms(env=None):
         if len(value) > 3 and value not in paths:
             paths.append(value)
     user = str(env.get("USERNAME", "")).strip()
-    names = [user] if len(user) >= 3 and user.lower() not in ("public", "default", "system", "administrator") else []
+    names = [user] if len(user) >= 3 and user.lower() not in COMMON_NAMES else []
     return paths, names
 
 
 def refuse_private_output(output, env=None):
-    """The output folder must not be inside the user profile or OneDrive: a clear refusal before anything is made."""
+    """The output folder must not be inside the user profile or OneDrive, nor have the user name as a path part: a clear refusal."""
     paths, names = profile_terms(env)
     text = str(output).replace("/", "\\").lower()
     inside = any(text == path.replace("/", "\\").lower() or text.startswith(path.replace("/", "\\").lower() + "\\") for path in paths)
     named = any(("\\" + name.lower() + "\\") in (text + "\\") for name in names)
-    if inside or named or "onedrive" in text:
+    foreign = bool(PROFILE_TEXT.search(text + "\\"))
+    if inside or named or foreign or "onedrive" in text:
         raise ValueError("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. "
                          "Use " + PUBLIC_OUTPUT + " (or another folder outside your profile and OneDrive).")
 
 
-def zlib_streams(data, limit=1 << 22):
-    """The inflated bytes of every zlib stream (header 78 01/5E/9C/DA) and gzip member (1F 8B) inside a file. Raw deflate without a header is
-    not looked for: every offset would have to be tried."""
+def zlib_streams(data, limit=1 << 22, most=3000):
+    """The inflated bytes of every zlib stream (header 78 01/5E/9C/DA) and gzip member (1F 8B) inside a file. Only offsets that can start
+    one are tried, an offset inside a stream already read is skipped, and at most `most` candidates are tried, so a 50 MB file is not
+    slow. Raw deflate without a header is not looked for: every offset would have to be tried."""
+    tried, skip_to = 0, 0
     for match in re.finditer(rb"\x78[\x01\x5e\x9c\xda]|\x1f\x8b", data):
         start = match.start()
+        if start < skip_to:
+            continue
+        if tried >= most:   # `most` candidates that were not a stream: what is left of a file this odd is not worth the time
+            return
         try:
             inflater = zlib.decompressobj(15 if data[start] == 0x78 else 31)
-            out = inflater.decompress(data[start:start + limit], 1 << 23)
+            window = memoryview(data)[start:start + limit]   # a view, not a copy: a copy of 4 MB per candidate is the slow part
+            out = inflater.decompress(window, 1 << 23)
+            used = len(window) - len(inflater.unused_data)
         except Exception:
+            tried += 1
             continue
         if len(out) >= 16:
+            skip_to = start + max(used, 1)
             yield out
+        else:
+            tried += 1
 
 
-def privacy_hits_in(data, paths, names):
-    """How many times the profile path, the user name as a path part, a foreign C:\\Users\\<name> or OneDrive appear in the bytes (counts only)."""
-    views = [data, data[1:]]
-    for raw in (data, data[1:]):
-        try:
-            views.append(raw.decode("utf-16-le", "ignore").encode("latin-1", "ignore"))
-        except Exception:
-            pass
+def privacy_patterns(paths, names):
     patterns = [GENERIC_PROFILE, ONEDRIVE]
     for path in paths:
         for form in {path, path.replace("\\", "/"), path.replace("/", "\\")}:
@@ -3089,11 +3107,27 @@ def privacy_hits_in(data, paths, names):
                 continue
     for name in names:
         try:
-            patterns.append(re.compile(rb"[\\/]" + re.escape(name.encode("latin-1")) + rb"[\\/]", re.IGNORECASE))
+            patterns.append(re.compile(SEPARATORS + re.escape(name.encode("latin-1")) + SEPARATORS, re.IGNORECASE))
         except UnicodeEncodeError:
             continue
-    # the same occurrence shows in more than one view (a UTF-16 text decodes at offset 0 only): count the busiest view, not the sum
-    return max(sum(len(pattern.findall(view)) for pattern in patterns) for view in views)
+    return patterns
+
+
+def privacy_hits_in(data, paths, names):
+    """How many times the profile path, the user name as a path part, a foreign C:\\Users\\<name> or OneDrive appear in the bytes (counts
+    only): in the bytes as they are and read as UTF-16 (either alignment). The busiest reading counts."""
+    # nearly every file holds none of the words the patterns need: look for the plain words first (ASCII and UTF-16) and stop there
+    words = [b"users", b"onedrive"] + [term.lower().encode("latin-1", "ignore") for term in list(paths) + list(names) if term]
+    wide_words = [word.decode("latin-1").encode("utf-16-le") for word in words]
+    lowered = data.lower()
+    if not any(word in lowered for word in words + wide_words):
+        return 0
+    patterns = privacy_patterns(paths, names)
+    best = sum(len(pattern.findall(data)) for pattern in patterns)
+    for raw in (data, data[1:]):
+        wide = raw.decode("utf-16-le", "ignore").encode("latin-1", "ignore")
+        best = max(best, sum(len(pattern.findall(wide)) for pattern in patterns))
+    return best
 
 
 def privacy_hits(path, env=None):
@@ -3105,42 +3139,113 @@ def privacy_hits(path, env=None):
     return total
 
 
-def redact_profile(path, env=None):
-    """In a log, JSON or text file: the profile path becomes %USERPROFILE% and the user name as a path part %USERNAME%."""
+def scrub_text(text, env=None):
+    """The profile path becomes %USERPROFILE%, any other C:\\Users\\<name> too (also an 8.3 name, also at the end of a sentence), and the
+    user name as a path part %USERNAME%."""
     paths, names = profile_terms(env)
-    text = Path(path).read_text(encoding="utf-8", errors="replace")
     for profile in paths:
         for form in {profile, profile.replace("\\", "/"), profile.replace("/", "\\"), profile.replace("\\", "\\\\")}:
             text = re.sub(re.escape(form), lambda match: "%USERPROFILE%", text, flags=re.IGNORECASE)
+    def foreign(match):
+        name = match.group(1)
+        kept = name.rstrip(".,;!)]}")
+        return "%USERPROFILE%" + name[len(kept):]
+    text = PROFILE_TEXT.sub(foreign, text)
     for name in names:
         text = re.sub(r"([\\/])" + re.escape(name) + r"(?=[\\/])", lambda match: match.group(1) + "%USERNAME%", text, flags=re.IGNORECASE)
-    Path(path).write_text(text, encoding="utf-8")
+    return text
+
+
+def redact_profile(path, env=None):
+    """In a log, JSON or text file: scrub_text."""
+    Path(path).write_text(scrub_text(Path(path).read_text(encoding="utf-8", errors="replace"), env), encoding="utf-8")
+
+
+def remove_file(path):
+    """Fail closed: the file does not stay with its content. Unlink (three tries), and if it cannot be removed, truncate it."""
+    for attempt in range(3):
+        try:
+            Path(path).unlink()
+            return True
+        except FileNotFoundError:
+            return True
+        except Exception:
+            time.sleep(0.2 * (attempt + 1))
+    try:
+        with open(path, "wb"):
+            pass
+    except Exception:
+        pass
+    return not Path(path).exists() or Path(path).stat().st_size == 0
+
+
+def file_leaks(path, env=None):
+    """Hits in a file; a file that cannot be read or scanned counts as a hit (fail closed)."""
+    try:
+        return privacy_hits(path, env)
+    except Exception:
+        return 1
 
 
 def privacy_check_row(root, row):
-    """Scan every file the row keeps; a hit fails the row and deletes its files. Returns the row."""
+    """Scan every file the row keeps; a hit (or a file that cannot be scanned) fails the row and removes all its files. The whole list is
+    always gone through. Returns the row."""
     if row["status"] != "ok":
         return row
+    bad, hits = None, 0
     for name in row["files"]:
         target = Path(root) / name
         if not target.is_file():
             continue
-        hits = privacy_hits(target)
-        if hits:
-            for kept in row["files"]:
-                try:
-                    (Path(root) / kept).unlink()
-                except OSError:
-                    pass
-            row.update(status="failed", files=[], error=name + " carries the profile path or user name of this machine (" + str(hits) + " hits): its files were deleted, not shipped")
-            break
+        found = file_leaks(target)
+        if found and bad is None:
+            bad, hits = name, found
+    if bad is not None:
+        for kept in row["files"]:
+            remove_file(Path(root) / kept)
+        row.update(status="failed", files=[], error=bad + " carries the profile path or user name of this machine (" + str(hits) + " hits): its files were removed, not shipped")
     return row
+
+
+TEXT_SUFFIXES = (".json", ".log", ".txt", ".csv", ".md", ".ini")
+
+
+def sweep_output(root, rows):
+    """Last look before the zip: EVERY file under the output folder (not only those the rows list; the zip itself excepted) is scrubbed if
+    it is text and byte-scanned. A file with a hit is removed, and a row that listed it fails. Returns the number of files removed."""
+    removed = 0
+    names = {}
+    for row in rows:
+        for name in row.get("files", []):
+            names[str(Path(name))] = row
+    for target in sorted(Path(root).rglob("*")):
+        try:
+            if not target.is_file() or target.suffix.lower() == ".zip":
+                continue
+        except OSError:
+            continue
+        relative = str(target.relative_to(root))
+        if target.suffix.lower() in TEXT_SUFFIXES:
+            try:
+                redact_profile(target)
+            except Exception:
+                pass
+        if file_leaks(target):
+            remove_file(target)
+            removed += 1
+            row = names.get(relative)
+            if row is not None and row.get("status") == "ok":
+                for kept in row["files"]:
+                    remove_file(Path(root) / kept)
+                row.update(status="failed", files=[], error=relative + " carries the profile path or user name of this machine: its files were removed, not shipped")
+    return removed
 
 
 def run(app, output, designs=None):
     """Run every recipe (or the FIXTURE_RECIPES subset) with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
     previous = None
     changed = False
+    old_user, user_changed = None, False
     try:
         if int(app.SoftwareVersion.Major) >= 20:  # older versions are refused without touching Inventor
             previous = app.SilentOperation
@@ -3149,8 +3254,21 @@ def run(app, output, designs=None):
     except Exception:
         pass
     try:
+        # Inventor writes its user name into every file it saves (Last Saved By): the neutral name for the run, the old one back after
+        if int(app.SoftwareVersion.Major) >= 20:
+            old_user = app.GeneralOptions.UserName
+            app.GeneralOptions.UserName = NEUTRAL_AUTHOR
+            user_changed = True
+    except Exception:
+        pass
+    try:
         return run_recipes(app, output, designs)
     finally:
+        if user_changed:
+            try:
+                app.GeneralOptions.UserName = old_user
+            except Exception:
+                pass
         if changed:
             try:
                 app.SilentOperation = previous
@@ -3287,9 +3405,9 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
     final = merge_results(prior, results) if shared else results
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
-    for text_file in ("results.json", "run.log"):
-        if (root / text_file).is_file():
-            redact_profile(root / text_file)
+    sweep_output(root, final)
+    (root / "results.json").write_text(scrub_text(json.dumps(final, indent=2)), encoding="utf-8")
+    sweep_output(root, final)   # results.json has changed: the same look at it again
     zip_path = root / (folder_name + ".zip")
     with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         # Files named by the rows, in their sub folders too (an iPart's member files live under its factory's name).
@@ -3324,7 +3442,14 @@ if __name__ == "__main__":
     except ValueError as exc:
         print(exc)
         sys.exit(2)
-    run(application, chosen)
+    try:
+        run(application, chosen)
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        print(scrub_text(traceback.format_exc()))   # a traceback names the profile folder: it is scrubbed before it is shown
+        sys.exit(1)
 '''
 
 _VB = r'''Option Explicit On
@@ -3400,6 +3525,8 @@ Sub Main()
     End Try
     Try
         RunRecipes(major, output)
+    Catch ex As Exception
+        MsgBox(ScrubText(ex.ToString()))   ' a stack trace names the profile folder: scrubbed before it is shown
     Finally
         If silentChanged Then
             Try
@@ -3586,8 +3713,8 @@ Sub RunRecipes(major As Integer, output As String)
         Next
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
-    RedactProfile(Path.Combine(root, "results.json"))
     archiveFiles.Add("results.json")
+    SweepOutput(root, archiveFiles)
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
@@ -3636,7 +3763,8 @@ End Function
 Function UserNames() As List(Of String)
     Dim found As New List(Of String)()
     Dim user As String = If(Environment.GetEnvironmentVariable("USERNAME"), "").Trim()
-    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator"}.Contains(user.ToLowerInvariant()) Then
+    ' a name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
+    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(user.ToLowerInvariant()) Then
         found.Add(user)
     End If
     Return found
@@ -3680,7 +3808,7 @@ End Function
 Function PrivacyPatterns() As List(Of Regex)
     Dim patterns As New List(Of Regex)()
     Dim ci As RegexOptions = RegexOptions.IgnoreCase
-    patterns.Add(New Regex("[A-Za-z]:\\+Users\\+(?!public\\)[^\\\x00]", ci))
+    patterns.Add(New Regex("[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))[^\\/\s""'<>|*?:\x00]", ci))
     patterns.Add(New Regex("OneDrive", ci))
     For Each profile As String In ProfilePaths()
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
@@ -3722,42 +3850,91 @@ Function PrivacyHits(path As String) As Integer
     Next
     Return total
 End Function
+Sub RemoveFile(path As String)
+    ' fail closed: the file does not stay with its content. Delete (three tries), and if it cannot be deleted, truncate it.
+    For attempt As Integer = 1 To 3
+        Try
+            If File.Exists(path) Then
+                File.Delete(path)
+            End If
+            Return
+        Catch ex As Exception
+            System.Threading.Thread.Sleep(200 * attempt)
+        End Try
+    Next
+    Try
+        Using truncated As New FileStream(path, FileMode.Create)
+        End Using
+    Catch ex As Exception
+    End Try
+End Sub
+Function FileLeaks(path As String) As Integer
+    Try
+        Return PrivacyHits(path)
+    Catch ex As Exception
+        Return 1   ' a file that cannot be read or scanned counts as a hit
+    End Try
+End Function
 Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of String))
     If CStr(row("status")) <> "ok" Then
         Return
     End If
+    Dim bad As String = ""
+    Dim hits As Integer = 0
     For Each name As String In CType(row("files"), String())
         Dim target As String = Path.Combine(root, name)
         If Not File.Exists(target) Then
             Continue For
         End If
-        Dim hits As Integer = PrivacyHits(target)
-        If hits > 0 Then
-            For Each kept As String In CType(row("files"), String())
-                Try
-                    File.Delete(Path.Combine(root, kept))
-                Catch ex As Exception
-                End Try
-                archiveFiles.Remove(kept)
-            Next
-            row("status") = "failed"
-            row("files") = New String() {}
-            row("error") = name & " carries the profile path or user name of this machine (" & hits & " hits): its files were deleted, not shipped"
-            Return
+        Dim found As Integer = FileLeaks(target)
+        If found > 0 AndAlso bad = "" Then
+            bad = name
+            hits = found
+        End If
+    Next
+    If bad <> "" Then
+        For Each kept As String In CType(row("files"), String())
+            RemoveFile(Path.Combine(root, kept))
+            archiveFiles.Remove(kept)
+        Next
+        row("status") = "failed"
+        row("files") = New String() {}
+        row("error") = bad & " carries the profile path or user name of this machine (" & hits & " hits): its files were removed, not shipped"
+    End If
+End Sub
+Sub SweepOutput(root As String, archiveFiles As List(Of String))
+    ' last look before the zip: EVERY file under the output folder (the zip excepted), text files scrubbed first, then byte-scanned
+    For Each target As String In Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+        If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+            Continue For
+        End If
+        If New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}.Contains(Path.GetExtension(target).ToLowerInvariant()) Then
+            Try
+                RedactProfile(target)
+            Catch ex As Exception
+            End Try
+        End If
+        If FileLeaks(target) > 0 Then
+            RemoveFile(target)
+            archiveFiles.Remove(target.Substring(root.Length).TrimStart("\"c, "/"c))
         End If
     Next
 End Sub
-Sub RedactProfile(path As String)
-    Dim text As String = File.ReadAllText(path)
+Function ScrubText(text As String) As String
     For Each profile As String In ProfilePaths()
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("\", "\\")}
             text = Regex.Replace(text, Regex.Escape(form), "%USERPROFILE%", RegexOptions.IgnoreCase)
         Next
     Next
+    ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
+    text = Regex.Replace(text, "[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
     For Each name As String In UserNames()
         text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
     Next
-    File.WriteAllText(path, text, New System.Text.UTF8Encoding(False))
+    Return text
+End Function
+Sub RedactProfile(path As String)
+    File.WriteAllText(path, ScrubText(File.ReadAllText(path)), New System.Text.UTF8Encoding(False))
 End Sub
 Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
     Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
@@ -5729,7 +5906,7 @@ Sub BlankProperties(doc As Object)
             Dim prop As Object = props.Item(j)
             If names.Contains("|" & CStr(prop.Name) & "|") Then
                 Try
-                    prop.Value = ""
+                    prop.Value = If(CStr(prop.Name) = "Author" OrElse CStr(prop.Name) = "Last Saved By", "Fixture Builder", "")
                 Catch
                     If CStr(prop.Name) <> "Last Saved By" Then
                         Throw

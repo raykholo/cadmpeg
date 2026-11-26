@@ -851,9 +851,13 @@ class Document:
     def Update(self):
         self.app.calls.append(("Document.Update",))
     def SaveAs(self, path, copy):
-        assert all(p.Value == "" for ps in self.PropertySets.values for p in ps.values)
+        for ps in self.PropertySets.values:
+            for p in ps.values:   # Author and Last Saved By carry the neutral name, every other privacy property is blank
+                assert p.Value == ("Fixture Builder" if p.Name in ("Author", "Last Saved By") else ""), "privacy property " + p.Name
         self.app.calls.append(("Document.SaveAs", Path(path).name, copy))
         Path(path).write_bytes(b"recording fake native file" + getattr(self.app, "save_payload", b""))
+        for name, data in getattr(self.app, "extra_files", {}).items():   # files a run leaves beside the saved one that no row lists
+            (Path(path).parent / name).write_bytes(data)
     def Close(self, skip_save):
         self.app.calls.append(("Document.Close", skip_save))
 
@@ -1432,6 +1436,17 @@ class Application:
             MinPoint = Point(0, 0, 0)
         self.range_box = Box()
         self.SoftwareVersion = NS(DisplayVersion=str(major + 1996), BuildIdentifier="Build-171", Major=major)
+        app_ref = self
+        class GeneralOptions:   # Inventor's own user name: written into every saved file as Last Saved By
+            _name = "Windows User"
+            @property
+            def UserName(self):
+                return self._name
+            @UserName.setter
+            def UserName(self, value):
+                app_ref.calls.append(("GeneralOptions.UserName", value))
+                self._name = value
+        self.GeneralOptions = GeneralOptions()
         self.TransientGeometry = Geometry()
         self.TransientObjects = TransientObjects(self)
         self.MeasureTools = Measure(self)
@@ -1988,7 +2003,8 @@ class MockDrawingDocument(Document):
     def SaveAs(self, path, copy):
         for group in self.PropertySets.values:
             for prop in group.values:
-                assert prop.Value == "" or prop.Name in ("Title", "Designer"), "privacy properties are blank before the drawing is saved: " + prop.Name
+                assert prop.Value in ("", "Fixture Builder") or prop.Name in ("Title", "Designer"), "privacy properties are neutral before the drawing is saved: " + prop.Name
+                assert prop.Value == "" or prop.Name in ("Title", "Designer", "Author", "Last Saved By"), prop.Name
         assert self.PropertySets.values[2].Item("Designer").Value in ("", "Fixture Builder")
         self.app.calls.append(("Document.SaveAs", Path(path).name, copy))
         model = getattr(self.app.opened_model, "path", "")

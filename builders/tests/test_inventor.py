@@ -1582,6 +1582,136 @@ class InventorPrivacyTests(unittest.TestCase):
         row, root = self.build(b'\\ab\\')
         self.assertEqual(row['status'], 'ok')
 
+    def test_author_and_last_saved_by_carry_the_neutral_name_company_and_manager_are_blank_and_inventors_user_name_is_neutral_during_the_run(self):
+        design = self.designs['P03a']
+        app = mock.Application(design, major=22)
+        directory = tempfile.mkdtemp(dir=LANE_TMP)
+        self.addCleanup(shutil.rmtree, directory, True)
+        row = self.module.run(app, directory, [design])[0]
+        self.assertEqual(row['status'], 'ok', row['error'])
+        values = {call[1]: call[2] for call in app.calls if call[0] == 'Property.Value'}
+        self.assertEqual((values['Author'], values['Last Saved By']), ('Fixture Builder', 'Fixture Builder'))
+        for name in ('Company', 'Manager', 'Designer', 'Engineer', 'Checked By', 'Creator'):
+            self.assertEqual(values[name], '', name)
+        # Inventor's own user name is the neutral one for the whole run (it is what Inventor writes at save) and the old one comes back
+        names = [call[1] for call in app.calls if call[0] == 'GeneralOptions.UserName']
+        self.assertEqual(names, ['Fixture Builder', 'Windows User'])
+        self.assertEqual(app.GeneralOptions.UserName, 'Windows User')
+        self.assertLess(app.calls.index(('GeneralOptions.UserName', 'Fixture Builder')), next(i for i, c in enumerate(app.calls) if c[0] == 'Document.SaveAs'))
+
+    def test_the_same_holds_for_a_drawing(self):
+        drawing_design = self.designs['D13a']
+        app = mock.Application(drawing_design, major=22)
+        app.drawing_shape = mock.DRAWING_SHAPES['P03a']
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        original = self.module.new_output_folder
+        def seeding(parent, base):
+            folder = Path(original(parent, base))
+            (folder/'P03a.ipt').write_text('the model')
+            return folder
+        self.module.new_output_folder = seeding
+        self.addCleanup(setattr, self.module, 'new_output_folder', original)
+        row = self.module.run(app, str(directory), [drawing_design])[0]
+        self.assertEqual(row['status'], 'ok', row['error'])
+        values = {call[1]: call[2] for call in app.calls if call[0] == 'Property.Value'}
+        self.assertEqual((values['Author'], values['Last Saved By'], values['Company'], values['Manager']), ('Fixture Builder', 'Fixture Builder', '', ''))
+
+    def test_a_file_that_cannot_be_scanned_or_removed_never_stays_with_its_content(self):
+        self.with_env(self.ENV)
+        # a scan that fails counts as a hit: the row fails and its files go
+        original = self.module.privacy_hits
+        def broken(path, env=None):
+            raise OSError('cannot read')
+        self.module.privacy_hits = broken
+        self.addCleanup(setattr, self.module, 'privacy_hits', original)
+        row, root = self.build()
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(list(root.glob('P03a.*')), [])
+        self.module.privacy_hits = original
+        # an unlink that always fails: the file is truncated instead, and the rest of the list is still gone through
+        real_unlink = Path.unlink
+        def stuck(self, *args, **kwargs):
+            if self.name.startswith('P03a'):
+                raise PermissionError('in use')
+            return real_unlink(self, *args, **kwargs)
+        Path.unlink = stuck
+        self.addCleanup(setattr, Path, 'unlink', real_unlink)
+        self.module.time.sleep = lambda seconds: None
+        row, root = self.build(b'C:\\Users\\bob\\x')
+        self.assertEqual(row['status'], 'failed')
+        for name in ('P03a.ipt', 'P03a.step'):
+            self.assertTrue((root/name).is_file())
+            self.assertEqual((root/name).stat().st_size, 0, name)   # truncated, not left with the path in it
+
+    def test_every_file_in_the_output_folder_is_swept_not_only_the_files_a_row_lists(self):
+        self.with_env(self.ENV)
+        design = self.designs['P03a']
+        app = mock.Application(design, major=22)
+        app.extra_files = {'stray.bin': b'xx C:\\Users\\bob\\Documents\\y xx', 'notes.txt': b'see C:\\Users\\bob\\Documents\\y and \\bob\\z',
+                           'inflated.dat': __import__('zlib').compress(b'C:\\Users\\bob\\x' * 4)}
+        directory = tempfile.mkdtemp(dir=LANE_TMP)
+        self.addCleanup(shutil.rmtree, directory, True)
+        row = self.module.run(app, directory, [design])[0]
+        root = Path(directory)/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertFalse((root/'stray.bin').exists())     # a byte-scanned hit is removed
+        self.assertFalse((root/'inflated.dat').exists())  # also one inside a zlib stream
+        text = (root/'notes.txt').read_text()             # a text file is scrubbed, then kept
+        self.assertNotIn('bob', text)
+        self.assertIn('%USERPROFILE%', text)
+        for name in ('run.log', 'results.json'):
+            self.assertNotIn('bob', (root/name).read_text())
+
+    def test_scrubbing_and_scanning_cover_other_users_short_names_forward_slashes_and_a_path_that_ends_a_sentence(self):
+        self.with_env(self.ENV)
+        scrub = self.module.scrub_text
+        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x.'), 'see %USERPROFILE%\\AppData\\x.')
+        self.assertEqual(scrub('it is in C:\\Users\\alice.'), 'it is in %USERPROFILE%.')
+        self.assertEqual(scrub('C:/Users/carol/x and d:\\users\\dave\\y'), '%USERPROFILE%/x and %USERPROFILE%\\y')
+        self.assertEqual(scrub('C:\\Users\\Public\\Documents\\x'), 'C:\\Users\\Public\\Documents\\x')   # the shared profile is exempt
+        self.assertNotEqual(scrub('C:\\Users\\PublicFoo\\x'), 'C:\\Users\\PublicFoo\\x')
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        for label, data in (('short 8.3', b'C:\\Users\\JOSEPE~1\\x'), ('other user', 'c:/users/carol/x'.encode('utf-16-le')), ('public foo', b'C:\\Users\\PublicFoo\\x')):
+            target = directory/'f.bin'
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        for data in (b'C:\\Users\\Public\\x', b'C:\\Users\\Public', b'D:\\Users\\public\\y'):
+            target.write_bytes(data)
+            self.assertEqual(self.module.privacy_hits(target), 0, data)
+
+    def test_a_user_name_that_is_a_common_word_or_too_short_is_not_looked_for_but_the_profile_path_still_is(self):
+        for name in ('ab', 'admin', 'Public', 'Users', 'Documents', 'Fixture'):
+            self.with_env({'USERPROFILE': 'C:\\Users\\' + name, 'USERNAME': name})
+            self.assertEqual(self.module.profile_terms()[1], [], name)
+        self.with_env({'USERPROFILE': 'C:\\Users\\admin', 'USERNAME': 'admin'})
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        target.write_bytes(b'\\admin\\ and \\documents\\')
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        target.write_bytes(b'C:\\Users\\admin\\x')
+        self.assertGreater(self.module.privacy_hits(target), 0)
+
+    def test_the_entry_point_prints_a_scrubbed_traceback_and_the_scan_stays_fast_on_a_large_file(self):
+        source = (ROOT/'builders/dist/inventor/build_inventor.py').read_text()
+        self.assertIn('print(scrub_text(traceback.format_exc()))', source)
+        self.with_env(self.ENV)
+        self.assertEqual(self.module.scrub_text('Traceback File "C:\\Users\\bob\\Downloads\\build_inventor.py", line 1'), 'Traceback File "%USERPROFILE%\\Downloads\\build_inventor.py", line 1')
+        import random, time as clock
+        random.seed(1)
+        chunk = random.randbytes(1 << 20)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'big.bin'
+        with open(target, 'wb') as handle:
+            for index in range(48):
+                handle.write(chunk[index:] + b'\x78\x9c' * 500 + chunk[:index])
+        started = clock.monotonic()
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        self.assertLess(clock.monotonic() - started, 30)
+
     def test_logs_and_results_are_redacted_before_they_are_zipped(self):
         self.with_env(self.ENV)
         directory = Path(tempfile.mkdtemp(dir=LANE_TMP))

@@ -71,6 +71,8 @@ Sub Main()
     End Try
     Try
         RunRecipes(major, output)
+    Catch ex As Exception
+        MsgBox(ScrubText(ex.ToString()))   ' a stack trace names the profile folder: scrubbed before it is shown
     Finally
         If silentChanged Then
             Try
@@ -377,8 +379,8 @@ Sub RunRecipes(major As Integer, output As String)
         Next
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
-    RedactProfile(Path.Combine(root, "results.json"))
     archiveFiles.Add("results.json")
+    SweepOutput(root, archiveFiles)
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
@@ -427,7 +429,8 @@ End Function
 Function UserNames() As List(Of String)
     Dim found As New List(Of String)()
     Dim user As String = If(Environment.GetEnvironmentVariable("USERNAME"), "").Trim()
-    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator"}.Contains(user.ToLowerInvariant()) Then
+    ' a name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
+    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(user.ToLowerInvariant()) Then
         found.Add(user)
     End If
     Return found
@@ -471,7 +474,7 @@ End Function
 Function PrivacyPatterns() As List(Of Regex)
     Dim patterns As New List(Of Regex)()
     Dim ci As RegexOptions = RegexOptions.IgnoreCase
-    patterns.Add(New Regex("[A-Za-z]:\\+Users\\+(?!public\\)[^\\\x00]", ci))
+    patterns.Add(New Regex("[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))[^\\/\s""'<>|*?:\x00]", ci))
     patterns.Add(New Regex("OneDrive", ci))
     For Each profile As String In ProfilePaths()
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
@@ -513,42 +516,91 @@ Function PrivacyHits(path As String) As Integer
     Next
     Return total
 End Function
+Sub RemoveFile(path As String)
+    ' fail closed: the file does not stay with its content. Delete (three tries), and if it cannot be deleted, truncate it.
+    For attempt As Integer = 1 To 3
+        Try
+            If File.Exists(path) Then
+                File.Delete(path)
+            End If
+            Return
+        Catch ex As Exception
+            System.Threading.Thread.Sleep(200 * attempt)
+        End Try
+    Next
+    Try
+        Using truncated As New FileStream(path, FileMode.Create)
+        End Using
+    Catch ex As Exception
+    End Try
+End Sub
+Function FileLeaks(path As String) As Integer
+    Try
+        Return PrivacyHits(path)
+    Catch ex As Exception
+        Return 1   ' a file that cannot be read or scanned counts as a hit
+    End Try
+End Function
 Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of String))
     If CStr(row("status")) <> "ok" Then
         Return
     End If
+    Dim bad As String = ""
+    Dim hits As Integer = 0
     For Each name As String In CType(row("files"), String())
         Dim target As String = Path.Combine(root, name)
         If Not File.Exists(target) Then
             Continue For
         End If
-        Dim hits As Integer = PrivacyHits(target)
-        If hits > 0 Then
-            For Each kept As String In CType(row("files"), String())
-                Try
-                    File.Delete(Path.Combine(root, kept))
-                Catch ex As Exception
-                End Try
-                archiveFiles.Remove(kept)
-            Next
-            row("status") = "failed"
-            row("files") = New String() {}
-            row("error") = name & " carries the profile path or user name of this machine (" & hits & " hits): its files were deleted, not shipped"
-            Return
+        Dim found As Integer = FileLeaks(target)
+        If found > 0 AndAlso bad = "" Then
+            bad = name
+            hits = found
+        End If
+    Next
+    If bad <> "" Then
+        For Each kept As String In CType(row("files"), String())
+            RemoveFile(Path.Combine(root, kept))
+            archiveFiles.Remove(kept)
+        Next
+        row("status") = "failed"
+        row("files") = New String() {}
+        row("error") = bad & " carries the profile path or user name of this machine (" & hits & " hits): its files were removed, not shipped"
+    End If
+End Sub
+Sub SweepOutput(root As String, archiveFiles As List(Of String))
+    ' last look before the zip: EVERY file under the output folder (the zip excepted), text files scrubbed first, then byte-scanned
+    For Each target As String In Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+        If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+            Continue For
+        End If
+        If New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}.Contains(Path.GetExtension(target).ToLowerInvariant()) Then
+            Try
+                RedactProfile(target)
+            Catch ex As Exception
+            End Try
+        End If
+        If FileLeaks(target) > 0 Then
+            RemoveFile(target)
+            archiveFiles.Remove(target.Substring(root.Length).TrimStart("\"c, "/"c))
         End If
     Next
 End Sub
-Sub RedactProfile(path As String)
-    Dim text As String = File.ReadAllText(path)
+Function ScrubText(text As String) As String
     For Each profile As String In ProfilePaths()
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("\", "\\")}
             text = Regex.Replace(text, Regex.Escape(form), "%USERPROFILE%", RegexOptions.IgnoreCase)
         Next
     Next
+    ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
+    text = Regex.Replace(text, "[A-Za-z]:[\\/]+Users[\\/]+(?!public(?![A-Za-z0-9_~$-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
     For Each name As String In UserNames()
         text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
     Next
-    File.WriteAllText(path, text, New System.Text.UTF8Encoding(False))
+    Return text
+End Function
+Sub RedactProfile(path As String)
+    File.WriteAllText(path, ScrubText(File.ReadAllText(path)), New System.Text.UTF8Encoding(False))
 End Sub
 Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
     Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
@@ -2520,7 +2572,7 @@ Sub BlankProperties(doc As Object)
             Dim prop As Object = props.Item(j)
             If names.Contains("|" & CStr(prop.Name) & "|") Then
                 Try
-                    prop.Value = ""
+                    prop.Value = If(CStr(prop.Name) = "Author" OrElse CStr(prop.Name) = "Last Saved By", "Fixture Builder", "")
                 Catch
                     If CStr(prop.Name) <> "Last Saved By" Then
                         Throw
