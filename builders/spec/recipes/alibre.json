@@ -6443,7 +6443,8 @@
          0
         ],
         "name": "fillet_m",
-        "grounded": false
+        "grounded": false,
+        "R_scored": false
        }
       }
      ],

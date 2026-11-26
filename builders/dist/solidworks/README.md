@@ -103,6 +103,13 @@ One release of three parts (the 2026.11.25.2 log lines above are the A20 and A24
 - **SolidWorks 2021 sheet metal.** The base flange is inserted in the form the Help uses, the K-factor is put on the base flange the way releases before 2022 do it, and a K-factor failure carries on so one run shows the next problem (section "SolidWorks 2021" below). Revisions 30 and later behave exactly as before.
 - **Privacy (the same for the builder and the drawings package).** Files now go to `C:\Users\Public\Documents\FixtureBuilder` (Public holds no user name; the launcher's `OutputRoot` is honoured when it is neutral). Personal folders are refused, with the reason and nothing built: your profile, OneDrive, the redirected Documents folder, a folder named after you or your computer, a network share, any other `Users\<name>` folder; the drawings package also refuses a run folder made in a personal folder, because every part keeps its own save path and a drawing keeps the part's. SolidWorks writes the Windows user name into each file it saves, and the API cannot stop it; these files stay private unless you choose CC0 (one OK/Cancel box says so before a run starts). A first run in the new folder builds everything again, because an earlier run's folder in `Documents\FixtureBuilder` is not seen from it; to draw an earlier run, run the Fixture Builder 2026.11.25.3 or later first. Section "Privacy and sending the zip" below has the details.
 
+### 2026.11.26.1
+
+Wording and one answer-key rule, nothing that changes what the builder builds:
+
+- **American spelling** in everything the builder prints, logs and writes for you (messages, the finish text, this guide). Variable names, keys and file names are unchanged.
+- **A20c.** The mirrored part file is checked on its position, bounding box and probe points; its own frame (SolidWorks gives a new mirrored part a half turn) is not compared, so a correct mirror no longer fails on the frame.
+
 ### SolidWorks 2021: the sheet-metal base flange and its K-factor
 
 On SolidWorks 2021 (revision 29) every sheet-metal recipe stopped at the base flange's K-factor. The Help explains the 438 errors: `IBaseFlangeFeatureData.Initialize` exists from SolidWorks 2022 (revision 30), and `SetCustomBendAllowance` is not a member of the base flange data at all. What the builder does on a revision before 30 now, and what it logs:
