@@ -204,8 +204,10 @@ class VbaFront(Round4Base):
                                          'parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public"')]
         self.assertEqual(order, sorted(order))
         self.assertIn('LCase$', body)
-        self.assertIn('parts(i) = names(k)', body)          # a whole folder name always; inside a name only when NameInsideComponents says so
-        self.assertIn('If NameInsideComponents(names(k)) And InStr(parts(i), names(k)) > 0', body)
+        self.assertIn('SegmentMatches(CStr(parts(i)), names(k))', body)
+        segment = vba_body(self.builder, 'Function SegmentMatches')       # a whole folder name always; inside a name only for a word-matched name
+        self.assertIn('hit = (part = needle)', segment)
+        self.assertIn('If NameInsideComponents(needle) Then hit = WordIn(part, needle)', segment)
         self.assertNotIn('ReDim', body)
 
     def test_the_builder_and_the_launcher_carry_the_same_check(self):
@@ -258,9 +260,15 @@ RAY = dict(USERPROFILE='C:\\Users\\ray', USERNAME='ray', PUBLIC='C:\\Users\\Publ
 
 class NameRules(Round4Base):
     def test_the_user_name_inside_a_folder_name_is_refused(self):
-        for folder in ('D:\\ray-work', 'E:\\Projects\\ray_cad', 'D:\\Fixtures\\RAYMOND\\x'):
+        rayne = dict(USERPROFILE='C:\\Users\\rayne', USERNAME='rayne', PUBLIC='C:\\Users\\Public')
+        for folder in ('D:\\rayne-work', 'E:\\Projects\\rayne_cad', 'D:\\RAYNE', '\tRAYNE'.strip() + '\\x', 'D:\\a.rayne.b'):
             with self.subTest(folder=folder):
-                self.assertIn('contains your Windows user name', reason(self.scope, folder, **RAY))
+                self.assertIn('contains your Windows user name', reason(self.scope, folder, **rayne))
+        for folder in ('D:\\Fixtures\\RAYNEMOND\\x', 'D:\\xrayne', 'D:\\ray-work'):                  # a letter or digit next to it, or fewer than 4 characters
+            with self.subTest(folder=folder):
+                self.assertEqual(reason(self.scope, folder, **rayne), '')
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\RAY', **RAY))                    # three characters: a whole folder name only
+        self.assertEqual(reason(self.scope, 'D:\\ray-work', **RAY), '')
 
     def test_a_short_name_and_a_common_word_are_matched_only_as_a_whole_folder_name(self):
         for user in ('jo', 'x', 'admin', 'user', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'users'):
@@ -295,9 +303,14 @@ class Scrub(Round4Base):
             '"D:\\Users\\bob\\x" and "E:\\Users\\JOSEPE~1\\y"': '"D:\\Users\\<user>\\<path>" and "E:\\Users\\<user>\\<path>"',
             'the folder is C:\\Users\\mary.': 'the folder is C:\\Users\\<user>.',            # a path ending a sentence keeps its full stop
             'the folder is D:\\work\\ray.': 'the folder is D:\\work\\<user>.',
-            'D:\\ray-work\\x': 'D:\\<user>-work\\x',
+            'D:\\ray-work\\x': 'D:\\ray-work\\x',                                   # three characters: a whole folder name only
             'C:\\Users\\Public\\Documents\\FixtureBuilder': 'C:\\Users\\Public\\Documents\\FixtureBuilder',
-            'C:\\Users\\Public.': 'C:\\Users\\Public.',
+            'C:\\Users\\Public.x\\y': 'C:\\Users\\<user>\\<path>',                   # only Public, Default, All Users and Shared exactly are exempt
+            'C:\\Users\\Shared.x\\y': 'C:\\Users\\<user>\\<path>',
+            'C:\\Users\\Shared\\y C:\\Users\\Default\\y C:\\Users\\All Users\\y': 'C:\\Users\\Shared\\y C:\\Users\\Default\\y C:\\Users\\All Users\\y',
+            'C:\\Users\\bob\\Dropbox (Acme Corp). next': 'C:\\Users\\<user>\\<path>',
+            'C:\\Users\\bob\\My Part.x': 'C:\\Users\\<user>\\<path>',
+            'a "C:\\Users\\bob\\x y" b <C:\\Users\\bob\\z> c': 'a "C:\\Users\\<user>\\<path>" b <C:\\Users\\<user>\\<path>> c',
             'nothing to hide here': 'nothing to hide here',
         }
         for text, want in cases.items():
@@ -637,11 +650,11 @@ class VbaAddenda(Round4Base):
         sweep = vba_body(self.builder, 'Sub SweepFile')
         for note in (' truncated (could not be removed)', ' could not be removed', ' truncated (unreadable)', ' removed (unreadable)', ' could not be cleaned or removed'):
             self.assertIn('"' + note + '"', sweep)
-        text_part = sweep[sweep.index('ext <> "log"'):]
+        text_part = sweep[sweep.index('For attempt = 1 To 3'):]
         order = [text_part.index(x) for x in ('SweepRead(path)', 'SweepTruncate(fs, path)', 'SweepDelete(fs, path)')]
         self.assertEqual(order, sorted(order))
         self.assertIn('"~$"', sweep)
-        for ext in ('"log"', '"json"', '"txt"', '"csv"'):
+        for ext in ('|log|', '|json|', '|txt|', '|csv|'):
             self.assertIn(ext, sweep)
         self.assertIn('SweepFolder fs, CStr(entries(i)), notes', vba_body(self.builder, 'Sub SweepFolder'))      # subfolders too
         self.assertIn('For attempt = 1 To 3', sweep)                                                            # retried
@@ -679,11 +692,13 @@ class VbaAddenda(Round4Base):
     def test_the_scrub_patterns_are_the_same_in_the_twin_and_the_vba(self):
         scrub = vba_body(self.builder, 'Function PrivacyScrub')
         patterns = [p.replace('""', '"') for p in re.findall(r'regex\.Pattern = "((?:[^"]|"")*)"', scrub)]
-        self.assertIn('"([\\\\/])" & EscapeRegex(user) & "(?=[.,;)]*(?:[\\\\/\\s""\'<>|:*?]|$))"', scrub)
+        needle = vba_body(self.builder, 'Function ScrubNeedle')
+        self.assertIn('"([\\\\/])" & EscapeRegex(needle) & "(?=[.,;)]*(?:[\\\\/\\s""\'<>|:*?]|$))"', needle)
+        self.assertIn('"(^|[^A-Za-z0-9])" & EscapeRegex(needle) & "(?=[^A-Za-z0-9]|$)"', needle)
         for common in ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home'):
             self.assertIn('|' + common + '|', vba_body(self.builder, 'Function NameInsideComponents'))
             self.assertIn("'" + common + "'", self.source)
-        self.assertIn('Len(user) >= 3', vba_body(self.builder, 'Function NameInsideComponents'))
+        self.assertIn('Len(user) >= 4', vba_body(self.builder, 'Function NameInsideComponents'))
 
 
 # ---------------------------------------------------------------------------------------------------------------- addendum I
@@ -694,13 +709,14 @@ CJK2 = dict(USERPROFILE='C:\\Users\\李明', USERNAME='李明', PUBLIC='C:\\User
 
 class NonLatin(Round4Base):
     def test_a_cyrillic_or_cjk_user_name_is_refused_in_a_path_segment(self):
-        for env, folders in ((CYRILLIC, ('D:\\Иван', 'D:\\ИВАН-work', 'E:\\проекты\\иван_cad')), (CJK3, ('D:\\张伟明', 'D:\\张伟明的文件')),
+        for env, folders in ((CYRILLIC, ('D:\\Иван', 'D:\\ИВАН-work', 'E:\\проекты\\иван_cad')), (CJK3, ('D:\\张伟明', 'D:\\张伟明\\x')),
                              (CJK2, ('D:\\李明', 'D:\\李明'.upper()))):
             for folder in folders:
                 with self.subTest(folder=folder):
                     self.assertIn('contains your Windows user name', reason(self.scope, folder, **env))
 
-    def test_a_two_character_cjk_name_is_a_whole_folder_name_only(self):
+    def test_a_cjk_name_of_fewer_than_four_characters_is_a_whole_folder_name_only(self):
+        self.assertEqual(reason(self.scope, 'D:\\张伟明的文件', **CJK3), '')
         self.assertEqual(reason(self.scope, 'D:\\李明的文件', **CJK2), '')          # fewer than 3 characters: not matched inside a name
         self.assertEqual(reason(self.scope, 'C:\\Users\\Public\\Documents\\FixtureBuilder', **CYRILLIC), '')
 
@@ -936,14 +952,17 @@ class MachineAndTail(Round4Base):
         self.assertEqual(self.why('D:\\Fixtures\\acmeish'), '')                          # a token, not a part of a name
         self.assertEqual(self.why('D:\\Fixtures', COMPUTERNAME='PC', USERDOMAIN='WORKGROUP', LOGONSERVER='\\\\X1'), '')   # PC and X1 are under 3 characters
 
-    def test_a_guarded_word_machine_name_is_not_a_needle(self):
-        env = dict(ACME, COMPUTERNAME='DATA', USERDOMAIN='HOME', LOGONSERVER='\\\\TEST')
-        self.assertEqual(self.why('D:\\data\\home\\test', **dict(env, USERPROFILE='', USERNAME='')), '')
+    def test_a_short_or_common_machine_name_is_a_whole_folder_name_only(self):
+        env = dict(ACME, COMPUTERNAME='DATA', USERDOMAIN='HOME', LOGONSERVER='\\\\PC', USERPROFILE='', USERNAME='')
+        self.assertIn('named after this computer', self.why('D:\\data\\x', **env))
+        self.assertIn('named after this computer', self.why('D:\\x\\pc', **env))
+        self.assertEqual(self.why('D:\\mydata\\home-made\\pcs', **env), '')
+        self.assertEqual(self.scrub('mydata data', **env), 'mydata data')                      # a common word is not scrubbed from the text
 
     def test_a_unc_share_is_refused_and_scrubbed(self):
         self.assertIn('network share', self.why('\\\\nas01\\fixtures\\out', **dict(ACME, COMPUTERNAME='')))
-        self.assertEqual(self.scrub('copied to \\\\nas01\\fixtures\\out ok'), 'copied to <share> ok'.replace('<share>', '<share>\\out'))
-        self.assertEqual(self.scrub('"\\\\\\\\nas01\\\\fixtures\\\\out"'), '"<share>\\\\out"')
+        self.assertEqual(self.scrub('copied to \\\\nas01\\fixtures\\out ok'), 'copied to <share>')          # the head and the rest of the line
+        self.assertEqual(self.scrub('"\\\\\\\\nas01\\\\fixtures\\\\out" next'), '"<share>" next')
 
     def test_the_whole_tail_under_a_users_folder_goes_even_with_a_company_name_and_spaces(self):
         self.assertEqual(self.scrub('opened "C:\\Users\\bob\\Dropbox (Acme Corp)\\x y.sldprt" now', **dict(ACME, USERPROFILE='', USERNAME='')),
@@ -1029,9 +1048,9 @@ class SweepOnEveryExit(Round4Base):
             app = self.start(output)
             calls = []
             original = self.scope['privacy_sweep']
-            def spy(folder):
+            def spy(folder, expected=None):
                 calls.append(folder)
-                return original(folder)
+                return original(folder, expected)
             with self.leftover(), patch.dict(self.scope, {'privacy_sweep': spy}):
                 self.scope['run'](app, output)
         self.assertEqual(len(calls), 1)
@@ -1070,8 +1089,7 @@ class VbaIdentity(Round4Base):
         for variable in ('USERPROFILE', 'USERNAME', 'COMPUTERNAME', 'USERDOMAIN', 'LOGONSERVER', 'OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'MYDOCUMENTS'):
             self.assertIn('EnvText("%s")' % variable, why, variable)
         self.assertIn('Replace(EnvText("LOGONSERVER"), "\\", "")', why)                  # leading backslashes stripped
-        self.assertIn('If NameInsideComponents(machines(k)) Then', why)                     # guarded: 3 characters or more, not a common word
-        self.assertIn('parts(i) = machines(k)', why)                                        # whole-token match only
+        self.assertIn('SegmentMatches(CStr(parts(i)), machines(k))', why)                      # a word (4+ characters, not common) or the whole folder name
         self.assertIn('Left$(p, 2) = "\\\\"', why)                                           # a UNC share is refused
         scrub = vba_body(self.builder, 'Function PrivacyScrub')
         for variable in ('USERPROFILE', 'OneDrive', 'OneDriveCommercial', 'MYDOCUMENTS', 'USERNAME', 'COMPUTERNAME', 'USERDOMAIN', 'LOGONSERVER'):
@@ -1081,8 +1099,186 @@ class VbaIdentity(Round4Base):
 
     def test_the_users_tail_patterns_are_the_same_in_the_twin_and_the_vba(self):
         scrub = vba_body(self.builder, 'Function PrivacyScrub')
-        patterns = [p.replace('""', '"') for p in re.findall(r'regex\.Pattern = "((?:[^"]|"")*)"', scrub)]
-        tail_end = '(?=[.,;)]*(?:["\'\\r\\n\\t<>|]|$))'
-        self.assertEqual(patterns[0] + tail_end, self.scope['_USERS_TAIL'].pattern.replace("\\'", "'").replace('(?i)', ''))
-        self.assertEqual(patterns[1] + tail_end, self.scope['_USERS_FOLDER'].pattern.replace("\\'", "'").replace('(?i)', ''))
-        self.assertEqual(patterns[-1], self.scope['_UNC_SHARE'].pattern.replace("\\'", "'"))
+        exempt = re.search(r'exempt = "((?:[^"]|"")*)"', scrub).group(1).replace('""', '"')
+        twin_tail = self.scope['_USERS_TAIL'].pattern.replace("\\'", "'").replace('(?i)', '')
+        self.assertIn(exempt, twin_tail)
+        self.assertIn(exempt, self.scope['_USERS_FOLDER'].pattern.replace("\\'", "'"))
+        tail = re.search(r'regex\.Pattern = "\(\[\\\\/\]Users\[\\\\/\]\+\)" & exempt & "((?:[^"]|"")*)"\n', scrub).group(1).replace('""', '"')
+        self.assertTrue(twin_tail.endswith(tail), (tail, twin_tail))
+        unc = re.findall(r'regex\.Pattern = "((?:[^"]|"")*)"', scrub)[-1].replace('""', '"')
+        self.assertEqual(unc, self.scope['_UNC_SHARE'].pattern.replace("\\'", "'"))
+        self.assertIn('exempt = "(?!(?:public|default|all users|shared)', scrub)
+
+
+# ---------------------------------------------------------------------------------------------------------------- addendum K
+SMITH = dict(USERPROFILE='C:\\Users\\jsmith', USERNAME='jsmith', PUBLIC='C:\\Users\\Public', COMPUTERNAME='ACMEPC01')
+
+
+class WordBoundaries(Round4Base):
+    def scrub(self, text, **env):
+        with patch.dict(self.scope, {'environment_value': sw.Environment(**(env or SMITH))}):
+            return self.scope['scrub_text'](text)
+
+    def test_a_word_needle_matches_wherever_no_letter_or_digit_is_next_to_it(self):
+        cases = {
+            'jsmith': '<user>',                                     # alone, at the start of the file
+            'jsmith opened it': '<user> opened it',
+            'a\tjsmith\tb': 'a\t<user>\tb',                         # after a tab
+            '["jsmith"]': '["<user>"]',                             # inside ["..."]
+            'x\x05jsmith\x00y': 'x\x05<user>\x00y',                 # after a length byte
+            'JSMITH.': '<user>.',
+            'ajsmith jsmithx jsmith1 9jsmith': 'ajsmith jsmithx jsmith1 9jsmith',    # a letter or digit next to it: not a match
+            'PC ACMEPC01 acmepc01x': 'PC <host> acmepc01x',
+        }
+        for text, want in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.scrub(text), want)
+
+    def test_a_shorter_name_matches_only_as_a_whole_path_segment(self):
+        env = dict(USERPROFILE='', USERNAME='jo', PUBLIC='')
+        self.assertEqual(self.scrub('jo and \\jo\\ and D:\\jo.', **env), 'jo and \\<user>\\ and D:\\<user>.')
+
+    def test_the_names_are_matched_in_utf8_utf16_and_the_ansi_codepage(self):
+        # Through the sweep, which decodes each file in its own encoding (the three encodings the log and the json can be in).
+        env = dict(USERPROFILE='C:\\Users\\Jürgen', USERNAME='Jürgen', PUBLIC='')
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
+            folder = Path(folder)
+            files = {'a.txt': 'x\tJürgen'.encode('utf-8'), 'b.txt': b'\xff\xfe' + 'x\tJürgen'.encode('utf-16-le'), 'c.txt': 'x\tJürgen'.encode('cp1252')}
+            for name, data in files.items():
+                (folder / name).write_bytes(data)
+            with patch.dict(self.scope, {'environment_value': sw.Environment(**env)}):
+                self.assertEqual(self.scope['privacy_sweep'](folder), [])
+            self.assertEqual((folder / 'a.txt').read_bytes(), 'x\t<user>'.encode('utf-8'))
+            self.assertEqual((folder / 'b.txt').read_bytes(), b'\xff\xfe' + 'x\t<user>'.encode('utf-16-le'))
+            self.assertEqual((folder / 'c.txt').read_bytes(), 'x\t<user>'.encode('cp1252'))
+
+
+class StrayFiles(Round4Base):
+    def setUp(self):
+        super().setUp()
+        patcher = patch.dict(self.scope, {'environment_value': sw.Environment(**SMITH)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.dir = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.dir.cleanup)
+        self.folder = Path(self.dir.name)
+
+    def sweep(self, files, expected=None):
+        for name, data in files.items():
+            (self.folder / name).write_bytes(data)
+        notes = self.scope['privacy_sweep'](self.folder, expected)
+        return notes, sorted(p.name for p in self.folder.iterdir())
+
+    def test_a_stray_file_with_the_name_in_any_encoding_is_deleted(self):
+        files = {'a.bin': b'\x07jsmith\x00data', 'b.dat': 'jsmith'.encode('utf-16-le') + b'rest', 'c.cache': b'x\\JSMITH\\y', 'd.bin': b'clean bytes only',
+                 'e.sldprt': b'\x05jsmith', 'f.xyz': b'ACMEPC01'}
+        notes, left = self.sweep(files, expected={'results.json'})
+        self.assertEqual(left, ['d.bin'])
+        self.assertEqual(sorted(notes), ['privacy sweep: %s removed (stray file, name found)' % n for n in ('a.bin', 'b.dat', 'c.cache', 'e.sldprt', 'f.xyz')])
+
+    def test_the_name_after_a_length_byte_a_tab_or_at_the_start_is_found_but_not_inside_a_word(self):
+        files = {'start.bin': b'jsmith tail', 'tab.bin': b'a\tjsmith', 'len.bin': b'\x06jsmith', 'word.bin': b'xjsmithy and 9jsmith1'}
+        notes, left = self.sweep(files, expected=set())
+        self.assertEqual(left, ['word.bin'])
+
+    def test_a_short_name_is_found_only_between_separators(self):
+        with patch.dict(self.scope, {'environment_value': sw.Environment(USERNAME='jo', USERPROFILE='', PUBLIC='')}):
+            notes, left = self.sweep({'seg.bin': b'C:\\jo\\x', 'seg16.bin': 'D:\\jo\\x'.encode('utf-16-le'), 'in.bin': b'bijou jo.', 'in2.bin': b'a jo b'}, expected=set())
+        self.assertEqual(left, ['in.bin', 'in2.bin'])
+
+    def test_the_builders_own_files_are_never_deleted_even_with_the_name_in_them(self):
+        files = {'P01a.sldprt': b'\x05jsmith', 'P01a.step': b'jsmith', 'P01a.slddrw': b'jsmith', 'results.json': b'[]'}
+        notes, left = self.sweep(files, expected={'P01a.sldprt', 'P01a.step', 'P01a.slddrw', 'results.json'})
+        self.assertEqual(left, sorted(files))
+        # With no list given a file with a builder extension counts as the builder's own.
+        notes, left = self.sweep({'P02a.sldprt': b'jsmith', 'q.bin': b'jsmith'})
+        self.assertEqual(left, sorted(list(files) + ['P02a.sldprt']))
+
+    def test_a_stray_file_over_the_cap_or_unreadable_is_deleted(self):
+        files = {'big.bin': b'x' * 64, 'ok.bin': b'x' * 8}
+        with patch.dict(self.scope, {'SWEEP_CAP': 32}):
+            notes, left = self.sweep(files, expected=set())
+        self.assertEqual(left, ['ok.bin'])
+        self.assertEqual(notes, ['privacy sweep: big.bin removed (stray file, unreadable)'])
+        (self.folder / 'big.bin').write_bytes(b'x')
+        original = self.scope['sweep_scan']
+        def scan(path):
+            if Path(path).name == 'big.bin':
+                raise PermissionError('locked')
+            return original(path)
+        with patch.dict(self.scope, {'sweep_scan': scan}):
+            notes = self.scope['privacy_sweep'](self.folder, set())
+        self.assertEqual(notes, ['privacy sweep: big.bin removed (stray file, unreadable)'])
+
+    def test_a_stray_file_that_cannot_be_deleted_is_truncated_and_the_list_finishes(self):
+        def refuse(path):
+            raise PermissionError('in use')
+        with patch.dict(self.scope, {'sweep_delete': refuse}):
+            notes, left = self.sweep({'a.bin': b'jsmith', 'b.bin': b'jsmith'}, expected=set())
+        self.assertEqual(notes, ['privacy sweep: a.bin truncated (stray file, name found)', 'privacy sweep: b.bin truncated (stray file, name found)'])
+        self.assertEqual([(self.folder / n).read_bytes() for n in left], [b'', b''])
+
+    def test_a_stray_tmp_file_goes_and_other_text_like_files_are_scrubbed(self):
+        files = {'half.tmp': b'jsmith', 'settings.ini': b'user=jsmith', 'page.html': b'<p>C:\\Users\\bob\\x</p>'.replace(b'</p>', b'')}
+        notes, left = self.sweep(files, expected=set())
+        self.assertEqual(left, ['page.html', 'settings.ini'])
+        self.assertEqual((self.folder / 'settings.ini').read_bytes(), b'user=<user>')
+        self.assertNotIn(b'bob', (self.folder / 'page.html').read_bytes())
+
+    def test_the_run_passes_the_builders_own_files_to_the_sweep(self):
+        patch.dict(self.scope, {'environment_value': sw.Environment(**ENV)}).start()
+        self.addCleanup(patch.stopall)
+        self.scope['DESIGNS'] = [d for d in self.designs if d['id'] == 'P01a']
+        app = sw.Application('26.5.0')
+        sw.prepare_topology(self.scope, app)
+        seen = []
+        original = self.scope['privacy_sweep']
+        def spy(folder, expected=None):
+            seen.append(expected)
+            return original(folder, expected)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            with patch.dict(self.scope, {'privacy_sweep': spy}):
+                self.scope['run'](app, output)
+        self.assertEqual(seen, [{'results.json', 'FixtureBuilder.log', 'P01a.sldprt', 'P01a.step'}])
+
+
+class VbaStrays(Round4Base):
+    def setUp(self):
+        super().setUp()
+        self.builder = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+
+    def test_the_vba_sweeps_strays_in_the_three_encodings_and_deletes_on_a_hit_a_cap_or_an_error(self):
+        stray = vba_body(self.builder, 'Sub SweepStray')
+        self.assertIn('InStr(resultRows, Chr$(34) & fileName & Chr$(34)) > 0 Then Exit Sub', stray)       # the builder's own files
+        self.assertIn('hit = StrayHasNeedle(path)', stray)
+        self.assertIn('hit = True', stray)                                                               # an error counts as a hit
+        self.assertLess(stray.index('SweepDelete(fs, path)'), stray.index('SweepTruncate(fs, path)'))
+        for note in ('removed (', 'truncated (', 'stray file, name found', 'stray file, unreadable'):
+            self.assertIn(note, stray)
+        has = vba_body(self.builder, 'Function StrayHasNeedle')
+        for needle in ('ReadLatin1(path, 4194304)', 'BytesAsLatin1(word, "utf-8")', 'BytesAsLatin1(word, "unicode")', 'AnsiAsLatin1(word)',
+                       'EnvText("COMPUTERNAME")', 'EnvText("USERDOMAIN")', 'EnvText("LOGONSERVER")', 'EnvText("USERNAME")'):
+            self.assertIn(needle, has)
+        bytes_ = vba_body(self.builder, 'Function NeedleInBytes')
+        self.assertIn('word = NameInsideComponents(LCase$(needle))', bytes_)
+        self.assertIn('Not IsAsciiAlnum(before)', bytes_)
+        self.assertIn('(before = "\\" Or before = "/") And (after = "\\" Or after = "/")', bytes_)
+        file_body = vba_body(self.builder, 'Sub SweepFile')
+        self.assertIn('SweepStray fs, path, fileName, ext, notes', file_body)
+        for ext in ('log', 'json', 'txt', 'csv', 'tsv', 'xml', 'html', 'htm', 'md', 'ini', 'cfg', 'yaml', 'yml'):
+            self.assertIn('|' + ext + '|', file_body)
+        source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
+        for note in ('stray file, name found', 'stray file, unreadable'):
+            self.assertIn(note, source)
+
+    def test_the_vba_text_matching_uses_the_non_alphanumeric_boundary_and_the_exemptions(self):
+        word = vba_body(self.builder, 'Function WordIn')
+        self.assertIn('Not IsAsciiAlnum(before)', word)
+        self.assertIn('Not IsAsciiAlnum(after)', word)
+        self.assertIn('inside = (Len(user) >= 4)', vba_body(self.builder, 'Function NameInsideComponents'))
+        self.assertIn('parts(i + 1) <> "public" And parts(i + 1) <> "default" And parts(i + 1) <> "all users" And parts(i + 1) <> "shared"',
+                      vba_body(self.builder, 'Function PersonalWhy'))
+        self.assertEqual(self.scope['USERS_EXEMPT'], ('public', 'default', 'all users', 'shared'))
+        self.assertEqual(self.scope['name_inside_components']('jsmi'), True)
+        self.assertEqual(self.scope['name_inside_components']('jsm'), False)
+        self.assertEqual(self.scope['name_inside_components']('test'), False)

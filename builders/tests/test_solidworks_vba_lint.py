@@ -118,7 +118,7 @@ ucase val vartype weekday year collection inputbox enum
 vbcr vblf vbcrlf vbnewline vbtab vbnullstring vbbinarycompare vbtextcompare vbyes vbno vbyesno vbyesnocancel vbcancel vbok vbokonly
 vbokcancel vbquestion vbinformation vbexclamation vbcritical vbdefaultbutton1 vbdefaultbutton2 vbobjecterror vbhide vbnormalfocus
 application sldworks
-access lof put read
+access lof put read ascw chrw
 """.split())
 
 
