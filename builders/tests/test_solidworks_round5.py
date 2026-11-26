@@ -6,6 +6,7 @@ mock checks dispatch signatures, enums and call order. It is not a kernel: where
 needs SolidWorks to misbehave (return Nothing, put the chamfer on the wrong face,
 ignore an equation) it injects exactly that.
 """
+from builders.gen.emit_solidworks import BUILDER_VERSION
 import math
 import unittest
 from unittest.mock import patch
@@ -376,7 +377,7 @@ class SignaturesAndRegressionTests(Round4Base):
         macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
         lint_vba(macro)
         validate_vba_dispatch(macro)
-        self.assertIn('Private Const BUILDER_VERSION As String = "2026.11.25.3"', macro)
+        self.assertIn(f'Private Const BUILDER_VERSION As String = "{BUILDER_VERSION}"', macro)
 
     def test_everything_scripted_before_round_5_still_builds(self):
         rows, app, entries = self.build([d['id'] for d in self.designs], '34.4.0')
