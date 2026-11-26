@@ -114,6 +114,8 @@ The builder can't script these two hems, because the SolidWorks API has no way t
 
 Before saving, the builder blanks author information and related summary fields, plus Author, Company, DrawnBy, and CheckedBy custom properties. Template lookup errors include every path tried so you can fix the template configuration. Other errors omit personal paths. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
 
+Native CAD files (.sldprt, .sldasm, .slddrw…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
+
 Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “SolidWorks Fixture Builder” and give your SolidWorks version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
 
 If you turned automatic upload on in the launcher's `settings` (it is off by default), it sends the same zip straight to your private contributor page (your link stays on your machine) and shows the receipt: how many recipes were built, failed, not scripted, or skipped because they already built on this version. Sending the same run twice records it once. Files stay private unless you choose **CC0**.

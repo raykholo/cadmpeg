@@ -80,3 +80,5 @@ Every other design appears in `results.json` as `not_scripted` with its reason, 
 ## Privacy
 
 Before each save the part number and description are blanked. The `.AD_PRT` file is an OLE compound file; its `VERSION` stream records the folder it was saved in and two GUIDs (the volume and the document), and `PROP_DATA` records the save time. The STEP header has blank author and organization. Keep the CAD files private; share results only.
+
+Native CAD files (.AD_PRT, .AD_ASM…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.

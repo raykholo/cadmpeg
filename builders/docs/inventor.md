@@ -52,6 +52,8 @@ On a computer with little memory, run the recipes in small batches, each in a fr
 
 Before saving, the builder blanks author, company, and related personal document properties where Inventor allows it. It keeps names, computer names, and personal paths out of its results. The portal's own privacy scan still runs; blank properties do not replace that scan. Files stay private unless you choose **CC0** when uploading.
 
+Native CAD files (.ipt, .iam, .idw…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
+
 Open your private contributor page on the portal, go to its **bulk upload** page, and choose the generated zip. Say “Inventor Fixture Builder” and give your Inventor version and build in the note. Read the receipt and any rejected-file reasons. If the page cannot accept your batch, use the link option below.
 
 Alternatively, upload the zip to **Google Drive or Dropbox** and send the sharing link to **Dutchy in a DM**, with the same version and builder note. Keep your portal link private. Do not describe a scripted batch as made by hand or agree to a statement that does not describe your run.

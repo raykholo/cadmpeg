@@ -50,6 +50,8 @@ With `--dutchman <path to dutchman>`, each `ok` design is also fetched with `dut
 
 Documents built on a personal account show that account's name to anyone who can open them. Keep them private unless the account is one meant for publishing.
 
+Native CAD files carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
+
 The recording mock (`builders/mock/onshape_com.py`) answers the calls the runtime makes. Mock coverage means implemented dispatch, not a real Onshape build. See [coverage](../COVERAGE.md).
 
 **Unattended runs.** The script only prints the outcome and the next step (and writes them to `run.log`); it never opens a window, with or without `FIXTURE_UNATTENDED=1`. Onshape builds in the cloud, so there is no zip: send `results.json`.
