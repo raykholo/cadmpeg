@@ -402,7 +402,7 @@ class DrawingCompanionTest(unittest.TestCase):
 
     def test_a_download_is_a_raw_call_and_every_call_is_counted(self):
         row, client, _ = build(design('D13a'))
-        self.assertEqual(row['build_calls'], client.calls - 1)  # all but the call that made the document
+        self.assertEqual(row['build_calls'], client.calls - 2)  # all but the account call and the call that made the document
 
     def test_the_mock_projects_as_the_runtime_does(self):
         # Top: (x, y); Right: (y, z); Front: (x, z), metres.
@@ -532,20 +532,20 @@ class ReserveTest(unittest.TestCase):
     def test_a_budget_below_the_reserve_skips_the_drawing_with_no_call_for_it(self):
         d = design('D13a')
         client = Recorder(d)
-        client.max_calls = runtime.DRAWING_CALL_RESERVE  # the document call has used one
+        client.max_calls = runtime.DRAWING_CALL_RESERVE + 1  # the account call and the document call have used two
         row, folder = run(client, d)
         # the portal's rows know ok, failed, not_scripted and skipped_built, so the skip is a not_scripted row
         self.assertEqual(row['status'], 'not_scripted')
         self.assertEqual(row['error'], 'call budget left %d is below the drawing reserve %d; run it with --max-calls %d or more'
                          % (runtime.DRAWING_CALL_RESERVE - 1, runtime.DRAWING_CALL_RESERVE, runtime.DRAWING_CALL_RESERVE + 8))
         self.assertEqual(row['build_calls'], 0)
-        self.assertEqual([m for m, p, b in client.sent], ['POST'])  # only the document
+        self.assertEqual([m for m, p, b in client.sent], ['GET', 'POST'])  # only the account and the document
         self.assertEqual(json.loads((folder / 'results.json').read_text())[0]['status'], 'not_scripted')
 
     def test_a_budget_at_the_reserve_builds_it(self):
         d = design('D13a')
         client = Recorder(d)
-        client.max_calls = runtime.DRAWING_CALL_RESERVE + 1
+        client.max_calls = runtime.DRAWING_CALL_RESERVE + 2
         row, _ = run(client, d)
         self.assertEqual(row['status'], 'ok', row['error'])
 
