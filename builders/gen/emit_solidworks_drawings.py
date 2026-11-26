@@ -19,9 +19,11 @@ import re
 try:
     from . import emit_solidworks as sw
     from . import swdrawings_subset as subset
+    from .solidworks_privacy import PERSONAL_PATH_VBA
 except ImportError:
     import emit_solidworks as sw
     import swdrawings_subset as subset
+    from solidworks_privacy import PERSONAL_PATH_VBA
 
 DIST = 'builders/dist/solidworks/'
 
@@ -1853,7 +1855,7 @@ def vba_macro(table):
     body = VBA_BODY + '\n'.join(generated) + '\n'
     own = {m.group(2).lower() for m in subset.PROCEDURE.finditer(body)} | {n.lower() for n, _ in subset.vba_declarations(mine.split('\n'))}
     words = set(re.findall(r'[A-Za-z_]\w*', '\n'.join(subset._code(line) for line in (mine + body).split('\n'))))
-    source = sw.VB_RUNTIME.replace('@@BUILDER_VERSION@@', version)
+    source = sw.VB_RUNTIME.replace('@@BUILDER_VERSION@@', version).replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
     declarations, procedures, _ = subset.vba_subset(source, sorted(words | set(VBA_ROOT_WORDS)), skip=own)
     code = '\n'.join(declarations + list(procedures.values()) + [mine, body])
     used = {w.lower() for w in re.findall(r'[A-Za-z_]\w*', '\n'.join(subset._code(line) for line in code.split('\n')))}

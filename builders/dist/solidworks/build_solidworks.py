@@ -181,7 +181,7 @@ def mitigation_text():
 def log_mitigations(folder):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step='recipe complete', Erl=0, **{'Err.Number': 0, 'Err.Description': mitigation_text()})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 def set_step(label, procedure=''):
     global step
@@ -837,7 +837,7 @@ CHILD_ROUTES = ('GetChildren of the instance from the build', 'GetChildren of th
 def log_line(folder, label, text):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 def finish_message(rows, zip_path, zip_made=True, folder=None):
     """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
@@ -846,9 +846,16 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
         return sum((1 for row in rows if row['status'] == status))
     earlier = count('skipped_built')
     counts = '%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), ', %d already built in an earlier run' % earlier if earlier else '')
+    counts += emptied_line()
     if zip_made:
         return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
     return counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s' % (folder, folder)
+
+def emptied_line():
+    """'' unless the sweep had to empty or delete a text file it could not clean: then the volunteer is told the zip is incomplete."""
+    if not emptied_files:
+        return ''
+    return '\n%d file(s) could not be cleaned and were emptied: %s' % (len(emptied_files), ', '.join(emptied_files))
 
 def zip_ready(archive):
     """The zip exists and holds something (an empty zip is 22 bytes)."""
@@ -1995,7 +2002,7 @@ class Builder:
         if self.folder is not None:
             entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step='LocalPoint', Erl=0, **{'Err.Number': 0, 'Err.Description': text})
             with (self.folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-                stream.write(json.dumps(entry) + '\n')
+                stream.write(dump_json(entry) + '\n')
 
     def log(self, label, text):
         if self.folder is not None:
@@ -6331,20 +6338,45 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    export_guard(path)
     summary_readback(doc)
+
+def export_guard(path):
+    """Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names
+    (never rewritten). A PDF with a name in it, or either file that cannot be read, is deleted and the row fails. The .sld* files are
+    compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard."""
+    path = pathlib.Path(path)
+    suffix = path.suffix.lower()
+    if suffix not in ('.dxf', '.pdf') or not path.is_file():
+        return
+    try:
+        if suffix == '.dxf':
+            text, encoding = sweep_read(path)
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned, encoding)
+            failed = False
+        else:
+            failed = sweep_scan(path)
+    except Exception:
+        failed = True
+    if failed:
+        if not sweep_try(sweep_delete, path):
+            sweep_try(sweep_truncate, path)
+        raise RuntimeError('privacy: %s carried a personal name' % suffix[1:])
 
 def safe_error(exc):
     if isinstance(exc, TemplateError):
         return scrub_text(str(exc))
-    text = str(exc)
-    text = re.sub('[A-Za-z]:[\\\\/][^\\s\\"\\\']*', '<path>', text)
+    text = scrub_text(str(exc))
+    text = re.sub('[A-Za-z]:[\\\\/][^"\\\'\\r\\n]*', '<path>', text)
     text = re.sub('\\\\\\\\[^\\s\\"\\\']+', '<path>', text)
     text = re.sub('(^|[\\s\\"\\\'(\\[=,;:])/[^\\s\\"\\\']+', '\\1<path>', text)
     return scrub_text(text)
 
 def write_results(folder, results):
     pending = folder / 'results.json.tmp'
-    pending.write_text(json.dumps(results, indent=2), encoding='utf-8')
+    pending.write_text(dump_json(results, indent=2), encoding='utf-8')
     pending.replace(folder / 'results.json')
 
 def log_error(folder, exc):
@@ -6356,7 +6388,7 @@ def log_error(folder, exc):
         trace = trace.tb_next
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': scrub_text(safe_error(exc))})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 def release_documents(app, folder, row, results, doc, old_feature_errors, early, builder):
     """Close, unsaved, every document a recipe attempt left open; a close that fails turns the row into a failure."""
@@ -6390,7 +6422,7 @@ notices = []
 class PersonalPathError(RuntimeError):
     """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
 USERS_EXEMPT = ('public', 'default', 'all users', 'shared')
-COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home')
+COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab', 'app', 'sys', 'doc', 'docs', 'temp', 'office', 'pc', 'laptop', 'desktop')
 NEUTRAL_VALUE = 'Fixture Builder'
 USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
 
@@ -6413,10 +6445,10 @@ def _backslashes(text):
     return str(text).strip().replace('/', '\\').lower().rstrip('\\')
 
 def name_inside_components(user):
-    """A word-matched name: 4 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    """A word-matched name: 3 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
     letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a whole
     path segment. This holds for the user name, the profile folder's own name and the computer, domain and logon-server names."""
-    return len(user) >= 4 and user not in COMMON_NAMES
+    return len(user) >= 3 and user not in COMMON_NAMES
 _NOT_ALNUM_BEFORE = '(?<![A-Za-z0-9])'
 _NOT_ALNUM_AFTER = '(?![A-Za-z0-9])'
 
@@ -6450,12 +6482,15 @@ def personal_path_refusal(what, why):
 def under_root(p, root):
     return bool(root) and (p == root or p.startswith(root + '\\'))
 
-def personal_why(path):
-    """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA."""
+def personal_why(path, identity=True):
+    """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA. With identity False (the default output root, the one folder
+    the builder names itself) only the UNC and the Users\\<name> rules apply: a user called Documents, Public or FixtureBuilder is not locked out
+    of the folder the builder chose."""
     p = _backslashes(path)
     profile = _backslashes(environment_value('USERPROFILE'))
     parts = p.split('\\')
-    reasons = []
+    if not identity:
+        return personal_why_folder(p, parts)
     if under_root(p, profile):
         return 'it is inside your user profile folder'
     if any((under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE'))):
@@ -6469,6 +6504,10 @@ def personal_why(path):
             return 'a folder in its path is named after this computer, its domain or its logon server'
     if any(('onedrive' in part for part in parts)):
         return 'a folder in its path is a OneDrive folder'
+    return personal_why_folder(p, parts)
+
+def personal_why_folder(p, parts):
+    """The folder rules that name nobody: a UNC share, a Users\\<name> folder that is not Public."""
     if p.startswith('\\\\'):
         return 'it is on a network share (a \\\\server\\share path)'
     if any((part == 'users' and following and (following not in USERS_EXEMPT) for part, following in zip(parts, parts[1:]))):
@@ -6476,8 +6515,9 @@ def personal_why(path):
     return ''
 
 def personal_path_reason(path):
-    """'' when the output folder is neutral, else the refusal text (which never repeats the folder)."""
-    why = personal_why(path)
+    """'' when the output folder is neutral, else the refusal text (which never repeats the folder). The default root is checked by the folder
+    rules only (see personal_why)."""
+    why = personal_why(path, _backslashes(path) != _backslashes(default_output_root()))
     return personal_path_refusal('output folder', why) if why else ''
 
 def personal_template_reason(kind, path):
@@ -6487,13 +6527,15 @@ def personal_template_reason(kind, path):
     return 'The ' + kind + ' template SolidWorks would use was refused because ' + why + '. A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder (for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.'
 _TAIL_END = '(?=[.,;)]*(?:["\\\'\\r\\n<>|]|$))'
 _USERS_HEAD = '(?i)([\\\\/]Users[\\\\/]+)(?!(?:public|default|all users|shared)(?:[\\\\/"\\\'\\r\\n<>|]|$))[^\\\\/"\\\'\\r\\n<>|:*?]+?'
-_USERS_TAIL = re.compile(_USERS_HEAD + '([\\\\/]+)[^"\\\'\\r\\n<>|]*')
+_TAIL = '(?:[^"\\\'\\r\\n<>|\\\\]|\\\\\\\\|\\\\(?!["\\\']))*'
+_SEP = '(?:\\\\\\\\|[\\\\/](?!["\\\']))+'
+_USERS_TAIL = re.compile(_USERS_HEAD + '(' + _SEP + ')' + _TAIL)
 _USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
-_UNC_SHARE = re.compile('(^|[^\\\\\\w:])(?:\\\\\\\\){1,2}[^\\\\/\\s"\\\'<>|:*?]+[\\\\/]+[^"\\\'\\r\\n<>|]*')
+_UNC_SHARE = re.compile('(^|[^\\\\\\w:])(?:\\\\\\\\){1,2}[^\\\\/\\s"\\\'<>|:*?]+' + _SEP + _TAIL)
 
 def root_pattern(root):
     """A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms."""
-    return re.escape(root).replace('\\\\\\\\', '[\\\\/]+')
+    return re.escape(root).replace('\\\\', '[\\\\/]+')
 
 def scrub_needle(result, needle, replacement):
     if name_inside_components(needle.lower()):
@@ -6504,14 +6546,14 @@ def scrub_text(text):
     """Same as PrivacyScrub in the VBA. In order: after a \\Users\\<x> head (Public, Default, All Users and Shared exactly are exempt) everything
     to the end of the line, a quote or one of < > | becomes <user>\\<path> (spaces and parentheses included); so do the profile, OneDrive and
     Documents folders; the Windows user name and the profile folder's own name become <user> (longest first), the computer, domain and
-    logon-server names <host>, each as a word (4+ characters, not a common word: no letter or digit next to it) or else as a whole folder
+    logon-server names <host>, each as a word (3+ characters, not a common word: no letter or digit next to it) or else as a whole folder
     name; a \\\\server\\share head and everything after it on the line becomes <share>."""
     result = str(text)
     result = _USERS_TAIL.sub('\\1<user>\\2<path>', result)
     result = _USERS_FOLDER.sub('\\1<user>', result)
     for root in identity_roots() + ([environment_value('USERPROFILE')] if environment_value('USERPROFILE') else []):
         pattern = root_pattern(root)
-        result = re.sub(pattern + '([\\\\/]+)[^"\\\'\\r\\n<>|]*', '<user>\\1<path>', result, flags=re.IGNORECASE)
+        result = re.sub(pattern + '(' + _SEP + ')' + _TAIL, '<user>\\1<path>', result, flags=re.IGNORECASE)
         result = re.sub(pattern, '<user>', result, flags=re.IGNORECASE)
     for user in sorted(identity_names(), key=len, reverse=True):
         result = scrub_needle(result, user, '<user>')
@@ -6519,10 +6561,25 @@ def scrub_text(text):
         result = scrub_needle(result, machine, '<host>')
     return _UNC_SHARE.sub('\\1<share>', result)
 
+def scrub_value(value):
+    """Every string in a value (dict, list or text) through scrub_text: scrubbed BEFORE it is JSON, never after (the scrub then cannot eat a
+    JSON escape and leave a file that does not parse)."""
+    if isinstance(value, str):
+        return scrub_text(value)
+    if isinstance(value, dict):
+        return {key: scrub_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub_value(item) for item in value]
+    return value
+
+def dump_json(value, **options):
+    """JSON text with every string scrubbed first, and non-ASCII kept as it is (a non-Latin user name stays matchable by the sweep)."""
+    return json.dumps(scrub_value(value), ensure_ascii=False, **options)
+
 def scrubbed_traceback(exc):
     import traceback
     return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
-TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv', '.tsv', '.xml', '.html', '.htm', '.md', '.ini', '.cfg', '.yaml', '.yml')
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv', '.tsv', '.xml', '.html', '.htm', '.md', '.ini', '.cfg', '.yaml', '.yml', '.dxf')
 BUILDER_SUFFIXES = ('.sldprt', '.sldasm', '.slddrw', '.step', '.pdf', '.dxf', '.zip')
 TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
 SWEEP_CAP = 4 * 1024 * 1024
@@ -6578,16 +6635,17 @@ def needle_words():
     return [w for w in identity_names() + identity_machines() if w]
 
 def needle_patterns(word):
-    """Byte patterns for a needle in UTF-8, UTF-16-LE and the ANSI codepage. A word-matched needle (4+ characters, not a common word) needs no
+    """Byte patterns for a needle in UTF-8, UTF-16-LE and the ANSI codepage. A word-matched needle (3+ characters, not a common word) needs no
     ASCII letter or digit next to it; any other needs a path separator on both sides."""
     patterns = []
-    for encoding in ('utf-8', 'utf-16-le', ansi_codepage()):
+    decoded_word = name_inside_components(word.lower())
+    for form, encoding in ((f, e) for f in dict.fromkeys((word, word.lower(), word.upper())) for e in ('utf-8', 'utf-16-le', ansi_codepage())):
         try:
-            raw = word.encode(encoding)
+            raw = form.encode(encoding)
         except (UnicodeEncodeError, LookupError):
             continue
         wide = encoding == 'utf-16-le'
-        if name_inside_components(word.lower()):
+        if decoded_word:
             before = b'(?<![A-Za-z0-9]\\x00)' if wide else b'(?<![A-Za-z0-9])'
             after = b'(?![A-Za-z0-9]\\x00)' if wide else b'(?![A-Za-z0-9])'
         else:
@@ -6617,8 +6675,8 @@ def sweep_file(path, expected=None):
                 return 'privacy sweep: %s truncated (could not be removed)' % name
             return 'privacy sweep: %s could not be removed' % name
         if suffix not in TEXT_SUFFIXES:
-            own = name in expected if expected is not None else suffix in BUILDER_SUFFIXES
-            if own:
+            own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
+            if own and suffix != '.pdf':
                 return ''
             try:
                 hit = sweep_scan(path)
@@ -6640,6 +6698,7 @@ def sweep_file(path, expected=None):
                 sweep_write(path, cleaned, encoding)
         if sweep_try(clean):
             return ''
+        emptied_files.append(name)
         if sweep_try(sweep_truncate, path):
             return 'privacy sweep: %s truncated (unreadable)' % name
         if sweep_try(sweep_delete, path):
@@ -6650,6 +6709,7 @@ def sweep_file(path, expected=None):
 run_folder = []
 swept = []
 run_results = []
+emptied_files = []
 
 def sweep_expected(results):
     """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
@@ -6795,6 +6855,7 @@ def run(app, output=None, run_mode='left', previous=None):
     run_folder.clear()
     swept.clear()
     run_results.clear()
+    emptied_files.clear()
     output = output or default_output_root()
     reason = personal_path_reason(output)
     if reason:
@@ -6857,7 +6918,7 @@ def new_output_folder(parent):
 def log_setup(folder, revision):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; output folder %s; personal-path check: passed' % (revision, folder)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 OUTPUT_PREFIX = 'FixtureBuilder-SolidWorks-'
 
 def load_built(parent, exclude, version, build, previous=None):

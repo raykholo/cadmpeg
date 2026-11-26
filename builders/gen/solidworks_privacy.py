@@ -49,12 +49,12 @@ Private Function UserNameNotice() As String
 End Function
 
 Private Function NameInsideComponents(ByVal user As String) As Boolean
-    ' A word-matched name: 4 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    ' A word-matched name: 3 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
     ' letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a
     ' whole path segment. The same for the user name, the profile folder's own name and the computer, domain and logon-server names.
     Dim inside As Boolean
-    inside = (Len(user) >= 4)
-    If InStr("|admin|user|users|owner|public|default|test|cad|work|data|home|", "|" & user & "|") > 0 Then inside = False
+    inside = (Len(user) >= 3)
+    If InStr("|admin|user|users|owner|public|default|test|cad|work|data|home|the|and|pro|dev|lab|app|sys|doc|docs|temp|office|pc|laptop|desktop|", "|" & user & "|") > 0 Then inside = False
     NameInsideComponents = inside
 End Function
 
@@ -113,8 +113,9 @@ Private Function PersonalPathRefusal(ByVal what As String, ByVal why As String) 
         "Choose a neutral one instead, for example " & DefaultOutputRoot() & " for the output folder. Nothing was built."
 End Function
 
-Private Function PersonalWhy(ByVal path As String) As String
-    ' The first of these that applies, on the lower-cased path: inside %USERPROFILE%; inside a OneDrive folder or the redirected Documents
+Private Function PersonalWhy(ByVal path As String, ByVal identity As Boolean) As String
+    ' With identity False (the default output root, the one folder the builder names itself) only the last two rules apply, so a user called
+    ' Documents, Public or FixtureBuilder is not locked out of it. The first of these that applies, on the lower-cased path: inside %USERPROFILE%; inside a OneDrive folder or the redirected Documents
     ' folder; a folder that is, or (guarded names) contains, %USERNAME% or the profile folder's own name; a folder named after the computer,
     ' domain or logon server; a folder whose name contains "onedrive"; a UNC share; a Users\<name> folder that is not Public.
     Dim p As String, profile As String, parts As Variant, i As Long, k As Long, why As String
@@ -131,13 +132,15 @@ Private Function PersonalWhy(ByVal path As String) As String
     roots(2) = NormalPath(EnvText("OneDriveConsumer"))
     roots(3) = NormalPath(EnvText("MYDOCUMENTS"))
     parts = Split(p, "\")
-    If UnderRoot(p, profile) Then why = "it is inside your user profile folder"
-    If Len(why) = 0 Then
+    If identity Then
+        If UnderRoot(p, profile) Then why = "it is inside your user profile folder"
+    End If
+    If Len(why) = 0 And identity Then
         For k = 0 To 3
             If UnderRoot(p, roots(k)) Then why = "it is inside your OneDrive or redirected Documents folder"
         Next k
     End If
-    If Len(why) = 0 Then
+    If Len(why) = 0 And identity Then
         For k = 0 To 1
             If Len(names(k)) > 0 Then
                 For i = 0 To UBound(parts)
@@ -146,14 +149,14 @@ Private Function PersonalWhy(ByVal path As String) As String
             End If
         Next k
     End If
-    If Len(why) = 0 Then
+    If Len(why) = 0 And identity Then
         For k = 0 To 2
             For i = 0 To UBound(parts)
                 If SegmentMatches(CStr(parts(i)), machines(k)) Then why = "a folder in its path is named after this computer, its domain or its logon server"
             Next i
         Next k
     End If
-    If Len(why) = 0 Then
+    If Len(why) = 0 And identity Then
         For i = 0 To UBound(parts)
             If InStr(parts(i), "onedrive") > 0 Then why = "a folder in its path is a OneDrive folder"
         Next i
@@ -169,7 +172,7 @@ End Function
 
 Private Function PersonalPathReason(ByVal path As String) As String
     Dim why As String
-    why = PersonalWhy(path)
+    why = PersonalWhy(path, NormalPath(path) <> NormalPath(DefaultOutputRoot()))
     If Len(why) = 0 Then
         PersonalPathReason = ""
     Else
@@ -179,7 +182,7 @@ End Function
 
 Private Function PersonalTemplateReason(ByVal kind As String, ByVal path As String) As String
     Dim why As String
-    why = PersonalWhy(path)
+    why = PersonalWhy(path, True)
     If Len(why) = 0 Then
         PersonalTemplateReason = ""
     Else
@@ -204,16 +207,22 @@ Private Function RootPattern(ByVal root As String) As String
     RootPattern = Replace(EscapeRegex(root), "\\", "[\\/]+")
 End Function
 
+Private Function CaseForms(ByVal word As String) As String
+    ' The word as written, lower-cased and upper-cased, as one escaped alternation: VBScript's RegExp folds the case of ASCII letters only, so a
+    ' Cyrillic or Greek name written in another case would be missed. LCase$ and UCase$ are Unicode-aware.
+    CaseForms = "(?:" & EscapeRegex(word) & "|" & EscapeRegex(LCase$(word)) & "|" & EscapeRegex(UCase$(word)) & ")"
+End Function
+
 Private Function ScrubNeedle(ByVal regex As Object, ByVal text As String, ByVal needle As String, ByVal marker As String) As String
     ' A word-matched needle wherever no ASCII letter or digit is next to it (start of text, tab, quote ...); any other only as a whole folder name.
     Dim result As String
     result = text
     If Len(needle) > 0 Then
         If NameInsideComponents(LCase$(needle)) Then
-            regex.Pattern = "(^|[^A-Za-z0-9])" & EscapeRegex(needle) & "(?=[^A-Za-z0-9]|$)"
+            regex.Pattern = "(^|[^A-Za-z0-9])" & CaseForms(needle) & "(?=[^A-Za-z0-9]|$)"
             result = regex.Replace(result, "$1" & marker)
         Else
-            regex.Pattern = "([\\/])" & EscapeRegex(needle) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
+            regex.Pattern = "([\\/])" & CaseForms(needle) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
             result = regex.Replace(result, "$1" & marker)
         End If
     End If
@@ -234,7 +243,7 @@ Private Function PrivacyScrub(ByVal text As String) As String
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     regex.IgnoreCase = True
-    regex.Pattern = "([\\/]Users[\\/]+)" & exempt & "[^\\/""'\r\n<>|:*?]+?([\\/]+)[^""'\r\n<>|]*"
+    regex.Pattern = "([\\/]Users[\\/]+)" & exempt & "[^\\/""'\r\n<>|:*?]+?((?:\\\\|[\\/](?![""']))+)(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
     result = regex.Replace(result, "$1<user>$2<path>")
     regex.Pattern = "([\\/]Users[\\/]+)" & exempt & "[^\\/""'\r\n<>|:*?]+?" & tailEnd
     result = regex.Replace(result, "$1<user>")
@@ -244,7 +253,7 @@ Private Function PrivacyScrub(ByVal text As String) As String
     roots(3) = EnvText("MYDOCUMENTS")
     For k = 0 To 3
         If Len(roots(k)) > 0 Then
-            regex.Pattern = RootPattern(roots(k)) & "([\\/]+)[^""'\r\n<>|]*"
+            regex.Pattern = RootPattern(roots(k)) & "((?:\\\\|[\\/](?![""']))+)(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
             result = regex.Replace(result, "<user>$1<path>")
             regex.Pattern = RootPattern(roots(k))
             result = regex.Replace(result, "<user>")
@@ -267,7 +276,7 @@ Private Function PrivacyScrub(ByVal text As String) As String
     For k = 0 To 2
         result = ScrubNeedle(regex, result, machines(k), "<host>")
     Next k
-    regex.Pattern = "(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s""'<>|:*?]+[\\/]+[^""'\r\n<>|]*"
+    regex.Pattern = "(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s""'<>|:*?]+(?:\\\\|[\\/](?![""']))+(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
     result = regex.Replace(result, "$1<share>")
     PrivacyScrub = result
 End Function
