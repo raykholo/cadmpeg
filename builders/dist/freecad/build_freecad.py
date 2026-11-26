@@ -542,8 +542,7 @@ PRIVACY_COMMON_WORDS = frozenset(('user', 'users', 'admin', 'administrator', 'te
                                   'file', 'local', 'student', 'engineer', 'office', 'laptop', 'desktop', 'person', 'default'))
 _P_CHARS = r"[^\\/\s'\"<>:*?|]"                        # one character of a folder name
 _P_END = r"(?=[.,;:!?)\]]*(?:[\\/\s'\"<>]|$))"         # a name ends at a slash, a space, a quote, or punctuation that ends a sentence
-_P_SHARED = r"(?:Public|Default|All Users)(?![\w~-])"
-_P_SHARED_POSIX = r"Shared(?![\w~-])"
+_P_SHARED = r"(?:Public|Default|All Users|Shared)(?![\w~-])"
 
 
 def privacy_identity():
@@ -611,8 +610,8 @@ def privacy_scrub_text(text, ident):
     flags = re.I if ident['windows'] else 0
     for form in _privacy_home_forms(ident['home']):
         text = re.sub(re.escape(form), lambda m: token, text, flags=flags)
-    text = re.sub(r'[A-Za-z]:[\\/]+Users[\\/]+(?!' + _P_SHARED + ')' + _P_CHARS + '+?' + _P_END, lambda m: token, text, flags=re.I)
-    text = re.sub(r'/(?:home|Users)/(?!' + _P_SHARED_POSIX + ')' + _P_CHARS + '+?' + _P_END, lambda m: token, text)
+    text = re.sub(r'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!' + _P_SHARED + ')' + _P_CHARS + '+?' + _P_END, lambda m: token, text, flags=re.I)
+    text = re.sub(r'/(?:home|Users)/(?!' + _P_SHARED + ')' + _P_CHARS + '+?' + _P_END, lambda m: token, text)
     text = re.sub(r"(?<=[\\/])OneDrive[^\\/'\"<>\r\n]*", 'cloud-folder', text, flags=re.I)
     text = re.sub(r'OneDrive', 'cloud-folder', text, flags=re.I)
     user = ident['user']
@@ -774,8 +773,8 @@ def privacy_patterns(ident):
     if home:
         pats.append(('home', [h.lower() for h in home], re.compile(b'|'.join(re.escape(h) for h in home), re.I if ident['windows'] else 0)))
     pats.append(('win-users', [b'users'], re.compile(
-        rb'[A-Za-z]:[\\/]+Users[\\/]+(?!(?:Public|Default|All Users)(?![\w~-]))[^\\/\0\s]', re.I)))
-    pats.append(('posix-home', [b'/home/', b'/users/'], re.compile(rb'/(?:home|Users)/(?!Shared(?![\w~-]))[^/\0\s]{1,64}')))
+        rb'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^\\/\0\s]', re.I)))
+    pats.append(('posix-home', [b'/home/', b'/users/'], re.compile(rb'/home/(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^/\0\s]{1,64}')))
     pats.append(('onedrive', [b'onedrive'], re.compile(rb'OneDrive', re.I)))
     user = ident['user'].encode('latin-1', 'ignore')
     if user:

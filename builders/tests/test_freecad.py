@@ -1637,6 +1637,28 @@ class PrivacyTests(unittest.TestCase):
         self.assertNotIn('jdoe', out)
         self.assertIn('<Author>Fixture Builder</Author>', out)
 
+    def test_utf16_at_an_odd_offset_inside_a_deflate_stream_is_found_and_drive_less_users_paths_too(self):
+        d = self.tmp()
+        scan = self.rt['privacy_scan_file']
+        wide = '\\Users\\bob\\Documents\\x'.encode('utf-16-le')
+        for name, payload in (('odd.bin', b'.' + wide), ('even.bin', wide), ('be.bin', '\\Users\\bob\\x'.encode('utf-16-be'))):
+            blob = bytes((i * 37) % 251 for i in range(2000)) + payload + bytes(100)
+            (d / ('zlib-' + name)).write_bytes(b'junk' + zlib.compress(blob))
+            co = zlib.compressobj(9, zlib.DEFLATED, -15)
+            (d / ('raw-' + name)).write_bytes(bytes(50) + co.compress(blob) + co.flush())
+            with zipfile.ZipFile(d / ('zip-' + name + '.zip'), 'w', zipfile.ZIP_DEFLATED) as z:
+                z.writestr('m.bin', blob)
+            for prefix in ('zlib-', 'raw-', 'zip-'):
+                path = d / (prefix + name + ('.zip' if prefix == 'zip-' else ''))
+                self.assertTrue(scan(path, WIN)[0], path.name)
+        for text in ('see \\Users\\bob\\x', 'see /Users/bob/x', 'D:/Users/bob/x'):
+            (d / 't.txt').write_text(text)
+            self.assertTrue(scan(d / 't.txt', WIN)[0], text)
+        for text in ('\\Users\\Public\\x', '/Users/Shared/x', 'C:\\Users\\Default\\x', 'C:\\Users\\All Users\\x', 'C:\\Users\\Shared\\x'):
+            (d / 't.txt').write_text(text)
+            self.assertEqual(scan(d / 't.txt', WIN)[0], set(), text)
+        self.assertEqual(self.rt['privacy_scrub_text']('see \\Users\\bob\\x', WIN), 'see %USERPROFILE%\\x')
+
 
 if __name__ == '__main__':
     unittest.main()
