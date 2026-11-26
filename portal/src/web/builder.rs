@@ -551,12 +551,19 @@ pub(crate) async fn record_run(
         if !wants_cc0 {
             continue;
         }
-        let stored = {
+        let found = {
             let c = st.conn().map_err(|e| e.1)?;
-            let found = db::upload(&c, *upload)?;
-            found.map(|u| u.stored_path)
+            db::upload(&c, *upload)?
         };
-        let Some(stored) = stored else { continue };
+        let Some(found) = found else { continue };
+        // The inflate-aware scan already ran when the file was stored: a flagged file, or one whose scan did not finish
+        // clean, is never released.
+        if found.privacy_hit || found.privacy_scan != Some(1) {
+            held_ids.insert(*upload);
+            held_private.push(fid);
+            continue;
+        }
+        let stored = found.stored_path;
         if !crate::privacy::needs_check(&ext_of(&stored)) {
             continue;
         }
@@ -682,7 +689,7 @@ pub(crate) async fn record_run(
             .unwrap_or((terms.consent, terms.consent_note));
         if consent == "cc0" && !held_ids.contains(upload) {
             tx.execute(
-                "UPDATE uploads SET consent='cc0', consent_note=?2, consent_at=?3 WHERE id=?1",
+                "UPDATE uploads SET consent='cc0', consent_note=?2, consent_at=?3 WHERE id=?1 AND privacy_hit=0 AND privacy_scan=1",
                 rusqlite::params![upload, note, db::now()],
             )
             .map_err(|e| e.to_string())?;
@@ -817,7 +824,7 @@ pub async fn rerecord_batch(st: &AppState, batch: i64) -> Result<Vec<String>, St
                 .map_err(|e| e.to_string())?;
                 if consent == "cc0" && matches!(i, Imported::Recorded { .. }) {
                     c.execute(
-                        "UPDATE uploads SET consent='cc0', consent_note=?2, consent_at=?3 WHERE id=?1",
+                        "UPDATE uploads SET consent='cc0', consent_note=?2, consent_at=?3 WHERE id=?1 AND privacy_hit=0 AND privacy_scan=1",
                         rusqlite::params![upload, consent_note, db::now()],
                     )
                     .map_err(|e| e.to_string())?;

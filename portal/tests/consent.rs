@@ -35,6 +35,11 @@ fn consent_is_per_upload_requires_evidence_and_can_be_cleared() {
                       VALUES(?1,?2,'part.ipt','uploads/part.ipt','x',1,0,'unchecked','{}')", rusqlite::params![vid,step]).unwrap();
     }
     assert!(!run(&["consent", "999999", "private"]).status.success());
+    // A release needs a finished clean privacy scan: an upload that was never scanned (privacy_scan NULL) is refused.
+    let unscanned = run(&["consent", "1", "cc0", "Dutchy DM", "2026-11-20 08:09Z"]);
+    assert!(!unscanned.status.success());
+    assert!(String::from_utf8_lossy(&unscanned.stderr).contains("not been privacy-scanned"));
+    conn.execute("UPDATE uploads SET privacy_scan=1", []).unwrap();
     let state = || -> (String, Option<String>, Option<i64>) {
         conn.query_row(
             "SELECT consent,consent_note,consent_at FROM uploads WHERE id=1",
@@ -95,4 +100,43 @@ fn consent_is_per_upload_requires_evidence_and_can_be_cleared() {
     assert_eq!(events, 2);
     drop(conn);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn an_upload_the_privacy_scan_flagged_can_never_be_released_as_cc0() {
+    let dir = std::env::temp_dir().join(format!("portal-consent-flagged-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_fixture-portal"))
+            .env("FH_DATA", &dir)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    assert!(run(&["invite", "maker"]).status.success());
+    let conn = rusqlite::Connection::open(dir.join("portal.db")).unwrap();
+    conn.execute(
+        "INSERT INTO uploads(volunteer_id,step,original_name,stored_path,sha256,size,created,verdict,outcome,privacy_hit,privacy_scan)
+         VALUES(1,'inventor-2025:P01a','part.ipt','uploads/part.ipt','x',1,0,'unchecked','{}',1,1)",
+        [],
+    )
+    .unwrap();
+    let consent = || -> String {
+        conn.query_row("SELECT consent FROM uploads WHERE id=1", [], |r| r.get(0))
+            .unwrap()
+    };
+    let refused = run(&["consent", "1", "cc0", "Dutchy DM", "2026-11-20 08:09Z"]);
+    assert!(!refused.status.success());
+    let said = String::from_utf8_lossy(&refused.stderr).to_string();
+    assert!(said.contains("never be released as CC0"), "{said}");
+    assert_eq!(consent(), "private");
+    // Private is still fine to record.
+    assert!(run(&["consent", "1", "private"]).status.success());
+    // The backfill command runs, scans nothing new, and says so.
+    let out = run(&["privacy-backfill", "--limit", "5"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("privacy backfill: scanned 0"));
+    assert!(!run(&["privacy-backfill", "--limit", "x"]).status.success());
+    let _ = fs::remove_dir_all(&dir);
 }

@@ -1084,7 +1084,7 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
             (SELECT handle FROM volunteers WHERE id=pairs.volunteer_id)),
         (pairs.is_test OR COALESCE((SELECT is_test FROM bundles WHERE id=pairs.bundle_id),0))
         ,COALESCE((SELECT SUM(size) FROM pair_files WHERE pair_id=pairs.id),0)
-        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated,refiled,parent_pair_id,expanded FROM pairs ORDER BY id DESC").map_err(sql)?;
+        ,source_program,preview_source,preview_reader,preview_renderer,checked_on,stopped_step,stopped_why,report_id,(SELECT signature_group FROM reports WHERE reports.id=pairs.report_id AND deleted=0),note_of,(SELECT COUNT(*) FROM pair_notes WHERE pair_id=pairs.id),updated,refiled,parent_pair_id,expanded,privacy_hit,privacy_scan FROM pairs ORDER BY id DESC").map_err(sql)?;
     let result = q.query_map([], |r| { let mut v = json!({"id":r.get::<_,i64>(0)?, "volunteer_id":r.get::<_,Option<i64>>(1)?, "discord_user_id":r.get::<_,Option<String>>(2)?, "source":r.get::<_,String>(3)?, "program":r.get::<_,String>(4)?, "version":r.get::<_,Option<String>>(5)?, "native_ext":r.get::<_,String>(6)?, "native_sha256":r.get::<_,String>(7)?, "native_size":r.get::<_,i64>(8)?, "step_sha256":r.get::<_,Option<String>>(9)?, "step_size":r.get::<_,Option<i64>>(10)?, "consent":r.get::<_,String>(11)?, "note":r.get::<_,String>(12)?, "status":r.get::<_,String>(13)?, "reason":r.get::<_,Option<String>>(14)?, "created":r.get::<_,i64>(15)?, "step_schema":r.get::<_,Option<String>>(16)?,
         "native_name":r.get::<_,Option<String>>(17)?, "step_name":r.get::<_,Option<String>>(18)?,
         "cadmpeg_rev":r.get::<_,Option<String>>(19)?,
@@ -1099,6 +1099,8 @@ fn rows(c: &Connection) -> Result<Vec<Value>, String> {
         v["refiled"] = json!(r.get::<_,Option<String>>(46)?);
         v["parent_pair_id"] = json!(r.get::<_,Option<i64>>(47)?);
         v["expanded"] = json!(r.get::<_,Option<i64>>(48)?);
+        v["privacy_hit"] = json!(r.get::<_, i64>(49)? != 0);
+        v["privacy_scan"] = json!(r.get::<_, Option<i64>>(50)?);
         v["report_id"] = json!(r.get::<_,Option<String>>(41)?);
         v["report_group"] = json!(r.get::<_,Option<i64>>(42)?);
         // Only a pair a tool step stopped carries these; older rows and ordinary results do not.
@@ -1391,6 +1393,26 @@ async fn save_checked_input(
             }
         }
     }
+    // The privacy scan: every file received for this pair (the design, its STEP, drawing sheets and models, the PDF
+    // and the companions), inflate-aware and bounded. A hit is accepted but kept private and never released.
+    let scan = {
+        let mut files: Vec<std::path::PathBuf> = Vec::new();
+        if existing.is_none() {
+            files.push(input.native.path.clone());
+        }
+        files.extend(input.step.iter().map(|f| f.path.clone()));
+        files.extend(
+            input
+                .models
+                .iter()
+                .chain(&input.sheets)
+                .chain(&input.pdf)
+                .chain(&input.companions)
+                .map(|f| f.path.clone()),
+        );
+        crate::privacy_scan::scan_files_blocking(files, crate::privacy_scan::Limits::INTAKE).await
+    };
+    let consent: &str = if scan.hold() { "private" } else { &input.consent };
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1408,6 +1430,11 @@ async fn save_checked_input(
             input.discord_username.as_deref(),
             input.discord_display_name.as_deref(),
         )?;
+        // A file added to an existing pair that holds a path makes the pair private too.
+        if scan.hold() {
+            db::set_privacy(&tx, "pairs", p["id"].as_i64().ok_or_else(missing)?, true, scan.state())
+                .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        }
         let p = &row(&tx, p["id"].as_i64().ok_or_else(missing)?)?;
         if let Some(link) = link {
             links::receipt(
@@ -1491,8 +1518,10 @@ async fn save_checked_input(
         matches!(native.ext.as_str(), "sldasm" | "asm" | "catproduct")
             .then_some("assembly, format not verified")
     };
-    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name,report_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17,?18)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),input.consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name),link.and_then(|l| l.report_id.as_deref()).or(input.report_id.as_deref())]).map_err(sql)?;
+    tx.execute("INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,consent,note,reason,created,updated,step_schema,native_name,step_name,report_id) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?14,?15,?16,?17,?18)",params![volunteer,input.discord,if volunteer.is_some(){"portal"}else{"discord"},program,version,native.ext,native.hash,native.size,input.step.as_ref().map(|s| &s.hash),input.step.as_ref().map(|s| s.size),consent,input.note,reason,db::now(),input.step.as_ref().and_then(|s| s.step_schema.as_deref()),native.name,input.step.as_ref().map(|s| &s.name),link.and_then(|l| l.report_id.as_deref()).or(input.report_id.as_deref())]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    db::set_privacy(&tx, "pairs", id, scan.hold(), scan.state())
+        .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
     tx.execute(
         "UPDATE pairs SET source_program=?1 WHERE id=?2",
         params![input.source_program, id],
@@ -1510,7 +1539,7 @@ async fn save_checked_input(
             params![link.id, id],
         )
         .map_err(sql)?;
-        links::receipt(&tx, link, &native.name, size, "file", &input.consent)?;
+        links::receipt(&tx, link, &native.name, size, "file", consent)?;
     }
     let dest = Temporary(st.data_dir.join("pairs").join(id.to_string()));
     std::fs::create_dir_all(st.data_dir.join("pairs"))?;
@@ -1679,6 +1708,18 @@ async fn bot_latest_note(State(st): St, mp: Upload) -> R {
     if note.trim().is_empty() && file.is_none() {
         return Err(bad("Send a note or an attachment."));
     }
+    // A note's attachment is received content as well: scanned, and a hit keeps its pair private for good.
+    let scan = match &file {
+        Some((_, bytes)) => {
+            let _permit = st
+                .checks
+                .acquire()
+                .await
+                .map_err(|_| bad("Try again later."))?;
+            Some(crate::privacy_scan::scan_bytes_blocking(bytes.clone(), crate::privacy_scan::Limits::INTAKE).await)
+        }
+        None => None,
+    };
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1712,6 +1753,9 @@ async fn bot_latest_note(State(st): St, mp: Upload) -> R {
     tx.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created) VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![pair, note, name, ext, hash, file.as_ref().map(|(_, b)| b.len() as i64), now]).map_err(sql)?;
     let id = tx.last_insert_rowid();
+    if let Some(scan) = scan {
+        flag_pair(&tx, pair, scan)?;
+    }
     tx.execute(
         "UPDATE pairs SET updated=MAX(updated+1,?2) WHERE id=?1",
         params![pair, now],
@@ -1840,6 +1884,16 @@ fn attach_pair_note(c: &Connection, id: i64, target: i64) -> Result<i64, String>
         return Err(
             "Choose two submissions from the same person; the target must be a design and neither may already be a note.".into(),
         );
+    }
+    // The submission becomes a note of the target: if it was held by the privacy scan, so is the target.
+    let held: Option<(bool, Option<i64>)> = c
+        .query_row("SELECT privacy_hit, privacy_scan FROM pairs WHERE id=?1", [id], |r| {
+            Ok((r.get::<_, i64>(0)? != 0, r.get(1)?))
+        })
+        .map_err(sql)?
+        .into();
+    if let Some((true, scan)) = held {
+        db::set_privacy(c, "pairs", target, true, scan.unwrap_or(crate::privacy_scan::SCAN_CAPPED))?;
     }
     let now = db::now();
     c.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created,source_pair_id)
@@ -2137,18 +2191,35 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
         .await
         .map_err(|_| bad("Try again later."))?;
     inspect_file(&st, &step).await?;
+    // A STEP added later is received content too: scanned before anything is committed, and a hit (or a scan that
+    // could not finish) keeps the whole pair private for good, even if it was sent as CC0.
+    let scan = crate::privacy_scan::scan_files_blocking(
+        vec![step.path.clone()],
+        crate::privacy_scan::Limits::INTAKE,
+    )
+    .await;
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
     let p = step_target(&tx, id, discord)?;
     save_identity(&tx, id, username.as_deref(), display_name.as_deref())?;
+    flag_pair(&tx, id, scan)?;
     let result = attach_step(&st, tx, &p, &step, false)?;
     Ok((
         [(header::CACHE_CONTROL, "no-store")],
         Json(public(&st, &result)),
     )
         .into_response())
+}
+/// Keeps a pair private for good when a scan of something added to it held. A clean scan changes nothing: it says
+/// nothing about the files the pair already had.
+pub(crate) fn flag_pair(c: &Connection, id: i64, scan: crate::privacy_scan::Scan) -> Result<(), Error> {
+    if scan.hold() {
+        db::set_privacy(c, "pairs", id, true, scan.state())
+            .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    }
+    Ok(())
 }
 fn attach_step(
     st: &AppState,
@@ -2227,7 +2298,7 @@ pub(crate) fn large_allowed(st: &AppState, req: &axum::extract::Request) -> bool
             .ok()
             .and_then(|c| {
                 c.query_row(
-                    "SELECT status IN ('large','public') FROM pairs WHERE id=?1",
+                    "SELECT (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0)) FROM pairs WHERE id=?1",
                     [id],
                     |r| r.get::<_, bool>(0),
                 )
@@ -2250,8 +2321,8 @@ async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> 
     let c = st.conn()?;
     // A pair whose check never posted a result (the checker itself was stopped) is given up on
     // after a few tries rather than claimed again forever.
-    c.execute("UPDATE pairs SET status='fail',reason=CASE status WHEN 'public' THEN ?5 ELSE ?1 END,large_claimed_until=NULL,large_claims=NULL,updated=?2,checked_at=?2,checked_on=CASE status WHEN 'public' THEN 'public' ELSE 'large-file worker' END WHERE id=?3 AND status IN ('large','public') AND COALESCE(large_claimed_until,0)<=?2 AND COALESCE(large_claims,0)>=?4", params![LARGE_GAVE_UP,db::now(),id,LARGE_MAX_CLAIMS,PUBLIC_GAVE_UP]).map_err(sql)?;
-    let n = c.execute("UPDATE pairs SET large_claimed_until=?1,large_claims=COALESCE(large_claims,0)+1 WHERE id=?2 AND status IN ('large','public') AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+LARGE_LEASE_SECS,id,db::now()]).map_err(sql)?;
+    c.execute("UPDATE pairs SET status='fail',reason=CASE status WHEN 'public' THEN ?5 ELSE ?1 END,large_claimed_until=NULL,large_claims=NULL,updated=?2,checked_at=?2,checked_on=CASE status WHEN 'public' THEN 'public' ELSE 'large-file worker' END WHERE id=?3 AND (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0)) AND COALESCE(large_claimed_until,0)<=?2 AND COALESCE(large_claims,0)>=?4", params![LARGE_GAVE_UP,db::now(),id,LARGE_MAX_CLAIMS,PUBLIC_GAVE_UP]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET large_claimed_until=?1,large_claims=COALESCE(large_claims,0)+1 WHERE id=?2 AND (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0)) AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+LARGE_LEASE_SECS,id,db::now()]).map_err(sql)?;
     if n == 0 {
         return Ok(StatusCode::CONFLICT.into_response());
     }
@@ -2302,6 +2373,9 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
         .iter()
         // Drawings are checked by hand; the checker compares parts with their STEP.
         .filter(|p| p["status"] == status && p["drawing"] != true && is_design_pair(p))
+        // A pair is listed for the public runner only when its privacy scan finished clean: not scanned yet (or held)
+        // pairs wait. (`large` is the team's own worker on a private pair, not a release.)
+        .filter(|p| status != "public" || (p["privacy_scan"] == 1 && p["privacy_hit"] == false))
         .map(|p| {
             let mut v = select(
                 p,
@@ -2311,6 +2385,8 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
                     "version",
                     "is_test",
                     "consent",
+                    "privacy_hit",
+                    "privacy_scan",
                     "native_ext",
                     "native_sha256",
                     "native_size",
@@ -2485,7 +2561,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
             db::set_setting(&c, "checker_solidcraft_cli", renderer)?;
         }
     }
-    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=CASE WHEN ?8 THEN status ELSE NULL END,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (NOT ?8 OR status IN ('large','public'))",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large,u.stopped_step,u.stopped_why]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=CASE WHEN ?8 THEN status ELSE NULL END,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (NOT ?8 OR (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0))) AND NOT (?1='public' AND NOT (privacy_scan=1 AND privacy_hit=0))",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large,u.stopped_step,u.stopped_why]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }
@@ -2731,6 +2807,7 @@ mod bundle_tests {
                 program: None,
                 progress_token: None,
                 reason: None,
+                held: 0,
             },
             Received {
                 name: "Housing.sldprt".into(),
@@ -2742,6 +2819,7 @@ mod bundle_tests {
                 program: None,
                 progress_token: None,
                 reason: None,
+                held: 0,
             },
             Received {
                 name: "<Bracket & base>.FCStd".into(),
@@ -2753,8 +2831,26 @@ mod bundle_tests {
                 program: None,
                 progress_token: None,
                 reason: None,
+                held: 0,
+            },
+            Received {
+                name: "Held.ipt".into(),
+                size: 1_000,
+                created: db::now() - 7200,
+                consent: "cc0".into(),
+                status: "checked".into(),
+                left_out: 0,
+                program: None,
+                progress_token: None,
+                reason: None,
+                held: 1,
             },
         ];
+        // A file the privacy scan held back shows as private, with the neutral note and nothing it found.
+        let page = send_page::render("/me/files", "/me/files/bundle", true, &items[3..], None, "");
+        assert!(page.contains(crate::privacy_scan::PATH_NOTE));
+        assert!(page.contains("data-consent=\"private\""));
+        assert!(!page.contains("data-consent=\"cc0\""));
         for (name, volunteer, received) in [
             ("upload-empty.html", false, &[][..]),
             ("upload-received.html", false, &items[..]),

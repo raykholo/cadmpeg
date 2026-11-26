@@ -4169,7 +4169,18 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, content: &Cont
         ago(u.created)
     );
     if u.consent == "cc0" {
-        h.push_str(r#"<br><small class="muted">CC0: you released this file publicly</small>"#);
+        // Released only once the privacy scan finished clean; until then it is waiting for that check.
+        h.push_str(if u.privacy_scan == Some(1) && !u.privacy_hit {
+            r#"<br><small class="muted">CC0: you released this file publicly</small>"#
+        } else {
+            r#"<br><small class="muted">CC0: your file is waiting for the privacy check before it is released</small>"#
+        });
+    }
+    if u.privacy_hit {
+        h.push_str(&format!(
+            r#"<br><small class="muted" id="privacy-note">{}</small>"#,
+            esc(privacy_note(u.privacy_scan))
+        ));
     }
     if !o.notes.is_empty() {
         h.push_str("<ul>");
@@ -5549,6 +5560,13 @@ async fn store_upload_noticed(
     for (e, x) in up.extras {
         std::fs::write(stored.with_extension(e), x).map_err(|e| format!("storage: {e}"))?;
     }
+    // The privacy scan covers the design and every companion export kept beside it. It is bounded in time and
+    // memory, and runs off the async threads.
+    let scan = {
+        let mut files = vec![stored.clone()];
+        files.extend(up.extras.iter().map(|(e, _)| stored.with_extension(e)));
+        crate::privacy_scan::scan_files_blocking(files, crate::privacy_scan::Limits::INTAKE).await
+    };
     if s.is_cam() && !matches!(ext.as_str(), "f3d" | "f3z") {
         let outcome = Outcome {
             verdict: Verdict::Unchecked,
@@ -5558,7 +5576,7 @@ async fn store_upload_noticed(
             solidworks: None,
             internal: String::new(),
         };
-        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice);
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice, scan);
     }
     if s.app.kind == Kind::SolidWorks && !s.is_drawing() && !s.is_assembly() {
         let work = st
@@ -5580,7 +5598,7 @@ async fn store_upload_noticed(
         .await
         .map_err(|e| format!("check task: {e}"))?;
         let outcome = solidworks_outcome(content, s, rev, decoded);
-        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice);
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice, scan);
     }
     // Drawings and mapped apps are taken as sent and reviewed by hand. In particular,
     // NX parts and assemblies share .prt with Creo parts; do not infer the app from it.
@@ -5603,7 +5621,7 @@ async fn store_upload_noticed(
             solidworks: None,
             internal: String::new(),
         };
-        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice);
+        return record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice, scan);
     }
 
     let work = st
@@ -5688,7 +5706,7 @@ async fn store_upload_noticed(
             internal: log,
         },
     };
-    record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice)
+    record_upload(st, v, s, &up, &stored, &sha, rev, &outcome, notice, scan)
 }
 
 /// Saves a stored upload's row and wakes the team when it's a file they're waiting for.
@@ -5703,6 +5721,7 @@ fn record_upload(
     rev: u32,
     outcome: &Outcome,
     notice: bool,
+    scan: crate::privacy_scan::Scan,
 ) -> Result<i64, AppError> {
     let verdict = serde_json::to_value(outcome.verdict)
         .ok()
@@ -5729,6 +5748,8 @@ fn record_upload(
             rev,
         },
     )?;
+    // Flag the file before anything can release it: a hit (or a scan that could not finish) is kept, but private.
+    db::set_privacy(&*st.conn()?, "uploads", id, scan.hold(), scan.state())?;
     // A file the team is waiting for: wake them (handle, step, and upload number only).
     if notice && crate::intercom::watched(&*st.conn()?).contains(&s.file_id()) {
         crate::intercom::send_wake(st, &crate::intercom::upload_wake_line(v, &s.key(), id));
@@ -7527,6 +7548,15 @@ fn exports_of(st: &AppState, stored_path: &str) -> Vec<&'static str> {
         .into_iter()
         .filter(|e| ext_of(stored_path) != *e && stored.with_extension(e).is_file())
         .collect()
+}
+
+/// The neutral line shown for a file that is held private by the privacy scan. It never says what was found.
+pub(crate) fn privacy_note(scan: Option<i64>) -> &'static str {
+    if scan == Some(crate::privacy_scan::SCAN_CAPPED) {
+        crate::privacy_scan::INCOMPLETE_NOTE
+    } else {
+        crate::privacy_scan::PATH_NOTE
+    }
 }
 
 fn upload_consent_label(u: &Upload) -> &'static str {
@@ -14096,8 +14126,9 @@ mod tests {
         assert_eq!(list["pairs"].as_array().unwrap().len(), 1);
         let keys = list["pairs"][0].as_object().unwrap();
         // Consent tells the VM checker which pairs go to the public runner.
-        assert_eq!(keys.len(), 12);
+        assert_eq!(keys.len(), 14);
         assert!(keys.contains_key("consent"));
+        assert!(keys.contains_key("privacy_hit") && keys.contains_key("privacy_scan"));
         assert_eq!(keys["step_schema"], serde_json::Value::Null);
         assert!(!keys.contains_key("note"));
         assert!(!keys.contains_key("discord_user_id"));
@@ -18070,6 +18101,255 @@ esac
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A builder file that holds a folder path inside a compressed stream is stored, but private for good, even
+    /// when the run asks for CC0; a clean file in the same run is released.
+    #[tokio::test]
+    async fn portal_builder_file_with_a_path_in_a_stream_is_stored_private_and_never_cc0() {
+        use crate::privacy_scan::fixtures::{document, raw_deflate, wrapped};
+        let st = pair_state();
+        let row = |id: &str, files: Vec<&str>| {
+            serde_json::json!({
+                "id": id, "app": "SolidEdge", "version": "226.00.01.04", "build": "01.04",
+                "output": "build_solidedge-SolidEdge-2026.11.22.4", "status": "ok",
+                "error": "", "files": files, "seconds": 7.1,
+            })
+        };
+        let results = serde_json::Value::Array(vec![row("P01a", vec!["P01a.par"])]).to_string();
+        let dirty = wrapped(&raw_deflate(&document("C:\\Users\\alice\\Documents\\a.par")));
+        let clean = wrapped(&raw_deflate(&document("a clean part")));
+        let mut states = Vec::new();
+        for (handle, body) in [("priv-hit", &dirty), ("priv-clean", &clean)] {
+            let v = bot_volunteer(&st, handle, None, "solidedge-2026");
+            let zip = zip_of(&[("results.json", results.as_bytes()), ("P01a.par", body.as_slice())]);
+            let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "cc0")]).await;
+            assert_eq!(r.status(), StatusCode::CREATED, "{handle}");
+            let j = pair_json(r).await;
+            let up = db::uploads_for(&st.conn().unwrap(), v.id).unwrap();
+            assert_eq!(up.len(), 1, "{handle}");
+            states.push((
+                up[0].consent.clone(),
+                up[0].privacy_hit,
+                up[0].privacy_scan,
+                j["kept_private"].as_array().unwrap().len(),
+            ));
+            // The receipt names the recipe, never what was found.
+            assert!(!j.to_string().contains("alice"), "{handle}");
+        }
+        assert_eq!(states[0], ("private".to_string(), true, Some(1), 1));
+        assert_eq!(states[1], ("cc0".to_string(), false, Some(1), 0));
+        // The release command refuses a flagged upload, and the database refuses it under any other path.
+        let hit_vid = db::volunteer_by_handle(&st.conn().unwrap(), "priv-hit").unwrap().unwrap().id;
+        let hit = db::uploads_for(&st.conn().unwrap(), hit_vid).unwrap();
+        st.conn()
+            .unwrap()
+            .execute("UPDATE uploads SET consent='cc0' WHERE id=?1", [hit[0].id])
+            .unwrap();
+        let after = db::upload(&st.conn().unwrap(), hit[0].id).unwrap().unwrap();
+        assert_eq!(after.consent, "private");
+        // The uploader's page says so, neutrally.
+        assert_eq!(
+            privacy_note(hit[0].privacy_scan),
+            "This file contains a folder path from your computer, so we keep it private. A newer Fixture Builder avoids this."
+        );
+    }
+
+    fn pair_privacy(st: &Arc<AppState>, id: i64) -> (String, String, bool, Option<i64>) {
+        st.conn()
+            .unwrap()
+            .query_row(
+                "SELECT consent,status,privacy_hit,privacy_scan FROM pairs WHERE id=?1",
+                [id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0, r.get(3)?)),
+            )
+            .unwrap()
+    }
+
+    /// A STEP, a companion or a note attachment added after the pair was sent is scanned too; one that holds a folder
+    /// path makes the whole pair private for good, even a pair sent as CC0 whose first files were clean.
+    #[tokio::test]
+    async fn late_attachments_are_scanned_and_a_hit_keeps_a_cc0_pair_private() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().pair_inspector = Some(|prog, path, ext| {
+            if ext == "stp" {
+                Ok(("STEP".into(), None))
+            } else {
+                crate::pairs::fixture_inspect(prog, path, ext)
+            }
+        });
+        let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
+        for i in 0..6 {
+            let native = format!(r#"{{"format":"creo","version":"{i}","title":"clean"}}"#);
+            let r = pair_upload(&st, &[("native", "part.prt", &native)], &user).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+            assert_eq!(pair_privacy(&st, i + 1), ("cc0".into(), "new".into(), false, Some(1)));
+        }
+        let owner = [("discord_user_id", "12345678901234567")];
+        let clean_step = "ISO-10303-21; HEADER; FILE_SCHEMA(('AP242')); ENDSEC;";
+        let dirty_step = "ISO-10303-21; HEADER; FILE_NAME('C:\\Users\\alice\\Documents\\part.step'); ENDSEC;";
+        // A clean late STEP changes nothing.
+        let r = pair_attach(&st, 1, &[("step", "part.stp", clean_step)], &owner).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        // A late STEP with a path: attached, but the pair is private and flagged.
+        let r = pair_attach(&st, 2, &[("step", "part.stp", dirty_step)], &owner).await;
+        assert_eq!(r.status(), StatusCode::OK);
+        assert_eq!(pair_privacy(&st, 2), ("private".into(), "new".into(), true, Some(1)));
+        // It cannot be handed to the public runner afterwards either.
+        let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"x","metrics":{},"losses":[]}).to_string();
+        let r = bot_call(&st, "/api/check/pairs/2/status", Some("check-secret"), Some(&handed)).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND);
+        // A late companion with a path.
+        let path = "/api/bot/pairs/3/files";
+        let upload = |name: &str, body: &str| pair_body(&[("companion", name, body)], &[]);
+        let clean = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("a.nc", "G0 X0").into()).await;
+        assert_eq!(clean.status(), StatusCode::CREATED);
+        assert_eq!(pair_privacy(&st, 3), ("cc0".into(), "new".into(), false, Some(1)));
+        let dirty = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("b.nc", "(C:\\Users\\alice\\job.nc)").into()).await;
+        assert_eq!(dirty.status(), StatusCode::CREATED);
+        assert_eq!(pair_privacy(&st, 3), ("private".into(), "new".into(), true, Some(1)));
+        // A pair that was already handed to the public runner goes back to the ordinary check when a late file hits.
+        let r = bot_call(&st, "/api/check/pairs/4/status", Some("check-secret"), Some(&handed)).await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        assert_eq!(pair_privacy(&st, 4).1, "public");
+        let path4 = "/api/bot/pairs/4/files";
+        let dirty = pair_call(&st, "POST", path4, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("c.nc", "/home/alice/job/").into()).await;
+        assert_eq!(dirty.status(), StatusCode::CREATED);
+        assert_eq!(pair_privacy(&st, 4), ("private".into(), "new".into(), true, Some(1)));
+        // A note attachment with a path flags its pair (the newest one from that person).
+        let r = latest_note(&st, &[("file", "note.txt", "C:\\Users\\alice\\x")], &[("discord_user_id", "12345678901234567")]).await;
+        assert!(r.status().is_success(), "{}", r.status());
+        let flagged: Vec<i64> = (1..=6).filter(|i| pair_privacy(&st, *i).2).collect();
+        assert!(flagged.contains(&6), "the newest pair took the note: {flagged:?}");
+        assert_eq!(pair_privacy(&st, 5), ("cc0".into(), "new".into(), false, Some(1)));
+    }
+
+    /// The public runner reaches only pairs whose privacy scan finished clean: an unscanned (or flagged, or capped)
+    /// pair whose status is 'public' is not listed, not claimable, not downloadable and cannot take a result; a
+    /// 'large' pair (the team's own worker, private) needs no scan.
+    #[tokio::test]
+    async fn the_public_runner_reaches_only_pairs_scanned_clean() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
+        let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
+        let r = pair_upload(&st, &[("native", "one.prt", r#"{"format":"creo","title":"clean"}"#)], &user).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let set = |sql: &str| {
+            st.conn().unwrap().execute(sql, []).unwrap();
+        };
+        let token = Some("large-secret");
+        let reach = |st: Arc<AppState>| async move {
+            let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", token, None).await).await;
+            let listed = listed["pairs"].as_array().unwrap().len();
+            let claim = bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status();
+            let native = bot_call(&st, "/api/check/pairs/1/native", token, None).await.status();
+            let step = bot_call(&st, "/api/check/pairs/1/step", token, None).await.status();
+            format!("{listed} {} {} {}", claim.as_u16(), native.as_u16(), step.as_u16())
+        };
+        // Scanned clean and public: the runner reaches it.
+        set("UPDATE pairs SET status='public'");
+        let open = reach(st.clone()).await;
+        // (the pair has no STEP, so that download is a 404 for a reason of its own)
+        assert!(open.starts_with("1 204 200"), "{open}");
+        // Never scanned, flagged, or scanned but capped: shut on every path.
+        for sql in [
+            "UPDATE pairs SET status='public', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL",
+            "UPDATE pairs SET status='public', privacy_scan=1, privacy_hit=1, large_claimed_until=NULL, large_claims=NULL",
+            "UPDATE pairs SET status='public', privacy_scan=2, privacy_hit=1, large_claimed_until=NULL, large_claims=NULL",
+        ] {
+            set(sql);
+            let shut = reach(st.clone()).await;
+            assert_eq!(shut, "0 404 404 404", "{sql}");
+            let report = serde_json::json!({"status":"pass","reason":"ok","cadmpeg_rev":"x","metrics":{},"losses":[]}).to_string();
+            let r = bot_call(&st, "/api/check/pairs/1/status", token, Some(&report)).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{sql}: no result is taken for it either");
+        }
+        // A large pair is not a release: reachable without a scan.
+        set("UPDATE pairs SET status='large', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
+        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=large", token, None).await).await;
+        assert_eq!(listed["pairs"].as_array().unwrap().len(), 1);
+        assert_eq!(bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(bot_call(&st, "/api/check/pairs/1/native", token, None).await.status(), StatusCode::OK);
+        // The VM checker's own token cannot list a pair for the public runner before its scan either.
+        set("UPDATE pairs SET status='public', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
+        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", Some("check-secret"), None).await).await;
+        assert_eq!(listed["pairs"].as_array().unwrap().len(), 0);
+    }
+
+    /// A submission attached as a note of another carries its privacy hold to the target.
+    #[tokio::test]
+    async fn a_pair_attached_as_a_note_carries_its_privacy_hold() {
+        let st = pair_state();
+        let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
+        for i in 0..2 {
+            let native = format!(r#"{{"format":"creo","version":"{i}","title":"clean"}}"#);
+            let r = pair_upload(&st, &[("native", "part.prt", &native)], &user).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+        }
+        {
+            let c = st.conn().unwrap();
+            db::set_privacy(&c, "pairs", 2, true, 1).unwrap();
+        }
+        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        let mut c = st.conn().unwrap();
+        crate::pairs::pair_note_of(&mut c, 2, 1).unwrap();
+        drop(c);
+        assert_eq!(pair_privacy(&st, 1), ("private".into(), "new".into(), true, Some(1)));
+    }
+
+    /// A pair that holds a folder path is stored, listed to the checkers as private and flagged, never handed
+    /// to the public runner, and a runner that reports it public anyway is refused.
+    #[tokio::test]
+    async fn a_pair_with_a_path_is_never_listed_or_handed_over_as_cc0() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
+        let r = pair_upload(
+            &st,
+            &[("native", "one.prt", r#"{"format":"creo","title":"C:\\Users\\alice\\x"}"#)],
+            &[("discord_user_id", "12345678901234567"), ("consent", "cc0")],
+        )
+        .await;
+        assert!(r.status().is_success(), "{}", r.status());
+        let (consent, hit, scan): (String, bool, Option<i64>) = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT consent,privacy_hit,privacy_scan FROM pairs WHERE id=1", [], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+            })
+            .unwrap();
+        assert_eq!((consent.as_str(), hit, scan), ("private", true, Some(1)));
+        // A clean pair in the same request shape stays CC0.
+        let r = pair_upload(
+            &st,
+            &[("native", "two.prt", r#"{"format":"creo","title":"a clean part"}"#)],
+            &[("discord_user_id", "12345678901234567"), ("consent", "cc0")],
+        )
+        .await;
+        assert!(r.status().is_success());
+        let clean: String = st
+            .conn()
+            .unwrap()
+            .query_row("SELECT consent FROM pairs WHERE id=2", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(clean, "cc0");
+        // The checkers' list shows the flag and the effective consent.
+        let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"cadmpeg 1","metrics":{},"losses":[]}).to_string();
+        let r = bot_call(&st, "/api/check/pairs/1/status", Some("check-secret"), Some(&handed)).await;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND, "a flagged pair cannot be handed to the public runner");
+        let r = bot_call(&st, "/api/check/pairs/2/status", Some("check-secret"), Some(&handed)).await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        let listed = pair_json(
+            bot_call(&st, "/api/check/pairs?status=public", Some("large-secret"), None).await,
+        )
+        .await;
+        let ids: Vec<i64> = listed["pairs"].as_array().unwrap().iter().filter_map(|p| p["id"].as_i64()).collect();
+        assert_eq!(ids, vec![2]);
+        assert_eq!(listed["pairs"][0]["privacy_hit"], false);
+        // The owner-side list (which the bot API serves from) carries the flag.
+        let all = pair_json(bot_call(&st, "/api/check/pairs?status=new", Some("check-secret"), None).await).await;
+        let flagged = all["pairs"].as_array().unwrap().iter().find(|p| p["id"] == 1).unwrap();
+        assert_eq!((flagged["consent"].as_str(), flagged["privacy_hit"].as_bool()), (Some("private"), Some(true)));
+    }
+
     #[tokio::test]
     async fn portal_builder_upload_refuses_bad_token_zips_and_results() {
         let st = pair_state();
@@ -19335,6 +19615,8 @@ esac
             fake_upload(&c, v.id, "inventor-2025:P01a");
             fake_upload(&c, v.id, "inventor-2025:P01b");
             c.execute("UPDATE uploads SET outcome=?1", [r#"{"verdict":"match","summary":"Matches","notes":[],"measured":null,"internal":""}"#]).unwrap();
+            // The release shows once the privacy scan finished clean.
+            c.execute("UPDATE uploads SET privacy_scan=1", []).unwrap();
         }
         let label = "CC0: you released this file publicly";
         for consent in ["private", "cc0", "private"] {
