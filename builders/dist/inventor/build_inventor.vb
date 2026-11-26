@@ -97,6 +97,18 @@ Sub Main()
             Catch ex As Exception
             End Try
         End If
+        If outputRootNow <> "" AndAlso Not outputSwept Then
+            ' a crash or Ctrl+C: every file of the run gets its last look all the same
+            Try
+                If SweepOutput(outputRootNow, New List(Of String)(), New List(Of Object)()) > 0 Then
+                    MsgBox("Some files of this run carry your user profile and could not be removed: delete this folder, do not send it: " & ScrubText(outputRootNow))
+                Else
+                    MsgBox("This run stopped before it finished. The folder was cleaned but holds no zip: do not send it.")
+                End If
+            Catch ex As Exception
+                MsgBox("The last look at this run's folder failed: delete this folder, do not send it.")
+            End Try
+        End If
     End Try
 End Sub
 
@@ -254,6 +266,7 @@ Sub RunRecipes(major As Integer, output As String)
     Else
         root = NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)
     End If
+    outputRootNow = root
     Dim logPath As String = Path.Combine(root, "run.log")
     If Not (sharedFolder AndAlso File.Exists(logPath)) Then
         File.WriteAllText(logPath, root & vbCrLf, New System.Text.UTF8Encoding(False))
@@ -397,10 +410,14 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
-    SweepOutput(root, archiveFiles, finalRows)
+    Dim stuckFiles As Integer = SweepOutput(root, archiveFiles, finalRows)
     ' the sweep may have failed rows: results.json says so (and is looked at once more)
     File.WriteAllText(Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
-    SweepOutput(root, archiveFiles, finalRows)
+    stuckFiles += SweepOutput(root, archiveFiles, finalRows)
+    outputSwept = True
+    If stuckFiles > 0 Then
+        MsgBox("Some files of this run carry your user profile and could not be removed: delete this folder, do not send it: " & ScrubText(root))
+    End If
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
@@ -436,23 +453,57 @@ End Sub
 ' Default output C:\Users\Public\FixtureOut; a folder in the profile or OneDrive is refused; every file a recipe keeps is scanned (raw bytes,
 ' ASCII and UTF-16, and zlib/gzip streams inside it): a hit fails the row and deletes its files. Counts only, the match is never shown.
 Const PublicOutput As String = "C:\Users\Public\FixtureOut"
+Private outputRootNow As String = ""      ' the folder of the run in progress: Main sweeps it whatever ended the run
+Private outputSwept As Boolean = False   ' the run's own final sweep happened
 Function ProfilePaths() As List(Of String)
+    ' the profile, a network home, every OneDrive root, a redirected Documents folder
     Dim found As New List(Of String)()
-    For Each key As String In New String() {"USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"}
-        Dim value As String = If(Environment.GetEnvironmentVariable(key), "").Trim().TrimEnd("\"c, "/"c)
+    Dim values As New List(Of String)()
+    For Each key As String In New String() {"USERPROFILE", "HOMESHARE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"}
+        values.Add(If(Environment.GetEnvironmentVariable(key), ""))
+    Next
+    Try
+        values.Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
+    Catch ex As Exception
+    End Try
+    For Each raw As String In values
+        Dim value As String = raw.Trim().TrimEnd("\"c, "/"c)
         If value.Length > 3 AndAlso Not found.Contains(value) Then
             found.Add(value)
         End If
     Next
     Return found
 End Function
-Function UserNames() As List(Of String)
-    Dim found As New List(Of String)()
-    Dim user As String = If(Environment.GetEnvironmentVariable("USERNAME"), "").Trim()
+Function GuardedName(raw As String) As String
     ' a name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
-    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(user.ToLowerInvariant()) Then
-        found.Add(user)
+    Dim value As String = If(raw, "").Trim().Trim("\"c, "/"c)
+    If value.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(value.ToLowerInvariant()) Then
+        Return value
     End If
+    Return ""
+End Function
+Function UserNames() As List(Of String)
+    ' looked for as a path part: the user name, the profile folder's leaf (often not the user name: jsmith.ACME), the domain
+    Dim found As New List(Of String)()
+    Dim profile As String = If(Environment.GetEnvironmentVariable("USERPROFILE"), "").Trim().TrimEnd("\"c, "/"c).Replace("/", "\")
+    Dim leaf As String = If(profile.Contains("\"), profile.Substring(profile.LastIndexOf("\"c) + 1), "")
+    For Each candidate As String In New String() {If(Environment.GetEnvironmentVariable("USERNAME"), ""), leaf, If(Environment.GetEnvironmentVariable("USERDOMAIN"), "")}
+        Dim value As String = GuardedName(candidate)
+        If value <> "" AndAlso Not found.Exists(Function(x) String.Equals(x, value, StringComparison.OrdinalIgnoreCase)) Then
+            found.Add(value)
+        End If
+    Next
+    Return found
+End Function
+Function ComputerWords() As List(Of String)
+    ' looked for as a whole word: the computer name and the logon server
+    Dim found As New List(Of String)()
+    For Each candidate As String In New String() {If(Environment.GetEnvironmentVariable("COMPUTERNAME"), ""), If(Environment.GetEnvironmentVariable("LOGONSERVER"), "").TrimStart("\"c, "/"c)}
+        Dim value As String = GuardedName(candidate)
+        If value.Length >= 4 AndAlso Not found.Exists(Function(x) String.Equals(x, value, StringComparison.OrdinalIgnoreCase)) Then
+            found.Add(value)
+        End If
+    Next
     Return found
 End Function
 Sub RefuseOutput(output As String)
@@ -464,7 +515,7 @@ Sub RefuseOutput(output As String)
             bad = True
         End If
     Next
-    For Each name As String In UserNames()
+    For Each name As String In UserNames().Concat(ComputerWords())
         If (text & "\").Contains("\" & name.ToLowerInvariant() & "\") Then
             bad = True
         End If
@@ -509,6 +560,9 @@ Function PrivacyPatterns() As List(Of Regex)
     For Each name As String In UserNames()
         patterns.Add(New Regex("[\\/]" & Regex.Escape(name) & "[\\/]", ci))
     Next
+    For Each word As String In ComputerWords()   ' a computer name or logon server: a whole word, wherever it stands
+        patterns.Add(New Regex("(?<![A-Za-z0-9])" & Regex.Escape(word) & "(?![A-Za-z0-9])", ci))
+    Next
     Return patterns
 End Function
 Function PrivacyHits(path As String) As Integer
@@ -541,14 +595,14 @@ Function PrivacyHits(path As String) As Integer
     Next
     Return total
 End Function
-Sub RemoveFile(path As String)
+Function RemoveFile(path As String) As Boolean
     ' fail closed: the file does not stay with its content. Delete (three tries), and if it cannot be deleted, truncate it.
     For attempt As Integer = 1 To 3
         Try
             If File.Exists(path) Then
                 File.Delete(path)
             End If
-            Return
+            Return True
         Catch ex As Exception
             System.Threading.Thread.Sleep(200 * attempt)
         End Try
@@ -558,7 +612,8 @@ Sub RemoveFile(path As String)
         End Using
     Catch ex As Exception
     End Try
-End Sub
+    Return Not File.Exists(path) OrElse New FileInfo(path).Length = 0
+End Function
 Function FileLeaks(path As String) As Integer
     Try
         Return PrivacyHits(path)
@@ -593,7 +648,8 @@ Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of Strin
         row("error") = bad & " carries the profile path or user name of this machine (" & hits & " hits): its files were removed, not shipped"
     End If
 End Sub
-Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))
+Function SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object)) As Integer
+    Dim stuck As Integer = 0
     ' last look before the zip: EVERY file under the output folder (the zip excepted), text files scrubbed first, then byte-scanned
     For Each target As String In Directory.GetFiles(root, "*", SearchOption.AllDirectories)
         If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
@@ -606,7 +662,9 @@ Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of
             End Try
         End If
         If FileLeaks(target) > 0 Then
-            RemoveFile(target)
+            If Not RemoveFile(target) Then
+                stuck += 1
+            End If
             Dim relative As String = target.Substring(root.Length).TrimStart("\"c, "/"c)
             archiveFiles.Remove(relative)
             For Each row As Object In rows   ' a row that listed the file is not ok any more, and ships none of its files
@@ -619,7 +677,9 @@ Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of
                     Next
                     If listed Then
                         For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
-                            RemoveFile(Path.Combine(root, CStr(name)))
+                            If Not RemoveFile(Path.Combine(root, CStr(name))) Then
+                                stuck += 1
+                            End If
                             archiveFiles.Remove(CStr(name))
                         Next
                         row("status") = "failed"
@@ -630,17 +690,34 @@ Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of
             Next
         End If
     Next
-End Sub
+    Return stuck
+End Function
+Const PathChars As String = "[^\\/\r\n""'<>|*?:\x00]"
+' the whole path tail after a folder: inner parts may hold spaces and brackets (Dropbox (Acme Corp)), the last part stops at a space
+Const PathTail As String = "(?:[\\/][^\\/\r\n""'<>|*?:\x00]*(?=[\\/]))*(?:[\\/][^\\/\s""'<>|*?:\x00]*)?"
+Function ShortenTail(tail As String, marker As String) As String
+    Dim kept As String = tail.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c)
+    Return marker & If(kept.Length > 0, "\<path>", "") & tail.Substring(kept.Length)
+End Function
 Function ScrubText(text As String) As String
-    For Each profile As String In ProfilePaths()
+    ' \\server\share becomes %UNC%; the profile (network home, OneDrive roots, redirected Documents) with the WHOLE path after it becomes
+    ' %USERPROFILE%\<path>; any other C:\Users\<name> too (a name with a space, an 8.3 name, a path that ends a sentence); the user name, profile
+    ' leaf and domain as a path part become %USERNAME%; the computer name %COMPUTERNAME%
+    Dim ci As RegexOptions = RegexOptions.IgnoreCase
+    text = Regex.Replace(text, "\\\\[^\\/\s""'<>|*?:\x00]+[\\/][^\\/\s""'<>|*?:\x00]+", "%UNC%")
+    Dim profiles As List(Of String) = ProfilePaths()
+    profiles.Sort(Function(a, b) b.Length.CompareTo(a.Length))
+    For Each profile As String In profiles
         For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("\", "\\")}
-            text = Regex.Replace(text, Regex.Escape(form), "%USERPROFILE%", RegexOptions.IgnoreCase)
+            text = Regex.Replace(text, Regex.Escape(form) & "(?<tail>" & PathTail & ")", Function(m As Match) ShortenTail(m.Groups("tail").Value, "%USERPROFILE%"), ci)
         Next
     Next
-    ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
-    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
+    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))(?<name>" & PathChars & "+(?=[\\/])|[^\\/\s""'<>|*?:\x00]+)(?<tail>" & PathTail & ")", Function(m As Match) If(m.Groups("tail").Value <> "", ShortenTail(m.Groups("tail").Value, "%USERPROFILE%"), "%USERPROFILE%" & m.Groups("name").Value.Substring(m.Groups("name").Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length)), ci)
     For Each name As String In UserNames()
-        text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
+        text = Regex.Replace(text, "(?<lead>[\\/])" & Regex.Escape(name) & "(?<tail>(?=[\\/])" & PathTail & ")", Function(m As Match) m.Groups("lead").Value & ShortenTail(m.Groups("tail").Value, "%USERNAME%"), ci)
+    Next
+    For Each word As String In ComputerWords()
+        text = Regex.Replace(text, "(?<![A-Za-z0-9])" & Regex.Escape(word) & "(?![A-Za-z0-9])", "%COMPUTERNAME%", ci)
     Next
     Return text
 End Function
