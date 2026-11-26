@@ -4147,7 +4147,12 @@ fn outcome_html(u: &Upload, o: &Outcome, v: &Volunteer, s: &Step, content: &Cont
         ago(u.created)
     );
     if u.consent == "cc0" {
-        h.push_str(r#"<br><small class="muted">CC0: you released this file publicly</small>"#);
+        // Released only once the privacy scan finished clean; until then it is waiting for that check.
+        h.push_str(if u.privacy_scan == Some(1) && !u.privacy_hit {
+            r#"<br><small class="muted">CC0: you released this file publicly</small>"#
+        } else {
+            r#"<br><small class="muted">CC0: your file is waiting for the privacy check before it is released</small>"#
+        });
     }
     if u.privacy_hit {
         h.push_str(&format!(
@@ -18194,6 +18199,79 @@ esac
         let flagged: Vec<i64> = (1..=6).filter(|i| pair_privacy(&st, *i).2).collect();
         assert!(flagged.contains(&6), "the newest pair took the note: {flagged:?}");
         assert_eq!(pair_privacy(&st, 5), ("cc0".into(), "new".into(), false, Some(1)));
+    }
+
+    /// The public runner reaches only pairs whose privacy scan finished clean: an unscanned (or flagged, or capped)
+    /// pair whose status is 'public' is not listed, not claimable, not downloadable and cannot take a result; a
+    /// 'large' pair (the team's own worker, private) needs no scan.
+    #[tokio::test]
+    async fn the_public_runner_reaches_only_pairs_scanned_clean() {
+        let mut st = pair_state();
+        Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
+        let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
+        let r = pair_upload(&st, &[("native", "one.prt", r#"{"format":"creo","title":"clean"}"#)], &user).await;
+        assert_eq!(r.status(), StatusCode::CREATED);
+        let set = |sql: &str| {
+            st.conn().unwrap().execute(sql, []).unwrap();
+        };
+        let token = Some("large-secret");
+        let reach = |st: Arc<AppState>| async move {
+            let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", token, None).await).await;
+            let listed = listed["pairs"].as_array().unwrap().len();
+            let claim = bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status();
+            let native = bot_call(&st, "/api/check/pairs/1/native", token, None).await.status();
+            let step = bot_call(&st, "/api/check/pairs/1/step", token, None).await.status();
+            format!("{listed} {} {} {}", claim.as_u16(), native.as_u16(), step.as_u16())
+        };
+        // Scanned clean and public: the runner reaches it.
+        set("UPDATE pairs SET status='public'");
+        let open = reach(st.clone()).await;
+        // (the pair has no STEP, so that download is a 404 for a reason of its own)
+        assert!(open.starts_with("1 204 200"), "{open}");
+        // Never scanned, flagged, or scanned but capped: shut on every path.
+        for sql in [
+            "UPDATE pairs SET status='public', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL",
+            "UPDATE pairs SET status='public', privacy_scan=1, privacy_hit=1, large_claimed_until=NULL, large_claims=NULL",
+            "UPDATE pairs SET status='public', privacy_scan=2, privacy_hit=1, large_claimed_until=NULL, large_claims=NULL",
+        ] {
+            set(sql);
+            let shut = reach(st.clone()).await;
+            assert_eq!(shut, "0 404 404 404", "{sql}");
+            let report = serde_json::json!({"status":"pass","reason":"ok","cadmpeg_rev":"x","metrics":{},"losses":[]}).to_string();
+            let r = bot_call(&st, "/api/check/pairs/1/status", token, Some(&report)).await;
+            assert_eq!(r.status(), StatusCode::NOT_FOUND, "{sql}: no result is taken for it either");
+        }
+        // A large pair is not a release: reachable without a scan.
+        set("UPDATE pairs SET status='large', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
+        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=large", token, None).await).await;
+        assert_eq!(listed["pairs"].as_array().unwrap().len(), 1);
+        assert_eq!(bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(bot_call(&st, "/api/check/pairs/1/native", token, None).await.status(), StatusCode::OK);
+        // The VM checker's own token cannot list a pair for the public runner before its scan either.
+        set("UPDATE pairs SET status='public', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
+        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", Some("check-secret"), None).await).await;
+        assert_eq!(listed["pairs"].as_array().unwrap().len(), 0);
+    }
+
+    /// A submission attached as a note of another carries its privacy hold to the target.
+    #[tokio::test]
+    async fn a_pair_attached_as_a_note_carries_its_privacy_hold() {
+        let st = pair_state();
+        let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
+        for i in 0..2 {
+            let native = format!(r#"{{"format":"creo","version":"{i}","title":"clean"}}"#);
+            let r = pair_upload(&st, &[("native", "part.prt", &native)], &user).await;
+            assert_eq!(r.status(), StatusCode::CREATED);
+        }
+        {
+            let c = st.conn().unwrap();
+            db::set_privacy(&c, "pairs", 2, true, 1).unwrap();
+        }
+        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        let mut c = st.conn().unwrap();
+        crate::pairs::pair_note_of(&mut c, 2, 1).unwrap();
+        drop(c);
+        assert_eq!(pair_privacy(&st, 1), ("private".into(), "new".into(), true, Some(1)));
     }
 
     /// A pair that holds a folder path is stored, listed to the checkers as private and flagged, never handed

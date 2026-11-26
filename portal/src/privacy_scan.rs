@@ -783,6 +783,11 @@ pub(crate) fn scan_files<'a>(paths: impl IntoIterator<Item = &'a Path>, limits: 
             if p.to_string_lossy().contains("panic-poison") {
                 panic!("a poison file, for the test of the panic guard");
             }
+            // Out of time: stop here, before reading another file, and hold.
+            if s.expired() {
+                s.stop();
+                break;
+            }
             match read_capped(p, limits.input) {
                 Ok(buf) => scan_into(&mut s, &buf),
                 Err(_) => s.stop(),
@@ -1160,7 +1165,7 @@ mod tests {
         // More files than the cap: held.
         let few = Limits { files: 3, ..Limits::INTAKE };
         assert!(scan_files(all(), few).hold());
-        // One clock: with no time left, the first file already stops the scan, and the rest are not read.
+        // One clock: with no time left, the scan stops before it reads the first file, and holds.
         let none = Limits { time: Duration::ZERO, ..Limits::INTAKE };
         assert!(scan_files(all(), none).hold());
         // One total of output bytes shared by the files: five zip members, each fine alone, hit the shared cap.

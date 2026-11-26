@@ -684,6 +684,8 @@ fn migrate_privacy(c: &Connection) -> Res<()> {
             for (col, def) in [
                 ("privacy_hit", "INTEGER NOT NULL DEFAULT 0 CHECK(privacy_hit IN (0,1))"),
                 ("privacy_scan", "INTEGER"),
+                // When a rescan of this row was last tried, so `privacy-rescan --held` rotates through the rows.
+                ("privacy_tried", "INTEGER"),
             ] {
                 let has: bool = c
                     .prepare(&format!(
@@ -737,15 +739,32 @@ fn migrate_privacy(c: &Connection) -> Res<()> {
     }
 }
 
-/// Records a finished privacy scan for one row. A hit (or an unfinished scan) also takes any CC0 choice back, by
-/// the trigger. `table` is one of `PRIVACY_TABLES`.
+/// Records a privacy scan for one row, and can only make it stricter: a hit is never cleared here (`privacy_hit` is
+/// OR-ed), and a result is written only to a row that was never scanned (`privacy_scan` NULL), so a scan that ran
+/// while a late attachment flagged the row cannot undo the flag, and a clean result cannot replace a held one. A
+/// hit also takes any CC0 choice back, by the trigger. `table` is one of `PRIVACY_TABLES`.
 pub fn set_privacy(c: &Connection, table: &str, id: i64, hit: bool, state: i64) -> Res<()> {
     if !PRIVACY_TABLES.contains(&table) {
         return Err("not a table with a privacy scan".into());
     }
     c.execute(
-        &format!("UPDATE {table} SET privacy_hit=?2, privacy_scan=?3 WHERE id=?1"),
-        params![id, hit as i64, state],
+        &format!(
+            "UPDATE {table} SET privacy_hit=privacy_hit OR ?2, privacy_scan=COALESCE(privacy_scan,?3), privacy_tried=?4 WHERE id=?1"
+        ),
+        params![id, hit as i64, state, now()],
+    )
+    .map_err(e)?;
+    Ok(())
+}
+
+/// The result of an explicit rescan (`privacy-rescan`), which may clear a hit or a cap: both columns are set.
+pub fn set_privacy_rescan(c: &Connection, table: &str, id: i64, hit: bool, state: i64) -> Res<()> {
+    if !PRIVACY_TABLES.contains(&table) {
+        return Err("not a table with a privacy scan".into());
+    }
+    c.execute(
+        &format!("UPDATE {table} SET privacy_hit=?2, privacy_scan=?3, privacy_tried=?4 WHERE id=?1"),
+        params![id, hit as i64, state, now()],
     )
     .map_err(e)?;
     Ok(())

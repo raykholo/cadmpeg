@@ -1711,6 +1711,11 @@ async fn bot_latest_note(State(st): St, mp: Upload) -> R {
     // A note's attachment is received content as well: scanned, and a hit keeps its pair private for good.
     let scan = match &file {
         Some((_, bytes)) => {
+            let _permit = st
+                .checks
+                .acquire()
+                .await
+                .map_err(|_| bad("Try again later."))?;
             Some(crate::privacy_scan::scan_bytes_blocking(bytes.clone(), crate::privacy_scan::Limits::INTAKE).await)
         }
         None => None,
@@ -1879,6 +1884,16 @@ fn attach_pair_note(c: &Connection, id: i64, target: i64) -> Result<i64, String>
         return Err(
             "Choose two submissions from the same person; the target must be a design and neither may already be a note.".into(),
         );
+    }
+    // The submission becomes a note of the target: if it was held by the privacy scan, so is the target.
+    let held: Option<(bool, Option<i64>)> = c
+        .query_row("SELECT privacy_hit, privacy_scan FROM pairs WHERE id=?1", [id], |r| {
+            Ok((r.get::<_, i64>(0)? != 0, r.get(1)?))
+        })
+        .map_err(sql)?
+        .into();
+    if let Some((true, scan)) = held {
+        db::set_privacy(c, "pairs", target, true, scan.unwrap_or(crate::privacy_scan::SCAN_CAPPED))?;
     }
     let now = db::now();
     c.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created,source_pair_id)
@@ -2283,7 +2298,7 @@ pub(crate) fn large_allowed(st: &AppState, req: &axum::extract::Request) -> bool
             .ok()
             .and_then(|c| {
                 c.query_row(
-                    "SELECT status IN ('large','public') FROM pairs WHERE id=?1",
+                    "SELECT (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0)) FROM pairs WHERE id=?1",
                     [id],
                     |r| r.get::<_, bool>(0),
                 )
@@ -2306,8 +2321,8 @@ async fn check_claim(State(st): St, Path(id): Path<i64>, headers: HeaderMap) -> 
     let c = st.conn()?;
     // A pair whose check never posted a result (the checker itself was stopped) is given up on
     // after a few tries rather than claimed again forever.
-    c.execute("UPDATE pairs SET status='fail',reason=CASE status WHEN 'public' THEN ?5 ELSE ?1 END,large_claimed_until=NULL,large_claims=NULL,updated=?2,checked_at=?2,checked_on=CASE status WHEN 'public' THEN 'public' ELSE 'large-file worker' END WHERE id=?3 AND status IN ('large','public') AND COALESCE(large_claimed_until,0)<=?2 AND COALESCE(large_claims,0)>=?4", params![LARGE_GAVE_UP,db::now(),id,LARGE_MAX_CLAIMS,PUBLIC_GAVE_UP]).map_err(sql)?;
-    let n = c.execute("UPDATE pairs SET large_claimed_until=?1,large_claims=COALESCE(large_claims,0)+1 WHERE id=?2 AND status IN ('large','public') AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+LARGE_LEASE_SECS,id,db::now()]).map_err(sql)?;
+    c.execute("UPDATE pairs SET status='fail',reason=CASE status WHEN 'public' THEN ?5 ELSE ?1 END,large_claimed_until=NULL,large_claims=NULL,updated=?2,checked_at=?2,checked_on=CASE status WHEN 'public' THEN 'public' ELSE 'large-file worker' END WHERE id=?3 AND (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0)) AND COALESCE(large_claimed_until,0)<=?2 AND COALESCE(large_claims,0)>=?4", params![LARGE_GAVE_UP,db::now(),id,LARGE_MAX_CLAIMS,PUBLIC_GAVE_UP]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET large_claimed_until=?1,large_claims=COALESCE(large_claims,0)+1 WHERE id=?2 AND (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0)) AND COALESCE(large_claimed_until,0)<=?3", params![db::now()+LARGE_LEASE_SECS,id,db::now()]).map_err(sql)?;
     if n == 0 {
         return Ok(StatusCode::CONFLICT.into_response());
     }
@@ -2358,6 +2373,9 @@ async fn check_list(State(st): St, Query(q): Query<StatusQuery>, headers: Header
         .iter()
         // Drawings are checked by hand; the checker compares parts with their STEP.
         .filter(|p| p["status"] == status && p["drawing"] != true && is_design_pair(p))
+        // A pair is listed for the public runner only when its privacy scan finished clean: not scanned yet (or held)
+        // pairs wait. (`large` is the team's own worker on a private pair, not a release.)
+        .filter(|p| status != "public" || (p["privacy_scan"] == 1 && p["privacy_hit"] == false))
         .map(|p| {
             let mut v = select(
                 p,
@@ -2543,7 +2561,7 @@ async fn check_status(State(st): St, Path(id): Path<i64>, req: axum::extract::Re
             db::set_setting(&c, "checker_solidcraft_cli", renderer)?;
         }
     }
-    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=CASE WHEN ?8 THEN status ELSE NULL END,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (NOT ?8 OR status IN ('large','public')) AND NOT (?1='public' AND NOT (privacy_scan=1 AND privacy_hit=0))",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large,u.stopped_step,u.stopped_why]).map_err(sql)?;
+    let n = c.execute("UPDATE pairs SET status=?1,reason=?2,cadmpeg_rev=?3,metrics=?4,losses=?5,updated=?6,checked_at=CASE WHEN ?1 != 'new' THEN ?6 ELSE checked_at END,checked_on=CASE WHEN ?8 THEN status ELSE NULL END,large_claimed_until=NULL,large_claims=NULL,stopped_step=?9,stopped_why=?10 WHERE id=?7 AND (NOT ?8 OR (status='large' OR (status='public' AND privacy_scan=1 AND privacy_hit=0))) AND NOT (?1='public' AND NOT (privacy_scan=1 AND privacy_hit=0))",params![u.status,u.reason,u.cadmpeg_rev,Value::Object(u.metrics).to_string(),json!(u.losses).to_string(),db::now(),id,large,u.stopped_step,u.stopped_why]).map_err(sql)?;
     if n == 0 {
         return Err(missing());
     }
