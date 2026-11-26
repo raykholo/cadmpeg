@@ -341,7 +341,7 @@ class InventorContractTests(unittest.TestCase):
     def assertOnlyPrivacyDeletes(self, vb):
         # the only file the rule ever deletes goes through RemoveFile (delete, then truncate): a row whose kept file carried the profile path or
         # user name, or a file the final sweep found it in
-        body = vb.split('Sub RemoveFile(', 1)[1].split('End Sub', 1)[0]
+        body = vb.split('Function RemoveFile(', 1)[1].split('End Function', 1)[0]
         self.assertEqual(vb.count('File.Delete'), body.count('File.Delete'))
         self.assertEqual(body.count('File.Delete'), 1)
         self.assertNotIn('Directory.Delete', vb)
@@ -1667,9 +1667,9 @@ class InventorPrivacyTests(unittest.TestCase):
     def test_scrubbing_and_scanning_cover_other_users_short_names_forward_slashes_and_a_path_that_ends_a_sentence(self):
         self.with_env(self.ENV)
         scrub = self.module.scrub_text
-        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x.'), 'see %USERPROFILE%\\AppData\\x.')
+        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x.'), 'see %USERPROFILE%\\<path>.')   # the whole path goes, the sentence's full stop stays
         self.assertEqual(scrub('it is in C:\\Users\\alice.'), 'it is in %USERPROFILE%.')
-        self.assertEqual(scrub('C:/Users/carol/x and d:\\users\\dave\\y'), '%USERPROFILE%/x and %USERPROFILE%\\y')
+        self.assertEqual(scrub('C:/Users/carol/x\nd:\\users\\dave\\y'), '%USERPROFILE%\\<path>\n%USERPROFILE%\\<path>')
         self.assertEqual(scrub('C:\\Users\\Public\\Documents\\x'), 'C:\\Users\\Public\\Documents\\x')   # the shared profile is exempt
         self.assertNotEqual(scrub('C:\\Users\\PublicFoo\\x'), 'C:\\Users\\PublicFoo\\x')
         directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
@@ -1704,7 +1704,7 @@ class InventorPrivacyTests(unittest.TestCase):
             for data in (('C:\\Users\\' + exempt + '\\x').encode(), ('/Users/' + exempt + '/x').encode(), b'o' + ('C:\\Users\\' + exempt + '\\x').encode('utf-16-le')):
                 target.write_bytes(data)
                 self.assertEqual(self.module.privacy_hits(target), 0, (exempt, data))
-        self.assertEqual(self.module.scrub_text('in \\Users\\carol\\x and /Users/dave/y'), 'in %USERPROFILE%\\x and %USERPROFILE%/y')
+        self.assertEqual(self.module.scrub_text('in \\Users\\carol\\x\nand /Users/dave/y'), 'in %USERPROFILE%\\<path>\nand %USERPROFILE%\\<path>')
 
     def test_the_step_header_never_carries_the_output_folder_or_the_windows_users_names(self):
         design = self.designs['P03a']
@@ -1764,7 +1764,7 @@ class InventorPrivacyTests(unittest.TestCase):
         self.assertNotIn('fileserver', shown)
         self.assertNotIn('projects', shown)
         vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
-        for text in ('app.GeneralOptions.UserName = "Fixture Builder"', 'app.GeneralOptions.UserName = previousUser', 'Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))',
+        for text in ('app.GeneralOptions.UserName = "Fixture Builder"', 'app.GeneralOptions.UserName = previousUser', 'Function SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object)) As Integer',
                      'row("status") = "failed"', '(?:public|default|all users|shared)(?![a-z0-9_~$.-])'):
             self.assertIn(text, vb)
 
@@ -1888,7 +1888,7 @@ class InventorPrivacyTests(unittest.TestCase):
         source = (ROOT/'builders/dist/inventor/build_inventor.py').read_text()
         self.assertIn('print(scrub_text(traceback.format_exc()))', source)
         self.with_env(self.ENV)
-        self.assertEqual(self.module.scrub_text('Traceback File "C:\\Users\\bob\\Downloads\\build_inventor.py", line 1'), 'Traceback File "%USERPROFILE%\\Downloads\\build_inventor.py", line 1')
+        self.assertEqual(self.module.scrub_text('Traceback File "C:\\Users\\bob\\Downloads\\build_inventor.py", line 1'), 'Traceback File "%USERPROFILE%\\<path>", line 1')
         import random, time as clock
         random.seed(1)
         chunk = random.randbytes(1 << 20)
@@ -1907,7 +1907,7 @@ class InventorPrivacyTests(unittest.TestCase):
         directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
         self.addCleanup(shutil.rmtree, directory, True)
         target = directory/'run.log'
-        target.write_text('open C:\\Users\\bob\\Documents\\x.ipt and c:/users/BOB/y and \\bob\\z and C:\\\\Users\\\\bob\\\\q', encoding='utf-8')
+        target.write_text('open C:\\Users\\bob\\Documents\\x.ipt\nc:/users/BOB/y\n\\bob\\z\nC:\\\\Users\\\\bob\\\\q', encoding='utf-8')
         self.module.redact_profile(target)
         text = target.read_text(encoding='utf-8')
         self.assertNotRegex(text.lower(), r'bob')
