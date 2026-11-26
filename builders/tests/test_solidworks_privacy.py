@@ -240,7 +240,7 @@ class VbaFront(Round4Base):
         twin = source.split('def personal_why(path, identity=True):', 1)[1].split('def personal_path_reason(path):', 1)[0]
         twin_whys = [w.replace('\\\\', '\\') for w in re.findall(r"return '([^']+)'", twin)]
         self.assertEqual(vba_whys, twin_whys)
-        self.assertEqual(len(vba_whys), 7)
+        self.assertEqual(len(vba_whys), 8)       # review 1 adds the drive-letter rule as the eighth, last
         literals = [l.replace('""', '"') for l in re.findall(r'"((?:[^"]|"")*)"', vba_body(self.builder, 'Function PersonalPathRefusal'))]
         for what, why in (('output folder', 'it is bad'), ('thing', 'a folder is bad')):
             composed = literals[0] + what + literals[1] + why + literals[2] + literals[3] + literals[4] + 'C:\\Users\\Public\\Documents\\FixtureBuilder' + literals[5]
@@ -649,8 +649,11 @@ class VbaAddenda(Round4Base):
         self.assertLess(main.index('sweepNotes = PrivacySweep(folder)'), main.index('zipMade = MakeZip(folder)'))
         self.assertLess(main.index('AppendLog folder, "setup", "summary info"'), main.index('PrivacySweep(folder)'))
         sweep = vba_body(self.builder, 'Sub SweepFile')
-        for note in (' truncated (could not be removed)', ' could not be removed', ' truncated (unreadable)', ' removed (unreadable)', ' could not be cleaned or removed'):
+        for note in (' truncated (could not be removed)', ' could not be removed', ' could not be cleaned or removed'):
             self.assertIn('"' + note + '"', sweep)
+        # Review 5: the reason is a variable now ("unreadable", or "too large to check (over 4 MB)" for a file over the cap).
+        for note in (' truncated (" & reason & ")"', ' removed (" & reason & ")"', 'reason = "unreadable"'):
+            self.assertIn(note, sweep)
         text_part = sweep[sweep.index('For attempt = 1 To 3'):]
         order = [text_part.index(x) for x in ('SweepRead(path)', 'SweepTruncate(fs, path)', 'SweepDelete(fs, path)')]
         self.assertEqual(order, sorted(order))
@@ -659,7 +662,7 @@ class VbaAddenda(Round4Base):
             self.assertIn(ext, sweep)
         self.assertIn('SweepFolder fs, CStr(entries(i)), notes', vba_body(self.builder, 'Sub SweepFolder'))      # subfolders too
         self.assertIn('For attempt = 1 To 3', sweep)                                                            # retried
-        for note in ('truncated (could not be removed)', 'could not be removed', 'truncated (unreadable)', 'removed (unreadable)', 'could not be cleaned or removed'):
+        for note in ('truncated (could not be removed)', 'could not be removed', 'truncated (%s)', 'removed (%s)', "reason = TOO_LARGE if reasons else 'unreadable'", 'could not be cleaned or removed'):       # review 5: the reason is a variable
             self.assertIn(note, self.source)
 
     def test_templates_are_checked_before_anything_is_built(self):
@@ -791,7 +794,7 @@ class SweepEncodings(Round4Base):
             self.folder.joinpath(name).write_bytes(data)
         with patch.dict(self.scope, {'SWEEP_CAP': 32}):
             notes = self.scope['privacy_sweep'](self.folder)
-        self.assertEqual(sorted(notes), ['privacy sweep: big.json truncated (unreadable)', 'privacy sweep: nul.txt truncated (unreadable)',
+        self.assertEqual(sorted(notes), ['privacy sweep: big.json truncated (too large to check (over 4 MB))', 'privacy sweep: nul.txt truncated (unreadable)',
                                          'privacy sweep: undecodable.log truncated (unreadable)'])
         for name in cases:
             self.assertEqual(self.folder.joinpath(name).read_bytes(), b'')
@@ -1202,7 +1205,7 @@ class StrayFiles(Round4Base):
         with patch.dict(self.scope, {'SWEEP_CAP': 32}):
             notes, left = self.sweep(files, expected=set())
         self.assertEqual(left, ['ok.bin'])
-        self.assertEqual(notes, ['privacy sweep: big.bin removed (stray file, unreadable)'])
+        self.assertEqual(notes, ['privacy sweep: big.bin removed (stray file, too large to check (over 4 MB))'])       # review 5: the cap is not a name
         (self.folder / 'big.bin').write_bytes(b'x')
         original = self.scope['sweep_scan']
         def scan(path):

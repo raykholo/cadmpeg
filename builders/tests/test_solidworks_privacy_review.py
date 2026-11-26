@@ -299,7 +299,7 @@ class OwnFiles(Review):
         save = vba_body(self.builder, 'Sub SaveFile')
         self.assertLess(save.index('ExportGuard path'), save.index('RecordReadback'))
         guard = vba_body(self.builder, 'Sub ExportGuard')
-        for text in ('If ext <> "dxf" And ext <> "pdf" Then Exit Sub', 'PrivacyScrub(text)', 'StrayHasNeedle(path)', '"privacy: " & ext & " carried a personal name"'):
+        for text in ('If ext <> "dxf" And ext <> "pdf" Then Exit Sub', 'PrivacyScrub(text)', 'StrayHasNeedle(path)', '"privacy: " & ext & " " & problem', 'problem = "carried a personal name"'):
             self.assertIn(text, guard)
         stray = vba_body(self.builder, 'Sub SweepStray')
         self.assertIn('InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf"', stray)
