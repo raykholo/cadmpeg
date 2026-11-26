@@ -19593,6 +19593,8 @@ esac
             fake_upload(&c, v.id, "inventor-2025:P01a");
             fake_upload(&c, v.id, "inventor-2025:P01b");
             c.execute("UPDATE uploads SET outcome=?1", [r#"{"verdict":"match","summary":"Matches","notes":[],"measured":null,"internal":""}"#]).unwrap();
+            // The release shows once the privacy scan finished clean.
+            c.execute("UPDATE uploads SET privacy_scan=1", []).unwrap();
         }
         let label = "CC0: you released this file publicly";
         for consent in ["private", "cc0", "private"] {
