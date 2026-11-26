@@ -860,6 +860,9 @@ class Node:
             if str(args[0]).lower().endswith('.step') and self.values.get('progid')!='SolidEdge.AssemblyDocument':
                 bodies=max(1,len(self.values.get('models',[])))
                 Path(args[0]).write_text(step_text(1 if self.app.step_writes_one_body else bodies))
+            elif self.values.get('progid')=='SolidEdge.AssemblyDocument' and str(args[0]).lower().endswith('.asm'):
+                # A real assembly stores the absolute path of every part it places (measured on z87, 2026-11-25).
+                Path(args[0]).write_bytes(b'recording fixture '+str(Path(args[0]).parent/'P01a.par').encode('utf-16-le'))
             else:
                 Path(args[0]).write_text('recording fixture')
         if name == 'Close':
@@ -890,6 +893,7 @@ class Application(Node):
         self.joint_status=1
         self.joint_detailed_status=1
         self.joint_references=True
+        self.user_profile='';self.user_name=''   # the Windows user folder and name; set by tests that run inside it
         self.step_writes_one_body=False   # Solid Edge 2026 on z87: the STEP of a split part holds only one of its bodies
 
     def record(self, member, *args):
@@ -1160,6 +1164,29 @@ def draft_run(d, app, folder, row):
     row['files']=files
 
 
+def private_pattern(profile):
+    r"""Get-PrivatePattern / PrivatePattern in the host: <drive>:\Users\<anyone but Public> with single, doubled or forward
+    slashes, plus the profile folder itself when it is not under \Users."""
+    sep=r'[\\/]{1,4}'
+    parts=['(?:[a-z]:)?'+sep+'users'+sep+r'''(?!(?:public|default|all users|shared)(?=[\\/\s"'<>|;,\x00]|$))[^\\/:*?"<>|\r\n\x00]{1,80}''']
+    profile=(profile or '').rstrip('\\')
+    if len(profile)>3 and not re.match('(?i)^[a-z]:'+sep+'users'+sep,profile):
+        parts+=[re.escape(f) for f in (profile,profile.replace('\\','\\\\'),profile.replace('\\','/'))]
+    return re.compile('(?:'+'|'.join(parts)+')',re.I)
+
+
+def user_path_in(file,profile,user=''):
+    """The VB UserPathIn: the pattern in the file read as Latin-1 or UTF-16 (both alignments), and UTF-8 for a non-ASCII profile."""
+    if not profile:return ''
+    pattern=private_pattern(profile)
+    data=Path(file).read_bytes() if Path(file).exists() else b''
+    readings=[('text',data.decode('latin-1')),('UTF-16 text',data.decode('utf-16-le','ignore')),('UTF-16 text',data[1:].decode('utf-16-le','ignore'))]
+    if not profile.isascii():readings.append(('UTF-8 text',data.decode('utf-8','ignore')))
+    for kind,text in readings:
+        if pattern.search(text):return 'as '+kind
+    return ''
+
+
 def run(designs, app, output):
     """Lifecycle oracle for the PS/VB host; plan calls are shared with generation."""
     old = app.alerts
@@ -1177,6 +1204,7 @@ def run(designs, app, output):
         app.set('DisplayAlerts', False)
         for d in designs:
             start = time.monotonic()
+            row_start=time.time()-2
             row = dict(id=d['id'], app='SolidEdge', version=app.version, build='.'.join(app.version.split('.')[2:]), output=folder.name,
                        status='not_scripted', error=d['why_not'], files=[], seconds=0)
             doc, trace = None, ['Documents.Add', 1]
@@ -1239,11 +1267,21 @@ def run(designs, app, output):
                         with (folder/'FixtureBuilder.log').open('a') as log:log.write(error+'\n')
                         app.record('log',d['id'])
                         row.update(status='failed',error=error)
+                if row['status']=='ok':
+                    written=[folder/f for f in row['files']]
+                    written+=[f for f in folder.rglob('*') if f.is_file() and f not in written and f.suffix not in ('.log','.json','.txt') and f.stat().st_mtime>=row_start]
+                    leaks=[f for f in written if user_path_in(f,app.user_profile,app.user_name)]
+                    if leaks:
+                        error=d['id']+': privacy: '+', '.join(str(f.relative_to(folder)).replace('/','\\') for f in leaks)+' held the path of your Windows user folder and were removed; run with an -OutputFolder outside it, such as the default C:\\Users\\Public\\FixtureOut'
+                        with (folder/'FixtureBuilder.log').open('a') as log:log.write(error+'\n')
+                        row.update(status='failed',error=error)
+                        for f in leaks+[folder/g for g in row['files']]:f.unlink(missing_ok=True)
                 if row['status'] in ('failed','fail'):
                     row['files'] = []
                     for suffix in (d.get('suffix','.par'), '.step', '.pdf', '.dxf', '.zip'):
                         (folder/(d['id']+suffix)).unlink(missing_ok=True)
                 row['seconds'] = time.monotonic()-start
+                row['started_utc']=time.strftime('%Y-%m-%dT%H:%M:%S',time.gmtime(row_start+2))+'Z'   # as the VB host: when the recipe began
                 rows.append(row)
                 (folder/'results.json').write_text(json.dumps(rows))
                 app.snapshots.append(json.loads((folder/'results.json').read_text()))

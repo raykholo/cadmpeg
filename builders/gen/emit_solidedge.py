@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.25.1'
-LAST_PUBLISHED = '2026.11.24.2'
+BUILDER_VERSION = '2026.11.25.2'
+LAST_PUBLISHED = '2026.11.25.1'
 
 
 def next_version(last_published=None, today=None):
@@ -1257,57 +1257,297 @@ def emit(spec):
     ds=designs(spec)
     payload=json.dumps([{k:d[k] for k in ('id','scripted','why_not','progid','suffix','expect','draft') if k in d and (k!='draft' or d['scripted'])} for d in ds],separators=(',',':'))
     source=module_source(spec)
-    diagnostic=_PS[:_PS.index('$designs =')].replace('__VB__',source)
-    flange=diagnostic+'[SolidEdgeFixtureBuilder]::DiagnoseFlange($OutputFolder)\n'
-    diagnostic+='[SolidEdgeFixtureBuilder]::DiagnoseLoft($OutputFolder)\n'
+    # The diagnostics share the host up to the design list (privacy functions, output-folder refusal, compile), then call
+    # one diagnostic and close the same scrubbed catch.
+    head=_PS[:_PS.index('    $designs =')].replace('__VB__',source)
+    def diagnose(kind):
+        # each diagnostic writes into its own new folder under the neutral root, which is then swept like a run folder
+        return (head+"    $work = Join-Path $publicRoot ('diagnose-"+kind.lower()+"-' + [DateTime]::Now.ToString('yyyyMMdd-HHmmss'))\n"
+                "    [SolidEdgeFixtureBuilder]::Diagnose"+kind+"($work)\n"
+                "    Invoke-PrivacySweep $work\n"
+                "    foreach ($note in $script:PrivacyNotes) { Write-Output $note }\n"
+                "    Write-Output ('Diagnostic written to ' + (Hide-PrivatePath $work))\n"
+                "} catch {\n    Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))\n    exit 1\n}\n")
+    flange=diagnose('Flange')
+    diagnostic=diagnose('Loft')
     return {'builders/dist/solidedge/build_solidedge.ps1':_PS.replace('__VB__',source).replace('__DESIGNS__',payload),
             'builders/dist/solidedge/diagnose_loft.ps1':diagnostic,
             'builders/dist/solidedge/diagnose_flange.ps1':flange}
 
 
 _PS = r'''# Requires Windows PowerShell 5.1 (64 bit), .NET Framework 4.x, running Solid Edge.
-param([string]$OutputFolder = (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'FixtureBuilder'))
+param([string]$OutputFolder = '')
 $ErrorActionPreference = 'Stop'
-if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1, not PowerShell Core.' }
-if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start powershell.exe -STA.' }
-$source = @'
+# ---- privacy functions (begin) ----
+# Solid Edge stores the absolute path of every linked file inside assemblies, drawings and linked parts, STEP headers name the
+# file they were written to, and Solid Edge's STEP translation logs quote full paths (measured on Solid Edge 2026, 2026-11-25).
+# So the builder always builds in a neutral folder under C:\Users\Public, and nothing that names the person running it may
+# reach the zip or the console: a user folder (C:\Users\<name>, a share's \Users\<name>, a relocated profile, OneDrive or
+# Documents folder), the Windows user name or the computer name inside a path.
+$script:PrivacyDropped = @{}
+$script:PrivacyNotes = New-Object System.Collections.Generic.List[string]
+function Get-PublicRoot {
+    $public = [string]$env:PUBLIC
+    if (-not $public) { $public = 'C:\Users\Public' }
+    return (Join-Path $public 'FixtureOut')
+}
+function Get-PrivateName {
+    # The user name, when it is long and unusual enough to search for (not 'admin', 'user', 'owner' and the like).
+    $n = [string]$env:USERNAME
+    $common = @('user', 'users', 'admin', 'administrator', 'owner', 'guest', 'test', 'public', 'default', 'home', 'work', 'pc', 'desktop', 'windows', 'cad', 'design')
+    if ($n.Length -ge 3 -and $common -notcontains $n.ToLowerInvariant()) { return $n }
+    return ''
+}
+function Get-PrivateWords {
+    # Words that name the person or the computer, searched for inside paths (and as whole words in logs and on the console):
+    # the user name, the profile folder's own name (often not the user name: 'jsmith.ACME'), the computer name, the domain
+    # and the logon server. Short or common words ('admin', 'WORKGROUP' and the like) are left alone.
+    $common = @('user', 'users', 'admin', 'administrator', 'owner', 'guest', 'test', 'public', 'default', 'home', 'work', 'pc', 'desktop', 'windows', 'cad', 'design', 'workgroup', 'domain', 'localhost')
+    $words = @((Get-PrivateName), (Split-Path -Leaf ([Environment]::GetFolderPath('UserProfile'))), [string]$env:COMPUTERNAME, [string]$env:USERDOMAIN, ([string]$env:LOGONSERVER).TrimStart('\'))
+    return @($words | Where-Object { $_ -and $_.Length -ge 3 -and $common -notcontains $_.ToLowerInvariant() } | Select-Object -Unique)
+}
+$script:UncPrefix = '(?<=^|[\s"''(=,;])\\\\[^\\/\s"''<>|]+\\[^\\/\s"''<>|]+'
+$script:UncPrefixJson = '(?<=")\\\\\\\\[^\\/\s"''<>|]+\\\\[^\\/\s"''<>|]+'
+function Get-PrivatePattern {
+    # The same text as PrivatePatternText() in the VB module (the self-test compares them).
+    $sep = '[\\/]{1,4}'
+    $parts = New-Object System.Collections.Generic.List[string]
+    $parts.Add('(?:[a-z]:)?' + $sep + 'users' + $sep + '(?!(?:public|default|all users|shared)(?=[\\/\s"''<>|;,\x00]|$))[^\\/:*?"<>|\r\n\x00]{1,80}')
+    $homes = @([Environment]::GetFolderPath('UserProfile'), [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('Desktop'), $env:OneDrive, $env:OneDriveCommercial, $env:OneDriveConsumer)
+    foreach ($folder in $homes) {
+        if (-not $folder) { continue }
+        $folder = ([string]$folder).TrimEnd('\')
+        if ($folder.Length -le 3 -or $folder -match ('(?i)^[a-z]:' + $sep + 'users' + $sep)) { continue }
+        foreach ($form in @($folder, $folder.Replace('\', '\\'), $folder.Replace('\', '/'))) {
+            $escaped = [Regex]::Escape($form)
+            if (-not $parts.Contains($escaped)) { $parts.Add($escaped) }
+        }
+    }
+    return '(?i)(?:' + ($parts -join '|') + ')'
+}
+$script:PathToken = '(?i)(?:[a-z]:)?(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]+)+'
+$script:PathTail = '[^\\/:*?"<>|\r\n\x00]*(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]*)*'
+$script:JsonValue = '"(?:[^"\\]|\\.)*"(?!\s*:)'
+function Get-NamePattern {
+    # The private words as whole words: not next to a letter or digit (start of file, a tab, '["', a binary length byte).
+    $words = @(Get-PrivateWords)
+    if (-not $words.Count) { return '' }
+    return '(?i)(?<![a-z0-9])(?:' + ((@($words | ForEach-Object { [Regex]::Escape($_) })) -join '|') + ')(?![a-z0-9])'
+}
+function Hide-PrivatePath([string]$text, [switch]$Json) {
+    # A user folder becomes %USERPROFILE% and a \\server\share \\<server>\<share>, each with the rest of its path up to the end
+    # of the line, a quote or <>| ('...\Dropbox (Acme Corp). next', '...\My Part.x'). The private words become <private>
+    # inside any other path, and in JSON string values (never keys); outside JSON, everywhere.
+    $text = [Regex]::Replace($text, (Get-PrivatePattern) + $script:PathTail, '%USERPROFILE%')
+    $text = [Regex]::Replace($text, $script:UncPrefix + $script:PathTail, '\\<server>\<share>')
+    $text = [Regex]::Replace($text, $script:UncPrefixJson + $script:PathTail, '\\\\<server>\\<share>')
+    $names = Get-NamePattern
+    if ($names) {
+        $text = [Regex]::Replace($text, $script:PathToken, { param($m) [Regex]::Replace($m.Value, $names, '<private>') })
+        if ($Json) { $text = [Regex]::Replace($text, $script:JsonValue, { param($m) [Regex]::Replace($m.Value, $names, '<private>') }) }
+        else { $text = [Regex]::Replace($text, $names, '<private>') }
+    }
+    return $text
+}
+function Test-PrivateText([string]$text, [switch]$Json) {
+    # What is still private in scrubbed text ('' when nothing).
+    if ($text -match (Get-PrivatePattern)) { return 'a user folder path' }
+    foreach ($m in [Regex]::Matches($text, $script:UncPrefix)) { if ($m.Value -notmatch '^\\\\<server>\\<share>$') { return 'a share path' } }
+    $names = Get-NamePattern
+    if ($names) {
+        foreach ($m in [Regex]::Matches($text, $script:PathToken)) { if ($m.Value -match $names) { return 'a user, computer or domain name in a path' } }
+        if ($Json) { foreach ($m in [Regex]::Matches($text, $script:JsonValue)) { if ($m.Value -match $names) { return 'a user, computer or domain name in a value' } } }
+        elseif ($text -match $names) { return 'a user, computer or domain name' }
+    }
+    return ''
+}
+function Test-BuildFolder([string]$folder) {
+    # '' when the builder may build straight in this folder: under C:\Users\Public, naming no one.
+    $public = [IO.Path]::GetFullPath((Split-Path -Parent (Get-PublicRoot))).TrimEnd('\') + '\'
+    if (-not ($folder.TrimEnd('\') + '\').StartsWith($public, [StringComparison]::OrdinalIgnoreCase)) { return 'it is not under ' + $public.TrimEnd('\') }
+    if ($folder -match (Get-PrivatePattern)) { return 'it is inside a user folder' }
+    foreach ($n in Get-PrivateWords) {
+        if (@($folder.Split([char[]]'\/') | Where-Object { $_.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) { return 'a folder in its path contains your user, computer or domain name' }
+    }
+    return ''
+}
+function Remove-PrivateFile([string]$path) {
+    # Fail closed: delete (three tries), else empty the file. Either way it is left out of the zip.
+    $when = [DateTime]::MinValue
+    try { $when = [IO.File]::GetLastWriteTimeUtc($path) } catch { }
+    $script:PrivacyDropped[$path] = $when
+    for ($i = 0; $i -lt 3; $i++) {
+        try { [IO.File]::Delete($path) } catch { }
+        if (-not [IO.File]::Exists($path)) { return }
+        Start-Sleep -Milliseconds 300
+    }
+    try { [IO.File]::WriteAllBytes($path, [byte[]]@()) } catch { }
+}
+function Test-PrivateBytes([byte[]]$bytes, [string]$names = '') {
+    # The VB scan: plain text in five readings, and every zlib, gzip and zip-deflate stream inflated; with $names, the private
+    # words too. A limit reached is a hit.
+    if (-not ('SolidEdgeFixtureBuilder' -as [type])) { throw 'the privacy scan is not loaded' }
+    return [string][SolidEdgeFixtureBuilder]::PrivateInBytes($bytes, $names)
+}
+function Update-StepHeader([string]$path) {
+    # FILE_NAME keeps the bare file name; author, organisation and authorisation are emptied. A header that cannot be
+    # rewritten throws (the file is then removed).
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    $text = $latin.GetString([IO.File]::ReadAllBytes($path))
+    if ($text -notmatch 'FILE_NAME') { return }
+    # Solid Edge writes a /* comment */ before each field (measured on Solid Edge 2026, 2026-11-25), so blanks may be comments.
+    $s = "'(?:[^']|'')*'"
+    $ws = '(?:\s|/\*[\s\S]*?\*/)*'
+    $list = '\(' + $ws + '(?:' + $s + $ws + ',?' + $ws + ')*\)'
+    $rx = 'FILE_NAME' + $ws + '\(' + $ws + $s + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + $list + $ws + ',' + $ws + $list + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + $s + $ws + '\)'
+    $bare = [IO.Path]::GetFileName($path).Replace("'", "''")
+    $m = [Regex]::Match($text, $rx)
+    if (-not $m.Success) { throw 'its STEP header could not be rewritten' }
+    $header = "FILE_NAME('" + $bare + "'," + $m.Groups[1].Value + ",(''),(''),"  + $m.Groups[2].Value + ',' + $m.Groups[3].Value + ",'')"
+    $text = $text.Substring(0, $m.Index) + $header + $text.Substring($m.Index + $m.Length)
+    [IO.File]::WriteAllBytes($path, $latin.GetBytes($text))
+}
+function Invoke-PrivacySweep([string]$run) {
+    # Every file in the run folder, listed by a recipe or not. STEP headers are rewritten. Text (.log, .json, .txt) is scrubbed
+    # in its own encoding and checked again; every file is byte-scanned. A file that still holds something private, or that
+    # cannot be read, rewritten or scanned, is removed.
+    $latin = [Text.Encoding]::GetEncoding(28591)
+    foreach ($t in @(Get-ChildItem -LiteralPath $run -Recurse -File -Force)) {
+        $rel = $t.FullName.Substring($run.TrimEnd('\').Length + 1)
+        try {
+            if ($t.Extension -in '.step', '.stp') { Update-StepHeader $t.FullName }
+            $bytes = [IO.File]::ReadAllBytes($t.FullName)
+            if ($t.Extension -in '.log', '.json', '.txt', '.dxf') {
+                $json = $t.Extension -eq '.json'
+                if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
+                elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc = [Text.Encoding]::UTF8; $skip = 3 }
+                else { $enc = $latin; $skip = 0 }
+                $text = $enc.GetString($bytes, $skip, $bytes.Length - $skip)
+                $clean = Hide-PrivatePath $text -Json:$json
+                if ($clean -ne $text) {
+                    $out = $enc.GetBytes($clean)
+                    if ($skip -gt 0) { $out = [byte[]]($enc.GetPreamble() + $out) }
+                    [IO.File]::WriteAllBytes($t.FullName, [byte[]]$out)
+                    $bytes = [IO.File]::ReadAllBytes($t.FullName)
+                }
+                $left = Test-PrivateText ($enc.GetString($bytes, $skip, $bytes.Length - $skip)) -Json:$json
+                if ($left) { throw ('it still holds ' + $left) }
+            }
+            # Native Solid Edge documents always carry the Windows user and computer names in their own streams (Last Author,
+            # version history, the Parasolid header); the builder cannot remove those, central redaction does before anything is
+            # published. They are scanned for user folders. Every other file, of any extension, is scanned for the names too.
+            if ($t.Extension -in '.par', '.psm', '.asm', '.dft', '.pwd') { $hit = Test-PrivateBytes $bytes }
+            else { $hit = Test-PrivateBytes $bytes (Get-NamePattern) }
+            if ($hit) { throw ('it holds ' + $hit) }
+        } catch {
+            Remove-PrivateFile $t.FullName
+            $script:PrivacyNotes.Add('privacy: removed ' + (Hide-PrivatePath $rel) + ': ' + (Hide-PrivatePath $_.Exception.Message))
+        }
+    }
+}
+function Update-PrivacyResults([string]$run) {
+    # A recipe whose file the sweep removed fails in results.json: by its file list, or, for a file no recipe lists, by the
+    # recipe that was running when the file was written. Nothing claims a file the zip does not hold.
+    if ($script:PrivacyDropped.Count -eq 0) { return }
+    $path = Join-Path $run 'results.json'
+    if (-not [IO.File]::Exists($path) -or $script:PrivacyDropped.ContainsKey($path)) { return }
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $serializer.MaxJsonLength = [int]::MaxValue
+    $rows = $serializer.DeserializeObject([IO.File]::ReadAllText($path))
+    $owned = @{}
+    foreach ($row in $rows) {
+        $lost = @(@($row['files']) | Where-Object { $script:PrivacyDropped.ContainsKey((Join-Path $run ([string]$_))) })
+        foreach ($f in $lost) { $owned[(Join-Path $run ([string]$f))] = $true }
+        $started = [DateTime]::MinValue
+        if ($row.ContainsKey('started_utc')) { $started = [DateTime]::Parse([string]$row['started_utc'], $null, [Globalization.DateTimeStyles]::RoundtripKind).ToUniversalTime() }
+        $ended = $started.AddSeconds([double]$row['seconds'] + 2)
+        foreach ($dropped in @($script:PrivacyDropped.Keys)) {
+            $when = $script:PrivacyDropped[$dropped]
+            $rel = $dropped.Substring($run.TrimEnd('\').Length + 1)
+            if ($started -ne [DateTime]::MinValue -and $when -ge $started.AddSeconds(-2) -and $when -le $ended -and $lost -notcontains $rel) {
+                $lost += $rel; $owned[$dropped] = $true
+            }
+        }
+        if ($lost.Count) {
+            $row['status'] = 'failed'
+            $row['error'] = [string]$row['id'] + ': privacy: ' + ((@($lost) | ForEach-Object { Hide-PrivatePath ([string]$_) }) -join ', ') + ' removed before zipping: it held something private or could not be checked'
+            $row['files'] = [object[]]@()
+        }
+    }
+    [IO.File]::WriteAllText($path, $serializer.Serialize($rows))
+    foreach ($dropped in @($script:PrivacyDropped.Keys)) {
+        if (-not $owned.ContainsKey($dropped) -and $dropped -ne $path) { $script:PrivacyNotes.Add('privacy: ' + (Hide-PrivatePath $dropped.Substring($run.TrimEnd('\').Length + 1)) + ' belonged to no recipe') }
+    }
+}
+# ---- privacy functions (end) ----
+try {
+    if ($PSVersionTable.PSEdition -eq 'Core') { throw 'Use Windows PowerShell 5.1, not PowerShell Core.' }
+    if ([Threading.Thread]::CurrentThread.ApartmentState -ne 'STA') { throw 'Start powershell.exe -STA.' }
+    # Build straight in the chosen folder only when it is under C:\Users\Public and names no one; otherwise build in
+    # C:\Users\Public\FixtureOut and copy the finished zip to the chosen folder. The files then record only that neutral folder.
+    $publicRoot = Get-PublicRoot
+    $chosen = if ($OutputFolder) { [IO.Path]::GetFullPath($OutputFolder) } else { $publicRoot }
+    $buildParent = if (Test-BuildFolder $chosen) { $publicRoot } else { $chosen }
+    $source = @'
 __VB__
 '@
-Add-Type -TypeDefinition $source -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll'
-$designs = @'
+    Add-Type -TypeDefinition $source -Language VisualBasic -ReferencedAssemblies 'System.dll','System.Core.dll','Microsoft.VisualBasic.dll','System.Web.Extensions.dll'
+    Add-Type -AssemblyName System.Web.Extensions
+    $designs = @'
 __DESIGNS__
 '@
-[SolidEdgeFixtureBuilder]::Run($OutputFolder, $designs)
-Add-Type -AssemblyName System.IO.Compression
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-$run = [SolidEdgeFixtureBuilder]::RunFolder
-# ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
-# 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
-# one by one with forward slashes, under the run folder's name.
-$top = Split-Path -Leaf $run
-$za = [IO.Compression.ZipFile]::Open(($run + '.zip'), [IO.Compression.ZipArchiveMode]::Create)
-try {
-    foreach ($f in @(Get-ChildItem -LiteralPath $run -Recurse -File)) {
-        $rel = $f.FullName.Substring($run.TrimEnd('\').Length + 1).Replace('\', '/')
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + '/' + $rel), [IO.Compression.CompressionLevel]::Optimal)
+    $crash = $null
+    try { [SolidEdgeFixtureBuilder]::Run($buildParent, $designs) } catch { $crash = $_ }
+    $run = [SolidEdgeFixtureBuilder]::RunFolder
+    # The sweep runs after a crash too: nobody zipping the folder by hand gets private files.
+    if ($run -and [IO.Directory]::Exists($run)) { Invoke-PrivacySweep $run; Update-PrivacyResults $run }
+    if ($crash) { throw $crash }
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    # ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
+    # 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
+    # one by one with forward slashes, under the run folder's name; files the privacy sweep removed are left out.
+    $top = Split-Path -Leaf $run
+    $za = [IO.Compression.ZipFile]::Open(($run + '.zip'), [IO.Compression.ZipArchiveMode]::Create)
+    try {
+        foreach ($f in @(Get-ChildItem -LiteralPath $run -Recurse -File -Force)) {
+            if ($script:PrivacyDropped.ContainsKey($f.FullName)) { continue }
+            $rel = $f.FullName.Substring($run.TrimEnd('\').Length + 1).Replace('\', '/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($za, $f.FullName, ($top + '/' + $rel), [IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally { $za.Dispose() }
+    $zip = $run + '.zip'
+    if ($buildParent -ne $chosen) {
+        # Never overwrite: the copy takes the first free name in the chosen folder.
+        [void][IO.Directory]::CreateDirectory($chosen)
+        $copy = Join-Path $chosen ($top + '.zip'); $n = 2
+        while ([IO.File]::Exists($copy)) { $copy = Join-Path $chosen ($top + '-' + $n + '.zip'); $n++ }
+        [IO.File]::Copy($zip, $copy)
+        Write-Output ('Built in ' + $run + ', a neutral folder, so no folder of yours is recorded in the files.')
+        $zip = $copy
     }
-} finally { $za.Dispose() }
-$zip = $run + '.zip'
-$rows = @()
-# Windows PowerShell 5.1 hands a JSON array on as ONE object; the second pipeline unrolls it, so the counts below are per recipe.
-try { $rows = @((Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { }
-$built = @($rows | Where-Object { $_.status -eq 'ok' }).Count
-$notScripted = @($rows | Where-Object { $_.status -eq 'not_scripted' }).Count
-$failed = $rows.Count - $built - $notScripted
-$plural = if ($rows.Count -eq 1) { '' } else { 's' }
-Write-Output ('Output folder: ' + $run)
-Write-Output ([string]$rows.Count + ' recipe' + $plural + ': ' + $built + ' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).')
-Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'
-Write-Output $zip
-# A person at a console gets the zip selected in Explorer; FIXTURE_UNATTENDED=1, a redirected or a scheduled run never opens a window.
-# This script attaches to the Solid Edge you started; it never starts, shows or hides it.
-if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
-    try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
+    $rows = @()
+    # Windows PowerShell 5.1 hands a JSON array on as ONE object; the second pipeline unrolls it, so the counts below are per recipe.
+    try { $rows = @((Get-Content -Raw -Path (Join-Path $run 'results.json') | ConvertFrom-Json) | ForEach-Object { $_ }) } catch { }
+    $built = @($rows | Where-Object { $_.status -eq 'ok' }).Count
+    $notScripted = @($rows | Where-Object { $_.status -eq 'not_scripted' }).Count
+    $failed = $rows.Count - $built - $notScripted
+    $plural = if ($rows.Count -eq 1) { '' } else { 's' }
+    foreach ($note in $script:PrivacyNotes) { Write-Output $note }
+    Write-Output ('Output folder: ' + (Hide-PrivatePath $run))
+    Write-Output ([string]$rows.Count + ' recipe' + $plural + ': ' + $built + ' built, ' + $failed + ' failed, ' + $notScripted + ' not scripted (details in FixtureBuilder.log).')
+    Write-Output 'Next: send this zip to Dutchy in a Discord direct message:'
+    Write-Output (Hide-PrivatePath $zip)
+    # A person at a console gets the zip selected in Explorer; FIXTURE_UNATTENDED=1, a redirected or a scheduled run never opens a window.
+    # This script attaches to the Solid Edge you started; it never starts, shows or hides it.
+    if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
+        try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
+    }
+} catch {
+    # Volunteers screenshot the console: the error is shown with user folders and names hidden.
+    foreach ($note in $script:PrivacyNotes) { Write-Output $note }
+    Write-Output ('The builder stopped: ' + (Hide-PrivatePath ($_ | Out-String)))
+    exit 1
 }
 '''
 
@@ -3478,6 +3718,120 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Sub
+    ' Text files the host rewrites before zipping (the user folder replaced); every other file is checked as bytes.
+    Public Function IsScrubbedText(ByVal file As String) As Boolean
+        Dim ext As String = Path.GetExtension(file).ToLowerInvariant()
+        Return ext = ".log" OrElse ext = ".json" OrElse ext = ".txt"
+    End Function
+    ' A Windows user folder in a file's bytes: [<drive>:]\Users\<anyone but Public, Default, Shared, All Users> (the profile, an
+    ' 8.3 name, another account, a share), or the profile, OneDrive and Documents folders wherever they are relocated, with one to
+    ' four slashes of either kind. The same pattern as Get-PrivatePattern in the host (PrivatePatternText is compared there).
+    Private cachedPrivatePattern As System.Text.RegularExpressions.Regex = Nothing
+    Public Function PrivatePatternText() As String
+        Dim sep As String = "[\\/]{1,4}"
+        Dim parts As New List(Of String)()
+        parts.Add("(?:[a-z]:)?" & sep & "users" & sep & "(?!(?:public|default|all users|shared)(?=[\\/\s""'<>|;,\x00]|$))[^\\/:*?""<>|\r\n\x00]{1,80}")
+        Dim homes As New List(Of String)()
+        homes.Add(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile))
+        homes.Add(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments))
+        homes.Add(Environment.GetFolderPath(Environment.SpecialFolder.Desktop))
+        For Each v As String In New String() {"OneDrive", "OneDriveCommercial", "OneDriveConsumer"}
+            homes.Add(Environment.GetEnvironmentVariable(v))
+        Next
+        For Each home As String In homes
+            If home Is Nothing Then Continue For
+            home = home.TrimEnd("\"c)
+            If home.Length <= 3 OrElse System.Text.RegularExpressions.Regex.IsMatch(home, "(?i)^[a-z]:" & sep & "users" & sep) Then Continue For
+            For Each form As String In New String() {home, home.Replace("\", "\\"), home.Replace("\", "/")}
+                Dim escaped As String = System.Text.RegularExpressions.Regex.Escape(form)
+                If Not parts.Contains(escaped) Then parts.Add(escaped)
+            Next
+        Next
+        Return "(?i)(?:" & String.Join("|", parts.ToArray()) & ")"
+    End Function
+    Private Function PrivatePattern() As System.Text.RegularExpressions.Regex
+        If cachedPrivatePattern Is Nothing Then cachedPrivatePattern = New System.Text.RegularExpressions.Regex(PrivatePatternText(), System.Text.RegularExpressions.RegexOptions.Compiled)
+        Return cachedPrivatePattern
+    End Function
+    ' Which reading of the bytes holds a user folder ("" when none). The bytes are read as Latin-1, UTF-8, ANSI and UTF-16 at
+    ' both alignments, and so is every compressed stream in them: zlib (OLE streams, PDF FlateDecode), gzip, and the deflate
+    ' entries of a zip, two levels deep. A limit reached (too many candidates, too much inflated data) counts as a hit.
+    Private Const MaxInflateCandidates As Integer = 200000
+    Private Const MaxInflatedBytes As Long = 256L * 1024 * 1024
+    Private Const MaxStreamBytes As Long = 64L * 1024 * 1024
+    Public Function UserPathIn(ByVal file As String) As String
+        If Not System.IO.File.Exists(file) Then Return ""
+        Dim budget() As Long = {MaxInflatedBytes}
+        Return ScanPrivate(System.IO.File.ReadAllBytes(file), 0, budget, Nothing)
+    End Function
+    Public Function UserPathInBytes(ByVal bytes As Byte()) As String
+        Dim budget() As Long = {MaxInflatedBytes}
+        Return ScanPrivate(bytes, 0, budget, Nothing)
+    End Function
+    ' The same scan with a second pattern (the host passes the user, profile, computer and domain names as whole words).
+    Public Function PrivateInBytes(ByVal bytes As Byte(), ByVal words As String) As String
+        Dim budget() As Long = {MaxInflatedBytes}
+        Dim extra As System.Text.RegularExpressions.Regex = Nothing
+        If words <> "" Then extra = New System.Text.RegularExpressions.Regex(words, System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+        Return ScanPrivate(bytes, 0, budget, extra)
+    End Function
+    Private Function ScanPrivate(ByVal bytes As Byte(), ByVal depth As Integer, ByVal budget() As Long, ByVal extra As System.Text.RegularExpressions.Regex) As String
+        Dim pattern As System.Text.RegularExpressions.Regex = PrivatePattern()
+        Dim where As String = If(depth = 0, "", " in a compressed stream")
+        Dim readings As New List(Of KeyValuePair(Of String, String))()
+        readings.Add(New KeyValuePair(Of String, String)("text", System.Text.Encoding.GetEncoding(28591).GetString(bytes)))
+        readings.Add(New KeyValuePair(Of String, String)("UTF-8 text", System.Text.Encoding.UTF8.GetString(bytes)))
+        readings.Add(New KeyValuePair(Of String, String)("ANSI text", System.Text.Encoding.Default.GetString(bytes)))
+        readings.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes)))
+        If bytes.Length > 1 Then readings.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1)))
+        For Each r As KeyValuePair(Of String, String) In readings
+            If pattern.IsMatch(r.Value) Then Return "a user folder path, as " & r.Key & where
+            If extra IsNot Nothing AndAlso extra.IsMatch(r.Value) Then Return "a user, computer or domain name, as " & r.Key & where
+        Next
+        If depth >= 2 Then Return ""
+        Dim candidates As Integer = 0
+        For i As Integer = 0 To bytes.Length - 3
+            Dim start As Integer = -1
+            Dim gzip As Boolean = False
+            Dim b0 As Integer = bytes(i), b1 As Integer = bytes(i + 1)
+            If (b0 And &HF) = 8 AndAlso (b0 >> 4) <= 7 AndAlso ((b0 << 8) Or b1) Mod 31 = 0 Then
+                start = i + 2                                   ' zlib header, then raw deflate
+            ElseIf b0 = &H1F AndAlso b1 = &H8B AndAlso bytes(i + 2) = 8 Then
+                start = i : gzip = True                         ' gzip member
+            ElseIf b0 = &H50 AndAlso b1 = &H4B AndAlso i + 30 <= bytes.Length AndAlso bytes(i + 2) = 3 AndAlso bytes(i + 3) = 4 AndAlso bytes(i + 8) = 8 AndAlso bytes(i + 9) = 0 Then
+                start = i + 30 + (bytes(i + 26) Or (CInt(bytes(i + 27)) << 8)) + (bytes(i + 28) Or (CInt(bytes(i + 29)) << 8))   ' zip entry, deflate
+            End If
+            If start < 0 OrElse start >= bytes.Length Then Continue For
+            candidates += 1
+            If candidates > MaxInflateCandidates Then Return "unchecked: too many compressed-stream candidates"
+            Dim inflated As Byte() = Nothing
+            Try
+                Using source As New MemoryStream(bytes, start, bytes.Length - start, False)
+                    Using z As Stream = If(gzip, CType(New System.IO.Compression.GZipStream(source, System.IO.Compression.CompressionMode.Decompress), Stream), CType(New System.IO.Compression.DeflateStream(source, System.IO.Compression.CompressionMode.Decompress), Stream))
+                        Using sink As New MemoryStream()
+                            Dim buffer(65535) As Byte
+                            Do
+                                Dim n As Integer = z.Read(buffer, 0, buffer.Length)
+                                If n <= 0 Then Exit Do
+                                sink.Write(buffer, 0, n)
+                                If sink.Length > MaxStreamBytes Then Return "unchecked: a compressed stream larger than the check allows"
+                            Loop
+                            inflated = sink.ToArray()
+                        End Using
+                    End Using
+                End Using
+            Catch ex As Exception
+                inflated = Nothing                              ' not a real stream at this offset
+            End Try
+            If inflated IsNot Nothing AndAlso inflated.Length > 0 Then
+                budget(0) -= inflated.Length                    ' only streams that decoded to their end count
+                If budget(0) < 0 Then Return "unchecked: more compressed data than the check allows"
+                Dim hit As String = ScanPrivate(inflated, depth + 1, budget, extra)
+                If hit <> "" Then Return hit
+            End If
+        Next
+        Return ""
+    End Function
     Private Function SafeError(ByVal ex As Exception) As String
         While ex.InnerException IsNot Nothing
             ex = ex.InnerException
@@ -3879,6 +4233,7 @@ __DRAFT_VB__
                 Dim row As New Dictionary(Of String, Object) From {{"id", id}, {"app", "SolidEdge"}, {"version", version}, {"build", build}, {"output", System.IO.Path.GetFileName(RunFolder)}, {"status", "not_scripted"}, {"error", CStr(design("why_not"))}, {"files", New String() {}}, {"seconds", 0.0}}
                 Dim nativeSuffix As String = CStr(design("suffix"))
                 Dim clock As System.Diagnostics.Stopwatch = System.Diagnostics.Stopwatch.StartNew()
+                Dim rowStart As DateTime = DateTime.UtcNow.AddSeconds(-2)
                 Dim doc As Object = Nothing
                 Try
                     If CBool(design("scripted")) AndAlso design.ContainsKey("draft") Then
@@ -3964,6 +4319,71 @@ __DRAFT_VB__
                             row("error") = errorText
                         End Try
                     End If
+                    If CStr(row("status")) = "ok" Then
+                        ' Linked documents (assembly occurrences and subassemblies, a drawing's model, family members, inter-part copies)
+                        ' store the absolute path of what they link to. No file this recipe wrote (its listed files and every other
+                        ' non-text file written since it started) is kept with a user folder in it. Every file is checked; one that
+                        ' cannot be checked fails the recipe like a hit (fail closed) and is removed too.
+                        Dim leaks As New List(Of String)()
+                        Dim unchecked As New List(Of String)()
+                        Dim written As New List(Of String)()
+                        Dim seen As New HashSet(Of String)(StringComparer.OrdinalIgnoreCase)
+                        For Each f As String In CType(row("files"), String())
+                            Dim full As String = Path.Combine(RunFolder, f)
+                            If seen.Add(full) Then written.Add(full)
+                        Next
+                        Try
+                            For Each f As String In Directory.GetFiles(RunFolder, "*", SearchOption.AllDirectories)
+                                Try
+                                    If Not IsScrubbedText(f) AndAlso System.IO.File.GetLastWriteTimeUtc(f) >= rowStart AndAlso seen.Add(f) Then written.Add(f)
+                                Catch ex As Exception
+                                    If seen.Add(f) Then written.Add(f)
+                                End Try
+                            Next
+                        Catch ex As Exception
+                            unchecked.Add("(the run folder listing: " & SafeError(ex) & ")")
+                        End Try
+                        For Each f As String In written
+                            Try
+                                Dim hit As String = UserPathIn(f)
+                                If hit.StartsWith("unchecked") Then
+                                    unchecked.Add(f)
+                                ElseIf hit <> "" Then
+                                    leaks.Add(f)
+                                End If
+                            Catch ex As Exception
+                                unchecked.Add(f)
+                            End Try
+                        Next
+                        If leaks.Count > 0 OrElse unchecked.Count > 0 Then
+                            Dim names As New List(Of String)()
+                            For Each f As String In leaks
+                                names.Add(If(f.StartsWith(RunFolder, StringComparison.OrdinalIgnoreCase), f.Substring(RunFolder.Length).TrimStart("\"c), f))
+                            Next
+                            Dim notChecked As New List(Of String)()
+                            For Each f As String In unchecked
+                                notChecked.Add(If(f.StartsWith(RunFolder, StringComparison.OrdinalIgnoreCase), f.Substring(RunFolder.Length).TrimStart("\"c), f))
+                            Next
+                            Dim errorText As String = id & ": privacy: "
+                            If names.Count > 0 Then errorText &= String.Join(", ", names.ToArray()) & " held the path of a Windows user folder"
+                            If notChecked.Count > 0 Then errorText &= If(names.Count > 0, "; ", "") & String.Join(", ", notChecked.ToArray()) & " could not be checked"
+                            errorText &= "; removed. Run with an -OutputFolder outside your user folder, such as the default C:\Users\Public\FixtureOut"
+                            File.AppendAllText(Path.Combine(RunFolder, "FixtureBuilder.log"), errorText & Environment.NewLine)
+                            row("status") = "failed"
+                            row("error") = errorText
+                            Dim doomed As New List(Of String)(leaks)
+                            doomed.AddRange(unchecked)
+                            doomed.AddRange(written)
+                            For Each f As String In doomed
+                                If Not f.StartsWith(RunFolder, StringComparison.OrdinalIgnoreCase) Then Continue For
+                                Try
+                                    File.Delete(f)
+                                Catch ex As Exception
+                                End Try
+                            Next
+                        End If
+                    End If
+                    row("started_utc") = rowStart.AddSeconds(2).ToString("o")
                     If CStr(row("status")) = "failed" OrElse CStr(row("status")) = "fail" OrElse (CStr(row("status")) = "not_scripted" AndAlso CBool(design("scripted"))) Then
                         ' Close first: Windows may lock a partially saved document.
                         For Each suffix As String In New String() {nativeSuffix, ".step", ".pdf", ".dxf", ".zip"}
