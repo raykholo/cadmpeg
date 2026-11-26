@@ -22,9 +22,15 @@ function Get-PrivateName {
     return ''
 }
 function Get-PrivateWords {
-    # The user name and the computer name, searched for inside paths (and as whole words in logs and on the console).
-    return @(@((Get-PrivateName), [string]$env:COMPUTERNAME) | Where-Object { $_.Length -ge 3 })
+    # Words that name the person or the computer, searched for inside paths (and as whole words in logs and on the console):
+    # the user name, the profile folder's own name (often not the user name: 'jsmith.ACME'), the computer name, the domain
+    # and the logon server. Short or common words ('admin', 'WORKGROUP' and the like) are left alone.
+    $common = @('user', 'users', 'admin', 'administrator', 'owner', 'guest', 'test', 'public', 'default', 'home', 'work', 'pc', 'desktop', 'windows', 'cad', 'design', 'workgroup', 'domain', 'localhost')
+    $words = @((Get-PrivateName), (Split-Path -Leaf ([Environment]::GetFolderPath('UserProfile'))), [string]$env:COMPUTERNAME, [string]$env:USERDOMAIN, ([string]$env:LOGONSERVER).TrimStart('\'))
+    return @($words | Where-Object { $_ -and $_.Length -ge 3 -and $common -notcontains $_.ToLowerInvariant() } | Select-Object -Unique)
 }
+$script:UncPrefix = '(?<=^|[\s"''(=,;])\\\\[^\\/\s"''<>|]+\\[^\\/\s"''<>|]+'
+$script:UncPrefixJson = '(?<=")\\\\\\\\[^\\/\s"''<>|]+\\\\[^\\/\s"''<>|]+'
 function Get-PrivatePattern {
     # The same text as PrivatePatternText() in the VB module (the self-test compares them).
     $sep = '[\\/]{1,4}'
@@ -47,6 +53,9 @@ function Hide-PrivatePath([string]$text, [switch]$Json) {
     # A user folder becomes %USERPROFILE%, together with the rest of its path ('...\OneDrive - Acme\x' included). The user and
     # computer names become <private> inside any other path; outside paths too, except in JSON (keys and values survive).
     $text = [Regex]::Replace($text, (Get-PrivatePattern) + '(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]*)*', '%USERPROFILE%')
+    # a share's \\server\share prefix names the organisation: it becomes \\<server>\<share>
+    $text = [Regex]::Replace($text, $script:UncPrefix, '\\<server>\<share>')
+    $text = [Regex]::Replace($text, $script:UncPrefixJson, '\\\\<server>\\<share>')
     foreach ($w in Get-PrivateWords) {
         $word = '(?i)(?<![a-z0-9])' + [Regex]::Escape($w) + '(?![a-z0-9])'
         $text = [Regex]::Replace($text, $script:PathToken, { param($m) [Regex]::Replace($m.Value, $word, '<private>') })
@@ -57,6 +66,7 @@ function Hide-PrivatePath([string]$text, [switch]$Json) {
 function Test-PrivateText([string]$text, [switch]$Json) {
     # What is still private in scrubbed text ('' when nothing).
     if ($text -match (Get-PrivatePattern)) { return 'a user folder path' }
+    foreach ($m in [Regex]::Matches($text, $script:UncPrefix)) { if ($m.Value -notmatch '^\\\\<server>\\<share>$') { return 'a share path' } }
     foreach ($w in Get-PrivateWords) {
         $word = '(?i)(?<![a-z0-9])' + [Regex]::Escape($w) + '(?![a-z0-9])'
         foreach ($m in [Regex]::Matches($text, $script:PathToken)) { if ($m.Value -match $word) { return 'the user or computer name in a path' } }
@@ -69,8 +79,9 @@ function Test-BuildFolder([string]$folder) {
     $public = [IO.Path]::GetFullPath((Split-Path -Parent (Get-PublicRoot))).TrimEnd('\') + '\'
     if (-not ($folder.TrimEnd('\') + '\').StartsWith($public, [StringComparison]::OrdinalIgnoreCase)) { return 'it is not under ' + $public.TrimEnd('\') }
     if ($folder -match (Get-PrivatePattern)) { return 'it is inside a user folder' }
-    $n = Get-PrivateName
-    if ($n -and @($folder.Split([char[]]'\/') | Where-Object { $_.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) { return 'a folder in its path contains your Windows user name' }
+    foreach ($n in Get-PrivateWords) {
+        if (@($folder.Split([char[]]'\/') | Where-Object { $_.IndexOf($n, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count) { return 'a folder in its path contains your user, computer or domain name' }
+    }
     return ''
 }
 function Remove-PrivateFile([string]$path) {
@@ -96,9 +107,11 @@ function Update-StepHeader([string]$path) {
     $latin = [Text.Encoding]::GetEncoding(28591)
     $text = $latin.GetString([IO.File]::ReadAllBytes($path))
     if ($text -notmatch 'FILE_NAME') { return }
+    # Solid Edge writes a /* comment */ before each field (measured on Solid Edge 2026, 2026-11-25), so blanks may be comments.
     $s = "'(?:[^']|'')*'"
-    $list = '\(\s*(?:' + $s + '\s*,?\s*)*\)'
-    $rx = 'FILE_NAME\s*\(\s*' + $s + '\s*,\s*(' + $s + ')\s*,\s*' + $list + '\s*,\s*' + $list + '\s*,\s*(' + $s + ')\s*,\s*(' + $s + ')\s*,\s*' + $s + '\s*\)'
+    $ws = '(?:\s|/\*[\s\S]*?\*/)*'
+    $list = '\(' + $ws + '(?:' + $s + $ws + ',?' + $ws + ')*\)'
+    $rx = 'FILE_NAME' + $ws + '\(' + $ws + $s + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + $list + $ws + ',' + $ws + $list + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + '(' + $s + ')' + $ws + ',' + $ws + $s + $ws + '\)'
     $bare = [IO.Path]::GetFileName($path).Replace("'", "''")
     $m = [Regex]::Match($text, $rx)
     if (-not $m.Success) { throw 'its STEP header could not be rewritten' }
