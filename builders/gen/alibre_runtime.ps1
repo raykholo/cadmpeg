@@ -1,10 +1,340 @@
 # Alibre Design Fixture Builder runtime (PowerShell 5.1). Hosts Alibre's own API engine inside THIS process
 # (AlibreX.AutomationHook), so it never attaches to, or disturbs, an Alibre window you have open.
 # Everything below the DESIGNS line is fixed code; the designs are data.
-# -OutputFolder: where the files go (must not exist or be empty). Without it, a new run folder under Documents\FixtureBuilder.
+# -OutputFolder: where the files go (must not exist or be empty). Without it, a new run folder under C:\Users\Public\FixtureOut.
+#   Alibre writes the folder it saves to into every file it saves, so a folder inside your user profile, with your user name
+#   in it, or under OneDrive is refused, and every file kept is scanned for those paths.
 # -Only: comma-separated recipe ids (A12a,A15b); only those are built, plus the designs they place. Without it, every design.
-param([string]$OutputFolder = '', [string]$Only = '')
+param([string]$OutputFolder = '', [string]$Only = '', [switch]$PrivacySelfTest)
 $ErrorActionPreference = 'Stop'
+# Privacy: Alibre stores the full path of the folder a document is saved to inside the document (VERSION, CONSTITUENTS,
+# PROP_DATA and STEP_DATA streams), so nothing the run keeps may name the person running it. Everything printed or logged goes
+# through Scrub, an uncaught error is printed scrubbed (volunteers screenshot the console), the output folder may not be a
+# user's folder, every saved file is scanned, and at the end every file in the run folder is swept again.
+# Text files are UTF-8 without a byte-order mark (Windows PowerShell 5.1's Set-Content with UTF8 writes one, and JSON readers refuse it).
+$Utf8 = New-Object Text.UTF8Encoding $false
+$Log = $null
+# The user name is matched as a word only when it is long enough and not a common word (a user named "admin" would match everywhere).
+$PrivUser = [string]$env:USERNAME
+$PrivUserOk = ($PrivUser.Length -ge 3 -and @('admin', 'administrator', 'user', 'users', 'owner', 'public', 'shared', 'guest', 'test', 'home', 'default', 'work', 'data', 'temp', 'office', 'design', 'alibre', 'fixture', 'builder', 'step', 'part') -notcontains $PrivUser.ToLowerInvariant())
+$UsersDirPattern = '(?i)((?:\b[a-z]:)?(?:\\\\|\\|/)+users(?:\\\\|\\|/)+)([^\\/\s"''<>|:*?]+)'
+function Scrub([string]$t) {   # the profile, any user's folder (long or 8.3 name) and the user name as a word, in every slash and JSON spelling
+    if (-not $t) { return $t }
+    $prof = ([string]$env:USERPROFILE).TrimEnd('\')
+    if ($prof.Length -gt 3) { foreach ($form in @($prof, $prof.Replace('\', '\\'), $prof.Replace('\', '/'))) { $t = [regex]::Replace($t, [regex]::Escape($form), '%USERPROFILE%', 'IgnoreCase') } }
+    $t = [regex]::Replace($t, $UsersDirPattern, [Text.RegularExpressions.MatchEvaluator] { param($m) if ($m.Groups[2].Value -match '^(?i)(public|shared|default|all)\.?$') { $m.Value } else { '%USERPROFILE%' } })
+    if ($PrivUserOk) { $t = [regex]::Replace($t, '(?i)(?<![a-z0-9])' + [regex]::Escape($PrivUser) + '(?![a-z0-9])', '%USERNAME%') }
+    return $t
+}
+trap {   # an uncaught error: printed and logged scrubbed, never as PowerShell's own (unscrubbed) error record
+    $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+    $msg = Scrub ('The Alibre Fixture Builder stopped: ' + $e.Message + ' (script line ' + $_.InvocationInfo.ScriptLineNumber + ')')
+    if ($Log) { try { [IO.File]::AppendAllText($Log, $msg + "`r`n", $Utf8) } catch { } }
+    Write-Host $msg -ForegroundColor Red
+    exit 1
+}
+Add-Type -TypeDefinition @'
+using System; using System.IO; using System.IO.Compression; using System.Text; using System.Text.RegularExpressions; using System.Collections.Generic;
+public static class FixturePrivacy {
+  // Text is compared lower-case with CR/LF removed (STEP wraps lines mid-path) and every backslash run read as one '/'.
+  static string Norm(string s) { return Regex.Replace(s.ToLowerInvariant().Replace("\r", "").Replace("\n", ""), @"[\\/]+", "/"); }
+  static Regex[] pats; static string[] kinds;
+  public static void SetNeedles(string profile, string user) {
+    var p = new List<Regex>(); var k = new List<string>();
+    // Alibre also writes a saved folder as ":/Users/..." with the drive letter elsewhere, so the profile is matched without its drive
+    string np = string.IsNullOrEmpty(profile) ? "" : Norm(profile).TrimEnd('/'); if (np.Length > 2 && np[1] == ':') np = np.Substring(2);
+    if (np.Length > 3) { p.Add(new Regex(Regex.Escape(np) + "(?![a-z0-9])")); k.Add("your user profile path"); }
+    // any user's folder (long or 8.3 name) but Public, Shared, Default, Default User and All Users
+    p.Add(new Regex(@"/users/(?!(?:public|shared|default|default user|all users)(?![a-z0-9._~$ -]))[^/\s""'<>|:*?\x00-\x1f]")); k.Add("a user's folder path");
+    // the user name as a word inside a path component (D:/ray-work/), when the caller found it long and uncommon enough
+    if (!string.IsNullOrEmpty(user)) { p.Add(new Regex(@"/[^/\x00-\x1f""'<>|:*?]*?(?<![a-z0-9])" + Regex.Escape(user.ToLowerInvariant()) + "(?![a-z0-9])")); k.Add("your user name in a path"); }
+    p.Add(new Regex("onedrive")); k.Add("a cloud-sync folder path");
+    pats = p.ToArray(); kinds = k.ToArray();
+  }
+  // 0: Latin-1 (any byte), 1 and 2: UTF-16LE at both byte alignments, 3: UTF-8 (a non-Latin user name is found in every form)
+  static string Text(byte[] b, int enc) {
+    if (enc == 0) return Encoding.GetEncoding(28591).GetString(b);
+    if (enc == 3) return Encoding.UTF8.GetString(b);
+    if (b.Length < 2 + enc - 1) return "";
+    return Encoding.Unicode.GetString(b, enc - 1, (b.Length - (enc - 1)) & ~1);
+  }
+  static string Check(byte[] b) {
+    for (int enc = 0; enc < 4; enc++) { string t = Norm(Text(b, enc)); for (int i = 0; i < pats.Length; i++) if (pats[i].IsMatch(t)) return kinds[i]; }
+    return null;
+  }
+  // A deflate start is tried only if its first block header and first symbols decode (zlib's puff, no exceptions):
+  // a stored block's length check, a dynamic block's complete code tables, and no back-reference before the start.
+  sealed class Bits { public byte[] d; public long bit, end; public int Get(int n) { int v = 0; for (int i = 0; i < n; i++) { if (bit >= end) return -1; v |= ((d[bit >> 3] >> (int)(bit & 7)) & 1) << i; bit++; } return v; } }
+  sealed class Huff { public short[] count = new short[16]; public short[] sym; }
+  static int Build(Huff h, short[] len, int off, int n) {
+    h.sym = new short[n]; for (int i = 0; i < 16; i++) h.count[i] = 0;
+    for (int i = 0; i < n; i++) h.count[len[off + i]]++;
+    if (h.count[0] == n) return 0;
+    int left = 1; for (int l = 1; l < 16; l++) { left <<= 1; left -= h.count[l]; if (left < 0) return left; }
+    var offs = new short[16]; for (int l = 1; l < 15; l++) offs[l + 1] = (short)(offs[l] + h.count[l]);
+    for (int i = 0; i < n; i++) if (len[off + i] != 0) h.sym[offs[len[off + i]]++] = (short)i;
+    return left;
+  }
+  static int Decode(Bits b, Huff h) {
+    int code = 0, first = 0, index = 0;
+    for (int l = 1; l < 16; l++) { int x = b.Get(1); if (x < 0) return -1; code |= x; int c = h.count[l]; if (code - c < first) return h.sym[index + (code - first)]; index += c; first += c; first <<= 1; code <<= 1; }
+    return -2;
+  }
+  static readonly short[] LBase = {3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,35,43,51,59,67,83,99,115,131,163,195,227,258};
+  static readonly short[] LExt = {0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0};
+  static readonly short[] DBase = {1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577};
+  static readonly short[] DExt = {0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13};
+  static readonly short[] Order = {16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15};
+  static Huff fixL, fixD;
+  static bool Plausible(byte[] d, int s) {
+    var b = new Bits { d = d, bit = (long)s * 8, end = (long)d.Length * 8 };
+    int last = b.Get(1), type = b.Get(2); if (type < 0) return false;
+    if (type == 0) { int p = s + 1; if (p + 4 > d.Length) return false; int len = d[p] | d[p + 1] << 8, nlen = d[p + 2] | d[p + 3] << 8; return len == (~nlen & 0xFFFF) && len > 0; }
+    if (type == 3) return false;
+    Huff lh, dh;
+    if (type == 1) {
+      if (fixL == null) { var l = new short[318]; int i = 0; for (; i < 144; i++) l[i] = 8; for (; i < 256; i++) l[i] = 9; for (; i < 280; i++) l[i] = 7; for (; i < 288; i++) l[i] = 8; for (; i < 318; i++) l[i] = 5;
+        var a = new Huff(); Build(a, l, 0, 288); var c = new Huff(); Build(c, l, 288, 30); fixD = c; fixL = a; }
+      lh = fixL; dh = fixD;
+    } else {
+      int nlen = b.Get(5) + 257, ndist = b.Get(5) + 1, ncode = b.Get(4) + 4; if (ncode < 4 || nlen > 286 || ndist > 30) return false;
+      var lengths = new short[320]; for (int i = 0; i < ncode; i++) { int v = b.Get(3); if (v < 0) return false; lengths[Order[i]] = (short)v; }
+      var ch = new Huff(); if (Build(ch, lengths, 0, 19) != 0) return false;
+      int idx = 0; var ll = new short[320];
+      while (idx < nlen + ndist) {
+        int sym = Decode(b, ch); if (sym < 0) return false;
+        if (sym < 16) { ll[idx++] = (short)sym; continue; }
+        int len = 0, rep;
+        if (sym == 16) { if (idx == 0) return false; len = ll[idx - 1]; rep = b.Get(2); if (rep < 0) return false; rep += 3; }
+        else if (sym == 17) { rep = b.Get(3); if (rep < 0) return false; rep += 3; } else { rep = b.Get(7); if (rep < 0) return false; rep += 11; }
+        if (idx + rep > nlen + ndist) return false; while (rep-- > 0) ll[idx++] = (short)len;
+      }
+      if (ll[256] == 0) return false;
+      lh = new Huff(); int e1 = Build(lh, ll, 0, nlen); if (e1 < 0 || (e1 > 0 && nlen - lh.count[0] != 1)) return false;
+      dh = new Huff(); int e2 = Build(dh, ll, nlen, ndist); if (e2 < 0 || (e2 > 0 && ndist - dh.count[0] != 1)) return false;
+    }
+    long outn = 0;
+    for (int k = 0; k < 64; k++) {
+      int sym = Decode(b, lh); if (sym < 0) return false;
+      if (sym < 256) { outn++; continue; }
+      if (sym == 256) return outn > 0;
+      sym -= 257; if (sym >= 29) return false;
+      int ex = b.Get(LExt[sym]); if (ex < 0) return false;
+      int ds = Decode(b, dh); if (ds < 0 || ds >= 30) return false;
+      int dx = b.Get(DExt[ds]); if (dx < 0) return false;
+      if (DBase[ds] + dx > outn) return false;
+      outn += LBase[sym] + ex;
+    }
+    return true;
+  }
+  static byte[] Inflate(byte[] d, int start) {
+    var outp = new MemoryStream(); var buf = new byte[4096];
+    try { using (var z = new DeflateStream(new MemoryStream(d, start, d.Length - start, false), CompressionMode.Decompress)) {
+      int n; while ((n = z.Read(buf, 0, buf.Length)) > 0) { outp.Write(buf, 0, n); if (outp.Length > (8 << 20)) { capped = true; break; } } } }
+    catch { }
+    return outp.Length >= 16 ? outp.ToArray() : null;
+  }
+  // Every zlib header (CMF/FLG check) and every raw deflate start whose first block type is valid.
+  static bool capped, broken;
+  static string CheckInflated(byte[] d, string where) {
+    for (int i = 0; i + 2 < d.Length; i++) {
+      bool zl = (d[i] & 0x0F) == 8 && (d[i] >> 4) <= 7 && ((d[i] << 8) | d[i + 1]) % 31 == 0;
+      int s = zl ? i + 2 : i;
+      if (!Plausible(d, s)) continue;
+      capped = false; byte[] o = Inflate(d, s); if (o == null) continue;
+      string k = Check(o); if (k != null) return k + " (in a compressed stream" + where + ")";
+      if (capped) return "a compressed stream too large to check whole" + where;   // a scan cap is a hit, never clean
+    }
+    return null;
+  }
+  static uint U32(byte[] b, long o) { return BitConverter.ToUInt32(b, (int)o); }
+  // The streams of an OLE compound file (.AD_PRT / .AD_ASM), read through its FAT so a path split across sectors is whole again.
+  static List<KeyValuePair<string, byte[]>> CfbStreams(byte[] f) {
+    var res = new List<KeyValuePair<string, byte[]>>(); broken = false;
+    if (f.Length < 512 || U32(f, 0) != 0xE011CFD0u || U32(f, 4) != 0xE11AB1A1u) return res;
+    broken = true;   // until every stream has been read whole
+    int ss = 1 << BitConverter.ToUInt16(f, 30), ms = 1 << BitConverter.ToUInt16(f, 32);
+    uint nFat = U32(f, 44), dir0 = U32(f, 48), cutoff = U32(f, 56), mfat0 = U32(f, 60), difat0 = U32(f, 68);
+    var fatSecs = new List<uint>();
+    for (int i = 0; i < 109 && fatSecs.Count < nFat; i++) fatSecs.Add(U32(f, 76 + 4 * i));
+    uint ds = difat0; int guard = 0;
+    while (ds < 0xFFFFFFFA && fatSecs.Count < nFat && guard++ < 100000) {
+      long o = (long)(ds + 1) * ss; if (o + ss > f.Length) return res;
+      for (int i = 0; i < ss / 4 - 1 && fatSecs.Count < nFat; i++) fatSecs.Add(U32(f, o + 4 * i));
+      ds = U32(f, o + ss - 4);
+    }
+    var fat = new List<uint>();
+    if (fatSecs.Count < nFat) return res;
+    foreach (uint s in fatSecs) { long o = (long)(s + 1) * ss; if (o + ss > f.Length) return res; for (int i = 0; i < ss / 4; i++) fat.Add(U32(f, o + 4 * i)); }
+    bool whole = true;
+    Func<uint, long, byte[]> chain = (start, size) => {
+      var m = new MemoryStream(); uint s = start; int g = 0;
+      while (s < 0xFFFFFFFA && g++ < 1000000) {
+        long o = (long)(s + 1) * ss; if (s >= fat.Count || o + ss > f.Length) { whole = false; break; }
+        m.Write(f, (int)o, ss); s = fat[(int)s];
+      }
+      if (s < 0xFFFFFFFA) whole = false;
+      byte[] a = m.ToArray(); if (size >= 0 && size > a.Length) whole = false; if (size >= 0 && size < a.Length) Array.Resize(ref a, (int)size); return a;
+    };
+    byte[] dir = chain(dir0, -1);
+    if (dir.Length < 128) return res;
+    uint rootStart = U32(dir, 116); long rootSize = U32(dir, 120);
+    byte[] mini = chain(rootStart, rootSize);
+    byte[] mf = chain(mfat0, -1);
+    for (int e = 0; e + 128 <= dir.Length; e += 128) {
+      if (dir[e + 66] != 2) continue;
+      int nl = BitConverter.ToUInt16(dir, e + 64); string name = nl >= 2 ? Encoding.Unicode.GetString(dir, e, Math.Min(nl, 64) - 2) : "?";
+      uint st = U32(dir, e + 116); long size = U32(dir, e + 120); byte[] data;
+      if (size < cutoff) {
+        var m = new MemoryStream(); uint s = st; int g = 0;
+        while (s < 0xFFFFFFFA && g++ < 1000000) {
+          long o = (long)s * ms; if ((long)(s + 1) * 4 > mf.Length || o + ms > mini.Length) { whole = false; break; }
+          m.Write(mini, (int)o, ms); s = U32(mf, (long)s * 4);
+        }
+        if (s < 0xFFFFFFFA) whole = false;
+        data = m.ToArray(); if (size > data.Length) whole = false; if (size < data.Length) Array.Resize(ref data, (int)size);
+      } else data = chain(st, size);
+      res.Add(new KeyValuePair<string, byte[]>(name, data));
+    }
+    broken = !whole;
+    return res;
+  }
+  // null when clean; otherwise which kind of private path was found and where (never the matched text).
+  public static string Scan(string path) {
+    byte[] f; using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) { f = new byte[fs.Length]; int o = 0, n; while (o < f.Length && (n = fs.Read(f, o, f.Length - o)) > 0) o += n; }
+    string k = Check(f); if (k != null) return k;
+    var streams = CfbStreams(f);
+    if (broken) return "a compound file that could not be read whole";   // never clean on a partial read
+    foreach (var s in streams) { k = Check(s.Value); if (k != null) return k + " (in its " + s.Key + " stream)"; }
+    if (streams.Count == 0) { k = CheckInflated(f, ""); if (k != null) return k; }   // a compound file's data is all in its streams
+    foreach (var s in streams) { k = CheckInflated(s.Value, ", " + s.Key); if (k != null) return k; }
+    return null;
+  }
+}
+'@
+[FixturePrivacy]::SetNeedles([string]$env:USERPROFILE, $(if ($PrivUserOk) { $PrivUser } else { '' }))
+function PrivatePathReason($p) {   # why a folder may not hold the output, or '' when it may
+    $full = [IO.Path]::GetFullPath($p).TrimEnd('\')
+    $prof = ([string]$env:USERPROFILE).TrimEnd('\')
+    if ($prof -and ($full -ieq $prof -or $full.StartsWith($prof + '\', [StringComparison]::OrdinalIgnoreCase))) { return 'it is inside your user profile' }
+    if ($full -match '(?i)^(?:[a-z]:|\\\\[^\\]+\\[^\\]+)\\users\\([^\\]+)' -and $Matches[1] -notmatch '^(?i)(public|shared|default|default user|all users)$') { return "it is inside a user's folder (C:\Users\<name>)" }
+    if ($full -match '(?i)onedrive') { return 'it is in a OneDrive folder' }
+    # Alibre writes the output folder into every file, so only the neutral folder may hold it (a custom folder can name a company,
+    # a drive label or a share)
+    $root = (Join-Path $(if ($env:PUBLIC) { $env:PUBLIC } else { 'C:\Users\Public' }) 'FixtureOut').TrimEnd('\')
+    if (-not $full.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase)) { return ('it is not inside ' + $root + ' (Alibre writes the output folder into every file it saves)') }
+    if ($PrivUserOk) {
+        foreach ($seg in ($full -split '\\')) { if ($seg -match ('(?i)(?<![a-z0-9])' + [regex]::Escape($PrivUser) + '(?![a-z0-9])')) { return 'it contains your user name' } }
+    }
+    return ''
+}
+function NeutralStepHeader($path, $name) {   # FILE_NAME: the bare file name, author and organisation empty (the timestamp stays)
+    $l1 = [Text.Encoding]::GetEncoding(28591)
+    $t = [IO.File]::ReadAllText($path, $l1)
+    $c = '(/\*[^*]*\*/\s*)?'; $q = "'(?:[^']|'')*'"; $lst = "\((?:[^()']|" + $q + ")*\)"
+    $rx = New-Object Text.RegularExpressions.Regex ('FILE_NAME\(\s*' + $c + $q + '\s*,\s*' + $c + '(' + $q + ')\s*,\s*' + $c + $lst + '\s*,\s*' + $c + $lst)
+    $m = $rx.Match($t)
+    if (-not $m.Success) { throw ('the STEP header of ' + $name + ' has no FILE_NAME the builder can rewrite') }
+    $g = $m.Groups
+    $new = 'FILE_NAME(' + $g[1].Value + "'" + $name + "'," + "`r`n" + $g[2].Value + $g[3].Value + ",`r`n" + $g[4].Value + "('')," + "`r`n" + $g[5].Value + "('')"
+    [IO.File]::WriteAllText($path, $t.Substring(0, $m.Index) + $new + $t.Substring($m.Index + $m.Length), $l1)
+}
+function Purge($path) {   # a file that may carry a private path never stays readable: delete it (retried, read-only cleared), else empty it
+    for ($i = 0; $i -lt 3; $i++) {
+        if (-not (Test-Path -LiteralPath $path)) { return $true }
+        try { [IO.File]::SetAttributes($path, [IO.FileAttributes]::Normal) } catch { }
+        try { [IO.File]::Delete($path); return $true } catch { Start-Sleep -Milliseconds 300 }
+    }
+    if (-not (Test-Path -LiteralPath $path)) { return $true }
+    try { $fs = New-Object IO.FileStream($path, [IO.FileMode]::Open, [IO.FileAccess]::Write, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete)); $fs.SetLength(0); $fs.Dispose(); return $true } catch { }
+    return $false
+}
+function ScanHit($path) {   # what private path a file holds, '' when clean; a file that cannot be read counts as a hit (fail closed)
+    try { $h = [FixturePrivacy]::Scan($path); if ($h) { return $h } else { return '' } }
+    catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; return ('something that could not be read (' + $e.GetType().Name + ')') }
+}
+function SweepFolder($folder, $rows) {   # every file of the run folder, listed by a row or not: text scrubbed, then every file byte-scanned
+    $res = @{ removed = New-Object System.Collections.ArrayList; stuck = New-Object System.Collections.ArrayList }
+    foreach ($f in @(Get-ChildItem -LiteralPath $folder -File -Recurse -Force)) {
+        if ($f.Extension -match '^\.(log|json|txt|csv|xml)$') {
+            try { $tx = [IO.File]::ReadAllText($f.FullName, $Utf8); $sx = Scrub $tx; if ($sx -ne $tx) { [IO.File]::WriteAllText($f.FullName, $sx, $Utf8) } } catch { }
+        }
+        $hit = ScanHit $f.FullName
+        if (-not $hit) { continue }
+        $base = [IO.Path]::GetFileNameWithoutExtension($f.Name)
+        foreach ($r in @($rows | Where-Object { $_.status -eq 'ok' -and ($_.id -eq $base -or @($_.files) -contains $f.Name) })) {
+            $r.status = 'failed'; $r.error = ('privacy sweep: ' + $f.Name + ' contains ' + $hit + '; it was removed')
+        }
+        if (Purge $f.FullName) { [void]$res.removed.Add($f.Name + ' (' + $hit + ')') } else { [void]$res.stuck.Add($f.Name) }
+    }
+    return $res
+}
+if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: every case prints PASS or FAIL
+    $script:pass = 0; $script:fail = 0
+    function Check($what, $cond) { if ($cond) { $script:pass++; Write-Host ('PASS ' + $what) } else { $script:fail++; Write-Host ('FAIL ' + $what) } }
+    $prof = ([string]$env:USERPROFILE).TrimEnd('\')
+    Check 'refuses a folder in the profile' ((PrivatePathReason (Join-Path $prof 'Documents\x')) -ne '')
+    Check "refuses any user's folder, 8.3 name" ((PrivatePathReason 'C:\Users\JOSEPE~1\x') -ne '')
+    Check 'refuses OneDrive' ((PrivatePathReason 'C:\Users\Public\FixtureOut\OneDrive - Org\x') -ne '')
+    Check 'refuses a custom folder outside FixtureOut' ((PrivatePathReason 'D:\Fixtures\Acme Corp\x') -ne '')
+    Check 'allows Public' ((PrivatePathReason 'C:\Users\Public\FixtureOut\x') -eq '')
+    Check 'scrubs the profile at a sentence end' ((Scrub ('saved to ' + $prof + '.')) -ceq 'saved to %USERPROFILE%.')
+    Check "scrubs any user's 8.3 folder" ((Scrub 'at C:\Users\JOSEPE~1\AppData\x') -ceq 'at %USERPROFILE%\AppData\x')
+    Check 'scrubs the JSON-escaped profile' ((Scrub ('"' + $prof.Replace('\', '\\') + '\\x"')) -ceq '"%USERPROFILE%\\x"')
+    Check 'keeps Public' ((Scrub 'C:\Users\Public\FixtureOut\a') -ceq 'C:\Users\Public\FixtureOut\a')
+    Check 'keeps Default and All Users in text' (((Scrub 'C:\Users\Default\x') -ceq 'C:\Users\Default\x') -and ((Scrub 'C:\Users\All Users\x') -ceq 'C:\Users\All Users\x'))
+    if ($PrivUserOk) {
+        Check 'refuses the user name inside a component' ((PrivatePathReason ('C:\Users\Public\FixtureOut\' + $PrivUser + '-work\x')) -ne '')
+        Check 'scrubs the user name inside a component' ((Scrub ('D:\' + $PrivUser + '-work\a')) -ceq 'D:\%USERNAME%-work\a')
+    } else { Write-Host 'SKIP user-name cases: the user name is short or a common word, so it is not matched as a word' }
+    $dir = Join-Path $(if ($env:PUBLIC) { $env:PUBLIC } else { 'C:\Users\Public' }) ('FixtureOut\privacy-selftest-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    New-Item -ItemType Directory -Path $dir | Out-Null
+    function Plant($n, $t) { [IO.File]::WriteAllText((Join-Path $dir $n), $t, $Utf8) }
+    Plant 'leftover.tmp' ('partial export ' + $prof.Replace('\', '/') + '/x')
+    Plant 'short83.bin' 'C:\Users\JOSEPE~1\x'
+    if ($PrivUserOk) { Plant 'component.bin' ('D:/' + $PrivUser + '-work/x') }
+    Plant 'notes.txt' ('saved to ' + $prof + '.')
+    Plant 'clean.bin' 'C:/Users/Public/FixtureOut/a'
+    $cy = -join [char[]](0x41F, 0x451, 0x442, 0x440)   # a Cyrillic user name, built from code points (the script itself stays ASCII)
+    Plant 'cyrillic-utf8.bin' ('C:/Users/' + $cy + '/Documents/x')   # another user's non-Latin folder, UTF-8
+    [IO.File]::WriteAllBytes((Join-Path $dir 'cyrillic-utf16odd.bin'), [byte[]](@(5) + [Text.Encoding]::Unicode.GetBytes('D:\Users\' + $cy + '\x')))
+    $ms = New-Object IO.MemoryStream; $zs = New-Object IO.Compression.DeflateStream($ms, [IO.Compression.CompressionMode]::Compress, $true); $zb = New-Object byte[] (9MB); $zs.Write($zb, 0, $zb.Length); $zs.Dispose()
+    [IO.File]::WriteAllBytes((Join-Path $dir 'too-large.bin'), $ms.ToArray())   # inflates past the scan cap: a cap is a hit
+    [IO.File]::WriteAllBytes((Join-Path $dir 'broken.AD_PRT'), [byte[]](@(0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1) + (New-Object byte[] 600)))   # a compound file that cannot be read whole
+    Plant 'header.step' ("ISO-10303-21;`r`nHEADER;`r`nFILE_NAME(`r`n/* name */ 'D:\\Acme\\x.step',`r`n/* time_stamp */ '2026-11-25T10:00:00',`r`n/* author */ ('J. Doe'),`r`n/* organization */ ('Acme'),`r`n/* preprocessor_version */ 'x',`r`n'y','');`r`nENDSEC;`r`n")
+    NeutralStepHeader (Join-Path $dir 'header.step') 'header.step'
+    Plant 'exempt.bin' 'C:/Users/Default/AppData; \\Users\\All Users\\x; /Users/Shared/y'
+    [IO.File]::WriteAllBytes((Join-Path $dir 'utf16odd.bin'), [byte[]](@(7) + [Text.Encoding]::Unicode.GetBytes('Q' + $prof + '\x')))   # UTF-16 text at an odd byte offset
+    $ms = New-Object IO.MemoryStream; $zs = New-Object IO.Compression.DeflateStream($ms, [IO.Compression.CompressionMode]::Compress, $true); $ub = [byte[]](@(0) + [Text.Encoding]::Unicode.GetBytes('Q' + $prof + '\x')); $zs.Write($ub, 0, $ub.Length); $zs.Dispose()
+    [IO.File]::WriteAllBytes((Join-Path $dir 'deflated16odd.bin'), [byte[]](@(1, 2, 3) + $ms.ToArray()))   # the same, odd-aligned inside a raw deflate stream
+    Plant 'readonly.bin' ($prof + '\x'); [IO.File]::SetAttributes((Join-Path $dir 'readonly.bin'), [IO.FileAttributes]::ReadOnly)
+    Plant 'locked.bin' ($prof + '\x')
+    $hold = New-Object IO.FileStream((Join-Path $dir 'locked.bin'), [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::Delete)   # an antivirus-style lock: no one may read it
+    $rows = @([pscustomobject]@{ id = 'short83'; status = 'ok'; error = ''; files = @('short83.bin') })
+    $sr = SweepFolder $dir $rows
+    $hold.Dispose()
+    $left = @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object { $_.Name })
+    Check 'removes an unlisted leftover file' ($left -notcontains 'leftover.tmp')
+    Check "removes a file naming a user's 8.3 folder and fails its row" (($left -notcontains 'short83.bin') -and $rows[0].status -eq 'failed')
+    if ($PrivUserOk) { Check 'removes a file with the user name inside a path component' ($left -notcontains 'component.bin') }
+    Check 'scrubs a text file and keeps it' (($left -contains 'notes.txt') -and ([IO.File]::ReadAllText((Join-Path $dir 'notes.txt'), $Utf8)) -ceq 'saved to %USERPROFILE%.')
+    Check 'keeps a clean file' ($left -contains 'clean.bin')
+    Check "removes another user's non-Latin folder in UTF-8" ($left -notcontains 'cyrillic-utf8.bin')
+    Check "removes another user's non-Latin folder in UTF-16 at an odd offset" ($left -notcontains 'cyrillic-utf16odd.bin')
+    Check 'removes a file whose compressed stream is too large to check (a cap is a hit)' ($left -notcontains 'too-large.bin')
+    Check 'removes a compound file that cannot be read whole' ($left -notcontains 'broken.AD_PRT')
+    $hs = [IO.File]::ReadAllText((Join-Path $dir 'header.step'))
+    Check 'rewrites the STEP FILE_NAME to the bare name, author and organisation empty' (($hs -match "/\* name \*/ 'header\.step',") -and ($hs -notmatch 'Acme|Doe') -and ($hs -match "2026-11-25T10:00:00"))
+    Check 'keeps Default, All Users and Shared folders' ($left -contains 'exempt.bin')
+    Check 'removes UTF-16 text at an odd byte offset' ($left -notcontains 'utf16odd.bin')
+    Check 'removes odd-aligned UTF-16 inside a deflate stream' ($left -notcontains 'deflated16odd.bin')
+    Check 'removes a read-only file' ($left -notcontains 'readonly.bin')
+    Check 'removes a file it cannot read (a scan error fails closed)' ($left -notcontains 'locked.bin')
+    Check 'leaves nothing it could not remove' ($sr.stuck.Count -eq 0)
+    Remove-Item -LiteralPath $dir -Recurse -Force
+    Write-Host ([string]$script:pass + ' passed, ' + $script:fail + ' failed')
+    throw ('self-test of the console error path, from ' + $prof + '\Documents\x.AD_PRT')   # printed scrubbed by the trap
+}
 $Program = $null
 foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
     if (-not $root) { continue }
@@ -15,14 +345,15 @@ foreach ($root in @($env:ProgramFiles, ${env:ProgramFiles(x86)})) {
 }
 if (-not $Program) { throw 'Alibre Design is not installed (no Program\AlibreX.dll under Program Files)' }
 if (-not $OutputFolder) {
-    $OutputFolder = Join-Path (Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'FixtureBuilder') ('alibre-' + $BUILDER_VERSION + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+    $pub = if ($env:PUBLIC) { $env:PUBLIC } else { 'C:\Users\Public' }
+    $OutputFolder = Join-Path (Join-Path $pub 'FixtureOut') ('alibre-' + $BUILDER_VERSION + '-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
 }
+$why = PrivatePathReason $OutputFolder
+if ($why) { throw ('Output folder refused: ' + $why + '. Alibre writes the folder it saves to into every file, so the files would carry it. Use a folder such as C:\Users\Public\FixtureOut\run1 (the default when -OutputFolder is left out).') }
 if (Test-Path $OutputFolder) { if (Get-ChildItem $OutputFolder -Force | Select-Object -First 1) { throw 'Output folder is not empty: pick a new folder' } }
 else { New-Item -ItemType Directory -Path $OutputFolder | Out-Null }
 $Log = Join-Path $OutputFolder 'FixtureBuilder.log'
-# Text files are UTF-8 without a byte-order mark (Windows PowerShell 5.1's Set-Content with UTF8 writes one, and JSON readers refuse it).
-$Utf8 = New-Object Text.UTF8Encoding $false
-function Say($m) { $l = (Get-Date -Format 'HH:mm:ss') + ' builder=' + $BUILDER_VERSION + ' ' + $m; [IO.File]::AppendAllText($Log, $l + "`r`n", $Utf8); Write-Host $l }
+function Say($m) { $l = (Get-Date -Format 'HH:mm:ss') + ' builder=' + $BUILDER_VERSION + ' ' + (Scrub ([string]$m)); [IO.File]::AppendAllText($Log, $l + "`r`n", $Utf8); Write-Host $l }
 
 # Alibre registers its COM helpers (D-Cubed constraint solver, ...) only in the manifest of its own exe, so activate
 # that manifest for this thread before the engine starts. No registry change is made.
@@ -450,7 +781,7 @@ function SaveDoc($s, $name, $step) {   # blank the personal properties, save as 
         try {
             [void]$s.ExportAP214((Join-Path $OutputFolder $name))   # Alibre appends .stp
             $stp = Join-Path $OutputFolder ($name + '.stp')
-            if (Test-Path $stp) { Move-Item $stp (Join-Path $OutputFolder ($name + '.step')) } else { Say ('  no STEP written for ' + $name) }
+            if (Test-Path $stp) { Move-Item $stp (Join-Path $OutputFolder ($name + '.step')); NeutralStepHeader (Join-Path $OutputFolder ($name + '.step')) ($name + '.step') } else { Say ('  no STEP written for ' + $name) }
         } catch { Say ('  STEP export of ' + $name + ' failed: ' + $_.Exception.Message) }
     }
 }
@@ -950,6 +1281,7 @@ foreach ($d in $DESIGNS) {
         $ses.ExportAP214((Join-Path $OutputFolder $d.id))   # Alibre appends .stp
         if (-not (Test-Path $stp)) { throw 'STEP export wrote no file' }
         Move-Item $stp (Join-Path $OutputFolder ($d.id + '.step'))
+        NeutralStepHeader (Join-Path $OutputFolder ($d.id + '.step')) ($d.id + '.step')
         if (-not $isAsm) { $row.step_bbox_mm = @(CheckStepSize (Join-Path $OutputFolder ($d.id + '.step')) $box | ForEach-Object { [math]::Round($_, 4) }) }
         if ($isAsm -and $state.step_check) { CheckStepContent (Join-Path $OutputFolder ($d.id + '.step')) $state.step_check }
         $row.files = @(Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id -or $_.Name -like ($d.id + '.*') } | ForEach-Object { $_.Name })
@@ -962,24 +1294,48 @@ foreach ($d in $DESIGNS) {
         try { $lno = $_.InvocationInfo.ScriptLineNumber; $line = ([string]$_.InvocationInfo.Line).Trim() } catch { }
         $row.status = 'failed'
         $row.error = ($e.Message + ' [HRESULT 0x' + ('{0:X8}' -f [int]$e.HResult) + ', script line ' + $lno + ': ' + $line + ', last stage: ' + $script:Stage + ']')
+    } finally {
+        if ($ses) { try { $ses.Close($false) } catch { } }
+    }
+    # privacy: once the documents are closed, no kept file may carry the profile path, the user name or OneDrive, raw or compressed
+    if ($row.status -eq 'ok') {
+        foreach ($fn in $row.files) {
+            $fp = Join-Path $OutputFolder $fn
+            if (-not (Test-Path $fp)) { continue }
+            $hit = ScanHit $fp
+            if ($hit) { $row.status = 'failed'; $row.error = ('privacy check: ' + $fn + ' contains ' + $hit + '; its files were removed'); break }
+        }
+    }
+    if ($row.status -eq 'failed') {
         # a design that fails a check after saving leaves nothing behind (only the files this run wrote for this id)
-        Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id } | Remove-Item -ErrorAction SilentlyContinue
+        Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $d.id } | ForEach-Object { [void](Purge $_.FullName) }
         $built.Remove($d.id)
         # and the subassembly / part files this design built itself (never the ones an earlier design built)
         foreach ($cn in @($state.created)) {
-            Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $cn } | Remove-Item -ErrorAction SilentlyContinue
+            Get-ChildItem $OutputFolder -File | Where-Object { $_.BaseName -eq $cn } | ForEach-Object { [void](Purge $_.FullName) }
             $built.Remove($cn); $script:FileDeps.Remove($cn)
         }
-    } finally {
-        if ($ses) { try { $ses.Close($false) } catch { } }
     }
     $row.seconds = [math]::Round($sw.Elapsed.TotalSeconds - $t0, 1)
     Say ('recipe=' + $d.id + ' ' + $row.status + $(if ($row.error) { ': ' + $row.error } else { '' }))
     $results += [pscustomobject]$row
 }
-[IO.File]::WriteAllText((Join-Path $OutputFolder 'results.json'), (ConvertTo-Json -InputObject @($results) -Depth 6), $Utf8)
+$ResultsPath = Join-Path $OutputFolder 'results.json'
+function WriteResults() { [IO.File]::WriteAllText($ResultsPath, (Scrub (ConvertTo-Json -InputObject @($results) -Depth 6)), $Utf8) }
+WriteResults
+# Privacy sweep: every file in the run folder, listed by a row or not (a partial export, a temporary file, the log itself)
+$sweep = SweepFolder $OutputFolder $results
+foreach ($x in $sweep.removed) { Say ('privacy sweep: removed ' + $x) }
+WriteResults
 $pidsAfter = @(Get-Process -Name 'Alibre Design' -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 Say ('done: ' + (@($results | Where-Object { $_.status -eq 'ok' }).Count) + ' ok, ' + (@($results | Where-Object { $_.status -eq 'failed' }).Count) + ' failed, ' + (@($results | Where-Object { $_.status -eq 'not_scripted' }).Count) + ' not scripted; Alibre windows before/after: ' + $pidsBefore.Count + '/' + $pidsAfter.Count)
+# and once more after the last log line, so the log and results.json are checked as they will be zipped
+$last = SweepFolder $OutputFolder $results
+$stuck = @($sweep.stuck) + @($last.stuck | Where-Object { @($sweep.stuck) -notcontains $_ })
+if ($stuck.Count) {
+    Write-Host ('Privacy: ' + $stuck.Count + ' file(s) in the output folder hold a private path and could not be removed (' + ($stuck -join ', ') + '). No zip was made; delete the output folder, do not send it.') -ForegroundColor Red
+    exit 1
+}
 # The run folder goes into one zip next to it, to send as it is.
 # Entries are written one by one with '/' separators: ZipFile.CreateFromDirectory on .NET Framework writes '\', which the zip
 # format does not allow (unzip on Linux and macOS then sees one flat file name).

@@ -189,7 +189,17 @@ class AlibreBuilderTest(unittest.TestCase):
 
     def test_no_personal_data_is_written(self):
         self.assertIn("DesignProperties.Number = ''", SCRIPT)
-        self.assertIsNone(re.search(r'COMPUTERNAME|USERPROFILE', SCRIPT.upper()))
+        self.assertNotIn('COMPUTERNAME', SCRIPT.upper())
+        # the profile path and user name are read only to refuse, find and hide them (the privacy guard), never written
+        uses = [l.strip() for l in SCRIPT.splitlines() if re.search(r'USERPROFILE|USERNAME', l.replace('%USERPROFILE%', '').replace('%USERNAME%', ''), re.I)]
+        allowed = ('[FixturePrivacy]::SetNeedles(', '$prof = ([string]$env:USERPROFILE)', '$PrivUser = [string]$env:USERNAME', '# ',
+                   'if ($prof.Length -gt 3) { foreach ($form in @($prof, $prof.Replace(', 'public static void SetNeedles(string profile, string user)',
+                   "$t = [regex]::Replace($t, $UsersDirPattern", "if ($PrivUserOk) { $t = [regex]::Replace(", 'function Scrub(', 'trap {',
+                   "Check 'scrubs the user name inside a component'", "if ($PrivUserOk) { Write-Host", "} else { Write-Host 'SKIP user-name cases",
+                   "Check 'removes a file with the user name inside a path component'", 'function ScanHit(')
+        self.assertTrue(uses)
+        for l in uses:
+            self.assertTrue(l.startswith(allowed), l)
 
     def test_coverage_mock_runs_every_design_in_order(self):
         rows = alibre_com.run([dict(d, expect={}) for d in DESIGNS.values()], alibre_com.Application(), '.')
@@ -199,7 +209,7 @@ class AlibreBuilderTest(unittest.TestCase):
     def test_text_files_have_no_byte_order_mark(self):
         # Windows PowerShell 5.1 writes a BOM with -Encoding UTF8 and the portal's JSON reader refuses it
         self.assertNotIn('-Encoding UTF8', SCRIPT)
-        self.assertIn("[IO.File]::WriteAllText((Join-Path $OutputFolder 'results.json')", SCRIPT)
+        self.assertIn("function WriteResults() { [IO.File]::WriteAllText($ResultsPath, (Scrub (ConvertTo-Json -InputObject @($results) -Depth 6)), $Utf8) }", SCRIPT)
 
     def test_skipped_twins_of_a11_to_a26_name_the_api_fact(self):
         for i in ('A21a', 'A21b', 'A21c', 'A22a', 'A22b'):
@@ -298,7 +308,7 @@ class AlibreBuilderTest(unittest.TestCase):
         for part in ("'{0:X8}' -f [int]$e.HResult", 'ScriptLineNumber', 'InvocationInfo.Line', 'last stage: ', 'function Stage('):
             self.assertIn(part, SCRIPT)
         # -Only limits the run to named recipes plus the designs they place
-        self.assertIn("param([string]$OutputFolder = '', [string]$Only = '')", SCRIPT)
+        self.assertIn("param([string]$OutputFolder = '', [string]$Only = '', [switch]$PrivacySelfTest)", SCRIPT)
         self.assertIn('if ($wanted -and -not $wanted.ContainsKey($d.id.ToLower())) { continue }', SCRIPT)
         self.assertIn('-Only', (ROOT / 'docs' / 'alibre.md').read_text(encoding='utf-8'))
 
@@ -313,7 +323,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # the open session may not show a configuration or an edited source: STEP decides, with the vertex heights in the message
         self.assertIn('vertex heights: ', SCRIPT)
         self.assertNotIn("after the update, not", SCRIPT)
-        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.24.1', '2026.11.23.6'))
+        self.assertEqual((emit_alibre.BUILDER_VERSION, emit_alibre.LAST_PUBLISHED), ('2026.11.25.1', '2026.11.24.1'))
 
     def test_third_real_run_fixes(self):
         # a bounded Angle between (fixed ZX, moving YZ) planes gives the turn 90 - phi: [lo, hi] is stored as [90 - hi, 90 - lo]; a wider range is not stored
@@ -408,6 +418,79 @@ class AlibreBuilderTest(unittest.TestCase):
             self.assertAlmostEqual(max(hi[1], 15), key_box[1][1], 6)
         mirrored = [op['part_file'] for op in DESIGNS['A20c']['ops'] if 'part_file' in op][0]
         self.assertEqual((mirrored['file'], mirrored['base'], mirrored['mirror']), ('P04a-mirrored', 'P04a', 'X'))
+
+    def test_output_never_names_the_person_running_it(self):
+        # Alibre stores the folder it saves to inside every document: the default folder is public, a user's folder, the
+        # profile, a OneDrive folder or a path with the user name as a word is refused before anything is written
+        self.assertIn("$OutputFolder = Join-Path (Join-Path $pub 'FixtureOut')", SCRIPT)
+        self.assertNotIn("GetFolderPath('MyDocuments')", SCRIPT)
+        self.assertLess(SCRIPT.index('$why = PrivatePathReason $OutputFolder'), SCRIPT.index('New-Item -ItemType Directory -Path $OutputFolder'))
+        for reason in ('it is inside your user profile', "it is inside a user's folder", 'it is in a OneDrive folder', 'it contains your user name'):
+            self.assertIn(reason, SCRIPT)
+        # every saved file is scanned once its documents are closed (Alibre holds a saved file open); an unreadable file is a hit
+        scan = SCRIPT.index('$hit = ScanHit $fp')
+        self.assertLess(SCRIPT.index("if ($ses) { try { $ses.Close($false) } catch { } }"), scan)
+        self.assertLess(scan, SCRIPT.index("if ($row.status -eq 'failed') {", scan))
+        self.assertIn("catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; return ('something that could not be read (", SCRIPT)
+        self.assertIn('FileShare.ReadWrite | FileShare.Delete', SCRIPT)
+        for piece in ('CfbStreams(f)', 'Encoding.Unicode.GetString(b, enc - 1', '.Replace("\\r", "").Replace("\\n", "")', 'static bool Plausible(byte[] d, int s)'):
+            self.assertIn(piece, SCRIPT)
+        # a failed design's files are purged (delete retried with read-only cleared, else emptied), never left readable
+        self.assertNotIn('Remove-Item -ErrorAction SilentlyContinue', SCRIPT)
+        self.assertIn('$fs.SetLength(0)', SCRIPT)
+        # the whole run folder is swept twice (after results.json, and after the last log line); a file that stays means no zip
+        self.assertEqual(SCRIPT.count('SweepFolder $OutputFolder $results'), 2)
+        self.assertLess(SCRIPT.index('$last = SweepFolder $OutputFolder $results'), SCRIPT.index('$za = [IO.Compression.ZipFile]::Open'))
+        self.assertIn('No zip was made; delete the output folder, do not send it.', SCRIPT)
+        # everything printed or logged is scrubbed, and an uncaught error is printed scrubbed by the script's trap
+        self.assertIn("(Scrub ([string]$m)); [IO.File]::AppendAllText($Log", SCRIPT)
+        self.assertLess(SCRIPT.index('function Scrub('), SCRIPT.index('trap {'))
+        self.assertLess(SCRIPT.index('trap {'), SCRIPT.index("Add-Type -TypeDefinition @'"))
+        self.assertIn("$msg = Scrub ('The Alibre Fixture Builder stopped: '", SCRIPT)
+        # the self-test plants every case (run on a real PC: -PrivacySelfTest)
+        for case in ('removes an unlisted leftover file', "removes a file naming a user's 8.3 folder and fails its row",
+                     'removes a file with the user name inside a path component', 'removes a file it cannot read (a scan error fails closed)',
+                     'removes a read-only file', 'refuses the user name inside a component', "refuses any user's folder, 8.3 name",
+                     'scrubs the profile at a sentence end', 'self-test of the console error path'):
+            self.assertIn(case, SCRIPT)
+
+    def test_scrub_pattern_replaces_any_users_folder_but_public(self):
+        lit = re.search(r"^\$UsersDirPattern = '((?:[^']|'')*)'$", SCRIPT, re.M).group(1).replace("''", "'")
+        pat = re.compile(lit)
+        keep_rx = re.search(r"if \(\$m\.Groups\[2\]\.Value -match '\^\(\?i\)\(([a-z|]+)\)", SCRIPT).group(1)
+        self.assertEqual(keep_rx, 'public|shared|default|all')
+        keep_rx = r'(?i)(%s)\.?' % keep_rx
+
+        def scrub(t):
+            return pat.sub(lambda m: m.group(0) if re.fullmatch(keep_rx, m.group(2)) else '%USERPROFILE%', t)
+        self.assertEqual(scrub(r'at C:\Users\JOSEPE~1\AppData\x'), r'at %USERPROFILE%\AppData\x')
+        self.assertEqual(scrub('saved to C:\\Users\\someone.'), 'saved to %USERPROFILE%')
+        self.assertEqual(scrub('"C:\\\\Users\\\\someone\\\\x"'), '"%USERPROFILE%\\\\x"')
+        self.assertEqual(scrub(':/Users/someone/Documents/a.AD_PRT'), ':%USERPROFILE%/Documents/a.AD_PRT')
+        self.assertEqual(scrub(r'C:\Users\Public\FixtureOut\a'), r'C:\Users\Public\FixtureOut\a')
+        for keep in (r'C:\Users\Default\AppData', r'C:\Users\All Users\x', '/Users/Shared/y'):
+            self.assertEqual(scrub(keep), keep)
+        # the scan's user-folder needle exempts the same folders, and UTF-16 is read at both byte alignments everywhere
+        self.assertIn('(?!(?:public|shared|default|default user|all users)(?![a-z0-9._~$ -]))', SCRIPT)
+        for case in ('removes UTF-16 text at an odd byte offset', 'removes odd-aligned UTF-16 inside a deflate stream', 'keeps Default, All Users and Shared folders'):
+            self.assertIn(case, SCRIPT)
+        # UTF-8 is a fourth reading (non-Latin names), a scan cap or a partial compound-file read is a hit, and the STEP header
+        # names only the file; the output folder must be inside the neutral FixtureOut folder; the script stays ASCII
+        self.assertIn('for (int enc = 0; enc < 4; enc++)', SCRIPT)
+        self.assertIn('if (enc == 3) return Encoding.UTF8.GetString(b);', SCRIPT)
+        self.assertIn('if (capped) return "a compressed stream too large to check whole" + where;', SCRIPT)
+        self.assertIn('if (broken) return "a compound file that could not be read whole";', SCRIPT)
+        self.assertEqual(SCRIPT.count('NeutralStepHeader (Join-Path $OutputFolder'), 2)
+        self.assertIn("(Alibre writes the output folder into every file it saves)", SCRIPT)
+        self.assertTrue(all(ord(c) < 128 for c in SCRIPT))
+        for case in ("removes another user's non-Latin folder in UTF-8", "removes another user's non-Latin folder in UTF-16 at an odd offset",
+                     'removes a file whose compressed stream is too large to check (a cap is a hit)', 'removes a compound file that cannot be read whole',
+                     'rewrites the STEP FILE_NAME to the bare name, author and organisation empty', 'refuses a custom folder outside FixtureOut'):
+            self.assertIn(case, SCRIPT)
+        # the user name is a word only when long and uncommon enough
+        common = re.search(r"-notcontains \$PrivUser.ToLowerInvariant\(\)", SCRIPT)
+        self.assertIsNotNone(common)
+        self.assertIn("$PrivUserOk = ($PrivUser.Length -ge 3 -and @('admin', 'administrator', 'user'", SCRIPT)
 
     def test_no_bare_identifier_is_used_as_an_index(self):
         # PowerShell would read $r[j] as a type-less command, not the variable: every index is a number, a $variable or an expression
