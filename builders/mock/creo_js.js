@@ -1,6 +1,6 @@
 // A recording stand-in for the Creo.JS calls build_creo.html makes, so its parent logic runs under Node.
 // Usage: node creo_js.js <build_creo.html> <scenario.json>   prints {"result": ..., "calls": [...], "files": {...}}
-// Scenario: {"options": {...runBuilder options}, "hand": {"p01a.prt": {"dims": [20, 30, 10]}}, "recipes": "<js source>"}
+// Scenario: {"cwd": Creo's working directory (default C:\Users\Public\FixtureOut\creo-1\), "options": {...runBuilder options}, "hand": {"p01a.prt": {"dims": [20, 30, 10]}}, "recipes": "<js source>"}
 // A model is a block centred on X and Y, standing on z = 0: its first three dimension values are x, y and z.
 // An assembly is {"components": [{"model": "p01a.prt", "dims": [20, 30, 10], "t": [x, y, z], "R": 3x3 (default
 // identity), "suppressed": false} or {"model": "sub.asm", "t": ..., "R": ..., "components": [...]}]}.
@@ -80,8 +80,19 @@ function makeModel(name, dims, params, spec) {
       return seq([p([-x / 2, -y / 2, 0]), p([x / 2, y / 2, z])]);
     },
     GetParam(n) { return this.params[n] || null; },
+    ListParams() {
+      const holder = this.params;
+      return seq(Object.keys(holder).map((k) => ({
+        Name: k,
+        get Value() { const v = holder[k].Value; return Object.assign({ StringValue: v.s }, v); },
+        set Value(v) { holder[k].Value = v; },
+      })));
+    },
     CreateParam(n, v) { this.params[n] = { Value: v }; return this.params[n]; },
-    Save() { calls.push(['Save', name, JSON.stringify(this.params.MODELED_BY.Value)]); },
+    Save() {
+      calls.push(['Save', name, JSON.stringify(this.params.MODELED_BY.Value)]);
+      calls.push(['Params', name, Object.fromEntries(Object.entries(this.params).map(([k, p]) => [k, p.Value.s]))]);
+    },
     ExportIntf3D(file, type) { calls.push(['ExportIntf3D', name, file, type]); },
     CopyAndRetrieve(newName) {
       calls.push(['CopyAndRetrieve', name, newName]);
@@ -96,10 +107,12 @@ const session = {
     calls.push(['RetrieveModel', descr.name]);
     const hand = (scenario.hand || {})[descr.name];
     if (!hand) { const e = new Error('file not found'); e.name = 'pfcXToolkitNotFound'; throw e; }
-    return makeModel(descr.name, hand.dims || [], null, hand.components ? hand : null);
+    const params = Object.fromEntries(Object.entries(hand.params || {}).map(([k, v]) => [k, { Value: { s: v } }]));
+    return makeModel(descr.name, hand.dims || [], params, hand.components ? hand : null);
   },
   GetModelFromDescr(descr) { return makeModel(descr.InstanceName.toLowerCase() + '.asm', [], null, descr.spec); },
   RunMacro(text) { calls.push(['RunMacro', text]); },
+  GetCurrentDirectory() { return scenario.cwd || 'C:\\Users\\Public\\FixtureOut\\creo-1\\'; },
 };
 
 const context = {

@@ -158,6 +158,112 @@ class CreoKitTest(unittest.TestCase):
         self.assertIn('no PTC sample code', kit)
 
 
+class CreoPrivacyTest(unittest.TestCase):
+    """The shared privacy block (creo_privacy.ps1) in the probe and the pack script. No PowerShell runs here, so its
+    patterns are checked with Python's re (same syntax for what they use) and its wiring is checked as text."""
+    BLOCK = (ROOT / 'gen' / 'creo_privacy.ps1').read_text(encoding='utf-8')
+
+    def pattern(self):
+        # $PersonalPattern = $ProfilePattern + '|OneDrive|' + $HomePattern, as in the block.
+        self.assertIn("$PersonalPattern = $ProfilePattern + '|OneDrive|' + $HomePattern", self.BLOCK)
+        return re.compile(self.ps_value('ProfilePattern') + '|OneDrive|' + self.ps_value('HomePattern'), re.I)
+
+    def test_both_scripts_carry_the_same_block_once(self):
+        for name in ('probe_creo.ps1', 'pack_creo.ps1'):
+            text = (DIST / name).read_text(encoding='utf-8')
+            self.assertEqual(text.count(self.BLOCK.strip()), 1, name)
+            self.assertNotIn('@@CREO_PRIVACY@@', text)
+            for fn in ('function Personal(', 'function Scrub(', 'function Leaks(', 'function Inflate(', 'DeflateStream'):
+                self.assertIn(fn, text)
+
+    def test_the_path_pattern_finds_a_person_and_spares_public(self):
+        p = self.pattern()
+        for hit in ('C:\\Users\\alice\\Documents', 'C:\\\\Users\\\\alice\\\\x', 'D:\\OneDrive - Acme\\x', '/home/alice/x', '/Users/alice/x', 'C:/Users/alice/x',
+                    'C:\\Users\\JOSEPE~1\\x', 'saved in C:\\Users\\ray.'):
+            self.assertTrue(p.search(hit), hit)
+        for miss in ('/Users/Shared/fixtures/x', 'C:\\Users\\Default\\x', 'C:\\Users\\Public\\FixtureOut\\creo-1', 'C:\\\\Users\\\\Public\\\\FixtureOut', 'D:\\fixtures\\creo-1', 'p01a.prt'):
+            self.assertFalse(p.search(miss), miss)
+
+    def ps_value(self, name):
+        return re.search(r"^\$%s = '([^']+)'" % name, self.BLOCK, re.M).group(1)
+
+    def test_scrub_patterns_replace_the_whole_profile_folder(self):
+        profile = re.compile(self.ps_value('ProfilePattern'), re.I)
+        for text, want in (('C:\\Users\\Alice Smith\\x.prt', '%USERPROFILE%\\x.prt'),
+                           ('C:\\Users\\JOSEPE~1\\x', '%USERPROFILE%\\x'),
+                           ('saved in C:\\Users\\ray.', 'saved in %USERPROFILE%'),
+                           ('"C:\\\\Users\\\\ray\\\\x"', '"%USERPROFILE%\\\\x"'),
+                           ('C:\\Users\\Public\\FixtureOut', 'C:\\Users\\Public\\FixtureOut')):
+            self.assertEqual(profile.sub('%USERPROFILE%', text), want, text)
+
+    def test_the_user_name_inside_a_folder_name_counts_with_a_guard(self):
+        # Built in PowerShell as (?<![A-Za-z0-9]) + name + (?![A-Za-z0-9]), only for names of 3+ letters that are not
+        # common words; mirrored here with Python's re.
+        self.assertIn("$NamePattern = '(?<![A-Za-z0-9])' + [regex]::Escape($env:USERNAME) + '(?![A-Za-z0-9])'", self.BLOCK)
+        self.assertIn('$env:USERNAME.Length -ge 3 -and $CommonNames -notcontains $env:USERNAME.ToLower()', self.BLOCK)
+        for word in ("'admin'", "'user'", "'owner'", "'public'", "'work'"):
+            self.assertIn(word, self.BLOCK)
+        name = re.compile(r'(?<![A-Za-z0-9])' + re.escape('ray') + r'(?![A-Za-z0-9])', re.I)
+        for hit in ('D:\\ray-work\\x', '/Volumes/ray-ssd/x', 'E:\\Ray\\x'):
+            self.assertTrue(name.search(hit), hit)
+        for miss in ('D:\\array\\x', 'D:\\x-ray2\\y', 'D:\\fixtures\\creo-1'):
+            self.assertFalse(name.search(miss), miss)
+        self.assertIn('if ($NamePattern -and [regex]::IsMatch($path, $NamePattern', self.BLOCK)
+        self.assertIn('if ($NamePattern) { $s = [regex]::Replace($s, $NamePattern', self.BLOCK)
+
+    def test_scanning_fails_closed_and_errors_print_scrubbed(self):
+        # A file that cannot be read or scanned counts as leaking (it is left out); the pack leaves every unlisted file
+        # in the folder out of the zip, which holds only listed design files plus the scrubbed results.json and log.
+        self.assertIn('try { return (ScanFile $path) } catch { return $true }', self.BLOCK)
+        pack = (DIST / 'pack_creo.ps1').read_text(encoding='utf-8')
+        self.assertEqual(pack.count('CreateEntryFromFile('), 1)
+        self.assertIn('foreach ($name in $entries.Keys)', pack)
+        self.assertNotIn('Get-ChildItem -LiteralPath $Folder -File |', pack.split('function Newest')[0])
+        for name in ('probe_creo.ps1', 'pack_creo.ps1'):
+            text = (DIST / name).read_text(encoding='utf-8')
+            trap = text.index("Write-Host ('Stopped: ' + (Scrub ([string]$_.Exception.Message)))")
+            # The trap and the block come before anything that can fail: the version check, folders, Creo.
+            self.assertLess(text.index('function Scrub('), text.index("if ($PSVersionTable.PSEdition -eq 'Core')"))
+            self.assertLess(trap, text.index("if ($PSVersionTable.PSEdition -eq 'Core')"))
+
+    def test_compressed_streams_are_inflated(self):
+        # zlib, gzip and zip entries: the three headers StreamStart knows, and the inflated text is scanned.
+        self.assertIn('0x78', self.BLOCK)
+        self.assertIn('0x1F -and $b1 -eq 0x8B', self.BLOCK)
+        self.assertIn('$bytes[$i + 2] -eq 3 -and $bytes[$i + 3] -eq 4', self.BLOCK)
+        self.assertIn('if ($null -ne $inner -and (HitBytes $inner)) { return $true }', self.BLOCK)
+        self.assertIn('Unicode.GetString($bytes, 1,', self.BLOCK)
+
+    def test_output_folders_are_public_and_a_personal_one_is_refused(self):
+        probe = (DIST / 'probe_creo.ps1').read_text(encoding='utf-8')
+        self.assertIn("'FixtureOut', 'CreoProbe'", probe)
+        self.assertNotIn('MyDocuments', probe)
+        self.assertLess(probe.index('function Personal('), probe.index('if (Personal $OutputFolder)'))
+        self.assertLess(probe.index('if (Personal $OutputFolder)'), probe.index('New-Item -ItemType Directory'))
+        pack = (DIST / 'pack_creo.ps1').read_text(encoding='utf-8')
+        self.assertIn('if (Personal $Folder)', pack)
+        # A leaking design is failed in the zipped results.json; results.json and the log go in scrubbed.
+        self.assertIn("$row.status = 'failed'", pack)
+        self.assertIn("$clean = Scrub $texts[$name]", pack)
+        page = (DIST / 'probe_creo.html').read_text(encoding='utf-8')
+        self.assertIn('working_folder_public', page)
+
+    def test_probe_page_scrub_handles_escaped_paths(self):
+        if not NODE:
+            self.skipTest('node not installed')
+        page = (DIST / 'probe_creo.html').read_text(encoding='utf-8')
+        line = re.search(r'const scrub = \(text\) => String\(text\)[\s\S]*?;\n', page).group(0)
+        js = line + "console.log(JSON.stringify([scrub(JSON.stringify('C:\\\\Users\\\\alice\\\\x')), scrub('C:\\\\Users\\\\Public\\\\F'), scrub('D:\\\\OneDrive - Acme\\\\y'), scrub('C:\\\\Users\\\\Alice Smith\\\\z'), scrub('/Users/Shared/q')]));"
+        done = subprocess.run([NODE, '-e', js], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        escaped, public, onedrive, spaced, shared = json.loads(done.stdout)
+        self.assertNotIn('Smith', spaced)
+        self.assertEqual(shared, '/Users/Shared/q')
+        self.assertNotIn('alice', escaped)
+        self.assertEqual(public, 'C:\\Users\\Public\\F')
+        self.assertNotIn('Acme', onedrive)
+
+
 @unittest.skipUnless(NODE, 'node not installed')
 class CreoBuilderLogicTest(unittest.TestCase):
     """build_creo.html's parent under Node, with a recording stand-in for Creo.JS (builders/mock/creo_js.js)."""
@@ -226,6 +332,36 @@ class CreoBuilderLogicTest(unittest.TestCase):
         self.assertEqual(row['status'], 'not_scripted')
         self.assertIn('expected exactly one dimension of 10 to change to 12, found 2', row['error'])
 
+
+    def test_a_working_directory_that_names_the_person_is_refused(self):
+        for cwd in ('C:\\Users\\alice\\Documents\\creo\\', 'D:\\OneDrive - Acme\\fixtures\\', '\\\\server\\share\\x\\'):
+            out = self.run_builder({'cwd': cwd, 'options': {'only': 'P01a'}, 'hand': {'p01a.prt': {'dims': [20, 30, 10]}}})
+            self.assertTrue(out['result']['finish'].startswith('Not started: '), cwd)
+            self.assertIn('C:\\Users\\Public\\FixtureOut\\creo-1', out['result']['finish'])
+            self.assertNotIn('alice', json.dumps(out['result']))
+            self.assertEqual([c for c in out['calls'] if c[0] in ('RetrieveModel', 'Save')], [])
+            self.assertEqual(out['files'], {})
+        for cwd in ('C:\\Users\\Public\\FixtureOut\\creo-1\\', 'D:\\fixtures\\creo-1\\'):
+            out = self.run_builder({'cwd': cwd, 'options': {'only': 'P01a'}, 'hand': {'p01a.prt': {'dims': [20, 30, 10]}}})
+            self.assertEqual(out['rows']['P01a']['status'], 'ok', cwd)
+
+    def test_name_holding_parameters_are_blanked_before_saving(self):
+        params = {'PTC_WM_CREATED_BY': 'alice', 'NOTE': 'C:\\Users\\alice smith\\parts\\x.prt', 'CONTACT': 'alice@example.com',
+                  'MATERIAL': 'steel', 'SOURCE': 'D:\\fixtures\\creo-1\\x.prt'}
+        out = self.run_builder({'options': {'only': 'P01a'}, 'hand': {'p01a.prt': {'dims': [20, 30, 10], 'params': params}}})
+        saved = [c[2] for c in out['calls'] if c[0] == 'Params'][0]
+        self.assertEqual(saved['MATERIAL'], 'steel')
+        for name in ('PTC_WM_CREATED_BY', 'NOTE', 'CONTACT', 'SOURCE', 'MODELED_BY'):
+            self.assertEqual(saved[name], '', name)
+
+    def test_error_text_names_nobody_even_with_spaces_and_shared_folders_stay(self):
+        recipes = ("var RECIPES = { P01a: (ctx) => { throw new Error('cannot open C:\\\\Users\\\\Alice Smith\\\\OneDrive - Acme\\\\x.prt'); },"
+                   " P02a: (ctx) => { throw new Error('cannot open C:\\\\Users\\\\JOSEPE~1\\\\x.prt.'); },"
+                   " P03a: (ctx) => { throw new Error('cannot open /Users/Shared/x.prt'); } };")
+        rows = self.run_builder({'options': {'only': 'P01a P02a P03a'}, 'recipes': recipes})['rows']
+        for fid in ('P01a', 'P02a'):
+            self.assertNotRegex(rows[fid]['error'], 'Alice|Smith|Acme|JOSEPE', fid)
+        self.assertIn('/Users/Shared/x.prt', rows['P03a']['error'])
 
     BLOCK = {'model': 'p01a.prt', 'dims': [20, 30, 10]}
     RING = {'model': 'p02a.prt', 'dims': [60, 60, 40]}

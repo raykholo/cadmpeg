@@ -30,9 +30,9 @@ except ImportError:
     import core
 
 # Probe and builder versions YYYY.MM.DD.N (builders/gen/version_guard.py). Part of every run folder name.
-PROBE_VERSION = '2026.11.23.1'
-BUILDER_VERSION = '2026.11.24.2'
-LAST_PUBLISHED = '2026.11.24.1'
+PROBE_VERSION = '2026.11.25.1'
+BUILDER_VERSION = '2026.11.25.1'
+LAST_PUBLISHED = '2026.11.24.2'
 PROBE_LAST_PUBLISHED = '2026.11.23.1'
 GEN = Path(__file__).resolve().parent
 SOURCE = GEN/'creo_probe.ps1'
@@ -187,10 +187,20 @@ def recipes_file(rows):
     return '\n'.join(lines)+'\n'
 
 
+PRIVACY_MARKER = '# @@CREO_PRIVACY@@\n'
+
+
+def with_privacy(text, name):
+    """The shared privacy block (creo_privacy.ps1: Personal, Scrub, Leaks) put in at the script's one marker."""
+    if text.count(PRIVACY_MARKER) != 1:
+        raise ValueError('%s needs exactly one %s marker' % (name, PRIVACY_MARKER.strip()))
+    return text.replace(PRIVACY_MARKER, _read(GEN/'creo_privacy.ps1'))
+
+
 def emit(spec=None):
     version_guard.check_version_date(PROBE_VERSION, PROBE_LAST_PUBLISHED)
     version_guard.check_version_date(BUILDER_VERSION, LAST_PUBLISHED)
-    text = _read(SOURCE)
+    text = with_privacy(_read(SOURCE), 'creo_probe.ps1')
     marker = "\n$ErrorActionPreference = 'Stop'\n"
     if text.count(marker) != 1:
         raise ValueError('creo probe lost its $ErrorActionPreference marker')
@@ -207,7 +217,7 @@ def emit(spec=None):
     # The kit goes into the page as a JSON literal; "</" is escaped so no string can close the script element.
     builder = builder.replace('__BUILDER_VERSION__', BUILDER_VERSION).replace(
         '__KIT__', json.dumps(data, sort_keys=True, ensure_ascii=False).replace('</', '<\\/'))
-    pack = _read(GEN/'creo_pack.ps1')
+    pack = with_privacy(_read(GEN/'creo_pack.ps1'), 'creo_pack.ps1')
     if pack.count(marker) != 1:
         raise ValueError('creo pack script lost its marker')
     p_at = pack.index(marker) + 1
