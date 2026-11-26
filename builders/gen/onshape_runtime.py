@@ -2164,8 +2164,9 @@ def _flexible(text):
 
 _PART = r"[^\\/\s\"'<>|:;,!?()\[\]{}*]"  # one path component in running text
 _WIN_PART = r"[^\\/\"'<>|:;,*?()\[\]{}\r\n]"  # the same after C:\Users\, where a profile name may hold spaces
-_WIN_USERS = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(" + _WIN_PART + "+)", re.I)
-_POSIX_USERS = re.compile(r"[\\/]+(?:Users|home)[\\/]+(" + _PART + "+)", re.I)
+_NOT_A_PERSON = r"(?!(?:Public|Default|All Users|Shared)(?![A-Za-z0-9_~\-]))"  # shared profile folders
+_WIN_USERS = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+" + _NOT_A_PERSON + "(" + _WIN_PART + "+)", re.I)
+_POSIX_USERS = re.compile(r"[\\/]+(?:Users|home)[\\/]+" + _NOT_A_PERSON + "(" + _PART + "+)", re.I)
 
 
 def scrub(text):
@@ -2184,7 +2185,7 @@ def scrub(text):
         return (token if core.casefold() in own else USER_FOLDER) + name[len(core):]
 
     def users(match):
-        if match.group(1).rstrip(". ").casefold() in ("public", "shared"):
+        if match.group(1).rstrip(". ").casefold() in ("public", "shared", "default", "all users"):
             return match.group(0)
         return folder(match.group(1))
     text = _WIN_USERS.sub(users, text)
@@ -2243,8 +2244,10 @@ class PrivacyLimit(Exception):
 def privacy_patterns():
     """Byte patterns by kind, built for the current user. Kinds are the only thing ever reported."""
     patterns = {
-        "windows-users-path": re.compile(rb"[A-Za-z]:[\\/]+Users[\\/]+(?!Public(?![A-Za-z0-9_~.\-]))", re.I),
-        "posix-home-path": re.compile(rb"/(?:home|Users)/(?!Shared(?![A-Za-z0-9_~\-]))[^/\0\s]{1,64}", re.I),
+        # with or without a drive letter, either slash; Public, Default, All Users and Shared are not a person
+        "windows-users-path": re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:Public|Default|All Users|Shared)"
+                                         rb"(?![A-Za-z0-9_~.\-]))[^\\/\0\"<>|:*?\r\n]{1,64}", re.I),
+        "posix-home-path": re.compile(rb"/(?:home|Users)/(?!(?:Shared|Public)(?![A-Za-z0-9_~\-]))[^/\0\s]{1,64}", re.I),
         "onedrive": re.compile(rb"OneDrive", re.I),
         "unc-path": re.compile(rb"\\\\[A-Za-z0-9._-]{2,}\\"),
     }

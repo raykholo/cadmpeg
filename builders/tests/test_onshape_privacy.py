@@ -181,6 +181,24 @@ class ScanTest(unittest.TestCase):
         self.assertIn('windows-users-path', runtime.privacy_kinds(b'\x01' + text))
 
     @as_alex
+    def test_driveless_users_path_at_an_odd_utf16_offset_raw_and_inflated(self):
+        # a path stored as UTF-16 text at an odd byte offset, without a drive letter, as some CAD files keep it
+        text = '\\Users\\bob\\Documents\\part.sldprt'.encode('utf-16-le')
+        odd = b'\x07' + text + b'\x00'
+        self.assertIn('windows-users-path', runtime.privacy_kinds(odd))
+        self.assertIn('windows-users-path', runtime.privacy_kinds(b'\x00' * 40 + zlib.compress(PAD + odd + PAD) + b'\x00' * 40))
+        self.assertIn('windows-users-path', runtime.privacy_kinds('/Users/bob/x'.replace('/', '\\').encode('ascii')))
+
+    @as_alex
+    def test_shared_profile_folders_are_not_a_person(self):
+        for folder in ('Public', 'Default', 'All Users', 'Shared'):
+            for form in ('C:\\Users\\%s\\Documents\\x' % folder, '\\Users\\%s\\x' % folder):
+                self.assertNotIn('windows-users-path', runtime.privacy_kinds(form.encode('utf-16-le')), form)
+                self.assertNotIn('windows-users-path', runtime.privacy_kinds(b'\x07' + form.encode('utf-16-le')), form)
+        self.assertEqual(runtime.scrub('see C:\\Users\\Default\\x and \\Users\\All Users\\y'),
+                         'see C:\\Users\\Default\\x and \\Users\\All Users\\y')
+
+    @as_alex
     def test_zlib_and_raw_deflate_streams(self):
         blob = PAD + b'/home/alex/secret.cfg' + PAD
         self.assertIn('home-path', runtime.privacy_kinds(b'\x00' * 40 + zlib.compress(blob) + b'\x00' * 40))
