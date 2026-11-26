@@ -37,7 +37,7 @@ $PrivRoots = @($PrivRoots | Sort-Object Length -Descending)
 $PathTail = '[^\r\n"''<>|]*'
 $UsersDirPattern = '(?i)(?:\b[a-z]:)?(?:\\\\|\\|/)+users(?:\\\\|\\|/)+(?!(?:public|shared|default|default user|all users)(?:\\\\|\\|/|[\r\n"''<>|]|$))' + $PathTail
 $OneDrivePattern = '(?i)(?:\b[a-z]:|(?<![\w%])[\\/])[^\r\n"''<>|]*?onedrive' + $PathTail
-$UncPattern = '(?<![:\\/\w])(?:\\\\\\\\|\\\\|//)[^\\/\s"''<>|%]+(?:\\\\|\\|/)[^\\/\s"''<>|]+'
+$UncPattern = '(?<![:\\/\w])(?:\\\\\\\\|\\\\|//)[^\\/\s"''<>|%]+(?:\\\\|\\|/)[^\\/\s"''<>|]+' + $PathTail
 function Scrub([string]$t) {   # private folders and any user's folder (whole path), network shares, OneDrive, and the private words
     if (-not $t) { return $t }
     foreach ($r in $PrivRoots) { foreach ($form in @($r, $r.Replace('\', '\\'), $r.Replace('\', '/'))) { $t = [regex]::Replace($t, [regex]::Escape($form) + $PathTail, '<private path>', 'IgnoreCase') } }
@@ -79,10 +79,11 @@ public static class FixturePrivacy {
     }
     // any user's folder (long or 8.3 name) but Public, Shared, Default, Default User and All Users
     p.Add(new Regex(@"/users/(?!(?:public|shared|default|default user|all users)(?![a-z0-9._~$ -]))[^/\s""'<>|:*?\x00-\x1f]")); k.Add("a user's folder path");
-    // the user, profile-folder, computer and domain names: as a word anywhere when five or more characters long, else inside a path
+    // the user, profile-folder, computer and domain names: as a word anywhere (start of file, own line, after a tab, a quote or a
+    // length byte) when four or more characters long, else inside a path
     foreach (string w in words) {
       if (string.IsNullOrEmpty(w)) continue; string e = Regex.Escape(w.ToLowerInvariant());
-      p.Add(w.Length >= 5 ? new Regex("(?<![a-z0-9])" + e + "(?![a-z0-9])") : new Regex(@"[/:][^/\x00-\x1f""'<>|*?]*?(?<![a-z0-9])" + e + "(?![a-z0-9])"));
+      p.Add(w.Length >= 4 ? new Regex("(?<![a-z0-9])" + e + "(?![a-z0-9])") : new Regex(@"[/:][^/\x00-\x1f""'<>|*?]*?(?<![a-z0-9])" + e + "(?![a-z0-9])"));
       k.Add("your user or computer name");
     }
     p.Add(new Regex("onedrive")); k.Add("a cloud-sync folder path");
@@ -100,7 +101,11 @@ public static class FixturePrivacy {
     return (enc >= 4 ? Encoding.BigEndianUnicode : Encoding.Unicode).GetString(b, a, (b.Length - a) & ~1);
   }
   static string Check(byte[] b) {
-    for (int enc = 0; enc < 6; enc++) { string t = Norm(Text(b, enc)); for (int i = 0; i < pats.Length; i++) if (pats[i].IsMatch(t)) return kinds[i]; }
+    for (int enc = 0; enc < 6; enc++) {
+      // twice: line breaks removed (STEP wraps a path mid-name) and line breaks as spaces (a name alone on its line stays a word)
+      string raw = Text(b, enc), t = Norm(raw), t2 = Regex.Replace(raw.ToLowerInvariant().Replace('\r', ' ').Replace('\n', ' '), @"[\\/]+", "/");
+      for (int i = 0; i < pats.Length; i++) if (pats[i].IsMatch(t) || pats[i].IsMatch(t2)) return kinds[i];
+    }
     return null;
   }
   // A deflate start is tried only if its first block header and first symbols decode (zlib's puff, no exceptions):
@@ -327,6 +332,8 @@ if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: 
     Check "scrubs a user's folder to the end of the path (spaces, company folders)" ((Scrub 'C:\Users\John Smith\Dropbox (Acme Corp)\x') -ceq '<private path>')
     Check "scrubs a user folder that only starts like an exempt one" ((Scrub 'C:\Users\All Bob\x') -ceq '<private path>')
     Check 'scrubs a network share and the user folder on it' ((Scrub '\\PC01\C$\Users\bob\x') -notmatch 'PC01|bob')
+    Check 'scrubs a network path to its end (a last segment with a space)' ((Scrub 'at \\fs01\home$\bob\My Part.x') -ceq 'at <network path>')
+    Check 'scrubs a user path whose last segment has a space' ((Scrub 'C:\Users\bob\Dropbox (Acme Corp). next') -ceq '<private path>')
     Check 'scrubs a relocated OneDrive folder' ((Scrub 'saved D:\OneDrive - Acme\x') -ceq 'saved <private path>')
     if (PrivWordOk $env:COMPUTERNAME) { Check 'scrubs the computer name' ((Scrub ('host ' + $env:COMPUTERNAME + ' ok')) -ceq 'host <name> ok') }
     $savedRoots = $PrivRoots; $PrivRoots = @('D:\Docs') + $PrivRoots; [FixturePrivacy]::SetNeedles([string[]]$PrivRoots, [string[]]$PrivWords)   # a redirected Documents folder
@@ -348,6 +355,14 @@ if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: 
     Plant 'redirected.bin' 'saved to D:/Docs/x.AD_PRT'
     if (PrivWordOk $env:COMPUTERNAME) { Plant 'host.bin' ('\\' + $env:COMPUTERNAME + '\share\x') }
     if ($PrivWords.Count) { Plant ('named-' + $PrivWords[0] + '.bin') 'nothing private inside' }
+    $w4 = @($PrivWords | Where-Object { $_.Length -ge 4 }) | Select-Object -First 1
+    if ($w4) {
+        Plant 'word-line.txt' ("abc`r`n" + $w4 + "`r`nxyz")
+        Plant 'word-tab.bin' ("k`t" + $w4 + "`tv")
+        Plant 'word-quoted.json' ('["' + $w4 + '"]')
+        [IO.File]::WriteAllBytes((Join-Path $dir 'word-lenbyte.bin'), [byte[]](@(0x41, [byte]$w4.Length) + [Text.Encoding]::ASCII.GetBytes($w4) + @(0x00, 0x42)))
+        [IO.File]::WriteAllBytes((Join-Path $dir 'word-start16.bin'), [Text.Encoding]::Unicode.GetBytes($w4 + ' x'))
+    }
     [IO.File]::WriteAllBytes((Join-Path $dir 'utf16be.bin'), [byte[]](@(3) + [Text.Encoding]::BigEndianUnicode.GetBytes('Q' + $prof + '\x')))
     $cy = -join [char[]](0x41F, 0x451, 0x442, 0x440)   # a Cyrillic user name, built from code points (the script itself stays ASCII)
     Plant 'cyrillic-utf8.bin' ('C:/Users/' + $cy + '/Documents/x')   # another user's non-Latin folder, UTF-8
@@ -378,6 +393,13 @@ if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: 
     if (PrivWordOk $env:COMPUTERNAME) { Check 'removes a file with the computer name' ($left -notcontains 'host.bin') }
     if ($PrivWords.Count) { Check 'removes a file whose name holds a private word' (-not ($left | Where-Object { $_ -like 'named-*' })) }
     Check 'removes UTF-16BE text at an odd offset' ($left -notcontains 'utf16be.bin')
+    if ($w4) {
+        Check 'scrubs and keeps a text file with a private word alone on a line' (($left -contains 'word-line.txt') -and ([IO.File]::ReadAllText((Join-Path $dir 'word-line.txt'), $Utf8)) -ceq "abc`r`n<name>`r`nxyz")
+        Check 'removes a file with a private word after a tab' ($left -notcontains 'word-tab.bin')
+        Check 'scrubs a private word inside a JSON string' (([IO.File]::ReadAllText((Join-Path $dir 'word-quoted.json'), $Utf8)) -ceq '["<name>"]')
+        Check 'removes a file with a private word after a length byte' ($left -notcontains 'word-lenbyte.bin')
+        Check 'removes a file starting with a private word in UTF-16' ($left -notcontains 'word-start16.bin')
+    } else { Write-Host 'SKIP 4+ character word cases: no private word of four or more characters here' }
     Check "removes another user's non-Latin folder in UTF-8" ($left -notcontains 'cyrillic-utf8.bin')
     Check "removes another user's non-Latin folder in UTF-16 at an odd offset" ($left -notcontains 'cyrillic-utf16odd.bin')
     Check 'removes a file whose compressed stream is too large to check (a cap is a hit)' ($left -notcontains 'too-large.bin')

@@ -469,6 +469,10 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertEqual(scrub(r'C:\Users\All Bob\x'), '<private path>')
         self.assertEqual(scrub(r'C:\Users\Public.bob\x'), '<private path>')
         self.assertNotRegex(scrub(r'\\PC01\C$\Users\bob\x'), 'PC01|bob')
+        self.assertEqual(scrub(r'at \\fs01\home$\bob\My Part.x'), 'at <network path>')
+        self.assertEqual(scrub(r'C:\Users\bob\Dropbox (Acme Corp). next'), '<private path>')
+        self.assertEqual(scrub(r'C:\Users\Shared.bob\x'), '<private path>')
+        self.assertIn('p.Add(w.Length >= 4 ? new Regex("(?<![a-z0-9])" + e + "(?![a-z0-9])")', SCRIPT)
         self.assertEqual(scrub(r'saved D:\OneDrive - Acme\x'), 'saved <private path>')
         self.assertEqual(scrub('see https://example.org/a'), 'see https://example.org/a')
         for keep in (r'C:\Users\Public\FixtureOut\a', r'C:\Users\Default\AppData', r'C:\Users\All Users\x', '/Users/Shared/y', r'C:\Users\Public'):
