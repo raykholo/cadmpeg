@@ -118,9 +118,13 @@ class Skipped(Exception):
     pass
 
 
+def scrub_ids(text):
+    """results.json leaves the machine: a document, element or request id (a run of 20 or more letters and digits) is written as <id>."""
+    return re.sub(r"[0-9A-Za-z]{20,}", "<id>", text)
+
+
 def throttle_error(method, path, status, retry_after):
-    # results.json leaves the machine: the document, element and request ids in the path are written as <id>
-    path = re.sub(r"[0-9A-Za-z]{20,}", "<id>", path.split("?", 1)[0])
+    path = scrub_ids(path.split("?", 1)[0])
     return Throttled("Onshape throttled %s %s (status %s, Retry-After %s); stopping this run" % (method, path, status, retry_after))
 
 
@@ -486,6 +490,8 @@ def selector_script(selectors):
             lines.append("    var edges = []; for (var e in evaluateQuery(context, qContainsPoint(qOwnedByBody(qAllModifiableSolidBodies(), EntityType.EDGE), %s * millimeter))) { length = evLength(context, {'entities': e}); edges = append(edges, transientQueriesToStrings(e)); }"
                          % fs_vec(edge))
             lines.append("    out = append(out, {'ids': ids, 'edges': edges, 'area': area / (millimeter ^ 2), 'length': length / millimeter}); }")
+        elif kind == "origin":
+            lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qOrigin(EntityType.VERTEX)))});")
         elif kind == "bodies":
             lines.append("  out = append(out, {'ids': transientQueriesToStrings(evaluateQuery(context, qAllModifiableSolidBodies()))});")
         elif kind == "sketch_edge":
@@ -659,8 +665,11 @@ def drawing_checks(op):
         raise NotScripted("a drawing is exported as a PDF and a DXF")
 
 
-def analyse(ops):
-    """Raise NotScripted for the first operation the builder does not script. Mirrors Builder."""
+def analyse(ops, components=None):
+    """Raise NotScripted for the first operation the builder does not script. Mirrors Builder.
+    `components` maps a recipe id to its part design (ops, expect); an assembly design is analysed with them."""
+    if any(op.get("type") == "assembly" for op in ops):
+        return analyse_assembly(ops, components or {})
     sketches, named, features, variables = [], {}, set(), set()
     sheet = False
     for op in ops:
@@ -794,18 +803,14 @@ def analyse(ops):
             if len(ops) != 1:
                 raise NotScripted("a drawing is the only operation of its design")
             drawing_checks(op)
-        elif t == "assembly":
-            kinds = "/".join(k for k in ("insert", "constraint", "pattern", "component") if k in op)
-            raise NotScripted("assembly %s: an Onshape assembly is an Assembly element with its own instance and mate endpoints, "
-                              "which this Part Studio builder does not drive and whose mate-connector queries are not grounded" % kinds)
         else:
             raise NotScripted("%s is not scripted for Onshape yet" % t)
 
 
-def static_reason(ops):
+def static_reason(ops, components=None):
     """Why a design's operations are outside what the runtime builds, or '' when they are inside."""
     try:
-        analyse(ops)
+        analyse(ops, components)
     except NotScripted as exc:
         return str(exc)
     return ""
@@ -866,7 +871,7 @@ class Builder:
             raise RuntimeError("selector evaluation returned %r" % (rows,))
         for (kind, sel), row in zip(selectors, rows):
             ids = row.get("ids") or []
-            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_edge") and len(ids) != 1:
+            if kind in ("edge", "face", "plane", "cplane", "region", "vertex", "sketch_points", "sketch_edge", "origin") and len(ids) != 1:
                 raise RuntimeError("%s selector %s matched %d entities" % (kind, json.dumps(sel), len(ids)))
         return rows
 
@@ -1998,7 +2003,7 @@ def update_leftovers(path, change):
 def delete_element(client, did, wid, eid):
     status, out = client.call("DELETE", "/elements/d/%s/w/%s/e/%s" % (did, wid, eid))
     if status not in (200, 204, 404):  # 404: already gone
-        raise RuntimeError("deleting the element failed (%s): %s" % (status, str(out)[:100]))
+        raise RuntimeError("deleting the element failed (%s): %s" % (status, scrub_ids(str(out))[:100]))
 
 
 class Elements:
@@ -2009,17 +2014,17 @@ class Elements:
         self.path, self.did, self.wid, self.design_id = path, did, wid, design_id
         self.made = []  # (element id, kind)
 
-    def row(self, eid):
-        return {"document": self.did, "workspace": self.wid, "element": eid, "design": self.design_id}
+    def row(self, eid, kind):
+        return {"document": self.did, "workspace": self.wid, "element": eid, "design": self.design_id, "kind": kind}
 
     def add(self, eid, kind):
         self.made.append((eid, kind))
-        update_leftovers(self.path, lambda rows: rows + [self.row(eid)])
+        update_leftovers(self.path, lambda rows: rows + [self.row(eid, kind)])
 
     def done(self, eid):
+        gone = [self.row(e, k) for e, k in self.made if e == eid]
         self.made = [m for m in self.made if m[0] != eid]
-        gone = self.row(eid)
-        update_leftovers(self.path, lambda rows: [r for r in rows if r != gone])
+        update_leftovers(self.path, lambda rows: [r for r in rows if r not in gone])
 
     def release(self):
         for eid, _kind in list(self.made):
@@ -2029,10 +2034,12 @@ class Elements:
         return [eid for eid, _kind in self.made]
 
     def cleanup(self, client):
-        """Delete what this design made, the drawing first. Returns (errors, stopped): a failed delete is an error and the next
+        """Delete what this design made: its drawing and Assembly elements first, newest first, then its Part Studios (a
+        subassembly goes after the assembly that inserts it). Returns (errors, stopped): a failed delete is an error and the next
         one is still tried; a throttle or the call budget stops it, and the rest stays in leftovers.json."""
         errors = []
-        for eid, kind in reversed(list(self.made)):
+        newest = list(reversed(self.made))
+        for eid, kind in sorted(newest, key=lambda m: m[1] == "Part Studio"):  # a stable sort: newest first inside each group
             try:
                 delete_element(client, self.did, self.wid, eid)
             except (Throttled, BudgetExceeded) as exc:
@@ -2046,8 +2053,12 @@ class Elements:
 
 def sweep_leftovers(client, path, document, log):
     """Delete the elements an earlier run left behind: those of `document`, or every one when this run makes a new document.
-    The ids come from the file only. A throttle or the budget stops the run; the rest stays in the file."""
-    for row in read_leftovers(path):
+    The ids come from the file only. Assembly and drawing elements go first, newest first, then the Part Studios newest first, as
+    Elements.cleanup does; a row written before the kind was recorded goes last, in file order. A throttle or the budget stops the
+    run; the rest stays in the file."""
+    rows = read_leftovers(path)
+    kinded = sorted(reversed([r for r in rows if r.get("kind")]), key=lambda r: r["kind"] == "Part Studio")
+    for row in kinded + [r for r in rows if not r.get("kind")]:
         if document is not None and row.get("document") != document:
             continue
         ids = [row.get(key) for key in ("document", "workspace", "element")]
@@ -2676,6 +2687,571 @@ class OutputFolderError(Exception):
 
 
 
+# ---------- assemblies: one Part Studio per component part, one Assembly element per assembly ----------
+# An assembly design is built the way Onshape's UI does it: each component part in its own Part Studio (the Builder path of a
+# part design, answer key included), one Assembly element per assembly (a subassembly is an Assembly element of its own), one
+# instance per placement, an absolute transform per instance, the fixed / hidden / suppressed state of the instances, then the
+# mates (a BTMMateConnector-66 on each entity, a BTMMate-64 between two connectors). No assembly endpoint had been exercised
+# when this block was written: each name marked "sitting" is what the first assembly sitting confirms. A refusal names the
+# fields that were sent, so a wrong name shows up in the first run.
+ASM_NEW = "/assemblies/d/%s/w/%s"  # POST {name} -> {id}
+ASM_BASE = "/assemblies/d/%s/w/%s/e/%s"  # GET -> rootAssembly.instances and rootAssembly.occurrences (path, transform, fixed, hidden)
+ASM_INSTANCES = "/instances"  # POST {documentId, elementId, isWholePartStudio | isAssembly}
+ASM_INSTANCE_ID = ("instanceId", "id")  # sitting: the field of the insert response that holds the new instance id
+ASM_TRANSFORMS = "/occurrencetransforms"  # POST {occurrences: [{path}], transform: 16 numbers row-major in metres, isRelative: false}
+ASM_OCCURRENCES = "/occurrences"  # sitting: POST {occurrences: [{path}], fixed | hidden | suppressed: bool}
+ASM_FEATURES = "/features"  # POST {feature}
+OFF_TO_SIDE = (70.0, 0.0, 0.0)  # mm: where every program puts a part placed "off_to_side_default"
+TOL_ROT = 1e-4  # entries of a rotation matrix: the answer key rounds them to six decimals
+EPS_ENTRY = 1e-9  # a matrix entry that is zero
+MATE_TYPES = {"rigid": "FASTENED", "revolute": "REVOLUTE", "slider": "SLIDER", "cylindrical": "CYLINDRICAL", "planar": "PLANAR",
+              "ball": "BALL"}  # BTMMate-64 mateType (Onshape also has PARALLEL, PIN_SLOT and TANGENT mates; this builder posts none of them)
+CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False)}  # (mate type, flip one connector)
+INFERENCE = {"face": "CENTROID", "edge": "CENTROID", "origin": "POINT"}  # sitting: BTMInferenceQueryWithOccurrence-1083 inferenceType
+CONNECTOR_ORIGIN = "ON_ENTITY"  # sitting: the originType value of a connector put on an entity
+# sitting: limit parameters of a mate, by joint kind and answer-key limit: (lowest value id, highest value id, unit)
+LIMIT_PARAMS = {
+    "revolute": {"rotation_deg": ("minimumRotation", "maximumRotation", "deg")},
+    "slider": {"travel_mm": ("minimumOffset", "maximumOffset", "mm")},
+    "cylindrical": {"travel_mm": ("minimumOffset", "maximumOffset", "mm"), "rotation_deg": ("minimumRotation", "maximumRotation", "deg")},
+    "planar": {"u_mm": ("minimumOffsetX", "maximumOffsetX", "mm"), "v_mm": ("minimumOffsetY", "maximumOffsetY", "mm"),
+               "rotation_deg": ("minimumRotation", "maximumRotation", "deg")},
+    "ball": {"cone_half_angle_deg": (None, "maximumConeAngle", "deg")},
+}
+NO_ASM_OP = {
+    "pattern": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and "
+               "spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern",
+    "mirror": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is "
+              "outside the instance, transform and mate vocabulary this builder drives",
+    "move": "dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, "
+            "neither of which is in the instance, transform and mate vocabulary this builder drives",
+    "flexible": "the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded",
+    "make_virtual": "this builder scripts no virtual component: every instance it inserts refers to an element of a document, "
+                    "and breaking that link is not a step it posts",
+    "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
+                   "scripts no step that updates references after the source is edited",
+    "part_configuration": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) "
+                          "with an instance that names the configuration, outside the vocabulary this builder drives",
+}
+NO_ASM_APP = {
+    "model_state": "this builder scripts no counterpart of model states (named suppression sets saved with the document); "
+                   "Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives",
+    "view_representation": "this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a "
+                           "feature set of their own, outside the instance, transform and mate vocabulary this builder drives",
+    "appearance": NO_APP_OP["appearance"],
+}
+NO_ASM_INSERT = {
+    "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
+                "it scripts no linked-file state",
+    "config": "an instance of a named part configuration needs the configuration table of the Part Studio, which this builder does not drive",
+}
+NO_ASM_CONSTRAINT = {
+    "angle": "an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, "
+             "cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and "
+             "a Revolute mate can only limit an angle, not hold one on a free part",
+    "tangent": "a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types "
+               "this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this "
+               "builder does not post, and the solution cannot be read back",
+}
+NO_AXIS = ("the %s joint runs along the %s axis: this builder puts a connector on a part origin, whose frame has its Z along the "
+           "part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented "
+           "primary axis, and this builder does not choose that connector frame")
+IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+
+
+def mat_mul(a, b):
+    return [[sum(a[i][k] * b[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+
+
+def mat_vec(a, v):
+    return [sum(a[i][k] * v[k] for k in range(3)) for i in range(3)]
+
+
+def mat_t(a):
+    return [[a[j][i] for j in range(3)] for i in range(3)]
+
+
+def axis_turn(axis, deg):
+    """The rotation matrix of a counter-clockwise turn of `deg` degrees about a world axis."""
+    c, s = math.cos(math.radians(deg)), math.sin(math.radians(deg))
+    return {"X": [[1.0, 0.0, 0.0], [0.0, c, -s], [0.0, s, c]], "Y": [[c, 0.0, s], [0.0, 1.0, 0.0], [-s, 0.0, c]],
+            "Z": [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]]}[axis]
+
+
+def rotation_of(turns):
+    """R = R(last) ... R(first) for turns about the WORLD axes, applied in order (the schema's `turn`)."""
+    rot = IDENTITY
+    for turn in turns or []:
+        if not (isinstance(turn, dict) and turn.get("axis") in AXES and isinstance(turn.get("deg"), (int, float))):
+            raise NotScripted("assembly turn %s is not scripted for Onshape yet" % json.dumps(turn))
+        rot = mat_mul(axis_turn(turn["axis"], float(turn["deg"])), rot)
+    return rot
+
+
+def transform_16(rot, t):
+    """Onshape's 16 numbers, row-major, translation in metres."""
+    return [round(v, 12) + 0.0 for row, c in zip(rot, t) for v in list(row) + [c / 1000.0]] + [0.0, 0.0, 0.0, 1.0]
+
+
+def transform_parts(flat):
+    """(R, t in mm) of a row-major 16-number transform in metres."""
+    return [[float(flat[4 * i + j]) for j in range(3)] for i in range(3)], [float(flat[4 * i + 3]) * 1000.0 for i in range(3)]
+
+
+def is_identity(rot, t):
+    return all(abs(rot[i][j] - IDENTITY[i][j]) <= EPS_ENTRY for i in range(3) for j in range(3)) and all(abs(c) <= EPS_ENTRY for c in t)
+
+
+def asm_vec(at):
+    if at in (None, "default"):
+        return [0.0, 0.0, 0.0]
+    if at == "off_to_side_default":
+        return list(OFF_TO_SIDE)
+    if isinstance(at, list) and len(at) == 3 and all(isinstance(c, (int, float)) for c in at):
+        return [float(c) for c in at]
+    raise NotScripted("assembly placement %s is not scripted for Onshape yet" % json.dumps(at))
+
+
+def solve_joint(j, fixed, moving):
+    """The mate a motion recipe asks for. `moving` sits at the pose, so its home pose (every degree of freedom at zero) is undone
+    from it: the parts are inserted at home, mated with connectors that coincide there, and the moving part is then moved to the pose
+    (a transform within the mate's freedom). A connector on a part origin has its frame on the part's axes, so the fixed part's
+    connector is that origin moved by the home offset (translation in the part's axes, then a turn about Z), and the moving part's
+    connector is its own origin."""
+    kind = j.get("kind")
+    if kind not in MATE_TYPES:
+        raise NotScripted("joint kind %s is not scripted for Onshape yet" % kind)
+    axis = j.get("normal" if kind == "planar" else "axis")
+    if kind in ("revolute", "slider", "cylindrical", "planar") and axis != "Z":
+        raise NotScripted(NO_AXIS % (kind, axis))
+    if fixed["kind"] != "part" or moving["kind"] != "part":
+        raise NotScripted("a %s joint between subassemblies is not scripted (its connectors sit on a part origin)" % kind)
+    if moving["grounded"]:
+        raise NotScripted("a %s joint moves a grounded part" % kind)
+    pose = j.get("pose") or {}
+    angle, travel = float(pose.get("angle_deg") or 0.0), float(pose.get("travel_mm") or 0.0)
+    rot, t = moving["R"], moving["t"]
+    home_rot, home_t = rot, list(t)
+    if kind == "revolute":
+        home_rot = mat_mul(axis_turn("Z", -angle), rot)
+        if j.get("point") is not None:
+            p = asm_vec(j["point"])
+            home_t = [a + b for a, b in zip(p, mat_vec(axis_turn("Z", -angle), [t[i] - p[i] for i in range(3)]))]
+            if math.hypot(home_t[0] - p[0], home_t[1] - p[1]) > TOL_MM:
+                raise NotScripted("the moving part's origin is off the joint axis, so a connector on its origin is not on the axis")
+    elif kind == "slider":
+        # the travel moves the part along the joint axis (Z here); the limits are measured from the home pose, where the travel is zero
+        home_t = [t[0], t[1], t[2] - travel]
+    elif kind == "cylindrical":
+        home_rot, home_t = mat_mul(axis_turn("Z", -angle), rot), [t[0], t[1], t[2] - travel]
+    elif kind == "planar":
+        pu, pv = float(pose.get("u_mm") or 0.0), float(pose.get("v_mm") or 0.0)
+        home_rot, home_t = mat_mul(axis_turn("Z", -angle), rot), [t[0] - pu, t[1] - pv, t[2]]
+    elif kind == "ball":
+        home_rot = IDENTITY
+        if j.get("point") is not None and max(abs(a - b) for a, b in zip(asm_vec(j["point"]), t)) > TOL_MM:
+            raise NotScripted("the ball joint point is not the moving part's origin")
+    rel_rot = mat_mul(mat_t(fixed["R"]), home_rot)
+    if max(abs(rel_rot[2][0]), abs(rel_rot[2][1]), abs(rel_rot[0][2]), abs(rel_rot[1][2]), abs(rel_rot[2][2] - 1.0)) > TOL_ROT:
+        raise NotScripted("the moving part's home orientation is not a turn about the fixed part's Z")
+    limits = {k: v for k, v in (j.get("limits") or {}).items() if v is not None}
+    for key in limits:
+        if key not in LIMIT_PARAMS.get(kind, {}):
+            raise NotScripted("limit %s of a %s joint is not scripted for Onshape yet" % (key, kind))
+    return {"name": "%s %s to %s" % (kind.title(), fixed["name"], moving["name"]), "kind": kind, "mate_type": MATE_TYPES[kind],
+            "fixed": fixed["name"], "moving": moving["name"], "home": (home_rot, home_t), "posed": (rot, list(t)), "limits": limits,
+            "offset": mat_vec(mat_t(fixed["R"]), [home_t[i] - fixed["t"][i] for i in range(3)]),
+            "turn_deg": math.degrees(math.atan2(rel_rot[1][0], rel_rot[0][0]))}
+
+
+def parse_assembly(ops, built=()):
+    """The normalised plan of one assembly's operations: {subs: [(file, plan)], inserts, mates, joints}. Raises NotScripted.
+    `built` names the subassemblies already built when this one is (a subassembly may insert an earlier sibling)."""
+    plan = {"subs": [], "inserts": [], "mates": [], "joints": []}
+    names, files, mates = {}, set(built), {}
+
+    def known(name):
+        if name not in names:
+            raise NotScripted("assembly component %s is used before it is inserted" % json.dumps(name))
+        return names[name]
+
+    for op in ops:
+        kind = op.get("type")
+        if kind == "app_specific":
+            raise NotScripted("%s: %s" % (op.get("op"), NO_ASM_APP.get(op.get("op"), "not scripted for Onshape yet")))
+        if kind != "assembly":
+            raise NotScripted("%s inside an assembly is not scripted for Onshape yet" % kind)
+        if "insert" in op:
+            ins = op["insert"]
+            extra = sorted(set(ins) - {"recipe", "assembly", "name", "at", "turn", "grounded"})
+            if extra:
+                raise NotScripted("insert option %s: %s" % (extra[0], NO_ASM_INSERT.get(extra[0], "not scripted for Onshape yet")))
+            if ("recipe" in ins) == ("assembly" in ins):
+                raise NotScripted("an insert names a part recipe or a subassembly, not both or neither")
+            sub, ref = "assembly" in ins, ins.get("assembly") or ins.get("recipe")
+            if sub and ref not in files:
+                raise NotScripted("subassembly %s is inserted before it is built" % ref)
+            name = ins.get("name") or ref
+            if name in names:
+                raise NotScripted("two components are named %s" % name)
+            names[name] = {"name": name, "kind": "sub" if sub else "part", "ref": ref, "t": asm_vec(ins.get("at")),
+                           "R": rotation_of(ins.get("turn")), "grounded": bool(ins.get("grounded", False)),
+                           "hidden": False, "suppressed": False}
+            plan["inserts"].append(names[name])
+        elif "subassembly" in op:
+            sa = op["subassembly"]
+            plan["subs"].append((sa["file"], parse_assembly(sa["ops"], files)))
+            files.add(sa["file"])
+        elif "constraint" in op:
+            c = op["constraint"]
+            if c.get("type") not in CONSTRAINT_MATES:
+                raise NotScripted("constraint %s: %s" % (c.get("type"), NO_ASM_CONSTRAINT.get(c.get("type"), "not scripted for Onshape yet")))
+            want = "edge" if c["type"] == "insert" else "face"
+            for side in ("a", "b"):
+                if known(c[side].get("component"))["kind"] != "part":
+                    raise NotScripted("a %s constraint names a face or edge of a subassembly instance" % c["type"])
+                if want not in c[side]:
+                    raise NotScripted("a %s constraint names a %s on each part" % (c["type"], want))
+            mate_type, flip = CONSTRAINT_MATES[c["type"]]
+            name = c.get("name") or "%s %d" % (c["type"], len(plan["mates"]) + 1)
+            mates[name] = {"name": name, "mate_type": mate_type, "flip": flip, "a": c["a"], "b": c["b"], "kind": want,
+                           "offset": float(c.get("offset") or 0.0), "suppressed": False}
+            plan["mates"].append(mates[name])
+        elif "joint" in op:
+            j = op["joint"]
+            fixed, moving = known(j.get("fixed")), known(j.get("moving"))
+            joint = solve_joint(j, fixed, moving)
+            moving["posed"], moving["home"] = joint["posed"], joint["home"]
+            plan["joints"].append(joint)
+        elif "mate" in op:
+            if op["mate"] not in mates:
+                raise NotScripted("mate %s is suppressed before it is made" % op["mate"])
+            mates[op["mate"]]["suppressed"] = bool(op.get("suppressed", True))
+        elif "component" in op:
+            comp = known(op["component"])
+            for key in sorted(set(op) - {"type", "component"}):
+                if key in NO_ASM_OP:
+                    raise NotScripted("assembly %s: %s" % (key, NO_ASM_OP[key]))
+                if key == "grounded":
+                    comp["grounded"] = bool(op[key])
+                elif key == "visible":
+                    comp["hidden"] = not op[key]
+                elif key == "suppressed":
+                    comp["suppressed"] = bool(op[key])
+                else:
+                    raise NotScripted("assembly component state %s is not scripted for Onshape yet" % key)
+        else:
+            key = sorted(set(op) - {"type"})[0] if set(op) - {"type"} else "operation"
+            raise NotScripted("assembly %s: %s" % (key, NO_ASM_OP.get(key, "not scripted for Onshape yet")))
+    return plan
+
+
+def analyse_assembly(ops, components):
+    """Raise NotScripted unless every operation, and every component part, is one the builder scripts. Returns the plan."""
+    plan = parse_assembly(ops)
+
+    def parts(p):
+        for _file, sub_plan in p["subs"]:
+            parts(sub_plan)
+        for ins in p["inserts"]:
+            if ins["kind"] != "part":
+                continue
+            comp = components.get(ins["ref"])
+            if comp is None:
+                raise NotScripted("component %s is not a part recipe of this spec" % ins["ref"])
+            why = static_reason(comp["ops"])
+            if why:
+                raise NotScripted("component %s: %s" % (ins["ref"], why))
+
+    parts(plan)
+    return plan
+
+
+def derive_key(plan):
+    """The placements a design with no answer key in expect.json is held to: what the recipe states for every instance. A part
+    that a mate or joint moves is not compared (a person checks A01 to A10; the solver puts it where it puts it)."""
+    subs = dict(plan["subs"])
+    moved = {side["component"] for m in plan["mates"] for side in (m["a"], m["b"])} | {j["moving"] for j in plan["joints"]}
+    items = []
+
+    def walk(p, prefix, rot, t):
+        for ins in p["inserts"]:
+            r = mat_mul(rot, ins["R"])
+            at = [a + b for a, b in zip(mat_vec(rot, ins["t"]), t)]
+            if ins["kind"] == "sub":
+                walk(subs[ins["ref"]], prefix + ins["name"] + "/", r, at)
+                continue
+            free = not prefix and ins["name"] in moved and not ins["grounded"]
+            item = {"path": prefix + ins["name"], "part": ins["ref"], "t": at, "R": r, "suppressed": ins["suppressed"],
+                    "hidden": ins["hidden"], "t_scored": not free, "R_scored": not free}
+            if not prefix:
+                item["grounded"] = ins["grounded"]
+            items.append(item)
+
+    walk(plan, "", IDENTITY, [0.0, 0.0, 0.0])
+    return {"instances": items}
+
+
+DEFAULT_OCCURRENCE = "default (no occurrence entry)"
+
+
+def default_occurrence(ids, occurrences):
+    """What an instance with no occurrences entry is at: its parent's pose (identity at the top), not fixed, not hidden."""
+    parent = occurrences.get(tuple(ids[:-1])) if len(ids) > 1 else None
+    transform = (parent or {}).get("transform") if len((parent or {}).get("transform") or []) == 16 else transform_16(IDENTITY, [0.0] * 3)
+    return {"transform": transform, "fixed": False, "hidden": False}
+
+
+def not_compared(key):
+    """How many instances of an answer key the read-back holds to no pose: suppressed, or neither position nor rotation scored."""
+    return sum(1 for item in key["instances"]
+               if item.get("suppressed") or not ((item.get("t_scored", True) and key.get("score_t", True))
+                                                 or (item.get("R_scored", True) and key.get("score_R", True))))
+
+
+def placement_problems(key, paths, occurrences, instances):
+    """Compare the occurrences read back with the answer key (mm, within BBOX_ABS; rotation entries within TOL_ROT). An instance with
+    no occurrences entry is at its default (identity, not fixed, not hidden): that is compared with the key like any other pose."""
+    problems = []
+    for item in key["instances"]:
+        ids = paths.get(item["path"])
+        if ids is None:
+            problems.append("%s: no such instance was built" % item["path"])
+            continue
+        if item.get("suppressed"):
+            if len(ids) == 1 and not (instances.get(ids[0]) or {}).get("suppressed"):
+                problems.append("%s: should be suppressed" % item["path"])
+            continue
+        occ, note = occurrences.get(tuple(ids)), ""
+        if occ is None:
+            occ, note = default_occurrence(ids, occurrences), " [%s]" % DEFAULT_OCCURRENCE
+        if len(occ.get("transform") or []) != 16:
+            problems.append("%s: no occurrence transform was read back" % item["path"])
+            continue
+        rot, t = transform_parts(occ["transform"])
+        if item.get("t_scored", True) and key.get("score_t", True) and max(abs(a - b) for a, b in zip(t, item["t"])) > BBOX_ABS:
+            problems.append("%s: t = %s mm, expected %s%s" % (item["path"], [round(c, 4) for c in t], [round(c, 4) for c in item["t"]], note))
+        if item.get("R_scored", True) and key.get("score_R", True) and max(abs(rot[i][j] - item["R"][i][j]) for i in range(3) for j in range(3)) > TOL_ROT:
+            problems.append("%s: R = %s, expected %s%s" % (item["path"], [round(c, 4) for row in rot for c in row],
+                                                           [round(c, 4) for row in item["R"] for c in row], note))
+        if len(ids) == 1 and "grounded" in item and bool(occ.get("fixed")) != bool(item["grounded"]):
+            problems.append("%s: fixed is %s, expected %s%s" % (item["path"], bool(occ.get("fixed")), bool(item["grounded"]), note))
+        if item.get("hidden") and not occ.get("hidden"):
+            problems.append("%s: should be hidden%s" % (item["path"], note))
+    return problems
+
+
+def connector_feature(name, kind, path, ids, offset, turn_deg, flip):
+    """A mate connector on an entity of an instance (face or circular edge: its centroid; origin: the Part Studio origin), moved
+    by `offset` (along the connector's axes; for an origin connector the part's) and turned about its Z. All names: sitting."""
+    params = [enum("originType", "MateConnectorOriginType", CONNECTOR_ORIGIN),
+              {"btType": "BTMParameterQueryList-148", "parameterId": "originQuery", "queries": [
+                  {"btType": "BTMInferenceQueryWithOccurrence-1083", "inferenceType": INFERENCE[kind], "path": list(path),
+                   "deterministicIds": list(ids)}]},
+              boolean("flipPrimary", bool(flip))]
+    for axis, value in zip("XYZ", offset):
+        if abs(value) > TOL_MM:
+            params.append(qty("translation" + axis, mm(value)))
+    if abs(turn_deg) > EPS_ANGLE:
+        params.append(qty("rotation", "%r deg" % round(turn_deg, 9)))
+    return {"btType": "BTMMateConnector-66", "featureType": "mateConnector", "name": name, "parameters": params}
+
+
+def mate_feature(name, mate_type, connectors, suppressed, limits=None, kind=None):
+    """A mate between two connector features, as the entities they created. All names: sitting."""
+    queries = [{"btType": "BTMIndividualQuery-138", "queryString": 'query = qCreatedBy(makeId("%s"), EntityType.BODY);' % fid}
+               for fid in connectors]
+    params = [{"btType": "BTMParameterQueryList-148", "parameterId": "matedEntities", "queries": queries}]
+    if limits:
+        params.append(boolean("limitsEnabled", True))
+        for key, value in limits.items():
+            low, high, unit = LIMIT_PARAMS[kind][key]
+            pair = list(value) if isinstance(value, (list, tuple)) else [None, value]
+            for pid, v in zip((low, high), pair):
+                if pid and v is not None:
+                    params.append(qty(pid, mm(v) if unit == "mm" else "%r deg" % float(v)))
+    return {"btType": "BTMMate-64", "featureType": "mate", "name": name, "suppressed": bool(suppressed), "mateType": mate_type,
+            "parameters": params}
+
+
+class AsmInfo:
+    """One Assembly element the design made: its instances by name, and the instance-id path of every leaf part."""
+
+    def __init__(self, eid, label):
+        self.eid, self.label = eid, label
+        self.ids, self.recipes, self.leaves = {}, {}, {}
+
+
+class AssemblyRun:
+    """Builds one assembly design in the document. Every element it makes is recorded in `elements` (and leftovers.json) the
+    moment it exists, so a failure can delete them and a stopped run leaves their ids for the next run's sweep."""
+
+    def __init__(self, client, did, wid, design, shared, log, elements):
+        self.client, self.did, self.wid, self.design, self.log, self.elements = client, did, wid, design, log, elements
+        self.components = design.get("components") or {}
+        self.studios = shared.setdefault("studios", {})  # recipe id -> (Builder, library) of a Part Studio built for an assembly
+
+    def call(self, method, path, body=None):
+        status, out = self.client.call(method, path, body=body)
+        return status, out
+
+    def new_element(self, kind, name):
+        path = (ASM_NEW if kind == "Assembly" else "/partstudios/d/%s/w/%s") % (self.did, self.wid)
+        status, out = self.call("POST", path, {"name": name})
+        if status != 200 or not isinstance(out, dict) or not out.get("id"):
+            raise RuntimeError("creating the %s %s failed (%s): %s; sent fields ['name']" % (kind, name, status, scrub_ids(str(out))[:300]))
+        self.elements.add(out["id"], kind)
+        return out["id"]
+
+    def part_studio(self, recipe):
+        if recipe not in self.studios:
+            comp = self.components.get(recipe)
+            if comp is None:
+                raise NotScripted("component %s is not a part recipe of this spec" % recipe)
+            why = static_reason(comp["ops"])
+            if why:
+                raise NotScripted("component %s: %s" % (recipe, why))
+            builder = Builder(self.client, self.did, self.wid, self.new_element("Part Studio", recipe), self.log)
+            ops = comp["ops"]
+            for i, op in enumerate(ops):
+                builder.next_op = ops[i + 1] if i + 1 < len(ops) else None
+                builder.run(op)
+            measured, library = builder.measure()
+            check_expect(comp.get("expect"), measured)
+            self.studios[recipe] = (builder, str(library))
+        return self.studios[recipe][0]
+
+    def post(self, info, suffix, body, what):
+        status, out = self.call("POST", ASM_BASE % (self.did, self.wid, info.eid) + suffix, body)
+        self.log.append({"element": info.eid, "call": suffix, "what": what, "status": status, "posted": body, "response": out})
+        if status != 200 or not isinstance(out, dict):
+            feat = body.get("feature")
+            sent = sorted(feat) + ["parameters=" + ",".join(p["parameterId"] for p in feat.get("parameters") or [])] if feat else sorted(body)
+            raise RuntimeError("%s failed (%s): %s; sent fields %s" % (what, status, scrub_ids(str(out))[:300], sent))
+        return out
+
+    def feature(self, info, feat):
+        out = self.post(info, ASM_FEATURES, {"feature": feat}, "adding %s" % feat["name"])
+        state = (out.get("featureState") or {}).get("featureStatus")
+        if state not in ("OK", "INFO", None):
+            raise RuntimeError("%s regenerated with status %s; sent fields %s" % (feat["name"], state, sorted(feat)))
+        return out["feature"]["featureId"]
+
+    def state(self, info, field, value, names):
+        if names:
+            self.post(info, ASM_OCCURRENCES, {"occurrences": [{"path": [info.ids[n]]} for n in names], field: value},
+                      "setting %s %s on %s" % (field, value, ", ".join(names)))
+
+    def move(self, info, placements, force=False):
+        """Absolute transforms, one call per distinct transform; an identity placement is where an instance starts."""
+        groups = {}
+        for name, (rot, t) in placements.items():
+            if force or not is_identity(rot, t):
+                groups.setdefault(tuple(transform_16(rot, t)), []).append(name)
+        for flat, names in groups.items():
+            self.post(info, ASM_TRANSFORMS, {"occurrences": [{"path": [info.ids[n]]} for n in names], "transform": list(flat),
+                                             "isRelative": False}, "placing %s" % ", ".join(names))
+
+    @staticmethod
+    def origin_ids(builder):
+        if not hasattr(builder, "origin_ids_cache"):
+            builder.origin_ids_cache = builder.resolve([("origin", None)])[0]["ids"]
+        return builder.origin_ids_cache
+
+    def build_assembly(self, plan, label, subs):
+        for file, sub_plan in plan["subs"]:
+            subs[file] = self.build_assembly(sub_plan, file, subs)
+        info = AsmInfo(self.new_element("Assembly", label), label)
+        for ins in plan["inserts"]:
+            if ins["kind"] == "part":
+                self.part_studio(ins["ref"])
+                body = {"documentId": self.did, "elementId": self.studios[ins["ref"]][0].eid, "isWholePartStudio": True}
+            else:
+                body = {"documentId": self.did, "elementId": subs[ins["ref"]].eid, "isAssembly": True}
+            out = self.post(info, ASM_INSTANCES, body, "inserting %s" % ins["name"])
+            iid = next((out[k] for k in ASM_INSTANCE_ID if isinstance(out.get(k), str)), None)
+            if iid is None:
+                raise RuntimeError("inserting %s answered with fields %s, none of %s" % (ins["name"], sorted(out), list(ASM_INSTANCE_ID)))
+            info.ids[ins["name"]], info.recipes[ins["name"]] = iid, ins["ref"] if ins["kind"] == "part" else None
+            if ins["kind"] == "part":
+                info.leaves[ins["name"]] = [iid]
+            else:
+                for rel, ids in subs[ins["ref"]].leaves.items():
+                    info.leaves[ins["name"] + "/" + rel] = [iid] + ids
+        self.move(info, {i["name"]: i.get("home") or (i["R"], i["t"]) for i in plan["inserts"]})
+        self.state(info, "fixed", True, [i["name"] for i in plan["inserts"] if i["grounded"]])
+        self.state(info, "fixed", False, [i["name"] for i in plan["inserts"] if not i["grounded"]])
+        self.state(info, "hidden", True, [i["name"] for i in plan["inserts"] if i["hidden"]])
+        for m in plan["mates"]:
+            ends = []
+            for side in ("a", "b"):
+                comp = m[side]["component"]
+                row = self.studios[info.recipes[comp]][0].resolve([(m["kind"], m[side][m["kind"]])])[0]
+                ends.append(self.feature(info, connector_feature(
+                    "%s %s" % (m["name"], side), m["kind"], [info.ids[comp]], row["ids"],
+                    [0.0, 0.0, m["offset"] if side == "a" else 0.0], 0.0, m["flip"] and side == "a")))
+            self.feature(info, mate_feature(m["name"], m["mate_type"], ends, m["suppressed"]))
+        for j in plan["joints"]:
+            ends = []
+            for side, name, offset, turn in (("fixed", j["fixed"], j["offset"], j["turn_deg"]), ("moving", j["moving"], [0.0] * 3, 0.0)):
+                builder = self.studios[info.recipes[name]][0]
+                ends.append(self.feature(info, connector_feature("%s %s" % (j["name"], side), "origin", [info.ids[name]],
+                                                                 self.origin_ids(builder), offset, turn, False)))
+            self.feature(info, mate_feature(j["name"], j["mate_type"], ends, False, j["limits"], j["kind"]))
+            if j["posed"] != j["home"]:
+                self.move(info, {j["moving"]: j["posed"]}, force=True)
+        self.state(info, "suppressed", True, [i["name"] for i in plan["inserts"] if i["suppressed"]])
+        return info
+
+    def verify(self, info, key):
+        status, out = self.call("GET", ASM_BASE % (self.did, self.wid, info.eid))
+        root = out.get("rootAssembly") if isinstance(out, dict) else None
+        if status != 200 or not isinstance(root, dict):
+            raise RuntimeError("reading the assembly back failed (%s): %s" % (status, scrub_ids(str(out))[:300]))
+        occurrences = {tuple(o.get("path") or []): o for o in root.get("occurrences") or []}
+        instances = {i.get("id"): i for i in root.get("instances") or []}
+        problems = placement_problems(key, info.leaves, occurrences, instances)
+        if problems:
+            raise RuntimeError("placement check failed (%d of %d): %s" % (len(problems), len(key["instances"]), "; ".join(problems[:6])))
+        read_back, skipped = len(key["instances"]), not_compared(key)
+        defaults = sum(1 for i in key["instances"] if not i.get("suppressed") and tuple(info.leaves.get(i["path"]) or ()) not in occurrences)
+        text = "pass (%d read back, %d not compared)" % (read_back, skipped)
+        if defaults:
+            text += "; %d at the %s" % (defaults, DEFAULT_OCCURRENCE)
+        return text, {"read_back": read_back, "not_compared": skipped}
+
+    def build(self):
+        """(element id of the top Assembly, FeatureScript library version, placement report text, {read_back, not_compared})."""
+        plan = analyse_assembly(self.design["ops"], self.components)
+        info = self.build_assembly(plan, self.design["id"], {})
+        report, counts = self.verify(info, self.design.get("assembly_key") or derive_key(plan))
+        library = next(iter(self.studios.values()))[1] if self.studios else ""
+        return info.eid, library, report, counts
+
+
+def is_assembly(design):
+    return any(op.get("type") == "assembly" for op in design.get("ops") or [])
+
+
+def clean_up(client, elements, shared, row, log):
+    """Delete what a failed design made (Elements.cleanup: assembly elements first, newest first, then the Part Studios). A Part
+    Studio of an earlier design that this design only reused is not in `elements`, so it stays. Returns the stop reason when a
+    throttle or the call budget ended the clean-up (the rest stays in leftovers.json), else None."""
+    if elements is None or not elements.made:
+        return None
+    before = set(elements.ids())
+    errors, halted = elements.cleanup(client)
+    gone = before - set(elements.ids())
+    for recipe in [r for r, (b, _l) in shared.get("studios", {}).items() if b.eid in gone]:
+        del shared["studios"][recipe]
+    if errors:
+        row["error"] += "; cleanup: " + "; ".join(errors)
+    if halted:
+        log("%s left in the document: %s (also in %s)" % (row["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
+        return errors[-1]
+    return None
+
+
 def check(design):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", design["id"]):
         raise ValueError("Invalid recipe identifier")
@@ -2783,6 +3359,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                                 files=[], output=root.name, build_calls=client.calls, seconds=0.0))
         designs = []
         state["stopped"] = stopped
+    shared = {"first": first}  # the document's own Part Studio, until a part design takes it; the Part Studios built for assemblies
     for index, design in enumerate(designs):
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
@@ -2791,7 +3368,20 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
         elements = None
         try:
             check(design)
-            if design.get("model"):
+            if is_assembly(design):
+                # Part Studios and Assembly elements, each recorded in leftovers.json the moment it exists
+                elements = Elements(leftovers, did, wid, design["id"])
+                eid, library, report, counts = AssemblyRun(client, did, wid, design, shared, trace, elements).build()
+                row.update(version="FeatureScript " + library, build=library, element=eid, placements=report, placement=counts)
+                log("%s placements: %s" % (design["id"], report))
+                elements.release()  # they stay in the document; a later design may reuse the Part Studios
+                if dutchman:
+                    files, fetch_calls = fetch_bundle(dutchman, "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid),
+                                                      root, design["id"])
+                    row.update(files=files, fetch_calls=fetch_calls)
+                    row["files"] = privacy_check_files(root, files, verified)
+                row["status"] = "ok"
+            elif design.get("model"):
                 # a drawing companion: its model in a Part Studio of its own, then the drawing (never fetched by Dutchman)
                 left = getattr(client, "max_calls", None)
                 left = None if left is None else left - client.calls
@@ -2803,8 +3393,8 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 elements.release()  # they stay in the document: the bundle and the exports come from them
                 row["status"] = "ok"
             else:
-                if index == 0 and first:
-                    eid = first
+                if shared["first"]:
+                    eid, shared["first"] = shared["first"], None
                 else:
                     st, ps = client.call("POST", "/partstudios/d/%s/w/%s" % (did, wid), body={"name": design["id"]})
                     if st != 200:
@@ -2826,6 +3416,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
                 row["status"] = "ok"
         except NotScripted as exc:
             row.update(status="not_scripted", error=str(exc))
+            stopped = clean_up(client, elements, shared, row, log) or stopped
         except Skipped as exc:
             # the portal's results rows know ok, failed, not_scripted and skipped_built: a drawing the budget cannot cover
             # is not scripted in this run, and its error says how to run it
@@ -2840,13 +3431,7 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
             row.update(status="failed", error=str(exc) if isinstance(exc, PrivacyError) else "%s: %s" % (type(exc).__name__, exc))
             if isinstance(exc, PrivacyError):
                 row["files"] = exc.kept
-            if elements is not None and elements.made:
-                errors, halted = elements.cleanup(client)
-                if errors:
-                    row["error"] += "; cleanup: " + "; ".join(errors)
-                if halted:
-                    stopped = errors[-1]
-                    log("%s left in the document: %s (also in %s)" % (design["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
+            stopped = clean_up(client, elements, shared, row, log) or stopped
         row["build_calls"] = client.calls - calls_before
         row["seconds"] = round(time.monotonic() - started, 4)
         log("%s %s calls=%d%s" % (row["id"], row["status"], row["build_calls"], ": " + row["error"] if row["error"] else ""))

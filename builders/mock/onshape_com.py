@@ -3,6 +3,14 @@
 It answers document, Part Studio, feature and FeatureScript calls with the shapes the runtime reads. Selector
 evaluations return one match per selector, and a face's plane from the selector itself. Measurements return
 the design's answer key: coverage certifies dispatch, not geometry.
+
+An assembly design (one that carries `components`) also gets the Assembly endpoints: create an Assembly element,
+insert an instance (a Part Studio or another Assembly), transform and fix / hide / suppress occurrences, add mate
+connectors and mates, read the assembly back (every nested occurrence with its world transform), and delete an
+element. Each component's Part Studio is its own Application, named by the recipe id the runtime gives it. The mock
+keeps the placements that were posted and does not solve mates: a mate only has to name connectors that exist.
+`fail(name, status)` makes the next call of that endpoint answer with the status (name: create_assembly,
+create_part_studio, instances, transforms, occurrences, connector, mate, read, delete).
 """
 import json
 import math
@@ -25,6 +33,14 @@ def fs(value):
 
 
 VEC = r"vector\(([-0-9.e+]+), ([-0-9.e+]+), ([-0-9.e+]+)\)"
+
+
+IDENTITY_16 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0]
+
+
+def compose(a, b):
+    """The 4x4 product a * b of two row-major 16-number transforms."""
+    return [sum(a[4 * i + k] * b[4 * k + j] for k in range(4)) for i in range(4) for j in range(4)]
 
 
 def perpendicular(n):
@@ -157,6 +173,10 @@ class DrawingState:
         if method == "DELETE" and match:
             if self.throttle_delete:
                 return 429, {"Retry-After": "82800"}
+            if match[1] in self.app.assemblies or match[1] in self.app.studios:
+                # an element of an assembly design: the assembly half of the mock answers (its own failure switches)
+                if match[1] not in self.delete_status:
+                    return None
             status = self.delete_status.get(match[1], 200)
             if status == 200:
                 self.deleted.append(match[1])
@@ -327,6 +347,25 @@ class Application:
         self.bodies = 1  # solid bodies in the Part Studio; a Split Solid adds one
         self.id_planes = {}  # id of a face or construction plane -> its plane, as evPlane reports it
         self.sketches = {}  # feature id of a sketch -> {"plane": plane or None, "entities": [...]}
+        self.studios = {}  # element id of a component's Part Studio -> its Application
+        self.assemblies = {}  # element id of an Assembly -> {"name", "instances": {id: {...}}, "features": {id: feature}}
+        self.deleted = []  # element ids removed by DELETE /elements
+        self.made = []  # element ids of every Part Studio of a component and every Assembly, in creation order
+        self.failures = {}  # endpoint name -> [status, times left]
+        self.asm_log = []  # (endpoint name, posted body) of every assembly call
+        self.omit_default_occurrences = False  # True: a GET leaves out an instance still at its default (identity, not fixed, not hidden)
+
+    def fail(self, name, status=500, times=1):
+        self.failures[name] = [status, times]
+
+    def trip(self, name):
+        """(status, body) when a test switched endpoint `name` to failing (each answer spends one of its `times`), else None."""
+        entry = self.failures.get(name)
+        if not entry or entry[1] == 0:
+            return None
+        if entry[1] is not None:
+            entry[1] -= 1
+        return entry[0], {"message": "mock failure of %s" % name, "status": entry[0]}
 
     def next_id(self, prefix):
         self.ids += 1
@@ -348,8 +387,21 @@ class Application:
             return 200, {"id": path.rsplit("/", 1)[1], "public": False, "defaultWorkspace": {"id": "w" * 24}}
         if path == "/documents" and method == "POST":
             return 200, {"id": "d" * 24, "public": False, "defaultWorkspace": {"id": "w" * 24}, "defaultElementId": "e" * 24}
+        studio = re.match(r"/partstudios/d/\w+/w/\w+/e/(\w+)/", path)
+        if studio and studio[1] in self.studios:
+            return self.studios[studio[1]].call(method, path, query, body)
         if re.fullmatch(r"/partstudios/d/\w+/w/\w+", path):
-            return 200, {"id": self.next_id("E")}
+            failed = self.trip("create_part_studio")
+            if failed:
+                return failed
+            eid = self.next_id("E")
+            component = (self.design.get("components") or {}).get(body.get("name"))
+            if component:
+                self.studios[eid] = Application(dict(component, id=body["name"]))
+                self.made.append(eid)
+            return 200, {"id": eid}
+        if path.startswith(("/assemblies/", "/elements/")):
+            return self.assembly_call(method, path, body)
         if "/features/featureid/" in path and method == "DELETE":
             if self.thicken and path.endswith("/" + self.thicken["id"]):
                 self.thicken = None
@@ -375,6 +427,110 @@ class Application:
         if path.endswith("/featurescript"):
             return 200, {"result": fs(self.evaluate(body["script"])), "notices": [], "libraryVersion": 0}
         raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+
+    def assembly_call(self, method, path, body):
+        """The Assembly endpoints. Returns (status, body)."""
+        match = re.fullmatch(r"/assemblies/d/\w+/w/\w+", path)
+        if match and method == "POST":
+            self.asm_log.append(("create_assembly", body))
+            failed = self.trip("create_assembly")
+            if failed:
+                return failed
+            eid = self.next_id("A")
+            self.assemblies[eid] = {"name": body["name"], "instances": {}, "features": {}}
+            self.made.append(eid)
+            return 200, {"id": eid}
+        match = re.fullmatch(r"/elements/d/\w+/w/\w+/e/(\w+)", path)
+        if match and method == "DELETE":
+            self.asm_log.append(("delete", match[1]))
+            failed = self.trip("delete")
+            if failed:
+                return failed
+            self.assemblies.pop(match[1], None)
+            self.studios.pop(match[1], None)
+            self.deleted.append(match[1])
+            return 200, {}
+        match = re.fullmatch(r"/assemblies/d/\w+/w/\w+/e/(\w+)(/\w+)?", path)
+        if not match or match[1] not in self.assemblies:
+            return 404, {"message": "no such assembly %s" % path}
+        asm, suffix = self.assemblies[match[1]], match[2]
+        if method == "GET" and suffix is None:
+            self.asm_log.append(("read", match[1]))
+            failed = self.trip("read")
+            return failed or (200, self.assembly_definition(match[1]))
+        if method != "POST":
+            raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+        if suffix == "/instances":
+            self.asm_log.append(("instances", body))
+            failed = self.trip("instances")
+            if failed:
+                return failed
+            source = body["elementId"]
+            if source in self.assemblies:
+                kind = "Assembly"
+            elif source in self.studios and body.get("isWholePartStudio"):
+                kind = "Part Studio"
+            else:
+                return 404, {"message": "no element %s to insert" % source}
+            iid = self.next_id("I")
+            asm["instances"][iid] = {"id": iid, "type": kind, "elementId": source, "name": iid, "suppressed": False,
+                                     "fixed": False, "hidden": False, "transform": IDENTITY_16}
+            return 200, {"instanceId": iid}
+        if suffix in ("/occurrencetransforms", "/occurrences"):
+            name = "transforms" if suffix == "/occurrencetransforms" else "occurrences"
+            self.asm_log.append((name, body))
+            failed = self.trip(name)
+            if failed:
+                return failed
+            for occ in body["occurrences"]:
+                if len(occ["path"]) != 1 or occ["path"][0] not in asm["instances"]:
+                    return 404, {"message": "no occurrence %s" % occ["path"]}
+                inst = asm["instances"][occ["path"][0]]
+                if name == "transforms":
+                    inst["transform"] = list(body["transform"])
+                else:
+                    for field in ("fixed", "hidden", "suppressed"):
+                        if field in body:
+                            inst[field] = body[field]
+            return 200, {}
+        if suffix == "/features":
+            feat = dict(body["feature"], featureId=self.next_id("M"))
+            name = "connector" if feat["featureType"] == "mateConnector" else "mate"
+            self.asm_log.append((name, body))
+            failed = self.trip(name)
+            if failed:
+                return failed
+            if name == "connector":
+                path = feat["parameters"][1]["queries"][0]["path"]
+                if len(path) != 1 or path[0] not in asm["instances"]:
+                    return 404, {"message": "connector on no instance %s" % path}
+            else:
+                for q in feat["parameters"][0]["queries"]:
+                    if not any('makeId("%s")' % fid in q["queryString"] for fid, f in asm["features"].items() if f["featureType"] == "mateConnector"):
+                        return 400, {"message": "mate names no connector: %s" % q["queryString"]}
+            asm["features"][feat["featureId"]] = feat
+            return 200, {"feature": feat, "featureState": {"featureStatus": "OK"}}
+        raise AssertionError("unexpected Onshape call %s %s" % (method, path))
+
+    def assembly_definition(self, eid):
+        """GET of an Assembly: its instances, and every occurrence (nested ones too) with its transform in the top assembly."""
+        occurrences = []
+
+        def walk(element, prefix, parent):
+            for iid, inst in self.assemblies[element]["instances"].items():
+                world = compose(parent, inst["transform"])
+                if (self.omit_default_occurrences and list(inst["transform"]) == list(IDENTITY_16) and not inst["fixed"]
+                        and not inst["hidden"]):
+                    if inst["type"] == "Assembly":
+                        walk(inst["elementId"], prefix + [iid], world)
+                    continue
+                occurrences.append({"path": prefix + [iid], "transform": world, "fixed": inst["fixed"], "hidden": inst["hidden"]})
+                if inst["type"] == "Assembly":
+                    walk(inst["elementId"], prefix + [iid], world)
+        walk(eid, [], IDENTITY_16)
+        top = self.assemblies[eid]["instances"]
+        return {"rootAssembly": {"instances": [dict(i) for i in top.values()], "occurrences": occurrences,
+                                 "features": list(self.assemblies[eid]["features"].values())}}
 
     def status(self, feat):
         """The regeneration status of a posted feature; a test overrides it to send INFO, WARNING or ERROR. CONVERT of a

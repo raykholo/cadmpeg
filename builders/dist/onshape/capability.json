@@ -1,95 +1,271 @@
 {
  "A01a": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A01b": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A01c": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A01d": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A01e": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A02a": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A02b": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A03a": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A03b": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A04a": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and a Revolute mate can only limit an angle, not hold one on a free part"
  },
  "A04b": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and a Revolute mate can only limit an angle, not hold one on a free part"
  },
  "A05a": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A05b": {
-  "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "scripted": true,
+  "why_not": ""
  },
  "A06a": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this builder does not post, and the solution cannot be read back"
  },
  "A06b": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this builder does not post, and the solution cannot be read back"
  },
  "A07a": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
  },
  "A07b": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "assembly pattern: a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
  },
  "A08a": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
  },
  "A09a": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
  },
  "A09b": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
  },
  "A10a": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
  },
  "A10b": {
   "scripted": false,
-  "why_not": "assembly insert: an Onshape assembly is an Assembly element with its own instance and mate endpoints, which this Part Studio builder does not drive and whose mate-connector queries are not grounded"
+  "why_not": "appearance: an appearance is object metadata set through the appearances endpoints, not a Part Studio feature (the feature specs list none)"
+ },
+ "A11a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A11c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A12c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A13b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A14c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A15c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A16a": {
+  "scripted": false,
+  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+ },
+ "A16b": {
+  "scripted": false,
+  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+ },
+ "A16c": {
+  "scripted": false,
+  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
+ },
+ "A17a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A17b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A18c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A19c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A20a": {
+  "scripted": false,
+  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+ },
+ "A20b": {
+  "scripted": false,
+  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+ },
+ "A20c": {
+  "scripted": false,
+  "why_not": "an assembly Mirror feature (the seed instances, a mirror plane query, and for a new part a mirrored Part Studio) is outside the instance, transform and mate vocabulary this builder drives"
+ },
+ "A21a": {
+  "scripted": false,
+  "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+ },
+ "A21b": {
+  "scripted": false,
+  "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+ },
+ "A21c": {
+  "scripted": false,
+  "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+ },
+ "A22a": {
+  "scripted": false,
+  "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+ },
+ "A22b": {
+  "scripted": false,
+  "why_not": "a component pattern is an assembly Pattern feature of its own (seed instances, direction or axis queries, count and spacing), outside the instance, transform and mate vocabulary this builder drives; instances copied by hand would not be a pattern"
+ },
+ "A23a": {
+  "scripted": false,
+  "why_not": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so it scripts no linked-file state"
+ },
+ "A23b": {
+  "scripted": false,
+  "why_not": "this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking that link is not a step it posts"
+ },
+ "A23c": {
+  "scripted": false,
+  "why_not": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scripts no step that updates references after the source is edited"
+ },
+ "A24a": {
+  "scripted": false,
+  "why_not": "the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, neither of which is in the instance, transform and mate vocabulary this builder drives"
+ },
+ "A24b": {
+  "scripted": false,
+  "why_not": "the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded; dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, neither of which is in the instance, transform and mate vocabulary this builder drives"
+ },
+ "A25a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25b": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25c": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A25d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "A26a": {
+  "scripted": false,
+  "why_not": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) with an instance that names the configuration, outside the vocabulary this builder drives"
+ },
+ "A26b": {
+  "scripted": false,
+  "why_not": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) with an instance that names the configuration, outside the vocabulary this builder drives"
  },
  "D13a": {
   "scripted": true,
