@@ -2,7 +2,8 @@
 
 A second macro for volunteers who already have a Fixture Builder run: for each companion drawing entry it opens the part
 file the builder left in that run's folder, makes a drawing of it, and writes the drawing, a PDF and a DXF into a NEW folder
-beside the run (the run folder is never written to). Everything the builder already does and the field has proven (the drawing
+in the builder's neutral output root (the run folder is never written to; it must itself be neutral, because a part keeps its own
+save path and a drawing keeps the part's: see solidworks_privacy.py, which the package shares with the builder). Everything the builder already does and the field has proven (the drawing
 edge and dimension code, template lookup, selection ladders, zip, results, logs) is taken from the builder's own runtime by
 name (swdrawings_subset.py); what is new here is the widened drawing recipe (views, section, iso, title block, sheet) and the
 macro around it.
@@ -276,6 +277,7 @@ def new_output_folder(parent):
     # Never delete or reuse a folder: take the first free name, -2, -3, ... (a zip of the same name counts as taken).
     base = OUTPUT_PREFIX + BUILDER_VERSION
     parent = pathlib.Path(parent)
+    parent.mkdir(parents=True, exist_ok=True)
     number = 1
     while True:
         name = base if number == 1 else '%s-%d' % (base, number)
@@ -291,13 +293,15 @@ def new_output_folder(parent):
 def log_setup(folder, run_name, revision):
     # Folder names only: the zip carries this log, and a full path can carry a person's name.
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0,
-                 **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s' % (revision, run_name, folder.name)})
+                 **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s; personal-path check: passed (output folder and run folder)'
+                    % (revision, run_name, folder.name)})
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 
 def output_root():
-    """The builder's output root: the launcher's OutputRoot setting when there is one, else Documents\\FixtureBuilder."""
+    """The builder's output root: the launcher's OutputRoot setting when there is one, else the neutral default (Public\\Documents\\FixtureBuilder).
+    The old Documents\\FixtureBuilder is never looked in: it is a personal folder."""
     try:
         import winreg
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r'Software\VB and VBA Program Settings\DutchmanFixtures\SolidWorksBuilder') as key:
@@ -306,7 +310,27 @@ def output_root():
                 return pathlib.Path(value)
     except Exception:
         pass
-    return pathlib.Path.home() / 'Documents' / 'FixtureBuilder'
+    return pathlib.Path(default_output_root())
+
+
+def run_folder_reason(run_dir):
+    """'' when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
+    so drawings made from a run in a personal folder would carry that path. The text never repeats the folder."""
+    if not personal_why(str(run_dir)):
+        return ''
+    return ("This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " + BUILDER_VERSION
+            + ' or later first; it saves to ' + default_output_root() + '.')
+
+
+def check_drawing_template(app):
+    """The drawing template is the only one the package uses (a drawing keeps the path of its template and sheet format)."""
+    try:
+        path = resolve_template(app, 'drawing')
+    except Exception:
+        return                # a template that cannot be found is reported by the drawing that needs it, as before
+    reason = personal_template_reason('drawing', path)
+    if reason:
+        raise PersonalPathError(reason)
 
 
 def newest_run(root):
@@ -324,6 +348,7 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
         return sum(1 for row in rows if row['status'] == status)
     counts = ('%d drawing%s: %d made, %d failed, %d not scripted, %d skipped (details in FixtureDrawings.log).'
               % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), count('skipped')))
+    counts += emptied_line()
     if zip_made:
         return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
     return (counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\n'
@@ -733,8 +758,24 @@ class PackageBuilder:
         self.log('drawing PDF: %s, %d bytes' % (path.name, path.stat().st_size))
 
 
-def run(app, run_folder):
-    """Draw every companion entry whose part is in run_folder (a Fixture Builder output folder); the result is a new folder beside it."""
+def run(app, run_dir, output=None):
+    """Draw every companion entry whose part is in run_dir (a Fixture Builder output folder); the result is a new folder in the output root
+    (the builder's: Public\\Documents\\FixtureBuilder unless the launcher's setting says otherwise). Both folders and the drawing template are
+    checked for a personal path before SolidWorks is touched; the notice is shown once; the output folder is swept on every way out."""
+    run_folder.clear()
+    swept.clear()
+    run_results.clear()
+    emptied_files.clear()
+    root = pathlib.Path(output) if output else output_root()
+    reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
+    if reason:
+        raise PersonalPathError(reason)
+    check_drawing_template(app)
+    go, notice_note = confirm_user_name_notice()
+    if not go:
+        raise UserCancelled('Cancelled at the user name notice; nothing was drawn.')
+    readback_state.clear()
+    notices[:] = [notice_note]
     toggles = [(swInputDimValOnCreate, False), (swShowErrorsEveryRebuild, False), (swWarnSaveUpdateErrors, False)]
     saved = []
     old_action = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
@@ -743,14 +784,17 @@ def run(app, run_folder):
             saved.append((key, app.GetUserPreferenceToggle(key)))
             app.SetUserPreferenceToggle(key, value)
         check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
-        return run_quiet(app, pathlib.Path(run_folder))
+        try:
+            return run_quiet(app, pathlib.Path(run_dir), root)
+        finally:
+            final_sweep()
     finally:
         app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
         for key, value in reversed(saved):
             app.SetUserPreferenceToggle(key, value)
 
 
-def run_quiet(app, run_folder):
+def run_quiet(app, run_dir, root):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations
     api_inputs = call_inputs = ''
     revision = str(app.RevisionNumber())
@@ -759,9 +803,16 @@ def run_quiet(app, run_folder):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
-    folder = new_output_folder(run_folder.parent)
-    log_setup(folder, run_folder.name, revision)
+    folder = new_output_folder(root)
+    run_folder[:] = [folder]
+    swept.clear()
+    current_identity = 'setup'
+    log_setup(folder, run_dir.name, revision)
+    log_line(folder, 'setup', 'template path: neutral')
+    for note in notices:
+        log_line(folder, 'setup', note)
     results = []
+    run_results[:] = [results]
     write_results(folder, results)
     try:
         for part, entry in PACKAGE.items():
@@ -776,7 +827,7 @@ def run_quiet(app, run_folder):
             old_feature_errors = None
             early = []
             try:
-                part_file = run_folder / (str(entry['model']) + '.sldprt')
+                part_file = run_dir / (str(entry['model']) + '.sldprt')
                 if entry['state'] == 'not_scripted':
                     row.update(status='not_scripted', error=entry['reason'])
                 elif major < 26:
@@ -839,8 +890,17 @@ def run_quiet(app, run_folder):
             counts[r['status']] = counts.get(r['status'], 0) + 1
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped')))
+        log_line(folder, 'summary', readback_text())
+        log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        # Before the zip: every file in the output folder, listed or not, is scrubbed (see privacy_sweep); a crash part way is swept by final_sweep.
+        swept[:] = [True]
+        for note in privacy_sweep(folder, sweep_expected(results)):
+            log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
         zip_made = make_zip(app, folder, results, archive)
+        zip_error = folder.parent / (folder.name + '-zip-error.txt')
+        if zip_error.exists():
+            sweep_file(zip_error)
         LAST_ZIP[:] = [archive] if zip_made else []
         LAST_FOLDER[:] = [folder]
         LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
@@ -860,7 +920,11 @@ if __name__ == '__main__':
     if chosen is None or not chosen.is_dir():
         print('No Fixture Builder run folder found. Pass the folder of an earlier run: python build_solidworks_drawings.py <folder>')
     else:
-        run(application, chosen)
+        try:
+            run(application, chosen)
+        except Exception as exc:
+            print(scrubbed_traceback(exc), file=sys.stderr)       # a volunteer may screenshot this: no user name in it
+            raise SystemExit(1)
         if LAST_FINISH:
             print(LAST_FINISH[0])
             if not unattended():
@@ -947,6 +1011,9 @@ VBA_HEAD = '''Attribute VB_Name = "FixtureDrawings"
 Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main. Optional second macro: it draws the parts an earlier Fixture Builder run left in a folder.
 ' Fixture Drawings version @@BUILDER_VERSION@@ (the drawings package). It opens the parts read-only and never writes into that folder.
+' Privacy: the drawings go into a new folder in the builder's neutral output root (Public, Documents, FixtureBuilder), never beside a run in a personal
+' folder, and the run folder it reads must itself be neutral, because a part keeps its own save path and a drawing keeps the part's. Same checks,
+' notice, neutral summary fields, scrub and sweep as the builder (one text: PersonalPathReason, NoticeStep, PrivacyScrub, PrivacySweep).
 ' Requires Windows PowerShell for zip.
 Private Const PACKAGE_TEXT_STEP As Double = 0.012
 Private Const SECTION_MARGIN As Double = 0.01
@@ -973,19 +1040,25 @@ Private packageSheetObject As Object'''
 VBA_BODY = r'''
 Public Sub main()
     Dim revision As String, pieces As Variant, version As String, build As String
-    Dim folder As String, parentFolder As String, outName As String, runFolder As String, i As Long, attempt As Long
+    Dim folder As String, target As String, outName As String, runFolder As String, i As Long, attempt As Long
     Dim fs As Object, oldInput As Boolean, inputSaved As Boolean, oldRebuild As Boolean, rebuildSaved As Boolean
     Dim oldWarn As Boolean, warnSaved As Boolean, oldAction As Long, actionSaved As Boolean
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
     Dim fatalNumber As Long, fatalLine As Long
     Dim finishText As String, zipMade As Boolean
+    Dim noticeNote As String, sweepNotes As String, zipError As String, swept As Boolean
     On Error GoTo Fatal
     currentIdentity = "setup"
+    ' First of all, before SolidWorks is touched or a folder made: the output root (the builder's, in Public\Documents unless the settings say
+    ' otherwise) must carry no personal path; the run folder is checked next, then the drawing template.
+    target = PackageOutputRoot()
+    finalMessage = PersonalPathReason(target)
+    If Len(finalMessage) > 0 Then GoTo Cleanup
     Set app = Application.SldWorks
     Set fs = CreateObject("Scripting.FileSystemObject")
-    runFolder = PackageNewestRun(PackageOutputRoot())
+    runFolder = PackageNewestRun(target)
     If Not IsUnattended() Then
-        runFolder = InputBox("Folder of an earlier Fixture Builder run (the one that holds the .sldprt files). The drawings go into a new folder beside it; nothing in that folder is changed.", "Dutchman Fixtures", runFolder)
+        runFolder = InputBox("Folder of an earlier Fixture Builder run (the one that holds the .sldprt files; it must be in a neutral folder, as the builder 2026.11.25.3 or later makes). The drawings go into a new folder in the builder's output folder; nothing in the run folder is changed.", "Dutchman Fixtures", runFolder)
     End If
     runFolder = Trim$(runFolder)
     Do While Len(runFolder) > 3 And Right$(runFolder, 1) = "\"
@@ -995,11 +1068,26 @@ Public Sub main()
         If Not IsUnattended() Then MsgBox "No folder was chosen, so nothing was drawn.", vbInformation, "SolidWorks fixtures"
         Exit Sub
     End If
+    ' A part keeps its own save path and a drawing keeps the part's: a run made in a personal folder would put that path into every drawing.
+    finalMessage = PackageRunFolderReason(runFolder)
+    If Len(finalMessage) > 0 Then GoTo Cleanup
     If Not fs.FolderExists(runFolder) Then
         finalMessage = "That folder was not found, so nothing was drawn: " & runFolder
-        If Not IsUnattended() Then MsgBox finalMessage, vbExclamation, "SolidWorks fixtures"
-        Exit Sub
+        GoTo Cleanup
     End If
+    finalMessage = PackageTemplateRefusal()
+    If Len(finalMessage) > 0 Then GoTo Cleanup
+    ' The up-front notice, once per run: Cancel draws nothing.
+    noticeNote = NoticeStep(False)
+    If Len(noticeNote) = 0 Then
+        finalMessage = "Cancelled at the user name notice. Nothing was drawn."
+        GoTo Cleanup
+    End If
+    For i = 2 To 5
+        rbStatus(i) = ""
+    Next i
+    sweepEmptied = ""
+    sweepEmptiedCount = 0
     packageFolder = runFolder
     oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     inputSaved = True
@@ -1024,26 +1112,36 @@ Public Sub main()
             build = build & "-" & pieces(i)
         Next i
     End If
-    ' Always a NEW folder beside the run: FixtureDrawings-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
-    parentFolder = fs.GetParentFolderName(runFolder)
+    ' Always a NEW folder in the output root: FixtureDrawings-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
+    EnsureFolder fs, target
     outName = "FixtureDrawings-SolidWorks-" & BUILDER_VERSION
-    folder = fs.BuildPath(parentFolder, outName)
+    folder = fs.BuildPath(target, outName)
     attempt = 1
     Do While fs.FolderExists(folder) Or fs.FileExists(folder & ".zip")
         attempt = attempt + 1
         outName = "FixtureDrawings-SolidWorks-" & BUILDER_VERSION & "-" & CStr(attempt)
-        folder = fs.BuildPath(parentFolder, outName)
+        folder = fs.BuildPath(target, outName)
     Loop
     fs.CreateFolder folder
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
-    AppendLog folder, "setup", "Fixture Drawings " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; run folder " & fs.GetFileName(runFolder) & "; output folder " & outName
+    AppendLog folder, "setup", "Fixture Drawings " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; run folder " & fs.GetFileName(runFolder) & "; output folder " & outName & "; personal-path check: passed (output folder and run folder)"
+    AppendLog folder, "setup", "template path", 0, 0, "template path: neutral"
+    AppendLog folder, "setup", "user name notice", 0, 0, noticeNote
     For i = 0 To PackageCount() - 1
         RunPackage i, folder, version, build, CLng(pieces(0))
     Next i
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped=" & CStr(CountStatus("skipped"))
+    AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()
+    AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks stamps the saving user in each file: not removable by the API"
+    ' Before the zip: every file in the output folder, listed or not, is scrubbed (see PrivacySweep).
+    swept = True
+    sweepNotes = PrivacySweep(folder)
+    If Len(sweepNotes) > 0 Then AppendLog folder, "setup", "privacy sweep", 0, 0, sweepNotes
     zipMade = MakeZip(folder)
+    zipError = folder & "-zip-error.txt"
+    If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes
     If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
     finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped"), _
         CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped"), folder & ".zip", zipMade, folder)
@@ -1057,6 +1155,13 @@ Fatal:
     Resume Cleanup
 Cleanup:
     On Error Resume Next
+    Err.Clear
+    ' Every way out of main passes here: the folder is swept once, so an error part way leaves no unswept text file.
+    If Len(folder) > 0 And Not swept Then
+        swept = True
+        sweepNotes = PrivacySweep(folder)
+        If Len(sweepNotes) > 0 Then AppendLog folder, "setup", "privacy sweep", 0, 0, sweepNotes
+    End If
     Err.Clear
     If actionSaved Then app.SetUserPreferenceIntegerValue swRebuildErrorAction, oldAction
     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
@@ -1072,7 +1177,7 @@ Cleanup:
     Err.Clear
     ' FIXTURE_UNATTENDED=1: no Explorer window and no message box, only the log line written above.
     If Len(finalMessage) > 0 Then
-        If Not IsUnattended() Then MsgBox finalMessage
+        If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage), vbExclamation, "SolidWorks fixtures"
     ElseIf Len(finishText) > 0 And Not IsUnattended() Then
         If zipMade Then
             CreateObject("WScript.Shell").Run "explorer.exe /select,""" & folder & ".zip""", 1, False
@@ -1080,24 +1185,40 @@ Cleanup:
             CreateObject("WScript.Shell").Run "explorer.exe """ & folder & """", 1, False
         End If
         Err.Clear
-        MsgBox finishText, vbInformation, "SolidWorks fixtures"
+        MsgBox PrivacyScrub(finishText), vbInformation, "SolidWorks fixtures"
     End If
 End Sub
 
 Private Function PackageOutputRoot() As String
-    ' The builder's output root: OUTPUT_FOLDER when it is set, else the launcher's OutputRoot setting, else Documents\FixtureBuilder.
-    Dim fs As Object, rootFolder As String
+    ' The builder's output root: OUTPUT_FOLDER when it is set, else the launcher's OutputRoot setting, else the neutral default
+    ' (Public\Documents\FixtureBuilder). The old Documents\FixtureBuilder is never looked in: it is a personal folder.
+    Dim rootFolder As String
     rootFolder = OUTPUT_FOLDER
     If Len(rootFolder) = 0 Then rootFolder = GetSetting("DutchmanFixtures", "SolidWorksBuilder", "OutputRoot", "")
-    If Len(rootFolder) = 0 Then
-        Set fs = CreateObject("Scripting.FileSystemObject")
-        rootFolder = fs.BuildPath(CreateObject("WScript.Shell").SpecialFolders("MyDocuments"), "FixtureBuilder")
-    End If
+    If Len(rootFolder) = 0 Then rootFolder = DefaultOutputRoot()
     PackageOutputRoot = rootFolder
 End Function
 
+Private Function PackageRunFolderReason(ByVal runFolder As String) As String
+    ' "" when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
+    ' so drawings made from a run in a personal folder would carry that path. The text never repeats the folder.
+    If Len(PersonalWhy(runFolder, True)) > 0 Then
+        PackageRunFolderReason = "This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " & BUILDER_VERSION & " or later first; it saves to " & DefaultOutputRoot() & "."
+    End If
+End Function
+
+Private Function PackageTemplateRefusal() As String
+    ' The drawing template is the only one the package uses (a drawing keeps the path of its template and sheet format).
+    Dim path As String
+    On Error Resume Next
+    path = ResolveTemplate("drawing")
+    Err.Clear
+    On Error GoTo 0
+    If Len(path) > 0 Then PackageTemplateRefusal = PersonalTemplateReason("drawing", path)
+End Function
+
 Private Function PackageNewestRun(ByVal rootFolder As String) As String
-    ' The newest FixtureBuilder-SolidWorks-* folder under the output root ("" when there is none).
+    ' The newest FixtureBuilder-SolidWorks-* folder under the (neutral) output root ("" when there is none).
     Dim fs As Object, candidate As Object, best As Object
     Set fs = CreateObject("Scripting.FileSystemObject")
     If Not fs.FolderExists(rootFolder) Then Exit Function
@@ -1118,7 +1239,7 @@ Private Function FinishMessage(ByVal total As Long, ByVal made As Long, ByVal fa
     noun = "drawings"
     If total = 1 Then noun = "drawing"
     counts = CStr(total) & " " & noun & ": " & CStr(made) & " made, " & CStr(failed) & " failed, " & CStr(notScripted) & _
-        " not scripted, " & CStr(skipped) & " skipped (details in FixtureDrawings.log)."
+        " not scripted, " & CStr(skipped) & " skipped (details in FixtureDrawings.log)." & EmptiedLine()
     If zipMade Then
         FinishMessage = counts & vbLf & "Next: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:" & vbLf & zipPath
     Else
@@ -1804,7 +1925,8 @@ Private Sub PackageTitleCheck()
 End Sub
 '''
 
-VBA_ROOT_WORDS = ('Require', 'RecordMitigation', 'MitigationText', 'MitigationJson', 'CleanError', 'Quote', 'WriteUtf8', 'MakeZip', 'ResolveTemplate',
+VBA_ROOT_WORDS = ('EmptiedLine', 'PersonalPathReason', 'PersonalWhy', 'PersonalTemplateReason', 'DefaultOutputRoot', 'NoticeStep', 'PrivacyScrub', 'PrivacySweep', 'SweepFile',
+                  'ReadbackText', 'RecordReadback', 'EnsureFolder', 'IsUnattended', 'Require', 'RecordMitigation', 'MitigationText', 'MitigationJson', 'CleanError', 'Quote', 'WriteUtf8', 'MakeZip', 'ResolveTemplate',
                   'SaveFile', 'BlankProperties', 'ExportDrawing', 'DrawingReadBack', 'AddDrawingDimension', 'DrawingEdges', 'DimensionPlan', 'FlatPoint',
                   'ViewDrop', 'MatrixPoint', 'MatrixUsable', 'NumberList', 'DrawingDocument', 'CountStatus', 'ReportCleanupError')
 

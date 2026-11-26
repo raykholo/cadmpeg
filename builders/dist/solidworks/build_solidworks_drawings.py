@@ -314,6 +314,12 @@ def log_line(folder, label, text):
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
         stream.write(dump_json(entry) + '\n')
 
+def emptied_line():
+    """'' unless the sweep had to empty or delete a text file it could not clean: then the volunteer is told the zip is incomplete."""
+    if not emptied_files:
+        return ''
+    return '\n%d file(s) could not be cleaned and were emptied: %s' % (len(emptied_files), ', '.join(emptied_files))
+
 def zip_ready(archive):
     """The zip exists and holds something (an empty zip is 22 bytes)."""
     try:
@@ -700,8 +706,17 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
             app.CloseDoc(title)
         except Exception as exc:
             failed(exc)
+
+class UserCancelled(RuntimeError):
+    """Cancel at the up-front notice: nothing is built."""
+notices = []
+
+class PersonalPathError(RuntimeError):
+    """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
+USERS_EXEMPT = ('public', 'default', 'all users', 'shared')
 COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab', 'app', 'sys', 'doc', 'docs', 'temp', 'office', 'pc', 'laptop', 'desktop')
 NEUTRAL_VALUE = 'Fixture Builder'
+USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
 
 def environment_value(name):
     """The one place the twin reads the environment (the VBA reads it with WScript.Shell); tests replace it. MYDOCUMENTS is the (possibly
@@ -726,6 +741,15 @@ def name_inside_components(user):
     letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a whole
     path segment. This holds for the user name, the profile folder's own name and the computer, domain and logon-server names."""
     return len(user) >= 3 and user not in COMMON_NAMES
+_NOT_ALNUM_BEFORE = '(?<![A-Za-z0-9])'
+_NOT_ALNUM_AFTER = '(?![A-Za-z0-9])'
+
+def word_in(text, needle):
+    return re.search(_NOT_ALNUM_BEFORE + re.escape(needle) + _NOT_ALNUM_AFTER, text, flags=re.IGNORECASE) is not None
+
+def segment_matches(part, needle):
+    """A path segment is the needle, or (a word-matched needle) holds it with no letter or digit next to it."""
+    return bool(needle) and (part == needle or (name_inside_components(needle) and word_in(part, needle)))
 
 def leaf_of(normal):
     return normal.rsplit('\\', 1)[-1]
@@ -739,6 +763,60 @@ def identity_machines():
 
 def identity_roots():
     return [environment_value(n) for n in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'MYDOCUMENTS') if environment_value(n)]
+
+def default_output_root():
+    public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
+    return public + '\\Documents\\FixtureBuilder' if public else 'C:\\FixtureBuilder'
+
+def personal_path_refusal(what, why):
+    return 'The ' + what + ' was refused because ' + why + '. SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. Choose a neutral one instead, for example ' + default_output_root() + ' for the output folder. Nothing was built.'
+
+def under_root(p, root):
+    return bool(root) and (p == root or p.startswith(root + '\\'))
+
+def personal_why(path, identity=True):
+    """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA. With identity False (the default output root, the one folder
+    the builder names itself) only the UNC and the Users\\<name> rules apply: a user called Documents, Public or FixtureBuilder is not locked out
+    of the folder the builder chose."""
+    p = _backslashes(path)
+    profile = _backslashes(environment_value('USERPROFILE'))
+    parts = p.split('\\')
+    if not identity:
+        return personal_why_folder(p, parts)
+    if under_root(p, profile):
+        return 'it is inside your user profile folder'
+    if any((under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE'))):
+        return 'it is inside your OneDrive or redirected Documents folder'
+    for name in (environment_value('USERNAME').lower(), leaf_of(profile)):
+        if name and any((segment_matches(part, name) for part in parts)):
+            return 'a folder in its path contains your Windows user name'
+    for machine in identity_machines():
+        machine = machine.lower()
+        if any((segment_matches(part, machine) for part in parts)):
+            return 'a folder in its path is named after this computer, its domain or its logon server'
+    if any(('onedrive' in part for part in parts)):
+        return 'a folder in its path is a OneDrive folder'
+    return personal_why_folder(p, parts)
+
+def personal_why_folder(p, parts):
+    """The folder rules that name nobody: a UNC share, a Users\\<name> folder that is not Public."""
+    if p.startswith('\\\\'):
+        return 'it is on a network share (a \\\\server\\share path)'
+    if any((part == 'users' and following and (following not in USERS_EXEMPT) for part, following in zip(parts, parts[1:]))):
+        return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return ''
+
+def personal_path_reason(path):
+    """'' when the output folder is neutral, else the refusal text (which never repeats the folder). The default root is checked by the folder
+    rules only (see personal_why)."""
+    why = personal_why(path, _backslashes(path) != _backslashes(default_output_root()))
+    return personal_path_refusal('output folder', why) if why else ''
+
+def personal_template_reason(kind, path):
+    why = personal_why(path)
+    if not why:
+        return ''
+    return 'The ' + kind + ' template SolidWorks would use was refused because ' + why + '. A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder (for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.'
 _TAIL_END = '(?=[.,;)]*(?:["\\\'\\r\\n<>|]|$))'
 _USERS_HEAD = '(?i)([\\\\/]Users[\\\\/]+)(?!(?:public|default|all users|shared)(?:[\\\\/"\\\'\\r\\n<>|]|$))[^\\\\/"\\\'\\r\\n<>|:*?]+?'
 _TAIL = '(?:[^"\\\'\\r\\n<>|\\\\]|\\\\\\\\|\\\\(?!["\\\']))*'
@@ -789,6 +867,13 @@ def scrub_value(value):
 def dump_json(value, **options):
     """JSON text with every string scrubbed first, and non-ASCII kept as it is (a non-Latin user name stays matchable by the sweep)."""
     return json.dumps(scrub_value(value), ensure_ascii=False, **options)
+
+def scrubbed_traceback(exc):
+    import traceback
+    return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv', '.tsv', '.xml', '.html', '.htm', '.md', '.ini', '.cfg', '.yaml', '.yml', '.dxf')
+BUILDER_SUFFIXES = ('.sldprt', '.sldasm', '.slddrw', '.step', '.pdf', '.dxf', '.zip')
+TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
 SWEEP_CAP = 4 * 1024 * 1024
 
 def ansi_codepage():
@@ -867,7 +952,100 @@ def sweep_scan(path):
     if len(data) > SWEEP_CAP:
         raise ValueError('over the sweep size cap')
     return any((pattern.search(data) for word in needle_words() for pattern in needle_patterns(word)))
+
+def sweep_file(path, expected=None):
+    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises. A text-like file is
+    scrubbed in its own encoding; a file that is not text and is not one of the builder's own outputs (named in results.json, or, when no
+    list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
+    name = pathlib.Path(path).name
+    suffix = pathlib.Path(path).suffix.lower()
+    try:
+        if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
+            if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():
+                return ''
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (could not be removed)' % name
+            return 'privacy sweep: %s could not be removed' % name
+        if suffix not in TEXT_SUFFIXES:
+            own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
+            if own and suffix != '.pdf':
+                return ''
+            try:
+                hit = sweep_scan(path)
+                why = 'stray file, name found'
+            except Exception:
+                hit, why = (True, 'stray file, unreadable')
+            if not hit:
+                return ''
+            if sweep_try(sweep_delete, path):
+                return 'privacy sweep: %s removed (%s)' % (name, why)
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (%s)' % (name, why)
+            return 'privacy sweep: %s could not be cleaned or removed' % name
+
+        def clean():
+            text, encoding = sweep_read(path)
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned, encoding)
+        if sweep_try(clean):
+            return ''
+        emptied_files.append(name)
+        if sweep_try(sweep_truncate, path):
+            return 'privacy sweep: %s truncated (unreadable)' % name
+        if sweep_try(sweep_delete, path):
+            return 'privacy sweep: %s removed (unreadable)' % name
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+    except Exception:
+        return 'privacy sweep: %s could not be cleaned or removed' % name
 run_folder = []
+swept = []
+run_results = []
+emptied_files = []
+
+def sweep_expected(results):
+    """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
+    return {'results.json', LOG_FILE} | {name for row in results for name in row.get('files', [])}
+
+def final_sweep():
+    """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
+    once; a run that stopped before it is swept here, so a crash leaves no unswept text file. Never raises."""
+    try:
+        if run_folder and (not swept):
+            swept.append(True)
+            for note in privacy_sweep(run_folder[0], sweep_expected(run_results[0]) if run_results else None):
+                log_line(run_folder[0], 'summary', note)
+    except Exception:
+        pass
+
+def privacy_sweep(folder, expected=None):
+    """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
+    truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
+    notes = []
+    try:
+        paths = sorted((p for p in pathlib.Path(folder).rglob('*') if p.is_file()))
+    except Exception:
+        return ['privacy sweep: the folder could not be listed']
+    for path in paths:
+        note = sweep_file(path, expected)
+        if note:
+            notes.append(note)
+    return notes
+
+def ask_ok_cancel(text):
+    """The up-front notice: OK or Cancel. No window for an unattended run (FIXTURE_UNATTENDED=1 or no console)."""
+    if unattended():
+        return None
+    import ctypes
+    set_step('MessageBoxW', 'ask_ok_cancel')
+    return ctypes.windll.user32.MessageBoxW(0, text, 'SolidWorks fixtures', 65) == 1
+
+def confirm_user_name_notice():
+    """Once per run. Returns (go, note): note says whether it was shown and the answer; Cancel means nothing is built."""
+    answer = ask_ok_cancel(USER_NAME_NOTICE)
+    if answer is None:
+        return (True, 'user name notice: not shown (unattended run)')
+    return (bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel'))
 SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
 READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
 readback_state = {}
@@ -883,6 +1061,11 @@ def summary_readback(doc):
         status = 'blank' if not str(value or '').strip() else NEUTRAL_VALUE if str(value) == NEUTRAL_VALUE else 'set by SolidWorks (redacted)'
         if READBACK_RANK[status] > READBACK_RANK.get(readback_state.get(label), 0):
             readback_state[label] = status
+
+def readback_text():
+    if not readback_state:
+        return 'summary info read-back: no file was saved'
+    return 'summary info read-back after save: ' + ' '.join(('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS))
 RUN_PREFIX = 'FixtureBuilder-SolidWorks-'
 OUTPUT_PREFIX = 'FixtureDrawings-SolidWorks-'
 LOG_FILE = 'FixtureDrawings.log'
@@ -899,6 +1082,7 @@ def axis_text(index):
 def new_output_folder(parent):
     base = OUTPUT_PREFIX + BUILDER_VERSION
     parent = pathlib.Path(parent)
+    parent.mkdir(parents=True, exist_ok=True)
     number = 1
     while True:
         name = base if number == 1 else '%s-%d' % (base, number)
@@ -911,12 +1095,13 @@ def new_output_folder(parent):
         number += 1
 
 def log_setup(folder, run_name, revision):
-    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s' % (revision, run_name, folder.name)})
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s; personal-path check: passed (output folder and run folder)' % (revision, run_name, folder.name)})
     with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 def output_root():
-    """The builder's output root: the launcher's OutputRoot setting when there is one, else Documents\\FixtureBuilder."""
+    """The builder's output root: the launcher's OutputRoot setting when there is one, else the neutral default (Public\\Documents\\FixtureBuilder).
+    The old Documents\\FixtureBuilder is never looked in: it is a personal folder."""
     try:
         import winreg
         set_step('OpenKey', 'output_root')
@@ -927,7 +1112,24 @@ def output_root():
                 return pathlib.Path(value)
     except Exception:
         pass
-    return pathlib.Path.home() / 'Documents' / 'FixtureBuilder'
+    return pathlib.Path(default_output_root())
+
+def run_folder_reason(run_dir):
+    """'' when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
+    so drawings made from a run in a personal folder would carry that path. The text never repeats the folder."""
+    if not personal_why(str(run_dir)):
+        return ''
+    return "This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " + BUILDER_VERSION + ' or later first; it saves to ' + default_output_root() + '.'
+
+def check_drawing_template(app):
+    """The drawing template is the only one the package uses (a drawing keeps the path of its template and sheet format)."""
+    try:
+        path = resolve_template(app, 'drawing')
+    except Exception:
+        return
+    reason = personal_template_reason('drawing', path)
+    if reason:
+        raise PersonalPathError(reason)
 
 def newest_run(root):
     """The newest FixtureBuilder-SolidWorks-* folder under root, or None."""
@@ -943,6 +1145,7 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     def count(status):
         return sum((1 for row in rows if row['status'] == status))
     counts = '%d drawing%s: %d made, %d failed, %d not scripted, %d skipped (details in FixtureDrawings.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), count('skipped'))
+    counts += emptied_line()
     if zip_made:
         return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
     return counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and post that zip in your builder thread or send it to Dutchy in a Discord direct message:\n%s' % (folder, folder)
@@ -1437,8 +1640,24 @@ class PackageBuilder:
             raise RuntimeError('the PDF export wrote no data to ' + path.name)
         self.log('drawing PDF: %s, %d bytes' % (path.name, path.stat().st_size))
 
-def run(app, run_folder):
-    """Draw every companion entry whose part is in run_folder (a Fixture Builder output folder); the result is a new folder beside it."""
+def run(app, run_dir, output=None):
+    """Draw every companion entry whose part is in run_dir (a Fixture Builder output folder); the result is a new folder in the output root
+    (the builder's: Public\\Documents\\FixtureBuilder unless the launcher's setting says otherwise). Both folders and the drawing template are
+    checked for a personal path before SolidWorks is touched; the notice is shown once; the output folder is swept on every way out."""
+    run_folder.clear()
+    swept.clear()
+    run_results.clear()
+    emptied_files.clear()
+    root = pathlib.Path(output) if output else output_root()
+    reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
+    if reason:
+        raise PersonalPathError(reason)
+    check_drawing_template(app)
+    go, notice_note = confirm_user_name_notice()
+    if not go:
+        raise UserCancelled('Cancelled at the user name notice; nothing was drawn.')
+    readback_state.clear()
+    notices[:] = [notice_note]
     toggles = [(swInputDimValOnCreate, False), (swShowErrorsEveryRebuild, False), (swWarnSaveUpdateErrors, False)]
     saved = []
     set_step('GetUserPreferenceIntegerValue', 'run')
@@ -1451,7 +1670,10 @@ def run(app, run_folder):
             app.SetUserPreferenceToggle(key, value)
         set_step('SetUserPreferenceIntegerValue', 'run')
         check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
-        return run_quiet(app, pathlib.Path(run_folder))
+        try:
+            return run_quiet(app, pathlib.Path(run_dir), root)
+        finally:
+            final_sweep()
     finally:
         set_step('SetUserPreferenceIntegerValue', 'run')
         app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
@@ -1459,7 +1681,7 @@ def run(app, run_folder):
             set_step('SetUserPreferenceToggle', 'run')
             app.SetUserPreferenceToggle(key, value)
 
-def run_quiet(app, run_folder):
+def run_quiet(app, run_dir, root):
     global current_identity, sw_major, api_inputs, call_inputs, mitigations
     api_inputs = call_inputs = ''
     set_step('RevisionNumber', 'run_quiet')
@@ -1469,9 +1691,16 @@ def run_quiet(app, run_folder):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
-    folder = new_output_folder(run_folder.parent)
-    log_setup(folder, run_folder.name, revision)
+    folder = new_output_folder(root)
+    run_folder[:] = [folder]
+    swept.clear()
+    current_identity = 'setup'
+    log_setup(folder, run_dir.name, revision)
+    log_line(folder, 'setup', 'template path: neutral')
+    for note in notices:
+        log_line(folder, 'setup', note)
     results = []
+    run_results[:] = [results]
     write_results(folder, results)
     try:
         for part, entry in PACKAGE.items():
@@ -1485,7 +1714,7 @@ def run_quiet(app, run_folder):
             old_feature_errors = None
             early = []
             try:
-                part_file = run_folder / (str(entry['model']) + '.sldprt')
+                part_file = run_dir / (str(entry['model']) + '.sldprt')
                 if entry['state'] == 'not_scripted':
                     row.update(status='not_scripted', error=entry['reason'])
                 elif major < 26:
@@ -1552,8 +1781,16 @@ def run_quiet(app, run_folder):
             counts[r['status']] = counts.get(r['status'], 0) + 1
         current_identity = 'setup'
         log_line(folder, 'summary', 'summary: ' + ' '.join(('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped'))))
+        log_line(folder, 'summary', readback_text())
+        log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        swept[:] = [True]
+        for note in privacy_sweep(folder, sweep_expected(results)):
+            log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
         zip_made = make_zip(app, folder, results, archive)
+        zip_error = folder.parent / (folder.name + '-zip-error.txt')
+        if zip_error.exists():
+            sweep_file(zip_error)
         LAST_ZIP[:] = [archive] if zip_made else []
         LAST_FOLDER[:] = [folder]
         LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
@@ -1572,7 +1809,11 @@ if __name__ == '__main__':
     if chosen is None or not chosen.is_dir():
         print('No Fixture Builder run folder found. Pass the folder of an earlier run: python build_solidworks_drawings.py <folder>')
     else:
-        run(application, chosen)
+        try:
+            run(application, chosen)
+        except Exception as exc:
+            print(scrubbed_traceback(exc), file=sys.stderr)
+            raise SystemExit(1)
         if LAST_FINISH:
             print(LAST_FINISH[0])
             if not unattended():
