@@ -24,7 +24,7 @@ Private outputRoot As String
 ' Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 ' output folder. An existing folder is never reused, cleared or overwritten.
 Private Const ScriptName As String = "build_inventor"
-Private Const BuilderVersion As String = "2026.11.24.3"
+Private Const BuilderVersion As String = "2026.11.25.1"
 Private planes As Dictionary(Of String, Object)
 ' Sketch points created so far in the current sketch, and projected lines (2016-2021 connect new geometry to them).
 Private joints As New List(Of Object)()
@@ -48,10 +48,16 @@ Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
     app = If(major < 22, ComProxy.Wrap(ThisApplication), ThisApplication)
     tg = app.TransientGeometry
-    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
+    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", PublicOutput)
     If output = "" Then
         Return
     End If
+    Try
+        RefuseOutput(output)
+    Catch ex As InvalidOperationException
+        MsgBox(ex.Message)
+        Return
+    End Try
     ' Run with Inventor's own dialogs switched off (SilentOperation) and put the old value back at the end, also on error.
     Dim previousSilent As Object = Nothing
     Dim silentChanged As Boolean = False
@@ -63,12 +69,31 @@ Sub Main()
         End If
     Catch ex As Exception
     End Try
+    ' Inventor writes its user name into every file it saves (Last Saved By): the neutral name for the run, the old one back in Finally
+    Dim previousUser As Object = Nothing
+    Dim userChanged As Boolean = False
+    Try
+        If major >= 20 Then
+            previousUser = app.GeneralOptions.UserName
+            app.GeneralOptions.UserName = "Fixture Builder"
+            userChanged = True
+        End If
+    Catch ex As Exception
+    End Try
     Try
         RunRecipes(major, output)
+    Catch ex As Exception
+        MsgBox(ScrubText(ex.ToString()))   ' a stack trace names the profile folder: scrubbed before it is shown
     Finally
         If silentChanged Then
             Try
                 app.SilentOperation = previousSilent
+            Catch ex As Exception
+            End Try
+        End If
+        If userChanged Then
+            Try
+                app.GeneralOptions.UserName = previousUser
             Catch ex As Exception
             End Try
         End If
@@ -204,21 +229,17 @@ Sub RunRecipes(major As Integer, output As String)
 "type"":""assembly"",""name"":""pinmate"",""constraint"":{""type"":""mate"",""a"":{""face"":{""contains"":[0,0,10],""normal"":""-Z""},""component"":""pin""},""b"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""block""},""offset"":0}},{""type"":""assembly"",""component"":""ring"",""suppressed"":true}],""scripted"":true,""why_not"":""""},{""id"":""A25d"",""ops"":[{""type"":""assembly"",""place"":{""part"":""P01a"",""name"":""block"",""at"":[0,0,0],""grounded"":true}},{""type"":""assembly"",""place"":{""part"":""P16a"",""name"":""pin"",""at"":[0,0,10],""grounded"":false}},{""type"":""assembly"",""place"":{""part"":""P02a"",""name"":""ring"",""at"":[60,0,0],""grounded"":true}},{""type"":""assembly"",""name"":""pinmate"",""constraint"":{""type"":""mate"",""a"":{""face"":{""contains"":[0,0,10],""normal"":""-Z""},""component"":""pin""},""b"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""block""},""offset"":0}},{""type"":""assembly"",""suppress_constraint"":""pinmate""}],""scripted"":true,""why_not"":""""},{""id"":""A26a"",""ops"":[{",
 """type"":""assembly"",""ipart"":{""name"":""A26a-block"",""from"":""P01a"",""parameter"":""Height"",""members"":[{""name"":""Default"",""value"":10},{""name"":""Tall"",""value"":12}]}},{""type"":""assembly"",""place"":{""ipart"":""A26a-block"",""member"":""Tall"",""name"":""block"",""at"":[0,0,0],""grounded"":true}},{""type"":""assembly"",""place"":{""part"":""P16a"",""name"":""pin"",""at"":[0,0,12],""grounded"":false}},{""type"":""assembly"",""name"":""pinmate"",""constraint"":{""type"":""mate"",""a"":{""face"":{""contains"":[0,0,12],""normal"":""-Z""},""component"":""pin""},""b"":{""face"":{""contains"":[0,0,12],""normal"":""+Z""},""component"":""block""},""offset"":0}}],""scripted"":true,""why_not"":""""},{""id"":""A26b"",""ops"":[{""type"":""assembly"",""ipart"":{""name"":""A26b-block"",""from"":""P01a"",""parameter"":""Height"",""members"":[{""name"":""Default"",""value"":10},{""name"":""Tall"",""value"":12}]}},{""type"":""assembly"",""place"":{""ipart"":""A26b-block"",""member"":""Default"",""name"":""block"",""at"":[0,0,0],""grounded"":true}},{""type"":""assembl",
 "y"",""place"":{""part"":""P16a"",""name"":""pin"",""at"":[0,0,10],""grounded"":false}},{""type"":""assembly"",""name"":""pinmate"",""constraint"":{""type"":""mate"",""a"":{""face"":{""contains"":[0,0,10],""normal"":""-Z""},""component"":""pin""},""b"":{""face"":{""contains"":[0,0,10],""normal"":""+Z""},""component"":""block""},""offset"":0}}],""scripted"":true,""why_not"":""""},{""id"":""D04a"",""ops"":[{""type"":""sketch"",""plane"":""XZ"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[40,0,0]},{""type"":""line"",""a"":[40,0,0],""b"":[40,0,5]},{""type"":""line"",""a"":[40,0,5],""b"":[5,0,5]},{""type"":""line"",""a"":[5,0,5],""b"":[5,0,30]},{""type"":""line"",""a"":[5,0,30],""b"":[0,0,30]},{""type"":""line"",""a"":[0,0,30],""b"":[0,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":30,""direction"":""+"",""op"":""new"",""extent"":""distance"",""axis"":""Y""},{""type"":""hole"",""at"":[25,15,5],""on_face"":{""face"":{""contains"":[25,15,5],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":6,""through_all"":true}],""scripted"":true,",
-"""why_not"":""""},{""id"":""D05a"",""ops"":[{""type"":""drawing"",""model"":""D04a"",""template"":""default_metric"",""title_block"":""default"",""views"":[{""type"":""base"",""orientation"":""show_L"",""scale"":""1:1""},{""type"":""projected"",""direction"":""vertical""},{""type"":""projected"",""direction"":""beside""}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":40,""between"":[[0,0,0],[40,0,0]]},{""type"":""linear"",""value"":30,""between"":[[0,0,0],[0,0,30]]},{""type"":""linear"",""value"":5,""between"":[[40,0,0],[40,0,5]]},{""type"":""linear"",""value"":25,""between"":[[0,15,5],[25,15,5]]}],""export"":{""format"":""DXF"",""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator r",
-"efuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D06a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[60,0,0]},{""type"":""line"",""a"":[60,0,0],""b"":[60,20,0]},{""type"":""line"",""a"":[60,20,0],""b"":[40,40,0]},{""type"":""line"",""a"":[40,40,0],""b"":[0,40,0]},{""type"":""line"",""a"":[0,40,0],""b"":[0,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[20,20,10],""on_face"":{""face"":{""contains"":[20,20,10],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":10,""through_all"":true}],""scripted"":true,""why_not"":""""},{""id"":""D07a"",""ops"":[{""type"":""drawing"",""model"":""D06a"",""title_block"":""default"",""sheets"":[{""size"":""A4"",""orientation"":""portrait"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""projected"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""b",
-"eside"",""scale"":""2:1"",""labels"":true}],""dimensions"":[{""type"":""linear"",""value"":60},{""type"":""aligned"",""value"":28.28},{""type"":""radius"",""value"":5},{""type"":""angle"",""edges"":[[[60,20],[40,40]],[[40,40],[0,40]]]}]},{""size"":""Letter"",""orientation"":""landscape"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""projected"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""beside"",""scale"":""2:1"",""labels"":true}]}],""dims"":true,""export"":{""format"":""DXF"",""all_sheets"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .in",
-"i file""},{""id"":""D11a"",""ops"":[{""type"":""drawing"",""model"":""D04a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""D04a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":25,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":40,""expect"":40,""between"":[[0,0,0],[40,0,0]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[0,0,0],[0,0,30]]},{""type"":""linear"",""value"":5,""expect"":5,""between"":[[40,0,0],[40,0,5]]},{""type"":""linear"",""value"":25,""expect"":25,""between"":[[0,15,5],[25,15,5]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 201",
-"6 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D12a"",""ops"":[{""type"":""drawing"",""model"":""D06a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""D06a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":20,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":60,""expect"":60,""between"":[[0,0,0],[60,0,0]]},{""type"":""linear"",""value"":40,""expect"":40,""between"":[[0,0,10],[0,40,10]",
-"]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[60,0,0],[60,0,10]]},{""type"":""linear"",""value"":20,""expect"":20,""between"":[[0,20,10],[20,20,10]]},{""type"":""linear"",""value"":20,""expect"":20,""between"":[[60,0,10],[60,20,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D13a"",""ops"":[{""type"":""drawing"",""model"":""P03a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P03a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Fro",
-"nt"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[-10,0,10],[0,0,10]]},{""type"":""linear"",""value"":15,""expect"":15,""between"":[[0,-15,10],[0,0,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator bo",
-"th open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D14a"",""ops"":[{""type"":""drawing"",""model"":""P03b"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P03b drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[-",
-"10,0,10],[0,0,10]]},{""type"":""linear"",""value"":15,""expect"":15,""between"":[[0,-15,10],[0,0,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D15a"",""ops"":[{""type"":""drawing"",""model"":""P07a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P07a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""",
-"},{""type"":""section"",""label"":""A-A"",""line"":{""x"":5,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":60,""expect"":60,""between"":[[0,0,5],[60,0,5]]},{""type"":""linear"",""value"":40,""expect"":40,""between"":[[0,0,5],[0,40,5]]},{""type"":""linear"",""value"":5,""expect"":5,""between"":[[60,0,0],[60,0,5]]},{""type"":""linear"",""value"":5,""expect"":5,""between"":[[0,5,5],[5,5,5]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[5,5,5],[15,5,5]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[5,5,5],[5,15,5]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator re",
-"fuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D16a"",""ops"":[{""type"":""drawing"",""model"":""P08a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P08a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":20,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":60,""expect"":60,""between"":[[-30,0,5],[30,0,5]]},{""type"":""linear"",""value"":5,""expect"":5,""between"":[[30,0,0],[30,0,5]]},{""type"":""linear"",""value"":20,""expect"":20,""between"":[[0,0,5],[20,0,5]]},{""type"":""linear"",""value"":40,""expect"":40,""between"":[[-20,0,5],[20,0,5]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded",
-"""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D17a"",""ops"":[{""type"":""drawing"",""model"":""P06a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P06a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":",
-"""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":1.5,""expect"":1.5,""between"":[[-10,0,10],[-8.5,0,10]]},{""type"":""linear"",""value"":1.5,""expect"":1.5,""between"":[[0,-15,10],[0,-13.5,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file""},{""id"":""D18a"",""ops"":[{""type"":""drawing"",""model"":""P06b"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P06b d",
-"rawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":2,""expect"":2,""between"":[[-10,0,10],[-8,0,10]]},{""type"":""linear"",""value"":2,""expect"":2,""between"":[[0,-15,10],[0,-13,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":false,""why_not"":""drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe'",
-"s DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file""}]"}))
+"""why_not"":""""},{""id"":""D05a"",""ops"":[{""type"":""drawing"",""model"":""D04a"",""template"":""default_metric"",""title_block"":""default"",""views"":[{""type"":""base"",""orientation"":""show_L"",""scale"":""1:1""},{""type"":""projected"",""direction"":""vertical""},{""type"":""projected"",""direction"":""beside""}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":40,""between"":[[0,0,0],[40,0,0]]},{""type"":""linear"",""value"":30,""between"":[[0,0,0],[0,0,30]]},{""type"":""linear"",""value"":5,""between"":[[40,0,0],[40,0,5]]},{""type"":""linear"",""value"":25,""between"":[[0,15,5],[25,15,5]]}],""export"":{""format"":""DXF"",""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D06a"",""ops"":[{""type"":""sketch"",""plane"":""XY"",""entities"":[{""type"":""line"",""a"":[0,0,0],""b"":[60,0,0]},{""type"":""line"",""a"":[60,0,0],""b"":[60,20,0]},{""type"":""line"",""a"":[60,20,0],""b"":[40,40,0]},{""type"":""line"",""a"":[40,40,0],""b"":[0,40,0]},{""type"":""line"",""a"":[0,",
+"40,0],""b"":[0,0,0]}],""dims"":true},{""type"":""extrude"",""profile"":""last"",""distance"":10,""direction"":""+"",""op"":""new"",""extent"":""distance""},{""type"":""hole"",""at"":[20,20,10],""on_face"":{""face"":{""contains"":[20,20,10],""normal"":""+Z""}},""hole_type"":""simple"",""dia"":10,""through_all"":true}],""scripted"":true,""why_not"":""""},{""id"":""D07a"",""ops"":[{""type"":""drawing"",""model"":""D06a"",""title_block"":""default"",""sheets"":[{""size"":""A4"",""orientation"":""portrait"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""projected"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""beside"",""scale"":""2:1"",""labels"":true}],""dimensions"":[{""type"":""linear"",""value"":60},{""type"":""aligned"",""value"":28.28},{""type"":""radius"",""value"":5},{""type"":""angle"",""edges"":[[[60,20],[40,40]],[[40,40],[0,40]]]}]},{""size"":""Letter"",""orientation"":""landscape"",""views"":[{""type"":""base"",""scale"":""1:1"",""labels"":true},{""type"":""project",
+"ed"",""direction"":""vertical"",""scale"":""1:2"",""labels"":true},{""type"":""projected"",""direction"":""beside"",""scale"":""2:1"",""labels"":true}]}],""dims"":true,""export"":{""format"":""DXF"",""all_sheets"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D11a"",""ops"":[{""type"":""drawing"",""model"":""D04a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""D04a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":25,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":40,""expect"":40,""between"":[[0,0,0],[40,0,0]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[0,0,0],[0,0,30]]},{""type"":""linear"",""valu",
+"e"":5,""expect"":5,""between"":[[40,0,0],[40,0,5]]},{""type"":""linear"",""value"":25,""expect"":25,""between"":[[0,15,5],[25,15,5]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D12a"",""ops"":[{""type"":""drawing"",""model"":""D06a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""D06a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":20,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":60,""expect"":60,""between"":[[0,0,0],[60,0,0]]},{""type"":""linear"",""value"":40,""expect"":40,""between"":[[0,0,10],[0,40,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between",
+""":[[60,0,0],[60,0,10]]},{""type"":""linear"",""value"":20,""expect"":20,""between"":[[0,20,10],[20,20,10]]},{""type"":""linear"",""value"":20,""expect"":20,""between"":[[60,0,10],[60,20,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D13a"",""ops"":[{""type"":""drawing"",""model"":""P03a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P03a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,",
+"10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[-10,0,10],[0,0,10]]},{""type"":""linear"",""value"":15,""expect"":15,""between"":[[0,-15,10],[0,0,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D14a"",""ops"":[{""type"":""drawing"",""model"":""P03b"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P03b drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-1",
+"5,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[-10,0,10],[0,0,10]]},{""type"":""linear"",""value"":15,""expect"":15,""between"":[[0,-15,10],[0,0,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D15a"",""ops"":[{""type"":""drawing"",""model"":""P07a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P07a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":5,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""",
+"type"":""linear"",""value"":60,""expect"":60,""between"":[[0,0,5],[60,0,5]]},{""type"":""linear"",""value"":40,""expect"":40,""between"":[[0,0,5],[0,40,5]]},{""type"":""linear"",""value"":5,""expect"":5,""between"":[[60,0,0],[60,0,5]]},{""type"":""linear"",""value"":5,""expect"":5,""between"":[[0,5,5],[5,5,5]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[5,5,5],[15,5,5]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[5,5,5],[5,15,5]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D16a"",""ops"":[{""type"":""drawing"",""model"":""P08a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P08a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""",
+"1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":20,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":60,""expect"":60,""between"":[[-30,0,5],[30,0,5]]},{""type"":""linear"",""value"":5,""expect"":5,""between"":[[30,0,0],[30,0,5]]},{""type"":""linear"",""value"":20,""expect"":20,""between"":[[0,0,5],[20,0,5]]},{""type"":""linear"",""value"":40,""expect"":40,""between"":[[-20,0,5],[20,0,5]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D17a"",""ops"":[{""type"":""drawing"",""model"":""P06a"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P06a drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""projected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""l",
+"abel"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":1.5,""expect"":1.5,""between"":[[-10,0,10],[-8.5,0,10]]},{""type"":""linear"",""value"":1.5,""expect"":1.5,""between"":[[0,-15,10],[0,-13.5,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""},{""id"":""D18a"",""ops"":[{""type"":""drawing"",""model"":""P06b"",""standard"":""ISO"",""units"":""mm"",""sheet"":""A4"",""orientation"":""landscape"",""title_block"":{""title"":""P06b drawing"",""designer"":""Fixture Builder""},""views"":[{""type"":""base"",""orientation"":""Front"",""scale"":""1:1""},{""type"":""projected"",""orientation"":""Right""},{""type"":""pr",
+"ojected"",""orientation"":""Top""},{""type"":""iso"",""scale"":""1:2""},{""type"":""section"",""label"":""A-A"",""line"":{""x"":0,""direction"":""vertical""}}],""dims"":true,""dimensions"":[{""type"":""linear"",""value"":20,""expect"":20,""between"":[[-10,-15,10],[10,-15,10]]},{""type"":""linear"",""value"":30,""expect"":30,""between"":[[-10,-15,10],[-10,15,10]]},{""type"":""linear"",""value"":10,""expect"":10,""between"":[[10,-15,0],[10,-15,10]]},{""type"":""linear"",""value"":2,""expect"":2,""between"":[[-10,0,10],[-8,0,10]]},{""type"":""linear"",""value"":2,""expect"":2,""between"":[[0,-15,10],[0,-13,10]]}],""export"":{""format"":""DXF"",""pdf"":true,""version"":[2018,2000],""scale"":""1:1"",""text"":""not_exploded""}}],""scripted"":true,""why_not"":""""}]"}))
     Dim version As String = CStr(app.SoftwareVersion.DisplayVersion)
     Dim build As String = CStr(app.SoftwareVersion.BuildIdentifier)
     Dim folderName As String = "Inventor-" & Token(version) & "-" & Token(build)
@@ -354,6 +375,7 @@ Sub RunRecipes(major As Integer, output As String)
                 End Try
             End If
         End Try
+        PrivacyCheckRow(root, row, archiveFiles)
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
         File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
@@ -375,6 +397,10 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
+    SweepOutput(root, archiveFiles, finalRows)
+    ' the sweep may have failed rows: results.json says so (and is looked at once more)
+    File.WriteAllText(Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
+    SweepOutput(root, archiveFiles, finalRows)
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
@@ -406,6 +432,221 @@ Sub RunRecipes(major As Integer, output As String)
     End If
 End Sub
 
+' --- Privacy: nothing of this machine's user profile goes into the zip (same rules as the Python builder) ---
+' Default output C:\Users\Public\FixtureOut; a folder in the profile or OneDrive is refused; every file a recipe keeps is scanned (raw bytes,
+' ASCII and UTF-16, and zlib/gzip streams inside it): a hit fails the row and deletes its files. Counts only, the match is never shown.
+Const PublicOutput As String = "C:\Users\Public\FixtureOut"
+Function ProfilePaths() As List(Of String)
+    Dim found As New List(Of String)()
+    For Each key As String In New String() {"USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"}
+        Dim value As String = If(Environment.GetEnvironmentVariable(key), "").Trim().TrimEnd("\"c, "/"c)
+        If value.Length > 3 AndAlso Not found.Contains(value) Then
+            found.Add(value)
+        End If
+    Next
+    Return found
+End Function
+Function UserNames() As List(Of String)
+    Dim found As New List(Of String)()
+    Dim user As String = If(Environment.GetEnvironmentVariable("USERNAME"), "").Trim()
+    ' a name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
+    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(user.ToLowerInvariant()) Then
+        found.Add(user)
+    End If
+    Return found
+End Function
+Sub RefuseOutput(output As String)
+    Dim text As String = output.Replace("/", "\").ToLowerInvariant()
+    Dim bad As Boolean = text.Contains("onedrive")
+    For Each profile As String In ProfilePaths()
+        Dim lowered As String = profile.Replace("/", "\").ToLowerInvariant()
+        If text = lowered OrElse text.StartsWith(lowered & "\") Then
+            bad = True
+        End If
+    Next
+    For Each name As String In UserNames()
+        If (text & "\").Contains("\" & name.ToLowerInvariant() & "\") Then
+            bad = True
+        End If
+    Next
+    ' any other C:\Users\<name> (not Public, Default, All Users, Shared) is somebody's profile too
+    If Regex.IsMatch(text & "\", "(?:[a-z]:)?[\\/]+users[\\/]+(?!(?:public|default|all users|shared)(?![a-z0-9_~$.-]))[^\\/\s""'<>|*?:]") Then
+        bad = True
+    End If
+    If bad Then
+        Throw New InvalidOperationException("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. Use " & PublicOutput & " (or another folder outside your profile and OneDrive).")
+    End If
+End Sub
+Function PrivacyHitsInText(text As String, patterns As List(Of Regex)) As Integer
+    Dim count As Integer = 0
+    For Each pattern As Regex In patterns
+        count += pattern.Matches(text).Count
+    Next
+    Return count
+End Function
+Function PrivacyHitsInBytes(data As Byte(), patterns As List(Of Regex)) As Integer
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim best As Integer = PrivacyHitsInText(latin.GetString(data), patterns)
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(data), patterns))
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.UTF8.GetString(data), patterns))   ' a Cyrillic or accented name in UTF-8
+    If data.Length > 1 Then
+        Dim shifted(data.Length - 2) As Byte
+        Array.Copy(data, 1, shifted, 0, shifted.Length)
+        best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(shifted), patterns))
+    End If
+    Return best
+End Function
+Function PrivacyPatterns() As List(Of Regex)
+    Dim patterns As New List(Of Regex)()
+    Dim ci As RegexOptions = RegexOptions.IgnoreCase
+    patterns.Add(New Regex("(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s""'<>|*?:\x00]", ci))
+    patterns.Add(New Regex("OneDrive", ci))
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
+            patterns.Add(New Regex(Regex.Escape(form), ci))
+        Next
+    Next
+    For Each name As String In UserNames()
+        patterns.Add(New Regex("[\\/]" & Regex.Escape(name) & "[\\/]", ci))
+    Next
+    Return patterns
+End Function
+Function PrivacyHits(path As String) As Integer
+    Dim patterns As List(Of Regex) = PrivacyPatterns()
+    Dim data As Byte() = File.ReadAllBytes(path)
+    Dim total As Integer = PrivacyHitsInBytes(data, patterns)
+    For position As Integer = 0 To data.Length - 3
+        Dim isZlib As Boolean = data(position) = &H78 AndAlso (data(position + 1) = &H1 OrElse data(position + 1) = &H5E OrElse data(position + 1) = &H9C OrElse data(position + 1) = &HDA)
+        Dim isGzip As Boolean = data(position) = &H1F AndAlso data(position + 1) = &H8B
+        If isZlib OrElse isGzip Then
+            Try
+                Using source As New MemoryStream(data, position + If(isZlib, 2, 0), data.Length - position - If(isZlib, 2, 0))
+                    Using inflater As Stream = If(isZlib, CType(New DeflateStream(source, CompressionMode.Decompress), Stream), CType(New GZipStream(source, CompressionMode.Decompress), Stream))
+                        Using inflated As New MemoryStream()
+                            Dim buffer(8191) As Byte
+                            Dim got As Integer = inflater.Read(buffer, 0, buffer.Length)
+                            While got > 0 AndAlso inflated.Length < 8388608
+                                inflated.Write(buffer, 0, got)
+                                got = inflater.Read(buffer, 0, buffer.Length)
+                            End While
+                            If inflated.Length >= 16 Then
+                                total += PrivacyHitsInBytes(inflated.ToArray(), patterns)
+                            End If
+                        End Using
+                    End Using
+                End Using
+            Catch ex As Exception
+            End Try
+        End If
+    Next
+    Return total
+End Function
+Sub RemoveFile(path As String)
+    ' fail closed: the file does not stay with its content. Delete (three tries), and if it cannot be deleted, truncate it.
+    For attempt As Integer = 1 To 3
+        Try
+            If File.Exists(path) Then
+                File.Delete(path)
+            End If
+            Return
+        Catch ex As Exception
+            System.Threading.Thread.Sleep(200 * attempt)
+        End Try
+    Next
+    Try
+        Using truncated As New FileStream(path, FileMode.Create)
+        End Using
+    Catch ex As Exception
+    End Try
+End Sub
+Function FileLeaks(path As String) As Integer
+    Try
+        Return PrivacyHits(path)
+    Catch ex As Exception
+        Return 1   ' a file that cannot be read or scanned counts as a hit
+    End Try
+End Function
+Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of String))
+    If CStr(row("status")) <> "ok" Then
+        Return
+    End If
+    Dim bad As String = ""
+    Dim hits As Integer = 0
+    For Each name As String In CType(row("files"), String())
+        Dim target As String = Path.Combine(root, name)
+        If Not File.Exists(target) Then
+            Continue For
+        End If
+        Dim found As Integer = FileLeaks(target)
+        If found > 0 AndAlso bad = "" Then
+            bad = name
+            hits = found
+        End If
+    Next
+    If bad <> "" Then
+        For Each kept As String In CType(row("files"), String())
+            RemoveFile(Path.Combine(root, kept))
+            archiveFiles.Remove(kept)
+        Next
+        row("status") = "failed"
+        row("files") = New String() {}
+        row("error") = bad & " carries the profile path or user name of this machine (" & hits & " hits): its files were removed, not shipped"
+    End If
+End Sub
+Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))
+    ' last look before the zip: EVERY file under the output folder (the zip excepted), text files scrubbed first, then byte-scanned
+    For Each target As String In Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+        If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+            Continue For
+        End If
+        If New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}.Contains(Path.GetExtension(target).ToLowerInvariant()) Then
+            Try
+                RedactProfile(target)
+            Catch ex As Exception
+            End Try
+        End If
+        If FileLeaks(target) > 0 Then
+            RemoveFile(target)
+            Dim relative As String = target.Substring(root.Length).TrimStart("\"c, "/"c)
+            archiveFiles.Remove(relative)
+            For Each row As Object In rows   ' a row that listed the file is not ok any more, and ships none of its files
+                If CStr(row("status")) = "ok" Then
+                    Dim listed As Boolean = False
+                    For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                        If String.Equals(CStr(name), relative, StringComparison.OrdinalIgnoreCase) Then
+                            listed = True
+                        End If
+                    Next
+                    If listed Then
+                        For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                            RemoveFile(Path.Combine(root, CStr(name)))
+                            archiveFiles.Remove(CStr(name))
+                        Next
+                        row("status") = "failed"
+                        row("files") = New String() {}
+                        row("error") = relative & " carries the profile path or user name of this machine: its files were removed, not shipped"
+                    End If
+                End If
+            Next
+        End If
+    Next
+End Sub
+Function ScrubText(text As String) As String
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("\", "\\")}
+            text = Regex.Replace(text, Regex.Escape(form), "%USERPROFILE%", RegexOptions.IgnoreCase)
+        Next
+    Next
+    ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
+    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
+    For Each name As String In UserNames()
+        text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
+    Next
+    Return text
+End Function
+Sub RedactProfile(path As String)
+    File.WriteAllText(path, ScrubText(File.ReadAllText(path)), New System.Text.UTF8Encoding(False))
+End Sub
 Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
     Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
 End Function
@@ -545,10 +786,14 @@ Function Token(value As String) As String
 End Function
 
 Function SafeError(value As String, root As String) As String
-    Return Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Dim text As String = Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Return Regex.Replace(text, "\\\\[^\\\s""']+\\[^\r\n""']*", "<path>")   ' a UNC path
 End Function
 
 Sub Preflight(o As Object)
+    If CStr(o("type")) = "drawing" Then
+        Throw New NotSupportedException("drawing: the Python builder (build_inventor.py) builds drawings; the iLogic rule does not script them")
+    End If
     Dim supported As String = "|sketch|extrude|revolve|hole|fillet|fillet_variable|chamfer|pattern_rect|pattern_circ|shell|loft|sweep|thread|assembly|sheetmetal|app_specific|"
     If Not supported.Contains("|" & CStr(o("type")) & "|") Then
         Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
@@ -2214,6 +2459,7 @@ Sub BuildOp(o As Object)
             If hole_attempt = 2 Then
                 result.Delete()
                 direction = If(direction = 20993, 20994, 20993)
+                hole_face = SelectGeometry(G(o, "face", G(o, "on_face", Nothing)))   ' the deleted hole invalidated the old face
                 hole_holeSketch = cd.Sketches.Add(hole_face)
                 hole_points.Clear()
                 For Each hole_at As Object In hole_locations
@@ -2372,7 +2618,7 @@ Sub BlankProperties(doc As Object)
             Dim prop As Object = props.Item(j)
             If names.Contains("|" & CStr(prop.Name) & "|") Then
                 Try
-                    prop.Value = ""
+                    prop.Value = If(CStr(prop.Name) = "Author" OrElse CStr(prop.Name) = "Last Saved By", "Fixture Builder", "")
                 Catch
                     If CStr(prop.Name) <> "Last Saved By" Then
                         Throw
@@ -2395,6 +2641,53 @@ Sub ExportStep(doc As Object, target As String)
     Dim medium As Object = app.TransientObjects.CreateDataMedium()
     medium.FileName = target
     translator.SaveCopyAs(doc, context, options, medium)
+    SanitizeStep(target)
+End Sub
+Function StepFields(text As String) As List(Of String)
+    ' the top-level comma separated fields of a STEP header entity's argument list (quotes and parentheses respected)
+    Dim fields As New List(Of String)()
+    Dim depth As Integer = 0
+    Dim quoted As Boolean = False
+    Dim start As Integer = 0
+    For index As Integer = 0 To text.Length - 1
+        Dim ch As Char = text(index)
+        If ch = "'"c Then
+            quoted = Not quoted
+        ElseIf Not quoted AndAlso ch = "("c Then
+            depth += 1
+        ElseIf Not quoted AndAlso ch = ")"c Then
+            depth -= 1
+        ElseIf Not quoted AndAlso depth = 0 AndAlso ch = ","c Then
+            fields.Add(text.Substring(start, index - start).Trim())
+            start = index + 1
+        End If
+    Next
+    fields.Add(text.Substring(start).Trim())
+    Return fields
+End Function
+Sub SanitizeStep(target As String)
+    ' the STEP header's FILE_NAME holds the full output path, the author and the organisation: the bare file name, Fixture Builder for both
+    ' and no authorisation text, so a custom output folder never travels in the file
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim data As Byte() = File.ReadAllBytes(target)
+    Dim head As String = latin.GetString(data, 0, Math.Min(data.Length, 131072))
+    Dim found As Match = Regex.Match(head, "FILE_NAME\s*\((.*?)\)\s*;", RegexOptions.Singleline)
+    If Not found.Success Then
+        Return
+    End If
+    Dim fields As List(Of String) = StepFields(found.Groups(1).Value)
+    If fields.Count < 4 Then
+        Return
+    End If
+    fields(0) = "'" & Path.GetFileName(target).Replace("'", "") & "'"
+    fields(2) = "('Fixture Builder')"
+    fields(3) = "('Fixture Builder')"
+    If fields.Count >= 7 Then
+        fields(6) = "''"
+    End If
+    Dim entity As String = "FILE_NAME(" & String.Join(",", fields.ToArray()) & ");"
+    Dim text As String = latin.GetString(data)
+    File.WriteAllBytes(target, latin.GetBytes(text.Substring(0, found.Index) & entity & text.Substring(found.Index + found.Length)))
 End Sub
 
 

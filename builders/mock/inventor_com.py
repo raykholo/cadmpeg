@@ -85,6 +85,19 @@ class Collection:
         return self.values[index-1]
     def Add(self, value):
         self.values.append(value)
+    def __iter__(self):   # a COM collection is iterable
+        return iter(self.values)
+
+class FreshCollection(Collection):
+    """Entities handed out stamped with the document's edit count: a hole deleted since makes them stale, as on Inventor 2016."""
+    def __init__(self, app, values):
+        Collection.__init__(self, values)
+        self.app = app
+    def Item(self, index):
+        entity = self.values[index-1]
+        entity.fetched_epoch = self.app.edit_epoch
+        return entity
+
 
 class Point:
     def __init__(self, x=0, y=0, z=0):
@@ -280,6 +293,10 @@ class Definition:
         self.app.calls.append((self.name.replace("Features.Add", "Feature")+".Delete",))
         if "Hem" in self.name:
             self.app.hem_sides.pop()
+        if "HoleFeatures" in self.name:
+            self.app.edit_epoch += 1   # the faces and sketches handed out before are stale now
+            if getattr(self, "cuts", False):
+                self.app.holes_cut -= 1
     def SetThroughAllExtent(self, direction):
         validate_enum("PartFeatureExtentDirectionEnum", direction)
         self.app.calls.append((("CutDefinition" if "CutFeatures" in self.name else "ExtrudeDefinition")+".SetThroughAllExtent", direction))
@@ -351,6 +368,10 @@ class Methods:
             for position, group in ENUM_ARGUMENTS.get(self.name + "." + name, {}).items():
                 validate_enum(group, args[position])
             self.app.calls.append((self.name + "." + name, *args))
+            if member == "ExtrudeFeatures.Add" and self.app.inventor_2016 and self.app.refuse_dimensioned_outline:
+                outline = args[0].args[0].sketch
+                if outline.DimensionConstraints.Count > 0:
+                    raise RuntimeError("E_FAIL 0x80004005: extrude of an outline with a dimension on every line")
             if self.app.inventor_2016 and member == "MirrorFeatures.Add" and args[3] != 47361:
                 raise RuntimeError("E_FAIL: legacy optimized mirror; use identical compute")
             if self.app.inventor_2016 and member == "GeometricConstraints.AddGround" and getattr(args[0], "projected_anchor", False):
@@ -376,6 +397,10 @@ class Methods:
             if name.startswith("Add") and self.name.endswith("Features"):
                 self.app.geometry_dirty = True
             result = Definition(self.app, self.name + "." + name, args)
+            if self.name == "HoleFeatures" and name.startswith("Add"):
+                # Inventor 2016 on some faces: a hole taken in the blocked direction is made but removes no material.
+                result.cuts = args[2 if "ThroughAll" in name else 3] != self.app.hole_blocked_direction
+                self.app.holes_cut += 1 if result.cuts else 0
             for key, value in kwargs.items():
                 setattr(result, key, value)
             return result
@@ -404,9 +429,33 @@ class SketchLines:
         self.sketch.loops.append([line.Geometry for line in lines])
         return EntityEnumerator(lines)
 
+class DimensionList(Methods):
+    """DimensionConstraints: the Add members record; Count and Item(i).Delete() make a dimension on every line removable."""
+    def __init__(self, app):
+        Methods.__init__(self, app, "DimensionConstraints")
+        object.__setattr__(self, "made", 0)
+    def __getattr__(self, name):
+        if name == "Count":
+            return self.made
+        if name == "Item":
+            return lambda index: NS(Delete=self.delete_one)
+        inner = Methods.__getattr__(self, name)
+        if not name.startswith("Add"):
+            return inner
+        def add(*args):
+            result = inner(*args)
+            object.__setattr__(self, "made", self.made + 1)
+            return result
+        return add
+    def delete_one(self):
+        object.__setattr__(self, "made", self.made - 1)
+        self.app.calls.append(("DimensionConstraint.Delete",))
+
+
 class Sketch:
     def __init__(self, app, plane):
         self.app, self.plane = app, plane
+        self.epoch = app.edit_epoch
         self.Type = 83924736
         normals = {"XY":Point(0,0,1),"XZ":Point(0,-1,0),"YZ":Point(1,0,0)}
         self.PlanarEntityGeometry = NS(Normal=normals.get(plane,Point(0,0,1)) if isinstance(plane,str) else Point(0,0,1), RootPoint=Point(0,0,0))
@@ -419,7 +468,7 @@ class Sketch:
         self.SketchCircles = NS(AddByCenterRadius=self.circle)
         self.SketchSplines = NS(Add=self.spline)
         self.SketchPoints = NS(Add=self.point)
-        self.DimensionConstraints = Methods(app, "DimensionConstraints")
+        self.DimensionConstraints = DimensionList(app)
         self.GeometricConstraints = Methods(app, "GeometricConstraints")
         self.Profiles = NS(AddForSolid=self.profile, AddForSurface=self.surface_profile)
     def ModelToSketchSpace(self, point):
@@ -458,6 +507,8 @@ class Sketch:
         self.app.calls.append(("SketchArcs.AddByFillet", a, b, radius, pa, pb))
         return NS()
     def point(self, point, hole):
+        if self.epoch != self.app.edit_epoch:
+            raise RuntimeError("E_FAIL 0x80004005: the sketch was consumed by a feature that was deleted")
         self.app.calls.append(("SketchPoints.Add", point, hole))
         result = NS(Type=83896576, Geometry=point)
         self.SketchEntities.Add(result)
@@ -543,6 +594,8 @@ class Sketches:
         self.app = app
     def Add(self, plane):
         self.app.calls.append(("Sketches.Add", plane))
+        if getattr(plane, "fetched_epoch", self.app.edit_epoch) != self.app.edit_epoch:
+            raise RuntimeError("E_FAIL 0x80004005: the face was invalidated when a feature was deleted")
         return Sketch(self.app, plane)
 
 class Settings:
@@ -748,7 +801,7 @@ class Document:
         features.CreateSpecifiedPath = specified_path
         self.ComponentDefinition = NS(Features=features, Sketches=Sketches(app), Sketches3D=Sketches3D(app),
             WorkPlanes=WorkPlanes(app), WorkAxes=Collection(["X","Y","Z"]), WorkSurfaces=Collection([NS(Name="Surface1")]),
-            SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=Collection(app.faces), Vertices=Collection(app.vertices), RangeBox=app.range_box)]))
+            SurfaceBodies=Collection([NS(IsSolid=True, Edges=Collection(app.edges), Faces=FreshCollection(app, app.faces), Vertices=Collection(app.vertices), RangeBox=app.range_box, Volume=lambda tolerance: app.solid_volume())]))
         self.ComponentDefinition.Bends = Collection([NS(IsFlat=False)])
         self.AppearanceAssets = Collection()
         def add_state(name):
@@ -798,9 +851,13 @@ class Document:
     def Update(self):
         self.app.calls.append(("Document.Update",))
     def SaveAs(self, path, copy):
-        assert all(p.Value == "" for ps in self.PropertySets.values for p in ps.values)
+        for ps in self.PropertySets.values:
+            for p in ps.values:   # Author and Last Saved By carry the neutral name, every other privacy property is blank
+                assert p.Value == ("Fixture Builder" if p.Name in ("Author", "Last Saved By") else ""), "privacy property " + p.Name
         self.app.calls.append(("Document.SaveAs", Path(path).name, copy))
-        Path(path).write_text("recording fake native file", encoding="utf-8")
+        Path(path).write_bytes(b"recording fake native file" + getattr(self.app, "save_payload", b""))
+        for name, data in getattr(self.app, "extra_files", {}).items():   # files a run leaves beside the saved one that no row lists
+            (Path(path).parent / name).write_bytes(data)
     def Close(self, skip_save):
         self.app.calls.append(("Document.Close", skip_save))
 
@@ -1340,7 +1397,12 @@ class Translator:
     def SaveCopyAs(self, doc, context, options, medium):
         assert options.values["ApplicationProtocolType"] == 3
         self.app.calls.append(("STEP.SaveCopyAs", Path(medium.FileName).name, options.values.copy()))
-        Path(medium.FileName).write_text("recording fake STEP file", encoding="utf-8")
+        # what Inventor's STEP translator writes: the full output path, the Windows user as author and organisation (measured on 2016)
+        user = self.app.GeneralOptions.UserName
+        Path(medium.FileName).write_text(
+            "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('recording fake STEP file'),'2;1');\n"
+            "FILE_NAME('" + str(medium.FileName).replace("\\", "\\\\") + "','2026-11-25T12:00:00',('" + user + "'),('" + user + " Org'),'Inventor','Autodesk Inventor','" + user + "');\n"
+            "FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\nENDSEC;\nEND-ISO-10303-21;\n", encoding="utf-8")
 
 class Application:
     @property
@@ -1379,6 +1441,17 @@ class Application:
             MinPoint = Point(0, 0, 0)
         self.range_box = Box()
         self.SoftwareVersion = NS(DisplayVersion=str(major + 1996), BuildIdentifier="Build-171", Major=major)
+        app_ref = self
+        class GeneralOptions:   # Inventor's own user name: written into every saved file as Last Saved By
+            _name = "Windows User"
+            @property
+            def UserName(self):
+                return self._name
+            @UserName.setter
+            def UserName(self, value):
+                app_ref.calls.append(("GeneralOptions.UserName", value))
+                self._name = value
+        self.GeneralOptions = GeneralOptions()
         self.TransientGeometry = Geometry()
         self.TransientObjects = TransientObjects(self)
         self.MeasureTools = Measure(self)
@@ -1426,9 +1499,22 @@ class Application:
         for edge in self.edges:
             face = self.faces[0] if self.faces else Entity("face", {"contains":edge.location,"normal":"+Z"})
             edge.Faces = Collection([face, Entity("face", {"contains":edge.location,"normal":"+Y"})])
-        self.Documents = NS(Add=self.add_document)
+        self.edit_epoch, self.hole_blocked_direction, self.holes_cut, self.refuse_dimensioned_outline = 0, None, 0, False
+        self.deleted_dimensions, self.opened_model, self.drawing_shape, self.drawing_prompted = [], None, None, True
+        # Inventor's templates folder: drawings come from Metric/ISO.idw (GetTemplateFile cannot name a metric drawing template on 2016)
+        self.templates_path = Path(self._templates) / "Templates"
+        (self.templates_path / "Metric").mkdir(parents=True)
+        for name in ("Metric/ISO.idw", "Metric/DIN.idw", "Standard.idw", "English/ANSI (in).idw"):
+            (self.templates_path / name).parent.mkdir(exist_ok=True)
+            (self.templates_path / name).write_text("recording template")
+        self.DesignProjectManager = NS(ActiveDesignProject=NS(TemplatesPath=str(self.templates_path) + os.sep))
+        self.Documents = NS(Add=self.add_document, Open=self.open_document)
         self.FileManager = NS(GetTemplateFile=self.get_template_file)
         self.ApplicationAddIns = NS(ItemById=self.translator)
+    def solid_volume(self):
+        """cm3 of the one body: a 20 x 30 x 10 mm block less 0.2 cm3 for each hole that cuts (only meaningful with hole_blocked_direction)."""
+        return 6.0 - 0.2 * self.holes_cut
+
     def get_template_file(self, kind, system=8961):
         validate_enum("DocumentTypeEnum", kind)
         validate_enum("SystemOfMeasureEnum", system)
@@ -1440,9 +1526,21 @@ class Application:
         template.write_text("recording template")
         return str(template)
 
+    def open_document(self, path, visible=True):
+        self.calls.append(("Documents.Open", Path(path).name, visible))
+        assert Path(path).is_file(), "the model file is in the folder"
+        assert self.drawing_shape is not None, "the test names the shape the model file holds"
+        self.opened_model = MockModelDocument(self, path, self.drawing_shape() if callable(self.drawing_shape) else self.drawing_shape)
+        return self.opened_model
+
     def add_document(self, kind, template, visible):
         validate_enum("DocumentTypeEnum", kind)
         self.calls.append(("Documents.Add", kind, template, visible))
+        if kind == 12292:
+            doc = MockDrawingDocument(self, self.drawing_prompted)
+            self.documents.append(doc)
+            self.last_document = doc
+            return DrawingGenericDocument(doc)
         if self.asm:
             doc = (AsmDocument if kind == 12291 else AsmPartDocument)(self)
             doc.DocumentType = kind
@@ -1466,6 +1564,11 @@ class Application:
             self.reject_vb_late_binding = reject
 
     def translator(self, guid):
+        if guid == PDF_ADDIN:
+            self.calls.append(("ApplicationAddIns.ItemById", guid))
+            if getattr(self, "pdf_translator_missing", False):
+                raise RuntimeError("DISP_E_MEMBERNOTFOUND: no add-in with that class id")
+            return GenericAddIn(MockPdfTranslator(self))
         assert guid == "{90AF7F40-0C01-11D5-8E83-0010B541CD80}"
         self.calls.append(("ApplicationAddIns.ItemById", guid))
         return GenericAddIn(Translator(self))
@@ -1499,6 +1602,10 @@ def prepare_design(app, design, directory, module=None):
             if 'mirror' in op:
                 pass
     recipes += [part for part in parts_of(design['ops']) if part not in recipes]
+    for op in design['ops']:
+        if op['type'] == 'drawing' and 'model' in op:
+            recipes.append(op['model'])
+            app.drawing_shape = lambda op=op: drawing_shape(op)
     if module is None or not recipes:
         return
     # The builder always writes to a fresh folder, so seed the assembly dependencies into
@@ -1512,3 +1619,425 @@ def prepare_design(app, design, directory, module=None):
             (folder/(recipe+'.ipt')).write_text('fixture dependency', encoding='utf-8')
         return folder
     module.new_output_folder = seeding
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# Drawing recipes (D05 and up): a DrawingDocument that projects a model made of a box, with an optional round hole, onto its
+# sheets. The sheet geometry is real (views carry real edges at real scale), so a dimension is read back from the sheet and a
+# wrong intent, view or scale gives a wrong value. Enum values are the mock's own stand-ins: the builder reads the real ones
+# from Inventor's type library, so a hard-coded number would make these tests fail.
+# ---------------------------------------------------------------------------------------------------------------------
+DRAWING_CONSTANTS = {
+    "kDrawingDocumentObject": 12292,
+    "kFrontViewOrientation": 90001, "kBackViewOrientation": 90002, "kTopViewOrientation": 90003, "kBottomViewOrientation": 90004,
+    "kLeftViewOrientation": 90005, "kRightViewOrientation": 90006, "kIsoTopRightViewOrientation": 90007,
+    "kHiddenLineRemovedDrawingViewStyle": 90101,
+    "kA4DrawingSheetSize": 90201, "kA3DrawingSheetSize": 90202, "kADrawingSheetSize": 90203,
+    "kLandscapePageOrientation": 90301, "kPortraitPageOrientation": 90302,
+    "kCenterPointIntent": 90401, "kStartPointIntent": 90402, "kEndPointIntent": 90403,
+    "kAlignedDimensionType": 90501, "kHorizontalDimensionType": 90502, "kVerticalDimensionType": 90503,
+    "kFileBrowseIOMechanism": 13059, "kPrintAllSheets": 90601,
+    "kLineSegmentCurve": 5123, "kCircleCurve": 5124, "kCircularArcCurve": 5125,   # CurveTypeEnum: what DrawingCurve.CurveType returns (measured on 2016)
+}
+SHEET_CM = {90201: (29.7, 21.0), 90202: (42.0, 29.7), 90203: (27.94, 21.59)}   # landscape width, height
+PDF_ADDIN = "{0AC6FD96-2F4D-42CE-8BE0-8AEA580399E4}"
+# (sheet x axis, sign, sheet y axis, sign): model axes 0=x 1=y 2=z (Y up, Front looks at the XY plane)
+VIEW_AXES = {90001: (0, 1, 1, 1), 90002: (0, -1, 1, 1), 90003: (0, 1, 2, -1), 90004: (0, 1, 2, 1), 90005: (2, 1, 1, 1), 90006: (2, -1, 1, 1)}
+if hasattr(sys.modules.get("win32com.client"), "constants"):
+    for _name, _value in DRAWING_CONSTANTS.items():
+        setattr(sys.modules["win32com.client"].constants, _name, _value)
+
+
+class DrawingModel:
+    """The model a drawing shows: straight edges (mm) and round holes (centre, radius, axis the hole runs along)."""
+    def __init__(self, edges, circles=(), bounds=None):
+        self.edge_list, self.circles = [(list(a), list(b)) for a, b in edges], list(circles)
+        points = [p for e in self.edge_list for p in e] if bounds is None else list(bounds)
+        self.low = [min(p[i] for p in points) for i in range(3)]
+        self.high = [max(p[i] for p in points) for i in range(3)]
+
+    def edges(self):
+        return iter(self.edge_list)
+
+    @classmethod
+    def prism(cls, outline, axes, low, high, circles=()):
+        """A polygon `outline` (mm) drawn on the model axes `axes` (a, b), extruded along the third axis from `low` to `high`."""
+        third = ({0, 1, 2} - set(axes)).pop()
+        def at(point, depth):
+            full = [0, 0, 0]
+            full[axes[0]], full[axes[1]], full[third] = point[0], point[1], depth
+            return full
+        edges = []
+        for index, point in enumerate(outline):
+            after = outline[(index + 1) % len(outline)]
+            edges += [(at(point, low), at(after, low)), (at(point, high), at(after, high)), (at(point, low), at(point, high))]
+        return cls(edges, circles)
+
+    @classmethod
+    def disc(cls, radius, thickness, holes):
+        """A round plate on XY (z 0 to thickness) with round holes: seen along Z it has circles only, no straight edge."""
+        top, bottom = [0, 0, thickness], [0, 0, 0]
+        circles = [(top, radius, 2), (bottom, radius, 2)] + [([x, y, thickness], r, 2) for x, y, r in holes]
+        return cls([], circles, bounds=[[-radius, -radius, 0], [radius, radius, thickness]])   # its side lines are silhouettes: no model edge
+
+    @classmethod
+    def box(cls, low, high, hole=None):
+        outline = [(low[0], low[1]), (high[0], low[1]), (high[0], high[1]), (low[0], high[1])]
+        circles = [([hole[0], hole[1], high[2]], hole[2], 2)] if hole else []
+        return cls.prism(outline, (0, 1), low[2], high[2], circles)
+
+
+L_OUTLINE = [(0, 0), (40, 0), (40, 5), (5, 5), (5, 30), (0, 30)]
+SLOPED_OUTLINE = [(0, 0), (60, 0), (60, 20), (40, 40), (0, 40)]
+DRAWING_SHAPES = {   # the models whose real shape the mock knows (from their recipes); any other is synthesized from its dimensions
+    'P03a': lambda: DrawingModel.box((-10, -15, 0), (10, 15, 10), hole=(0, 0, 2.5)),
+    'P03b': lambda: DrawingModel.box((-10, -15, 0), (10, 15, 10), hole=(0, 0, 2.5)),
+    'D04a': lambda: DrawingModel.prism(L_OUTLINE, (0, 2), 0, 30, [([25, 15, 5], 3, 2)]),
+    'D06a': lambda: DrawingModel.prism(SLOPED_OUTLINE, (0, 1), 0, 10, [([20, 20, 10], 5, 2)]),
+    'P08a': lambda: DrawingModel.disc(30, 5, [(20 * math.cos(math.radians(a)), 20 * math.sin(math.radians(a)), 3) for a in range(0, 360, 60)]),
+}
+
+
+def drawing_shape(op):
+    """The shape a drawing op's model has: the known one, else a box round the dimensions' points with an edge for each dimension."""
+    if op['model'] in DRAWING_SHAPES:
+        return DRAWING_SHAPES[op['model']]()
+    sheets = op.get('sheets') or [op]
+    points = [p for sheet in sheets for d in sheet.get('dimensions', []) for p in d.get('between', [])]
+    points += [[0, 0, 0], [1, 1, 1]]
+    low = [min(p[i] for p in points) for i in range(3)]
+    high = [max(p[i] for p in points) + 1 for i in range(3)]
+    shape = DrawingModel.box(low, high)
+    shape.edge_list += [(list(d['between'][0]), list(d['between'][1])) for sheet in sheets for d in sheet.get('dimensions', []) if 'between' in d and d['between'][0] != d['between'][1]]
+    return shape
+
+
+class MockDrawingCurve:
+    def reproject(self):
+        project = self.view.project
+        if self.circle is None:
+            first, second = project(self.model_start), project(self.model_end)
+            self.StartPoint, self.EndPoint = (second, first) if self.flipped else (first, second)
+        else:
+            self.CenterPoint = project(self.circle[0])
+
+    flips = 0   # every third straight curve runs the other way round on the sheet than in the model, as on Inventor 2016
+
+    def __init__(self, view, start, end, circle=None):
+        self.view = view
+        self.model_start, self.model_end, self.circle = start, end, circle
+        project = view.project
+        if circle is None:
+            self.CurveType = DRAWING_CONSTANTS["kLineSegmentCurve"]
+            MockDrawingCurve.flips += 1
+            self.flipped = MockDrawingCurve.flips % 3 == 0
+            first, second = (project(end), project(start)) if self.flipped else (project(start), project(end))
+            self.StartPoint, self.EndPoint = first, second
+            self.ModelGeometry = NS(StartVertex=NS(Point=Point(*(v / 10 for v in start))), StopVertex=NS(Point=Point(*(v / 10 for v in end))))
+        else:
+            centre, radius = circle
+            self.CurveType = DRAWING_CONSTANTS["kCircleCurve"]
+            self.StartPoint = self.EndPoint = None   # a whole circle has no end points on the sheet
+            self.CenterPoint = project(centre)
+            seam = NS(Point=Point(*((centre[0] + radius) / 10, centre[1] / 10, centre[2] / 10)))   # but its model edge has a seam vertex on the circle, as on Inventor 2016
+            self.ModelGeometry = NS(StartVertex=seam, StopVertex=seam, Geometry=NS(Center=Point(*(v / 10 for v in centre)), Radius=radius / 10))
+
+
+class MockDrawingView:
+    def __init__(self, sheet, model, position, scale, orientation):
+        self.sheet, self.model, self.Scale, self.orientation = sheet, model, scale, orientation
+        self.Center = Point(position.X, position.Y)
+        self.axes = VIEW_AXES.get(orientation)
+        self.ShowLabel = False
+        self.kind = "base"
+        self.sketches = []
+        self.Sketches = NS(Add=self.add_sketch)
+        mid = [(a + b) / 2 for a, b in zip(model.low, model.high)]
+        self.mid = mid
+        if self.axes is None:   # isometric: no dimensionable projection
+            self.Width = self.Height = max(h - l for l, h in zip(model.low, model.high)) / 10 * scale * 1.4
+            self.DrawingCurves = Collection()
+            return
+        ux, ox, vx, oy = self.axes
+        self.Width = (model.high[ux] - model.low[ux]) / 10 * scale
+        self.Height = (model.high[vx] - model.low[vx]) / 10 * scale
+        curves = []
+        for a, b in model.edges():
+            pa, pb = self.project(a), self.project(b)
+            if abs(pa.X - pb.X) < 1e-9 and abs(pa.Y - pb.Y) < 1e-9:
+                continue   # an edge seen end on
+            curves.append(MockDrawingCurve(self, a, b))
+        for centre, radius, axis in model.circles:
+            curves.append(MockDrawingCurve(self, centre, centre, (centre, radius)))   # round when looked at along its axis, a line when edge-on
+        self.DrawingCurves = Collection(curves)
+
+    def __setattr__(self, name, value):
+        object.__setattr__(self, name, value)
+        if name == "Center" and hasattr(self, "DrawingCurves") and self.axes is not None:
+            # a moved view carries its curves along: project them again from the new centre
+            for curve in self.DrawingCurves.values:
+                curve.reproject()
+
+    @property
+    def Top(self):
+        return self.Center.Y + self.Height / 2
+
+    def project(self, model_point):
+        ux, ox, vx, oy = self.axes
+        return Point(self.Center.X + ox * (model_point[ux] - self.mid[ux]) / 10 * self.Scale, self.Center.Y + oy * (model_point[vx] - self.mid[vx]) / 10 * self.Scale)
+
+    def add_sketch(self):
+        sketch = NS(lines=[], editing=False)
+        centre = self.Center
+        # a sketch on a view has its own space, origin at the view's centre (measured on Inventor 2016): the builder must convert
+        sketch.SheetToSketchSpace = lambda point: Point(point.X - centre.X, point.Y - centre.Y)
+        sketch.SketchToSheetSpace = lambda point: Point(point.X + centre.X, point.Y + centre.Y)
+        def edit():
+            sketch.editing = True
+        def exit_edit():
+            sketch.editing = False
+        def add_line(a, b):
+            assert sketch.editing, "section line drawn outside Edit"
+            sketch.lines.append((a, b))
+        sketch.Edit, sketch.ExitEdit = edit, exit_edit
+        sketch.SketchLines = NS(AddByTwoPoints=add_line)
+        self.sketches.append(sketch)
+        return sketch
+
+
+class MockDrawingViews:
+    def __init__(self, sheet):
+        self.sheet = sheet
+        self.views = []
+        self.Count = 0
+    def _record(self, view):
+        self.views.append(view)
+        self.Count = len(self.views)
+        self.sheet.doc.app.calls.append(("DrawingViews." + view.kind, view.orientation))
+        return view
+    def AddBaseView(self, model, position, scale, orientation, style, *optional):
+        assert isinstance(position, Point) and scale > 0 and style == DRAWING_CONSTANTS["kHiddenLineRemovedDrawingViewStyle"]
+        assert orientation in DRAWING_CONSTANTS.values()
+        assert model is self.sheet.doc.app.opened_model, "AddBaseView takes the opened model document"
+        view = MockDrawingView(self.sheet, model.shape, position, scale, orientation)
+        return self._record(view)
+    def AddProjectedView(self, parent, position, style, *scale):
+        assert parent in self.views and style == DRAWING_CONSTANTS["kHiddenLineRemovedDrawingViewStyle"]
+        dx, dy = position.X - parent.Center.X, position.Y - parent.Center.Y
+        if abs(dx) > abs(dy):
+            orientation = DRAWING_CONSTANTS["kRightViewOrientation"]
+            assert abs(dy) < 1e-6, "a view beside its parent shares the parent's height"
+        else:
+            orientation = DRAWING_CONSTANTS["kTopViewOrientation"] if dy > 0 else DRAWING_CONSTANTS["kBottomViewOrientation"]
+            assert abs(dx) < 1e-6, "a view above or below its parent shares the parent's centre"
+        view = MockDrawingView(self.sheet, parent.model, position, scale[0] if scale else parent.Scale, orientation)
+        view.kind = "projected"
+        return self._record(view)
+    def AddSectionView(self, parent, sketch, position, style, *optional):
+        assert parent in self.views and sketch in parent.sketches and sketch.lines and not sketch.editing
+        a, b = (sketch.SketchToSheetSpace(point) for point in sketch.lines[0])
+        assert abs(a.X - b.X) < 1e-9, "the section line is vertical"
+        half = parent.Width / 2
+        assert parent.Center.X - half <= a.X <= parent.Center.X + half, "the section line crosses the parent view"
+        assert abs(position.Y - parent.Center.Y) < 1e-6
+        # A vertical cut on a view that shows x across looks along x: the section view shows the model's y and z.
+        section_model = parent.model
+        view = MockDrawingView(self.sheet, section_model, position, parent.Scale, DRAWING_CONSTANTS["kRightViewOrientation"])
+        view.kind = "section"
+        view.cut_x = (a.X - parent.Center.X) / parent.Scale * 10 + parent.mid[0]
+        crosses = parent.Center.X - parent.Width / 2 <= a.X <= parent.Center.X + parent.Width / 2 and \
+            min(a.Y, b.Y) <= parent.Center.Y - parent.Height / 2 and max(a.Y, b.Y) >= parent.Center.Y + parent.Height / 2
+        if not crosses:   # a cut line beside the part cuts nothing: the section view holds no geometry, only its label
+            view.DrawingCurves = Collection()
+        return self._record(view)
+
+
+class MockIntent:
+    def __init__(self, curve, point_kind=None):
+        self.curve, self.point_kind = curve, point_kind
+
+    def sheet_point(self):
+        if isinstance(self.point_kind, Point):   # a sheet point on the curve
+            return self.point_kind
+        if self.point_kind == DRAWING_CONSTANTS["kCenterPointIntent"]:
+            return self.curve.CenterPoint
+        if self.point_kind == DRAWING_CONSTANTS["kStartPointIntent"]:
+            return self.curve.StartPoint
+        if self.point_kind == DRAWING_CONSTANTS["kEndPointIntent"]:
+            return self.curve.EndPoint
+        return None
+
+
+class MockDimension:
+    def __init__(self, value_cm, deleted_log, text=None, sheet=None):
+        self.ModelValue = value_cm
+        self.text = text
+        self._log, self._sheet = deleted_log, sheet
+        if sheet is not None:
+            sheet.live_dimensions.append(self)
+    def Delete(self):
+        self._log.append(self.ModelValue)
+        if self._sheet is not None and self in self._sheet.live_dimensions:
+            self._sheet.live_dimensions.remove(self)
+
+
+class MockGeneralDimensions:
+    def __init__(self, sheet):
+        self.sheet = sheet
+    def AddLinear(self, text, one, two=None, kind=None, *rest):
+        app = self.sheet.doc.app
+        valid = {DRAWING_CONSTANTS[k] for k in ("kAlignedDimensionType", "kHorizontalDimensionType", "kVerticalDimensionType")}
+        assert kind is None or kind in valid
+        scale = one.curve.view.Scale
+        if two is None:
+            assert one.point_kind is None, "one point intent alone is not a dimension"
+            a, b = one.curve.StartPoint, one.curve.EndPoint
+            dx, dy = b.X - a.X, b.Y - a.Y
+            if kind == DRAWING_CONSTANTS["kHorizontalDimensionType"]:
+                length = abs(dx)
+            elif kind == DRAWING_CONSTANTS["kVerticalDimensionType"]:
+                length = abs(dy)
+            else:
+                length = math.hypot(dx, dy)
+        else:
+            p, q = one.sheet_point(), two.sheet_point()
+            if p is not None and q is not None:
+                length = math.hypot(p.X - q.X, p.Y - q.Y)
+            else:
+                point, line = (p, two.curve) if p is not None else (q, one.curve)
+                assert point is not None, "two edges need a point: this mock measures a point to an edge"
+                a, b = line.StartPoint, line.EndPoint
+                dx, dy = b.X - a.X, b.Y - a.Y
+                length = abs((point.X - a.X) * dy - (point.Y - a.Y) * dx) / math.hypot(dx, dy)
+        app.calls.append(("GeneralDimensions.AddLinear", length / scale))
+        return MockDimension(length / scale, app.deleted_dimensions, text, self.sheet)
+    def AddRadius(self, text, intent, *rest):
+        app = self.sheet.doc.app
+        app.calls.append(("GeneralDimensions.AddRadius",))
+        return MockDimension(intent.curve.circle[1] / 10, app.deleted_dimensions, text, self.sheet)
+    def AddDiameter(self, text, intent, *rest):
+        app = self.sheet.doc.app
+        assert intent.curve.circle is not None and intent.point_kind is None, "a diameter dimension takes a circle"
+        app.calls.append(("GeneralDimensions.AddDiameter",))
+        return MockDimension(2 * intent.curve.circle[1] / 10, app.deleted_dimensions, text, self.sheet)
+    def AddAngular(self, text, one, two, *rest):
+        app = self.sheet.doc.app
+        a1, b1 = one.curve.StartPoint, one.curve.EndPoint
+        a2, b2 = two.curve.StartPoint, two.curve.EndPoint
+        t1, t2 = math.atan2(b1.Y - a1.Y, b1.X - a1.X), math.atan2(b2.Y - a2.Y, b2.X - a2.X)
+        angle = abs(t1 - t2) % math.pi
+        angle = min(angle, math.pi - angle)   # Inventor reads the acute angle of the quadrant the text sits in...
+        if len(rest) >= 4 and rest[3]:
+            angle = math.pi - angle           # ...and the other one when the opposite angle is asked for
+        app.calls.append(("GeneralDimensions.AddAngular", angle))
+        return MockDimension(angle, app.deleted_dimensions, text, self.sheet)
+
+
+class MockTitleBlock:
+    def __init__(self, definition, strings, sheet=None):
+        self.sheet = sheet
+        self.Definition = definition
+        self.strings = list(strings)
+    def GetResultText(self, box):
+        text = box.FormattedText
+        if text.startswith("PROP:"):
+            return next(p.Value for g in self.sheet.doc.PropertySets.values[1:] for p in g.values if p.Name == text[5:])
+        if "<Prompt>" in text:
+            prompts = [b for b in self.Definition.Sketch.TextBoxes.values if "<Prompt>" in b.FormattedText]
+            return self.strings[prompts.index(box)] if self.strings else ""
+        return text
+
+
+class MockSheet:
+    def __init__(self, doc, size, orientation, first=False):
+        self.doc, self.Size, self.Orientation = doc, size, orientation
+        self.Name = "Sheet:%d" % (len(doc.Sheets.values) + 1 if hasattr(doc, "Sheets") else 1)
+        self.live_dimensions = []
+        self.DrawingViews = MockDrawingViews(self)
+        self.DrawingDimensions = NS(GeneralDimensions=MockGeneralDimensions(self))
+        # the template's first sheet carries the title block; a sheet added later has none until one is added
+        self.TitleBlock = MockTitleBlock(doc.title_definition, [], self) if first else None
+    @property
+    def Width(self):
+        w, h = SHEET_CM[self.Size]
+        return w if self.Orientation == DRAWING_CONSTANTS["kLandscapePageOrientation"] else h
+    @property
+    def Height(self):
+        w, h = SHEET_CM[self.Size]
+        return h if self.Orientation == DRAWING_CONSTANTS["kLandscapePageOrientation"] else w
+    def CreateGeometryIntent(self, curve, point_kind=None):
+        assert isinstance(curve, MockDrawingCurve), "intents are made from drawing curves"
+        return MockIntent(curve, point_kind)
+    def AddTitleBlock(self, definition, location=None, strings=None):
+        self.doc.app.calls.append(("Sheet.AddTitleBlock", list(strings or [])))
+        if definition is self.doc.title_definition and self.doc.prompted:
+            assert strings and len(strings) == len([b for b in definition.Sketch.TextBoxes.values if "<Prompt>" in b.FormattedText]), "a prompted block needs one string per prompt"
+        self.TitleBlock = MockTitleBlock(definition, strings or [], self)
+        return self.TitleBlock
+
+
+class MockDrawingDocument(Document):
+    """DrawingDocument: the generic Document members plus Sheets, TitleBlockDefinitions and the file exports."""
+    def __init__(self, app, prompted=True):
+        Document.__init__(self, app)
+        self.prompted = prompted
+        boxes = [NS(FormattedText="<Prompt>TITLE</Prompt>"), NS(FormattedText="<Prompt>DESIGNED BY</Prompt>"), NS(FormattedText="<Prompt>SCALE</Prompt>")] if prompted else [NS(FormattedText="PROP:Title"), NS(FormattedText="PROP:Designer")]
+        self.title_definition = NS(Sketch=NS(TextBoxes=Collection(boxes)))
+        # PropertySets are looked up by name for the properties a title block shows, by index for the privacy blanking.
+        class Named(Collection):
+            def Item(self, key):
+                if isinstance(key, str):
+                    return next(v for v in self.values if v.Name == key)
+                return Collection.Item(self, key)
+        summary = Named([Property(app, "Title")]); summary.Name = "Inventor Summary Information"
+        tracking = Named([Property(app, name) for name in ("Designer", "Engineer")]); tracking.Name = "Design Tracking Properties"
+        for group in (summary, tracking):
+            for prop in group.values:
+                prop.Value = ""
+        self.PropertySets = Named([Collection(Property(app, name) for name in PRIVACY if name != "Designer"), summary, tracking])
+        self.PropertySets.values[0].Name = "Other"
+        self.TitleBlockDefinitions = Collection([self.title_definition])
+        first = MockSheet(self, DRAWING_CONSTANTS["kA3DrawingSheetSize"], DRAWING_CONSTANTS["kLandscapePageOrientation"], True)
+        self.Sheets = Collection([first])
+        def add_sheet(size, orientation, *rest):
+            sheet = MockSheet(self, size, orientation)
+            self.Sheets.values.append(sheet)
+            return sheet
+        self.Sheets.Add = add_sheet
+        self.ActiveSheet = first
+    def SaveAs(self, path, copy):
+        for group in self.PropertySets.values:
+            for prop in group.values:
+                assert prop.Value in ("", "Fixture Builder") or prop.Name in ("Title", "Designer"), "privacy properties are neutral before the drawing is saved: " + prop.Name
+                assert prop.Value == "" or prop.Name in ("Title", "Designer", "Author", "Last Saved By"), prop.Name
+        assert self.PropertySets.values[2].Item("Designer").Value in ("", "Fixture Builder")
+        self.app.calls.append(("Document.SaveAs", Path(path).name, copy))
+        model = getattr(self.app.opened_model, "path", "")
+        # a saved drawing carries its own absolute path and its model's, as UTF-16 text (measured on Inventor 2016's IDW)
+        Path(path).write_bytes(b"recording fake drawing" + str(path).encode("utf-16-le") + b"\x00\x00" + str(model).encode("utf-16-le") + b"!")
+    def SaveAsInventorDWG(self, path, copy):
+        self.app.calls.append(("DrawingDocument.SaveAsInventorDWG", Path(path).name, copy))
+        Path(path).write_bytes(b"recording fake DWG\x00" + b"c:\\program files\\autodesk\\inventor\\fonts\\\x00" + str(path).encode("ascii", "ignore"))
+
+
+class MockPdfTranslator:
+    def __init__(self, app):
+        self.app = app
+    def HasSaveCopyAsOptions(self, doc, context, options):
+        return True
+    def SaveCopyAs(self, doc, context, options, medium):
+        self.app.calls.append(("PDF.SaveCopyAs", Path(medium.FileName).name, {options.Name(i): None for i in range(1, options.Count + 1)}))
+        Path(medium.FileName).write_text("recording fake PDF", encoding="utf-8")
+
+
+class MockModelDocument(Document):
+    """A model opened from its file: only the document object AddBaseView takes."""
+    def __init__(self, app, path, shape):
+        Document.__init__(self, app)
+        self.path, self.shape = path, shape
+
+
+class DrawingGenericDocument(GenericObject):
+    BASE = "Document"
+    SUBTYPE_ONLY = ("Sheets", "ActiveSheet", "SaveAsInventorDWG", "TitleBlockDefinitions")
+    CASTS = ("DrawingDocument",)

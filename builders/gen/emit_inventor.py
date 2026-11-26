@@ -15,7 +15,7 @@ except ImportError:
 # the real build date, or the last published date when that is later, never in the future. On the last
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.24.3'
+BUILDER_VERSION = '2026.11.25.1'
 LAST_PUBLISHED = '2026.11.22.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
@@ -252,6 +252,69 @@ def asm_check(op):
 
 
 
+DRAWING_VIEW_TYPES = {"base", "projected", "iso", "section"}
+DRAWING_ORIENTATIONS = {"Front", "Back", "Top", "Bottom", "Left", "Right", "show_L"}
+DRAWING_SHEET_SIZES = {"A4", "A3", "Letter"}
+DRAWING_DIM_TYPES = {"linear", "aligned", "radius", "angle"}
+
+
+def drawing_scale(text):
+    """'1:2' -> 0.5, '2:1' -> 2.0; None for anything else."""
+    parts = str(text).split(":")
+    try:
+        if len(parts) == 2 and float(parts[0]) > 0 and float(parts[1]) > 0:
+            return float(parts[0]) / float(parts[1])
+    except ValueError:
+        pass
+    return None
+
+
+def drawing_sheets(op):
+    """The drawing's sheets as dicts: size, orientation, views, dimensions (one sheet unless the op carries sheets[])."""
+    if op.get("sheets"):
+        return [{"size": s.get("size"), "orientation": s.get("orientation"), "views": s.get("views", []), "dimensions": s.get("dimensions", [])} for s in op["sheets"]]
+    return [{"size": op.get("sheet"), "orientation": op.get("orientation"), "views": op.get("views", []), "dimensions": op.get("dimensions", [])}]
+
+
+def drawing_check(op):
+    for key in ("parts_list", "balloons", "centerlines"):
+        if op.get(key):
+            raise NotScripted("drawing " + key + ": not scripted on Inventor")
+    if not isinstance(op.get("model"), str) or not op["model"] or not all(c.isalnum() or c in "_-" for c in op["model"]):
+        raise NotScripted("drawing needs the model recipe it shows")
+    if op.get("standard", "ISO") != "ISO" or op.get("units", "mm") != "mm":
+        raise NotScripted("drawing: only the ISO standard in millimetres is scripted")
+    for sheet in drawing_sheets(op):
+        if sheet["size"] is not None and sheet["size"] not in DRAWING_SHEET_SIZES:
+            raise NotScripted("drawing sheet size " + str(sheet["size"]) + ": only A4, A3 and Letter are scripted")
+        if sheet["orientation"] not in (None, "landscape", "portrait"):
+            raise NotScripted("drawing sheet orientation " + str(sheet["orientation"]))
+        views = sheet["views"]
+        if not views or views[0].get("type") != "base":
+            raise NotScripted("drawing: the first view of a sheet must be its base view")
+        for view in views:
+            if view.get("type") not in DRAWING_VIEW_TYPES:
+                raise NotScripted("drawing view " + str(view.get("type")) + ": not scripted")
+            if view.get("scale") is not None and drawing_scale(view["scale"]) is None:
+                raise NotScripted("drawing view scale " + str(view["scale"]))
+            if view.get("orientation") is not None and view["orientation"] not in DRAWING_ORIENTATIONS:
+                raise NotScripted("drawing view orientation " + str(view["orientation"]))
+            if view.get("type") == "section" and (not isinstance(view.get("line"), dict) or view["line"].get("direction") != "vertical" or not isinstance(view["line"].get("x"), (int, float))):
+                raise NotScripted("drawing section view: only a vertical cut line at a model x is scripted")
+        for dim in sheet["dimensions"]:
+            if dim.get("type") not in DRAWING_DIM_TYPES:
+                raise NotScripted("drawing dimension " + str(dim.get("type")) + ": not scripted")
+            if dim["type"] == "angle" and not (isinstance(dim.get("edges"), list) and len(dim["edges"]) == 2):
+                raise NotScripted("drawing angle dimension needs its two edges")
+            if dim["type"] in ("linear", "aligned", "radius") and not isinstance(dim.get("value"), (int, float)):
+                raise NotScripted("drawing dimension needs its value")
+            if "between" in dim and not (isinstance(dim["between"], list) and len(dim["between"]) == 2 and all(isinstance(p, list) and len(p) == 3 for p in dim["between"])):
+                raise NotScripted("drawing dimension between needs two [x, y, z] points")
+    block = op.get("title_block", "default")
+    if block != "default" and not (isinstance(block, dict) and isinstance(block.get("title"), str)):
+        raise NotScripted("drawing title block: default or {title, designer}")
+
+
 def check(design):
     if not design.get("scripted", True):
         raise NotScripted(design.get("why_not") or "Recipe marked not scripted")
@@ -259,7 +322,8 @@ def check(design):
     for op in design["ops"]:
         kind = op["type"]
         if kind == "drawing":
-            raise NotScripted("drawing: Inventor 2016 builds the views (AddBaseView, AddProjectedView) but the recipe's DXF export cannot run unattended there: SaveAs .dxf and the DXF translator both open the modal DXF File Export Options wizard and wait for a click, and the translator refuses the call (E_INVALIDARG) without an options .ini file")
+            drawing_check(op)
+            continue
         if kind not in SUPPORTED:
             raise NotScripted(kind + ": native adapter not implemented")
         if kind == "app_specific":
@@ -376,6 +440,7 @@ import sys
 import time
 import datetime
 import zipfile
+import zlib
 
 # Every run writes to a NEW folder <script name>-Inventor-<builder version> (then -2, -3, ...) inside the
 # output folder. An existing folder is never reused, cleared or overwritten.
@@ -1834,24 +1899,42 @@ class Builder:
                 normal = self.sketch.PlanarEntityGeometry.Normal
                 if [normal.X, normal.Y, normal.Z]["XYZ".index(op["axis"])] < 0:
                     direction = 20994 if direction == 20993 else 20993
-            profile = self.get_profile(op.get("profile", "last"), bool(op.get("surface")))
-            definition = f.ExtrudeFeatures.CreateExtrudeDefinition(profile, 20484 if op.get("surface") else operation)  # 20484 = kSurfaceOperation
-            extent = op.get("extent", "distance")
-            if extent == "through_all":
-                definition.SetThroughAllExtent(direction)
-            elif extent == "to_face":
-                target = self.select(op["to_face"]) if "to_face" in op else self.plane(op["to_plane"])
-                definition.SetToExtent(target, False)
-            elif extent == "between":
-                definition.SetFromToExtent(self.plane(op["from_plane"]), False, self.plane(op["to_plane"]), False)
-            elif op.get("direction") == "two_sides":
-                definition.SetDistanceExtent(op["distance"]/10, 20993)
-                definition.SetDistanceExtentTwo(op["distance2"]/10)
-            else:
-                definition.SetDistanceExtent(op.get("distance_expression",op["distance"]/10), direction)
-            if "taper" in op:
-                definition.TaperAngle = str(op["taper"]) + " deg"
-            result = f.ExtrudeFeatures.Add(definition)
+            def extrude_once():
+                profile = self.get_profile(op.get("profile", "last"), bool(op.get("surface")))
+                definition = f.ExtrudeFeatures.CreateExtrudeDefinition(profile, 20484 if op.get("surface") else operation)  # 20484 = kSurfaceOperation
+                extent = op.get("extent", "distance")
+                if extent == "through_all":
+                    definition.SetThroughAllExtent(direction)
+                elif extent == "to_face":
+                    target = self.select(op["to_face"]) if "to_face" in op else self.plane(op["to_plane"])
+                    definition.SetToExtent(target, False)
+                elif extent == "between":
+                    definition.SetFromToExtent(self.plane(op["from_plane"]), False, self.plane(op["to_plane"]), False)
+                elif op.get("direction") == "two_sides":
+                    definition.SetDistanceExtent(op["distance"]/10, 20993)
+                    definition.SetDistanceExtentTwo(op["distance2"]/10)
+                else:
+                    definition.SetDistanceExtent(op.get("distance_expression",op["distance"]/10), direction)
+                if "taper" in op:
+                    definition.TaperAngle = str(op["taper"]) + " deg"
+                return f.ExtrudeFeatures.Add(definition)
+            try:
+                result = extrude_once()
+            except NotScripted:
+                raise
+            except Exception:
+                # 2016-2017 refuse to extrude a polyline outline that has a dimension on every line (E_FAIL, measured on 2016 for D04a
+                # and D06a): take the dimensions off and extrude it again.
+                outline = self.profile
+                try:
+                    dimensioned = self.legacy() and outline is not None and outline.DimensionConstraints.Count > 0
+                except Exception:
+                    dimensioned = False
+                if not dimensioned:
+                    raise
+                while outline.DimensionConstraints.Count > 0:
+                    outline.DimensionConstraints.Item(1).Delete()
+                result = extrude_once()
         elif kind == "revolve":
             profile = self.get_profile(op.get("profile", "last"))
             result = f.RevolveFeatures.AddByAngle(profile, self.axis(op.get("axis", "Z")), str(op.get("angle", 360)) + " deg", direction, operation)
@@ -1877,8 +1960,12 @@ class Builder:
             result = getattr(f.HoleFeatures, name)(*args)
             if int(self.app.SoftwareVersion.Major) < 22 and before is not None and abs(self.bodies_volume() - before) < 1e-6:
                 # Inventor 2016 takes the hole direction against the sketch normal on some faces: redo it the other way round.
+                # Deleting the hole invalidates the face and the sketch it used (a Sketches.Add on the old face is E_FAIL, measured on
+                # 2016 for P03a): select the face again and sketch on that.
                 result.Delete()
                 index = 2 if op.get("through_all") else 3
+                face = self.select(op.get("face", op.get("on_face")))
+                sketch = self.cd.Sketches.Add(face)
                 args[0] = f.HoleFeatures.CreateSketchPlacementDefinition(self.objects([sketch.SketchPoints.Add(sketch.ModelToSketchSpace(self.p(at)), True) for at in points]))
                 args[index] = 20994 if args[index] == 20993 else 20993
                 result = getattr(f.HoleFeatures, name)(*args)
@@ -1922,9 +2009,13 @@ class Builder:
             d1, d2 = op["dir1"], op.get("dir2")
             args = [self.objects([self.ref(op.get("feature"))]), self.axis(d1["axis"]), not d1.get("flip", False), d1["count"], d1["spacing"]/10]
             if int(self.app.SoftwareVersion.Major) < 22:
-                if d2:
-                    args += [33537, COM_MISSING, self.axis(d2["axis"]), not d2.get("flip", False), d2["count"], d2["spacing"]/10]
                 result = f.RectangularPatternFeatures.Add(*args)
+                if d2:
+                    # Inventor 2016's two-direction call builds the first direction only (measured on P07a: 3 holes, not 3 x 2, with
+                    # every argument form and with the directions swapped): pattern the row, then pattern the feature and the row.
+                    # This path runs for every major below 22 (2016 and 2017); 2017 is not measured.
+                    args = [self.objects([self.ref(op.get("feature")), result]), self.axis(d2["axis"]), not d2.get("flip", False), d2["count"], d2["spacing"]/10]
+                    result = f.RectangularPatternFeatures.Add(*args)
             else:
                 definition = f.RectangularPatternFeatures.CreateDefinition(*args)
                 if d2:
@@ -1961,12 +2052,17 @@ class Builder:
         return self.remember(op, result)
 
 
+NEUTRAL_AUTHOR = "Fixture Builder"
+NEUTRAL_PROPERTIES = ("Author", "Last Saved By")   # these two carry the neutral name, every other privacy property is blank
+
+
 def blank_properties(doc):
+    """Summary Information Author and Last Saved By get the neutral name, Company, Manager and the other names are blanked."""
     for prop_set in items(doc.PropertySets):
         for prop in items(prop_set):
             if prop.Name in PRIVACY:
                 try:
-                    prop.Value = ""
+                    prop.Value = NEUTRAL_AUTHOR if prop.Name in NEUTRAL_PROPERTIES else ""
                 except Exception:
                     if prop.Name != "Last Saved By":
                         raise
@@ -1991,6 +2087,43 @@ def export_step(app, doc, target):
     medium = app.TransientObjects.CreateDataMedium()
     medium.FileName = str(target)
     translator.SaveCopyAs(doc, context, options, medium)
+    sanitize_step(target)
+
+
+def step_fields(text):
+    """The top-level comma separated fields of a STEP header entity's argument list (quotes and parentheses respected)."""
+    fields, depth, quoted, start = [], 0, False, 0
+    for index, char in enumerate(text):
+        if char == "'":
+            quoted = not quoted
+        elif not quoted and char == "(":
+            depth += 1
+        elif not quoted and char == ")":
+            depth -= 1
+        elif not quoted and depth == 0 and char == ",":
+            fields.append(text[start:index].strip())
+            start = index + 1
+    fields.append(text[start:].strip())
+    return fields
+
+
+def sanitize_step(target):
+    """The STEP header's FILE_NAME holds the full output path, the author and the organisation (the Windows user's names): the bare file
+    name, 'Fixture Builder' for both, and no authorisation text, so a custom output folder never travels in the file."""
+    path = Path(target)
+    data = path.read_bytes()
+    found = re.search(rb"FILE_NAME\s*\((.*?)\)\s*;", data[:1 << 17], re.S)
+    if not found:
+        return
+    fields = step_fields(found.group(1).decode("latin-1"))
+    if len(fields) < 4:
+        return
+    fields[0] = "'" + path.name.replace("'", "") + "'"
+    fields[2] = fields[3] = "('" + NEUTRAL_AUTHOR + "')"
+    if len(fields) >= 7:
+        fields[6] = "''"
+    entity = "FILE_NAME(" + ",".join(fields) + ");"
+    path.write_bytes(data[:found.start()] + entity.encode("latin-1", "replace") + data[found.end():])
 
 
 def error_text(exc, root):
@@ -1998,7 +2131,8 @@ def error_text(exc, root):
     info = getattr(exc, "excepinfo", None)
     message = info[2] if info and len(info) > 2 and info[2] else str(exc)
     text = message.replace(str(root), "<output>")
-    return re.sub(r"[A-Za-z]:[\\/][^\r\n\"']+", "<path>", text)
+    text = re.sub(r"[A-Za-z]:[\\/][^\r\n\"']+", "<path>", text)
+    return re.sub(r"\\\\[^\\\s\"']+\\[^\r\n\"']*", "<path>", text)   # a UNC path (\\\\server\\share\\...)
 
 
 def typed_document(doc, assembly):
@@ -2117,6 +2251,9 @@ def select_designs(designs, only):
     if unknown:
         raise ValueError("Unknown recipe identifier(s): " + ", ".join(unknown))
     wanted = set(only)
+    for design in designs:   # a drawing needs the model it shows in the same folder: build that model first
+        if design["id"] in only:
+            wanted.update(op["model"] for op in design["ops"] if op.get("type") == "drawing" and op.get("model") in known)
     return [design for design in designs if design["id"] in wanted]
 
 
@@ -2159,10 +2296,1043 @@ def activate_master_lod(doc, major):
         return False
 
 
+# --- Drawing recipes (D05 and up): a DrawingDocument of a model recipe built earlier in the same folder ---
+# Every enum value comes from Inventor's own type library at run time (win32com.client.constants), never from a guessed number.
+PDF_TRANSLATOR_ID = "{0AC6FD96-2F4D-42CE-8BE0-8AEA580399E4}"   # the PDF translator add-in's published class id
+DXF_NOTE = ("DXF not exported: on Inventor 2016 the DXF translator opens the modal DXF File Export Options wizard and waits for a click, "
+            "so an unattended run cannot write it; the sheet is exported as PDF and Inventor DWG instead")
+ORIENTATION_CONSTANTS = {"Front": "kFrontViewOrientation", "show_L": "kFrontViewOrientation", "Back": "kBackViewOrientation", "Top": "kTopViewOrientation",
+                         "Bottom": "kBottomViewOrientation", "Left": "kLeftViewOrientation", "Right": "kRightViewOrientation"}
+SHEET_SIZE_CONSTANTS = {"A4": ("kA4DrawingSheetSize",), "A3": ("kA3DrawingSheetSize",), "Letter": ("kADrawingSheetSize", "kALetterDrawingSheetSize")}
+
+
+def api_const(*names):
+    """The first enum member of that name in Inventor's type library (EnsureDispatch generated it)."""
+    import win32com.client
+    constants = win32com.client.constants
+    for name in names:
+        try:
+            return int(getattr(constants, name))
+        except (AttributeError, TypeError, ValueError):
+            continue
+    raise RuntimeError("Inventor's type library has none of: " + ", ".join(names))
+
+
+def set_option(options, name, value):
+    for index in range(1, options.Count + 1):
+        if options.Name(index) == name:
+            options.Remove(name)
+            break
+    options.Add(name, value)
+
+
+def drawing_template(app):
+    """The metric ISO drawing template of the active project's templates folder. FileManager.GetTemplateFile cannot say it: on Inventor
+    2016 it answers Standard.dwg for a drawing and an empty name when asked for the metric system of measure (measured)."""
+    root = Path(str(app.DesignProjectManager.ActiveDesignProject.TemplatesPath or ""))
+    if not str(root).strip() or str(root) == "." or not root.is_dir():
+        raise RuntimeError("the active project has no templates folder; install the metric drawing templates")
+    found = sorted(root.rglob("ISO.idw"), key=lambda path: (path.parent.name.lower() != "metric", str(path)))
+    if not found:
+        raise RuntimeError("drawing template ISO.idw is not in the templates folder; install the metric drawing templates")
+    return str(found[0])
+
+
+def cm_point(app, x, y):
+    return app.TransientGeometry.CreatePoint2d(float(x), float(y))
+
+
+def drawing_title_texts(sheet):
+    """Every text of the sheet's title block as the sheet shows it (prompted strings filled in), or [] when it has none."""
+    block = sheet.TitleBlock
+    if block is None:
+        return []
+    texts = []
+    for box in items(block.Definition.Sketch.TextBoxes):
+        try:
+            texts.append(str(block.GetResultText(box)))
+        except Exception:
+            continue
+    return texts
+
+
+class DrawingBuilder:
+    def __init__(self, app, root, design_id, log=None):
+        self.app, self.root, self.design_id = app, Path(root), design_id
+        self.notes, self.files = [], []
+        self.readback = []
+        self.section_curves = []
+        self.keepouts = []   # sheet rectangles (x0, y0, x1, y1) no dimension text goes in: the section line, its arrows and letters
+        self.texts, self.pending_text, self.sheet_extent = [], None, (29.7, 21.0)   # where dimension texts already are on this sheet
+        self.properties = {}   # drawing properties the title block reads, set again after the privacy blanking
+        self.model_doc = None
+        self.doc = None
+
+    def open_model(self, name):
+        path = self.root / (name + ".ipt")
+        if not path.is_file():
+            path = self.root / (name + ".iam")
+        if not path.is_file():
+            raise NotScripted("drawing model unavailable: " + name + " (build it in the same folder first)")
+        self.model_doc = self.app.Documents.Open(str(path), False)
+        return self.model_doc
+
+    def new_drawing(self):
+        kind = api_const("kDrawingDocumentObject")
+        self.doc = typed_object(self.app.Documents.Add(kind, drawing_template(self.app), False), "DrawingDocument")
+        return self.doc
+
+    def close(self):
+        for doc in (self.doc, self.model_doc):
+            if doc is not None:
+                try:
+                    doc.Close(True)
+                except Exception:
+                    pass
+
+    # ---- sheets and views ----
+    def set_sheet(self, sheet, spec):
+        if spec["size"] is not None:
+            sheet.Size = api_const(*SHEET_SIZE_CONSTANTS[spec["size"]])
+        if spec["orientation"] is not None:
+            sheet.Orientation = api_const("kLandscapePageOrientation" if spec["orientation"] == "landscape" else "kPortraitPageOrientation")
+
+    def add_base(self, sheet, view, position, scale):
+        orientation = api_const(ORIENTATION_CONSTANTS[view.get("orientation", "Front")])
+        style = api_const("kHiddenLineRemovedDrawingViewStyle")
+        return sheet.DrawingViews.AddBaseView(self.model_doc, position, scale, orientation, style)
+
+    def add_iso(self, sheet, view, position):
+        scale = drawing_scale(view.get("scale", "1:1"))
+        return sheet.DrawingViews.AddBaseView(self.model_doc, position, scale, api_const("kIsoTopRightViewOrientation"), api_const("kHiddenLineRemovedDrawingViewStyle"))
+
+    def view_size(self, view):
+        return float(view.Width), float(view.Height)
+
+    def straight_curves(self, view):
+        """[(model start cm, model end cm, sheet start, sheet end)] for every straight curve of the view (CurveType says which are straight:
+        a circle's seam also has vertices)."""
+        straight = api_const("kLineSegmentCurve")
+        found = []
+        for curve in items(view.DrawingCurves):
+            try:
+                if int(curve.CurveType) != straight:
+                    continue
+                edge = curve.ModelGeometry
+                a, b = edge.StartVertex.Point, edge.StopVertex.Point
+                s, e = curve.StartPoint, curve.EndPoint
+                found.append(((a.X, a.Y, a.Z), (b.X, b.Y, b.Z), (s.X, s.Y), (e.X, e.Y)))
+            except Exception:
+                continue
+        return found
+
+    def circle_centres(self, view):
+        """[(model centre cm, sheet centre)] of every whole circle and arc of the view."""
+        found = []
+        wanted = (api_const("kCircleCurve"), api_const("kCircularArcCurve"))
+        for curve in items(view.DrawingCurves):
+            try:
+                if int(curve.CurveType) not in wanted:
+                    continue
+                centre, middle = curve.ModelGeometry.Geometry.Center, curve.CenterPoint
+                found.append(((centre.X, centre.Y, centre.Z), (middle.X, middle.Y)))
+            except Exception:
+                continue
+        return found
+
+    @staticmethod
+    def fit_from_pairs(pairs):
+        """{model axis: (sheet axis, factor, offset)} so that sheet = factor * model + offset holds for every (model, sheet) pair, or None."""
+        fit = {}
+        for sheet_axis in (0, 1):
+            for axis in range(3):
+                if axis in fit:
+                    continue
+                values = sorted({round(p[0][axis], 6) for p in pairs})
+                if len(values) < 2:
+                    continue
+                low = next(p for p in pairs if round(p[0][axis], 6) == values[0])
+                high = next(p for p in pairs if round(p[0][axis], 6) == values[-1])
+                factor = (high[1][sheet_axis] - low[1][sheet_axis]) / (values[-1] - values[0])
+                if abs(factor) < 1e-9:
+                    continue
+                offset = low[1][sheet_axis] - factor * values[0]
+                if all(abs(factor * p[0][axis] + offset - p[1][sheet_axis]) < 1e-4 for p in pairs):
+                    fit[axis] = (sheet_axis, factor, offset)
+                    break
+        return fit if sorted(v[0] for v in fit.values()) == [0, 1] else None
+
+    def view_fit(self, view):
+        """How the view maps the model onto the sheet, found from its own straight edges: {axis index: (sheet axis 0 or 1, factor, offset)}
+        with sheet = factor * model(cm) + offset (cm). Two model axes lie in the sheet plane; the third is the direction the view looks along.
+        A curve's start and end need not be in the model edge's order, so the two ways round are tried for a few of the longest edges."""
+        segments = self.straight_curves(view)
+        def fits(fit):
+            def put(point):
+                out = [0.0, 0.0]
+                for axis, (sheet_axis, factor, offset) in fit.items():
+                    out[sheet_axis] = factor * point[axis] + offset
+                return out
+            for ma, mb, sa, sb in segments:
+                pa, pb = put(ma), put(mb)
+                straight = abs(pa[0] - sa[0]) + abs(pa[1] - sa[1]) + abs(pb[0] - sb[0]) + abs(pb[1] - sb[1]) < 1e-3
+                flipped = abs(pa[0] - sb[0]) + abs(pa[1] - sb[1]) + abs(pb[0] - sa[0]) + abs(pb[1] - sa[1]) < 1e-3
+                if not (straight or flipped):
+                    return False
+            return all(abs(put(m)[0] - s[0]) + abs(put(m)[1] - s[1]) < 1e-3 for m, s in circles)
+        circles = self.circle_centres(view)
+        if not segments:
+            fit = self.fit_from_pairs(circles)   # a disc and its holes: only circles, whose centres give the map
+            if fit is not None:
+                return fit
+        longest = sorted(segments, key=lambda s: -math.dist(s[0], s[1]))[:6]
+        for first in longest:
+            for second in longest:
+                for turn_first in (False, True):
+                    for turn_second in (False, True):
+                        pairs = []
+                        for (ma, mb, sa, sb), turn in ((first, turn_first), (second, turn_second)):
+                            pairs += [(ma, sb), (mb, sa)] if turn else [(ma, sa), (mb, sb)]
+                        fit = self.fit_from_pairs(pairs)
+                        if fit is not None and fits(fit):
+                            return fit
+        raise RuntimeError("the view's edges do not show a flat projection of the model")
+
+    def circle_only_fits(self, view):
+        """Candidate maps for a view that shows round edges only, seen edge-on: the circle centres give one model axis; the other sheet axis is
+        constant over them and its factor is the view scale up to sign, its model axis one of the axes the centres do not vary along. The
+        dimension's read-back decides which candidate is right."""
+        pairs = self.circle_centres(view)
+        if len(pairs) < 2:
+            return []
+        scale = float(view.Scale)
+        partial = {}
+        for sheet_axis in (0, 1):
+            for axis in range(3):
+                values = sorted({round(p[0][axis], 6) for p in pairs})
+                if len(values) < 2 or axis in partial:
+                    continue
+                low = next(p for p in pairs if round(p[0][axis], 6) == values[0])
+                high = next(p for p in pairs if round(p[0][axis], 6) == values[-1])
+                factor = (high[1][sheet_axis] - low[1][sheet_axis]) / (values[-1] - values[0])
+                offset = low[1][sheet_axis] - factor * values[0]
+                if abs(factor) > 1e-9 and all(abs(factor * p[0][axis] + offset - p[1][sheet_axis]) < 1e-4 for p in pairs):
+                    partial[axis] = (sheet_axis, factor, offset)
+                    break
+        if len(partial) != 1:
+            return []
+        used_sheet = next(iter(partial.values()))[0]
+        other = 1 - used_sheet
+        constant = pairs[0][1][other]
+        if any(abs(p[1][other] - constant) > 1e-4 for p in pairs):
+            return []
+        candidates = []
+        for axis in range(3):
+            if axis in partial:
+                continue
+            for sign in (1, -1):
+                fit = dict(partial)
+                fit[axis] = (other, sign * scale, constant - sign * scale * pairs[0][0][axis])
+                candidates.append(fit)
+        return candidates
+
+    def add_section(self, sheet, base, view, position):
+        fit = self.view_fit(base)
+        axis = next((a for a, v in fit.items() if v[0] == 0), None)
+        if axis != 0:
+            raise RuntimeError("the cut line is at a model x: the base view must show the model's x across the sheet")
+        x = fit[0][1] * (float(view["line"]["x"]) / 10) + fit[0][2]   # sheet cm of the model x
+        top, bottom = float(base.Center.Y) + float(base.Height) / 2 + 1.0, float(base.Center.Y) - float(base.Height) / 2 - 1.0
+        self.keepouts.append((x - 0.9, bottom - 0.4, x + 2.2, top + 0.4))
+        sketch = base.Sketches.Add()
+        sketch.Edit()
+        try:
+            # A sketch on a view has its own coordinate space (its origin is not the sheet's: measured, a line given in sheet cm came out
+            # shifted by the view's centre). DrawingSketch.SheetToSketchSpace takes a sheet point to the sketch's own.
+            start = sketch.SheetToSketchSpace(cm_point(self.app, x, top))
+            end = sketch.SheetToSketchSpace(cm_point(self.app, x, bottom))
+            sketch.SketchLines.AddByTwoPoints(start, end)
+        finally:
+            sketch.ExitEdit()
+        label = str(view.get("label", "A-A"))
+        made = sheet.DrawingViews.AddSectionView(base, sketch, position, api_const("kHiddenLineRemovedDrawingViewStyle"))
+        curves = int(made.DrawingCurves.Count)
+        if curves == 0:
+            raise RuntimeError("section view " + label + " has no drawing curves: the cut line at model x = " + str(view["line"]["x"]) + " does not cross the part")
+        self.section_curves.append(label + " has " + str(curves) + " curves")
+        return made
+
+    def layout(self, sheet, spec):
+        views = spec["views"]
+        self.keepouts = []
+        width, height = float(sheet.Width), float(sheet.Height)
+        gap = 1.5
+        base_spec = views[0]
+        scale = drawing_scale(base_spec.get("scale", "1:1"))
+        base = self.add_base(sheet, base_spec, cm_point(self.app, width * 0.3, height * 0.35), scale)
+        self.apply_label(base, base_spec)
+        made = [(base_spec, base)]
+        bw, bh = self.view_size(base)
+        # Keep the view and the room under it (dimension texts, the section line's end) above the title block, which fills the bottom
+        # right of the sheet up to 4.6 cm.
+        low = 4.6 + 3.5 + bh / 2
+        if float(base.Center.Y) < low:
+            base.Center = cm_point(self.app, float(base.Center.X), low)
+        bx, by = float(base.Center.X), float(base.Center.Y)
+        beside, above, last_beside = 0, 0, base
+        iso_specs = []
+        for view in views[1:]:
+            kind = view["type"]
+            if kind == "projected":
+                vertical = view.get("direction") == "vertical" or view.get("orientation") in ("Top", "Bottom")
+                if vertical:
+                    position = cm_point(self.app, bx, by + bh / 2 + gap + bh / 2) if above == 0 else cm_point(self.app, bx, by - bh / 2 - gap - bh / 2)
+                    above += 1
+                else:
+                    position = cm_point(self.app, bx + bw / 2 + gap + bw / 2, by)
+                    beside += 1
+                scale_arg = [drawing_scale(view["scale"])] if view.get("scale") else []
+                child = sheet.DrawingViews.AddProjectedView(base, position, api_const("kHiddenLineRemovedDrawingViewStyle"), *scale_arg)
+                self.apply_label(child, view)
+                made.append((view, child))
+                if not vertical:
+                    last_beside = child
+            elif kind == "iso":
+                iso_specs.append(view)   # placed last, in whatever free spot the other views leave
+            elif kind == "section":
+                x = float(last_beside.Center.X) + float(last_beside.Width) / 2 + gap + bw / 2 if last_beside is not base else bx + bw + 2 * gap + bw / 2
+                made.append((view, self.add_section(sheet, base, view, cm_point(self.app, x, by))))
+        for view in iso_specs:
+            iso = self.add_iso(sheet, view, cm_point(self.app, width * 0.72, height * 0.7))
+            made.append((view, iso))
+            self.place_free(iso, [v for spec_view, v in made if v is not iso], width, height)
+        return made
+
+    def place_free(self, view, others, width, height):
+        """Move a view to the first free spot, top right first: not over another view (a section view's label sits above it: 1.2 cm more),
+        inside the frame, clear of the title block."""
+        w, h = float(view.Width), float(view.Height)
+        boxes = []
+        for other in others:
+            ow, oh, cx, cy = float(other.Width), float(other.Height), float(other.Center.X), float(other.Center.Y)
+            boxes.append((cx - ow / 2 - 0.5, cy - oh / 2 - 0.5, cx + ow / 2 + 0.5, cy + oh / 2 + 0.5 + 1.2))
+        y = height - 2.0 - h / 2
+        while y >= 2.0 + h / 2:
+            x = width - 2.0 - w / 2
+            while x >= 2.0 + w / 2:
+                x0, y0, x1, y1 = x - w / 2, y - h / 2, x + w / 2, y + h / 2
+                in_title_block = x1 > width - 18.5 and y0 < 4.6
+                if not in_title_block and all(x1 <= a or x0 >= c or y1 <= b or y0 >= d for a, b, c, d in boxes):
+                    view.Center = cm_point(self.app, x, y)
+                    return
+                x -= 1.0
+            y -= 1.0
+        raise RuntimeError("no free place on the sheet for the isometric view")
+
+    def apply_label(self, view, spec):
+        if spec.get("labels"):
+            view.ShowLabel = True
+            # the label ("VIEW1 ( 1 : 1 )") is printed above the view: no dimension text there
+            cx, top = float(view.Center.X), float(view.Center.Y) + float(view.Height) / 2
+            self.keepouts.append((cx - 2.6, top - 0.2, cx + 2.6, top + 1.7))
+
+    # ---- dimensions ----
+    class Shown:
+        """One view with its drawing curves: each straight curve with its model ends (mm) and sheet ends (cm), each circle with its model
+        centre (mm) and radius; project() puts a model point (mm) on the sheet."""
+        def __init__(self, view, fit):
+            self.view, self.fit, self.lines, self.circles = view, fit, [], []
+            straight, circle, arc = api_const("kLineSegmentCurve"), api_const("kCircleCurve"), api_const("kCircularArcCurve")
+            for curve in items(view.DrawingCurves):
+                try:
+                    edge = curve.ModelGeometry
+                    kind = int(curve.CurveType)
+                except Exception:
+                    continue
+                if edge is None:
+                    continue
+                try:
+                    if kind == straight:
+                        a, b = edge.StartVertex.Point, edge.StopVertex.Point
+                        self.lines.append((curve, [a.X * 10, a.Y * 10, a.Z * 10], [b.X * 10, b.Y * 10, b.Z * 10]))
+                    elif kind in (circle, arc):
+                        centre = edge.Geometry.Center
+                        self.circles.append((curve, [centre.X * 10, centre.Y * 10, centre.Z * 10], float(edge.Geometry.Radius) * 10))
+                except Exception:
+                    continue
+
+        def project(self, point):
+            out = [0.0, 0.0]
+            for axis, (sheet_axis, factor, offset) in self.fit.items():
+                out[sheet_axis] = factor * point[axis] / 10 + offset
+            return out
+
+    def shown_views(self, views):
+        result = []
+        for view in views:
+            try:
+                result.append(self.Shown(view, self.view_fit(view)))
+            except RuntimeError:
+                result += [self.Shown(view, fit) for fit in self.circle_only_fits(view)]
+        return result
+
+    @staticmethod
+    def same_place(a, b, tolerance=1e-4):
+        return abs(a[0] - b[0]) <= tolerance and abs(a[1] - b[1]) <= tolerance
+
+    @staticmethod
+    def on_sheet_segment(point, a, b, tolerance=1e-4):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        length2 = dx * dx + dy * dy
+        if length2 == 0:
+            return False
+        t = ((point[0] - a[0]) * dx + (point[1] - a[1]) * dy) / length2
+        return -1e-6 <= t <= 1 + 1e-6 and math.hypot(a[0] + t * dx - point[0], a[1] + t * dy - point[1]) <= tolerance
+
+    def intents_for(self, sheet, shown, point):
+        """Every (curve, GeometryIntent) of that view that a model point means: a circle's centre, a straight edge's end, or the edge it lies on."""
+        place = shown.project(point)
+        found = []
+        for curve, centre, radius in shown.circles:
+            middle = shown.project(centre)
+            if self.same_place(place, middle):
+                found.append((curve, sheet.CreateGeometryIntent(curve, api_const("kCenterPointIntent"))))
+            elif abs(math.hypot(place[0] - middle[0], place[1] - middle[1]) - radius / 10 * float(shown.view.Scale)) <= 1e-4:
+                # a point on the circle itself (the ends of a diameter): the intent is the sheet point on the curve
+                found.append((curve, sheet.CreateGeometryIntent(curve, cm_point(self.app, place[0], place[1]))))
+        for curve, start, end in shown.lines:
+            a, b = curve.StartPoint, curve.EndPoint
+            if self.same_place(place, (a.X, a.Y)):
+                found.append((curve, sheet.CreateGeometryIntent(curve, api_const("kStartPointIntent"))))
+            elif self.same_place(place, (b.X, b.Y)):
+                found.append((curve, sheet.CreateGeometryIntent(curve, api_const("kEndPointIntent"))))
+            elif self.on_sheet_segment(place, (a.X, a.Y), (b.X, b.Y)):
+                found.append((curve, sheet.CreateGeometryIntent(curve)))
+        return found
+
+    TEXT_OFFSETS = ((0, 1), (0, -1), (-1, 0), (1, 0), (1, 1), (-1, 1), (1, -1), (-1, -1))
+    TEXT_APART = 1.5   # cm between two dimension texts (a text such as 60,00 is about 1 cm wide)
+
+    def text_fits(self, x, y):
+        width, height = self.sheet_extent
+        in_title_block = x > width - 18.5 and y < 4.6   # the ISO title block sits in the bottom right corner (measured on the A4 sheet)
+        in_keepout = any(x0 <= x <= x1 and y0 <= y <= y1 for x0, y0, x1, y1 in self.keepouts)
+        return 1.5 <= x <= width - 1.5 and 1.5 <= y <= height - 1.5 and not in_title_block and not in_keepout and \
+            all(math.hypot(x - u, y - v) >= self.TEXT_APART for u, v in self.texts)
+
+    def text_point(self, curve, anchor=None, vector=None, view=None):
+        """Where a dimension's text goes. Beside the view, on the side the measured length runs along (a horizontal length: under or over
+        the view, a vertical one: left or right of it), stepped out until it is TEXT_APART from every text already on the sheet and
+        inside the frame and clear of the title block; failing that, stepped out from the anchor in every direction.
+        keep_text() books the place once the dimension is made."""
+        if anchor is None:
+            try:
+                a, b = curve.StartPoint, curve.EndPoint
+                anchor, vector = ((a.X + b.X) / 2, (a.Y + b.Y) / 2), (b.X - a.X, b.Y - a.Y)
+            except AttributeError:
+                c = curve.CenterPoint
+                anchor = (c.X, c.Y)
+        candidates = []
+        if view is not None and vector is not None:
+            half_w, half_h = float(view.Width) / 2, float(view.Height) / 2
+            cx, cy = float(view.Center.X), float(view.Center.Y)
+            for ring in (1.0, 2.0, 3.0, 4.0):
+                for along in (0.0, 1.5, -1.5, 3.0, -3.0):
+                    if abs(vector[0]) >= abs(vector[1]):
+                        candidates += [(anchor[0] + along, cy - half_h - ring), (anchor[0] + along, cy + half_h + ring)]
+                    else:
+                        candidates += [(cx - half_w - ring, anchor[1] + along), (cx + half_w + ring, anchor[1] + along)]
+        for ring in (1.0, 2.0, 3.0, 4.0):
+            candidates += [(anchor[0] + dx * ring, anchor[1] + dy * ring) for dx, dy in self.TEXT_OFFSETS]
+        for x, y in candidates:
+            if self.text_fits(x, y):
+                self.pending_text = (x, y)
+                return cm_point(self.app, x, y)
+        self.pending_text = (anchor[0] + 0.8, anchor[1] + 0.8)
+        return cm_point(self.app, *self.pending_text)
+
+    def keep_text(self):
+        if self.pending_text is not None:
+            self.texts.append(self.pending_text)
+            self.pending_text = None
+
+    def dimension_value_mm(self, dimension):
+        return float(dimension.ModelValue) * 10
+
+    def between_dimension(self, sheet, shown_views, dim):
+        p, q = dim["between"]
+        want = float(dim["value"])
+        errors = []
+        for shown in shown_views:
+            attempts = []
+            pp, qq = shown.project(p), shown.project(q)
+            middle = ((pp[0] + qq[0]) / 2, (pp[1] + qq[1]) / 2)
+            for curve, start, end in shown.lines:   # both points are the two ends of one straight edge: dimension the edge
+                a, b = curve.StartPoint, curve.EndPoint
+                ends = ((a.X, a.Y), (b.X, b.Y))
+                if (self.same_place(pp, ends[0]) and self.same_place(qq, ends[1])) or (self.same_place(pp, ends[1]) and self.same_place(qq, ends[0])):
+                    attempts.append((curve, [sheet.CreateGeometryIntent(curve)], middle, (qq[0] - pp[0], qq[1] - pp[1])))
+            for curve, centre, radius in shown.circles:   # the two ends of a diameter: a diameter dimension on the circle
+                centre_on_sheet = shown.project(centre)
+                reach = radius / 10 * float(shown.view.Scale)
+                if self.same_place(middle, centre_on_sheet) and abs(math.dist(pp, qq) - 2 * reach) <= 1e-4 and abs(math.dist(pp, centre_on_sheet) - reach) <= 1e-4:
+                    attempts.append((curve, None, centre_on_sheet, (qq[0] - pp[0], qq[1] - pp[1])))
+            first, second = self.intents_for(sheet, shown, p), self.intents_for(sheet, shown, q)
+            circles = [c for c, centre, radius in shown.circles]
+            for curve_p, intent_p in first:
+                for curve_q, intent_q in second:
+                    if curve_q is not curve_p or any(curve_p is c for c in circles):   # the two ends of a diameter are on one circle
+                        attempts.append((curve_p, [intent_p, intent_q], middle, (qq[0] - pp[0], qq[1] - pp[1])))
+            for curve, intents, anchor, vector in attempts:
+                dimension = None
+                try:
+                    gen = sheet.DrawingDimensions.GeneralDimensions
+                    if intents is None:
+                        dimension = gen.AddDiameter(self.text_point(curve, anchor, vector, shown.view), sheet.CreateGeometryIntent(curve))
+                    else:
+                        dimension = gen.AddLinear(self.text_point(curve, anchor, vector, shown.view), *intents)
+                    read = self.dimension_value_mm(dimension)
+                    if abs(read - want) <= 0.01:
+                        return dimension, read
+                    errors.append("read %.4f" % read)
+                except Exception as exc:
+                    errors.append(str(exc)[:80])
+                if dimension is not None:
+                    try:
+                        dimension.Delete()
+                    except Exception:
+                        pass
+        seen = "; ".join("%d lines, %d circles" % (len(s.lines), len(s.circles)) for s in shown_views)
+        raise RuntimeError("no view shows a linear dimension of %s mm between %s and %s (%s; views hold %s)" % (want, p, q, "; ".join(errors[:3]) or "no view has an edge or circle at both points", seen or "no flat view"))
+
+    def free_dimension(self, sheet, shown_views, dim):
+        """A dimension given by its value only (no points): the straight edge or circle of the first view that has that size."""
+        if not shown_views:
+            raise RuntimeError("the first view shows no projection to dimension")
+        shown = shown_views[0]
+        value = float(dim.get("value", 0))
+        gen = sheet.DrawingDimensions.GeneralDimensions
+        if dim["type"] == "radius":
+            for curve, centre, radius in shown.circles:
+                if abs(radius - value) < 0.01:
+                    dimension = gen.AddRadius(self.text_point(curve), sheet.CreateGeometryIntent(curve))
+                    return dimension, float(dimension.ModelValue) * 10
+            raise RuntimeError("no circle of radius %s mm in the first view" % value)
+        if dim["type"] == "angle":
+            lines = []
+            for a, b in dim["edges"]:
+                found = None
+                for curve, start, end in shown.lines:
+                    if (self.near2(start, a) and self.near2(end, b)) or (self.near2(start, b) and self.near2(end, a)):
+                        found = curve
+                        break
+                if found is None:
+                    raise RuntimeError("no edge of the first view runs between %s and %s" % (a, b))
+                lines.append(found)
+            (a1, b1), (a2, b2) = dim["edges"]
+            expected = float(dim["value"]) if "value" in dim else self.angle_between(a1, b1, a2, b2)
+            for opposite in (False, True):
+                dimension = gen.AddAngular(self.text_point(lines[0]), sheet.CreateGeometryIntent(lines[0]), sheet.CreateGeometryIntent(lines[1]),
+                                           COM_MISSING, COM_MISSING, COM_MISSING, opposite)
+                read = math.degrees(float(dimension.ModelValue))
+                if abs(read - expected) <= 0.01:
+                    return dimension, read
+                dimension.Delete()   # the other angle of the same two lines: ask for the opposite one
+            raise RuntimeError("angle dimension reads %.4f or its supplement, the recipe's two edges make %.4f degrees" % (read, expected))
+        for curve, start, end in shown.lines:
+            if abs(math.dist(start, end) - value) > 0.01:
+                continue
+            a, b = curve.StartPoint, curve.EndPoint
+            if dim["type"] == "linear" and abs(a.Y - b.Y) < 1e-6:
+                kind = api_const("kHorizontalDimensionType")
+            elif dim["type"] == "linear" and abs(a.X - b.X) < 1e-6:
+                kind = api_const("kVerticalDimensionType")
+            else:
+                kind = api_const("kAlignedDimensionType")
+            dimension = gen.AddLinear(self.text_point(curve, view=shown.view), sheet.CreateGeometryIntent(curve), COM_MISSING, kind)
+            return dimension, self.dimension_value_mm(dimension)
+        raise RuntimeError("no straight edge of %s mm in the first view" % value)
+
+    @staticmethod
+    def angle_between(a1, b1, a2, b2):
+        """The angle the two edges make where they meet (degrees); the acute angle between their lines when they share no end."""
+        for first, far1 in ((a1, b1), (b1, a1)):
+            for second, far2 in ((a2, b2), (b2, a2)):
+                if abs(first[0] - second[0]) < 1e-6 and abs(first[1] - second[1]) < 1e-6:
+                    v1, v2 = (far1[0] - first[0], far1[1] - first[1]), (far2[0] - first[0], far2[1] - first[1])
+                    return math.degrees(math.acos((v1[0] * v2[0] + v1[1] * v2[1]) / (math.hypot(*v1) * math.hypot(*v2))))
+        turn = abs(math.degrees(math.atan2(b1[1] - a1[1], b1[0] - a1[0]) - math.atan2(b2[1] - a2[1], b2[0] - a2[0]))) % 180
+        return min(turn, 180 - turn)
+
+    @staticmethod
+    def near2(model_point, xy, tolerance=0.01):
+        """A model point (mm) is the sheet-recipe's [x, y] point: the model x and y match, whatever z."""
+        return abs(model_point[0] - xy[0]) <= tolerance and abs(model_point[1] - xy[1]) <= tolerance
+
+    def dimensions(self, sheet, made, spec):
+        shown_views = self.shown_views([view for view_spec, view in made if view_spec["type"] in ("base", "projected")])
+        self.texts, self.sheet_extent = [], (float(sheet.Width), float(sheet.Height))
+        for dim in spec["dimensions"]:
+            if "between" in dim:
+                dimension, read = self.between_dimension(sheet, shown_views, dim)
+            else:
+                dimension, read = self.free_dimension(sheet, shown_views, dim)
+            self.keep_text()
+            if "value" in dim and read is not None and abs(read - float(dim["value"])) > 0.01:
+                raise RuntimeError("dimension reads %.4f, the recipe says %s" % (read, dim["value"]))
+            self.readback.append("%g deg" % round(math.degrees(float(dimension.ModelValue)), 4) if dim["type"] == "angle" else "%g" % round(read, 4))
+
+    # ---- title block ----
+    def apply_properties(self):
+        for (group, name), value in self.properties.items():
+            self.doc.PropertySets.Item(group).Item(name).Value = value
+
+    def prompt_values(self, definition, block):
+        """One string per prompted text box of the title block definition, in the definition's order: the recipe's title and designer
+        where the prompt asks for them, empty otherwise."""
+        prompts = []
+        for box in items(definition.Sketch.TextBoxes):
+            text = str(getattr(box, "FormattedText", "") or "")
+            if "<Prompt>" in text:
+                label = re.sub(r"<[^>]+>", "", text).lower()
+                if block and ("title" in label or ("name" in label and "design" not in label)):
+                    prompts.append(block["title"])
+                elif block and ("design" in label or "draw" in label or "author" in label):
+                    prompts.append(block.get("designer", ""))
+                else:
+                    prompts.append("")
+        return prompts
+
+    def title_block(self, sheet, block):
+        if block == "default":
+            if sheet.TitleBlock is None:
+                # A sheet added to the drawing has no title block of its own: give it the one the template's first sheet carries.
+                first = self.doc.Sheets.Item(1).TitleBlock
+                definition = first.Definition if first is not None else self.doc.TitleBlockDefinitions.Item(1)
+                sheet.AddTitleBlock(definition, COM_MISSING, self.prompt_values(definition, {}))
+                self.notes.append("title block: the template's, added to sheet " + str(sheet.Name))
+            else:
+                self.notes.append("title block: the template's own, unchanged")
+            if sheet.TitleBlock is None:
+                raise RuntimeError("the sheet has no title block")
+            return
+        current = sheet.TitleBlock
+        definition = current.Definition if current is not None else self.doc.TitleBlockDefinitions.Item(1)
+        prompts = self.prompt_values(definition, block)
+        if prompts:
+            sheet.AddTitleBlock(definition, COM_MISSING, prompts)
+        texts = drawing_title_texts(sheet)
+        wanted = [block["title"]] + ([block["designer"]] if block.get("designer") else [])
+        if not all(any(w in t for t in texts) for w in wanted):
+            self.properties = {("Inventor Summary Information", "Title"): block["title"]}
+            if block.get("designer"):
+                self.properties[("Design Tracking Properties", "Designer")] = block["designer"]
+            self.apply_properties()
+            self.doc.Update()
+            texts = drawing_title_texts(sheet)
+            self.notes.append("title block text comes from the drawing's properties (the template's block has no prompted fields)")
+        for w in wanted:
+            if not any(w in t for t in texts):
+                raise RuntimeError("title block does not show " + repr(w))
+        self.readback_title = wanted
+
+    # ---- the whole drawing ----
+    def build(self, op, root):
+        self.open_model(op["model"])
+        self.new_drawing()
+        specs = drawing_sheets(op)
+        for number, spec in enumerate(specs, 1):
+            if number == 1:
+                sheet = self.doc.ActiveSheet
+                self.set_sheet(sheet, spec)
+            else:
+                size = api_const(*SHEET_SIZE_CONSTANTS[spec["size"]]) if spec["size"] else api_const("kA4DrawingSheetSize")
+                orientation = api_const("kLandscapePageOrientation" if spec["orientation"] != "portrait" else "kPortraitPageOrientation")
+                sheet = self.doc.Sheets.Add(size, orientation)
+            made = self.layout(sheet, spec)
+            self.dimensions(sheet, made, spec)
+            self.title_block(sheet, op.get("title_block", "default"))
+            self.check_views(made, spec)
+        return self
+
+    def check_views(self, made, spec):
+        for view_spec, view in made:
+            want = drawing_scale(view_spec["scale"]) if view_spec.get("scale") else None
+            if want is not None and abs(float(view.Scale) - want) > 1e-6:
+                raise RuntimeError("a view reads scale %s, the recipe says %s" % (view.Scale, view_spec["scale"]))
+
+    # ---- files ----
+    def export_pdf(self, target):
+        try:
+            addin = self.app.ApplicationAddIns.ItemById(PDF_TRANSLATOR_ID)
+            translator = typed_object(addin, "TranslatorAddIn") if addin is not None else None
+        except Exception:
+            translator = None
+        if translator is None:
+            raise RuntimeError("PDF translator add-in not available")
+        context = self.app.TransientObjects.CreateTranslationContext()
+        context.Type = api_const("kFileBrowseIOMechanism")
+        options = self.app.TransientObjects.CreateNameValueMap()
+        if translator.HasSaveCopyAsOptions(self.doc, context, options):
+            set_option(options, "All_Color_AS_Black", 0)
+            set_option(options, "Remove_Line_Weights", 0)
+            set_option(options, "Vector_Resolution", 400)
+            set_option(options, "Sheet_Range", api_const("kPrintAllSheets"))
+        medium = self.app.TransientObjects.CreateDataMedium()
+        medium.FileName = str(target)
+        translator.SaveCopyAs(self.doc, context, options, medium)
+
+    def save(self, root):
+        blank_properties(self.doc)
+        self.apply_properties()
+        names = []
+        idw = self.design_id + ".idw"
+        self.doc.SaveAs(str(root / idw), False)
+        names.append(idw)
+        pdf = self.design_id + ".pdf"
+        self.export_pdf(root / pdf)
+        names.append(pdf)
+        dwg = self.design_id + ".dwg"
+        self.doc.SaveAsInventorDWG(str(root / dwg), True)
+        names.append(dwg)
+        self.notes.append(DXF_NOTE)
+        self.files = names
+        return names
+
+
+def path_forms(root):
+    """[(byte string, wide)]: the output folder as a saved file could carry it, ASCII and UTF-16, with either slash."""
+    texts = {str(root), str(Path(root).resolve())}
+    found = []
+    for form in {variant for text in texts for variant in (text, text.replace("\\", "/"), text.replace("/", "\\"))}:
+        if len(form) <= 3:
+            continue
+        for wide, encoding in ((False, "ascii"), (True, "utf-16-le")):
+            try:
+                found.append((form.encode(encoding), wide))
+            except UnicodeEncodeError:
+                continue
+    return found
+
+
+def blank_saved_paths(path, root):
+    """A saved drawing stores the absolute path of its model and of itself (UTF-16, in the document's streams). The output folder is
+    the volunteer's own (C:\\Users\\<name>\\...), and the file goes to Dutchy. Each occurrence is overwritten with a neutral path
+    of the same length, so no length field or stream offset changes; the model is found again next to the drawing by its file name."""
+    data = path.read_bytes()
+    changed = data
+    for needle, wide in path_forms(root):
+        count = len(needle) // 2 if wide else len(needle)
+        replacement = ("C:\\" + "_" * (count - 3)).encode("utf-16-le" if wide else "ascii")
+        changed = re.sub(re.escape(needle), lambda match: replacement, changed, flags=re.IGNORECASE)
+    if changed != data:
+        path.write_bytes(changed)
+
+
+def saved_path_leaks(path, root):
+    """What of this machine's paths a saved file still holds: the output folder, or a profile folder other than Public; '' when clean."""
+    data = path.read_bytes()
+    for needle, wide in path_forms(root):
+        if re.search(re.escape(needle), data, flags=re.IGNORECASE):
+            return "the output folder"
+    for wide, encoding in ((False, "ascii"), (True, "utf-16-le")):
+        for match in re.finditer(re.escape(":\\Users\\".encode(encoding)), data, flags=re.IGNORECASE):
+            name = data[match.end():match.end() + 24].decode(encoding, "ignore").lower()
+            if not name.startswith("public"):
+                return "a user profile folder"
+    return ""
+
+
+def build_drawing(app, design, root):
+    """Build the drawing recipe: returns (files, notes). The model recipe's file must already be in the folder."""
+    op = next(o for o in design["ops"] if o["type"] == "drawing")
+    if len(design["ops"]) != 1:
+        raise NotScripted("drawing recipe holds one drawing op")
+    builder = DrawingBuilder(app, root, design["id"])
+    try:
+        builder.build(op, root)
+        names = builder.save(Path(root))
+    finally:
+        builder.close()
+    for name in names:
+        if name.endswith((".idw", ".dwg")):
+            blank_saved_paths(Path(root) / name, root)
+            leaked = saved_path_leaks(Path(root) / name, root)
+            if leaked:
+                raise RuntimeError(name + " carries a path from this machine (" + leaked + "): not shipped")
+    builder.notes += ["section " + text for text in builder.section_curves]
+    if builder.readback:
+        builder.notes.append("dimensions read back (mm): " + ", ".join(builder.readback))
+    return names, builder.notes
+
+
+# --- Privacy: nothing of this machine's user profile goes into the zip ---
+# The files go to Dutchy. A CAD file can carry the absolute path of the folder it was saved in (C:\\Users\\<name>\\...), sometimes
+# inside a compressed stream. The default output folder is C:\\Users\\Public\\FixtureOut, a folder in the profile or OneDrive is refused,
+# and every file a recipe keeps is scanned (raw bytes and zlib/gzip streams inside it, ASCII and UTF-16) before the row counts: a hit
+# fails the row and its files are deleted. Counts only: the matched text is never printed or logged.
+PUBLIC_OUTPUT = "C:\\Users\\Public\\FixtureOut"
+PRIVACY_ENV = None   # tests give the environment to read (USERPROFILE, USERNAME); None reads the real one
+SEPARATORS = rb"[\\/]"
+# C:\Users\<anything>, not C:\Users\Public: also an 8.3 short name (JOSEPE~1) and a path that ends a sentence
+# \Users\<name>\ with or without a drive letter, either slash; the shared profiles (Public, Default, All Users, Shared) are exempt
+GENERIC_PROFILE = re.compile(rb"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s\"'<>|*?:\x00]", re.IGNORECASE)
+PROFILE_TEXT = re.compile(r"(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s\"'<>|*?:\x00]+)", re.IGNORECASE)
+ONEDRIVE = re.compile(rb"OneDrive", re.IGNORECASE)
+# a user name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
+COMMON_NAMES = {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home",
+                "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming",
+                "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}
+
+
+def profile_terms(env=None):
+    """([profile paths], [user names]) of this machine, from the Windows environment (USERPROFILE, USERNAME, OneDrive roots)."""
+    env = (PRIVACY_ENV if PRIVACY_ENV is not None else os.environ) if env is None else env
+    paths = []
+    for key in ("USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"):
+        value = str(env.get(key, "")).strip().rstrip("\\/")
+        if len(value) > 3 and value not in paths:
+            paths.append(value)
+    user = str(env.get("USERNAME", "")).strip()
+    names = [user] if len(user) >= 3 and user.lower() not in COMMON_NAMES else []
+    return paths, names
+
+
+def refuse_private_output(output, env=None):
+    """The output folder must not be inside the user profile or OneDrive, nor have the user name as a path part: a clear refusal."""
+    paths, names = profile_terms(env)
+    text = str(output).replace("/", "\\").lower()
+    inside = any(text == path.replace("/", "\\").lower() or text.startswith(path.replace("/", "\\").lower() + "\\") for path in paths)
+    named = any(("\\" + name.lower() + "\\") in (text + "\\") for name in names)
+    foreign = bool(PROFILE_TEXT.search(text + "\\"))
+    if inside or named or foreign or "onedrive" in text:
+        raise ValueError("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. "
+                         "Use " + PUBLIC_OUTPUT + " (or another folder outside your profile and OneDrive).")
+
+
+def zlib_streams(data, limit=1 << 22, most=300000, state=None):
+    """The inflated bytes of every zlib stream (header 78 01/5E/9C/DA) and gzip member (1F 8B) inside a file. Only offsets that can start
+    one are tried, an offset inside a stream already read is skipped, and at most `most` candidates are tried, so a 50 MB file is not
+    slow. Raw deflate without a header is not looked for: every offset would have to be tried."""
+    tried, skip_to = 0, 0
+    for match in re.finditer(rb"\x78[\x01\x5e\x9c\xda]|\x1f\x8b", data):
+        start = match.start()
+        if start < skip_to:
+            continue
+        if tried >= most:   # that many candidates that were not a stream: the rest of the file was not looked at, and that counts as a hit
+            if state is not None:
+                state["capped"] = True
+            return
+        try:
+            inflater = zlib.decompressobj(15 if data[start] == 0x78 else 31)
+            window = memoryview(data)[start:start + limit]   # a view, not a copy: a copy of 4 MB per candidate is the slow part
+            out = inflater.decompress(window, 1 << 23)
+            used = len(window) - len(inflater.unused_data)
+        except Exception:
+            tried += 1
+            continue
+        if len(out) >= 16:
+            skip_to = start + max(used, 1)
+            yield out
+        else:
+            tried += 1
+
+
+def text_variants(text):
+    """The text, lower, upper and as written: a regex on bytes only folds ASCII case, so the other cases are spelled out."""
+    return {text, text.lower(), text.upper(), text.title()}
+
+
+def spelled(value, encoding):
+    """The value as bytes in that encoding, regex-escaped; None when the encoding cannot write it."""
+    try:
+        return re.escape(value.encode(encoding))
+    except UnicodeEncodeError:
+        return None
+
+
+PRIVACY_ENCODINGS = ("latin-1", "utf-8", "utf-16-le")
+
+
+def privacy_patterns(paths, names):
+    """Patterns for the bytes as they are. A path or a name is built from the str and matched as latin-1, UTF-8 and UTF-16-LE bytes, so a
+    Cyrillic or accented user name is found too (the UTF-16 form at either alignment: a regex on bytes finds it wherever it sits)."""
+    patterns = [GENERIC_PROFILE, ONEDRIVE]
+    for path in paths:
+        for form in {path, path.replace("\\", "/"), path.replace("/", "\\")}:
+            for variant in text_variants(form):
+                for encoding in PRIVACY_ENCODINGS:
+                    body = spelled(variant, encoding)
+                    if body:
+                        patterns.append(re.compile(body))
+    for name in names:
+        for variant in text_variants(name):
+            for encoding in PRIVACY_ENCODINGS:
+                body, back, forward = spelled(variant, encoding), spelled("\\", encoding), spelled("/", encoding)
+                if body and back and forward:
+                    separator = b"(?:" + back + b"|" + forward + b")"
+                    patterns.append(re.compile(separator + body + separator))
+    return patterns
+
+
+def privacy_words(paths, names):
+    """The plain words (every spelling, every encoding) a file must hold for any pattern to match."""
+    words = {b"users", b"onedrive", "users".encode("utf-16-le"), "onedrive".encode("utf-16-le")}
+    for term in list(paths) + list(names):
+        for variant in text_variants(term):
+            for encoding in PRIVACY_ENCODINGS:
+                try:
+                    words.add(variant.encode(encoding))
+                except UnicodeEncodeError:
+                    pass
+    return words
+
+
+def privacy_hits_in(data, paths, names):
+    """How many times the profile path, the user name as a path part, a foreign C:\\Users\\<name> or OneDrive appear in the bytes (counts
+    only): in the bytes as they are (also a UTF-8 or UTF-16 spelling, at either alignment) and read as UTF-16 text. The busiest reading counts."""
+    # nearly every file holds none of the words the patterns need: look for the plain words first and stop there
+    lowered = data.lower()
+    if not any(word in lowered or word in data for word in privacy_words(paths, names)):
+        return 0
+    patterns = privacy_patterns(paths, names)
+    best = sum(len(pattern.findall(data)) for pattern in patterns)
+    for raw in (data, data[1:]):
+        wide = raw.decode("utf-16-le", "ignore").encode("latin-1", "ignore")
+        best = max(best, sum(len(pattern.findall(wide)) for pattern in patterns))
+    return best
+
+
+def privacy_hits(path, env=None, stream_cap=300000):
+    paths, names = profile_terms(env)
+    data = Path(path).read_bytes()
+    total = privacy_hits_in(data, paths, names)
+    state = {}
+    for stream in zlib_streams(data, most=stream_cap, state=state):
+        total += privacy_hits_in(stream, paths, names)
+    if state.get("capped"):
+        total += 1   # fail closed: streams past the cap were never inflated
+    if zipfile.is_zipfile(path):   # members of an archive (an .iam or .idw is not one, but a kept zip would be)
+        with zipfile.ZipFile(path) as archive:
+            for member in archive.namelist():
+                try:
+                    body = archive.read(member)
+                except Exception:
+                    total += 1   # a member that cannot be read counts as a hit
+                    continue
+                total += privacy_hits_in(body, paths, names)
+                for stream in zlib_streams(body):
+                    total += privacy_hits_in(stream, paths, names)
+    return total
+
+
+def scrub_text(text, env=None):
+    """The profile path becomes %USERPROFILE%, any other C:\\Users\\<name> too (also an 8.3 name, also at the end of a sentence), and the
+    user name as a path part %USERNAME%."""
+    paths, names = profile_terms(env)
+    for profile in paths:
+        for form in {profile, profile.replace("\\", "/"), profile.replace("/", "\\"), profile.replace("\\", "\\\\")}:
+            text = re.sub(re.escape(form), lambda match: "%USERPROFILE%", text, flags=re.IGNORECASE)
+    def foreign(match):
+        name = match.group(1)
+        kept = name.rstrip(".,;!)]}")
+        return "%USERPROFILE%" + name[len(kept):]
+    text = PROFILE_TEXT.sub(foreign, text)
+    for name in names:
+        text = re.sub(r"([\\/])" + re.escape(name) + r"(?=[\\/])", lambda match: match.group(1) + "%USERNAME%", text, flags=re.IGNORECASE)
+    return text
+
+
+def redact_profile(path, env=None):
+    """In a log, JSON or text file: scrub_text."""
+    Path(path).write_text(scrub_text(Path(path).read_text(encoding="utf-8", errors="replace"), env), encoding="utf-8")
+
+
+def remove_file(path):
+    """Fail closed: the file does not stay with its content. Unlink (three tries), and if it cannot be removed, truncate it."""
+    for attempt in range(3):
+        try:
+            Path(path).unlink()
+            return True
+        except FileNotFoundError:
+            return True
+        except Exception:
+            time.sleep(0.2 * (attempt + 1))
+    try:
+        with open(path, "wb"):
+            pass
+    except Exception:
+        pass
+    return not Path(path).exists() or Path(path).stat().st_size == 0
+
+
+def file_leaks(path, env=None):
+    """Hits in a file; a file that cannot be read or scanned counts as a hit (fail closed)."""
+    try:
+        return privacy_hits(path, env)
+    except Exception:
+        return 1
+
+
+def privacy_check_row(root, row):
+    """Scan every file the row keeps; a hit (or a file that cannot be scanned) fails the row and removes all its files. The whole list is
+    always gone through. Returns the row."""
+    if row["status"] != "ok":
+        return row
+    bad, hits = None, 0
+    for name in row["files"]:
+        target = Path(root) / name
+        if not target.is_file():
+            continue
+        found = file_leaks(target)
+        if found and bad is None:
+            bad, hits = name, found
+    if bad is not None:
+        for kept in row["files"]:
+            remove_file(Path(root) / kept)
+        row.update(status="failed", files=[], error=bad + " carries the profile path or user name of this machine (" + str(hits) + " hits): its files were removed, not shipped")
+    return row
+
+
+TEXT_SUFFIXES = (".json", ".log", ".txt", ".csv", ".md", ".ini")
+
+
+def sweep_output(root, rows):
+    """Last look before the zip: EVERY file under the output folder (not only those the rows list; the zip itself excepted) is scrubbed if
+    it is text and byte-scanned. A file with a hit is removed, and a row that listed it fails. Returns the number of files removed."""
+    removed = 0
+    names = {}
+    for row in rows:
+        for name in row.get("files", []):
+            names[str(Path(name))] = row
+    for target in sorted(Path(root).rglob("*")):
+        try:
+            if not target.is_file() or target.suffix.lower() == ".zip":
+                continue
+        except OSError:
+            continue
+        relative = str(target.relative_to(root))
+        if target.suffix.lower() in TEXT_SUFFIXES:
+            try:
+                redact_profile(target)
+            except Exception:
+                pass
+        if file_leaks(target):
+            remove_file(target)
+            removed += 1
+            row = names.get(relative)
+            if row is not None and row.get("status") == "ok":
+                for kept in row["files"]:
+                    remove_file(Path(root) / kept)
+                row.update(status="failed", files=[], error=relative + " carries the profile path or user name of this machine: its files were removed, not shipped")
+    return removed
+
+
 def run(app, output, designs=None):
     """Run every recipe (or the FIXTURE_RECIPES subset) with Inventor's own dialogs switched off (SilentOperation), then put the old value back."""
     previous = None
     changed = False
+    old_user, user_changed = None, False
     try:
         if int(app.SoftwareVersion.Major) >= 20:  # older versions are refused without touching Inventor
             previous = app.SilentOperation
@@ -2171,8 +3341,21 @@ def run(app, output, designs=None):
     except Exception:
         pass
     try:
+        # Inventor writes its user name into every file it saves (Last Saved By): the neutral name for the run, the old one back after
+        if int(app.SoftwareVersion.Major) >= 20:
+            old_user = app.GeneralOptions.UserName
+            app.GeneralOptions.UserName = NEUTRAL_AUTHOR
+            user_changed = True
+    except Exception:
+        pass
+    try:
         return run_recipes(app, output, designs)
     finally:
+        if user_changed:
+            try:
+                app.GeneralOptions.UserName = old_user
+            except Exception:
+                pass
         if changed:
             try:
                 app.SilentOperation = previous
@@ -2210,6 +3393,7 @@ def reveal_file(path):
 
 def run_recipes(app, output, designs=None, only=None, shared=None):
     WRITTEN_THIS_RUN.clear()
+    refuse_private_output(output)
     only = recipe_filter_from_env() if only is None else only
     shared = shared_folder_from_env() if shared is None else shared
     selected = select_designs(DESIGNS if designs is None else designs, only)
@@ -2251,39 +3435,43 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             check(design)
             if major < 26 and any(op.get("op") == "model_state" for op in design["ops"]):
                 raise NotScripted("needs Inventor 2022+; app_specific model_state: model states do not exist before 2022")
-            is_assembly = any(op["type"] == "assembly" for op in design["ops"])
-            doc_type = 12291 if is_assembly else 12290
-            doc = typed_document(app.Documents.Add(doc_type, metric_template(app, doc_type), True), is_assembly)
-            if any(op["type"] == "sheetmetal" for op in design["ops"]):
-                doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
-            if is_assembly:
-                activate_master_lod(doc, major)
-            builder = Builder(app, doc, root)
-            builder.open_path_sketches = design.get("open_path_sketches", [])
-            builder.surfaces = {op["name"] for op in design["ops"] if op["type"] == "extrude" and op.get("surface")}
-            for position, op in enumerate(design["ops"], 1):
-                try:
-                    builder.run(op)
-                except NotScripted:
-                    raise
-                except Exception:
-                    # run.log names the failing step; the error text stays exactly the application's.
-                    name = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
-                    with log_path.open("a", encoding="utf-8") as log:
-                        log.write(stamp() + " " + design["id"] + " failing step %d %s\n" % (position, name))
-                    raise
-            if not doc.Update2(False):
-                raise RuntimeError("Inventor document update failed")
-            blank_properties(doc)
-            if is_assembly:
-                activate_master_lod(doc, major)
-            native, step = design["id"] + (".iam" if is_assembly else ".ipt"), design["id"] + ".step"
-            doc.SaveAs(str(root / native), False)
-            export_step(app, doc, root / step)
-            extra = [name for position, name in enumerate(builder.files) if name not in builder.files[:position]]
-            row.update(status="ok", files=[native, step] + extra)
-            if builder.notes:
-                row["notes"] = list(dict.fromkeys(builder.notes))
+            if any(op["type"] == "drawing" for op in design["ops"]):
+                names, notes = build_drawing(app, design, root)
+                row.update(status="ok", files=names, notes=list(dict.fromkeys(notes)))
+            else:
+                is_assembly = any(op["type"] == "assembly" for op in design["ops"])
+                doc_type = 12291 if is_assembly else 12290
+                doc = typed_document(app.Documents.Add(doc_type, metric_template(app, doc_type), True), is_assembly)
+                if any(op["type"] == "sheetmetal" for op in design["ops"]):
+                    doc.SubType = "{9C464203-9BAE-11D3-8BAD-0060B0CE6BB4}"
+                if is_assembly:
+                    activate_master_lod(doc, major)
+                builder = Builder(app, doc, root)
+                builder.open_path_sketches = design.get("open_path_sketches", [])
+                builder.surfaces = {op["name"] for op in design["ops"] if op["type"] == "extrude" and op.get("surface")}
+                for position, op in enumerate(design["ops"], 1):
+                    try:
+                        builder.run(op)
+                    except NotScripted:
+                        raise
+                    except Exception:
+                        # run.log names the failing step; the error text stays exactly the application's.
+                        name = ".".join(str(op[k]) for k in ("type", "op", "action") if k in op)
+                        with log_path.open("a", encoding="utf-8") as log:
+                            log.write(stamp() + " " + design["id"] + " failing step %d %s\n" % (position, name))
+                        raise
+                if not doc.Update2(False):
+                    raise RuntimeError("Inventor document update failed")
+                blank_properties(doc)
+                if is_assembly:
+                    activate_master_lod(doc, major)
+                native, step = design["id"] + (".iam" if is_assembly else ".ipt"), design["id"] + ".step"
+                doc.SaveAs(str(root / native), False)
+                export_step(app, doc, root / step)
+                extra = [name for position, name in enumerate(builder.files) if name not in builder.files[:position]]
+                row.update(status="ok", files=[native, step] + extra)
+                if builder.notes:
+                    row["notes"] = list(dict.fromkeys(builder.notes))
         except NotScripted as exc:
             row.update(status="not_scripted", error=error_text(exc, root))
         except Exception as exc:
@@ -2295,6 +3483,7 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
                 except Exception as exc:
                     if row["status"] == "ok":
                         row.update(status="failed", error=error_text(exc, root))
+        privacy_check_row(root, row)
         row["seconds"] = round(time.monotonic()-started, 4)
         results.append(row)
         with log_path.open("a", encoding="utf-8") as log:
@@ -2303,6 +3492,9 @@ def run_recipes(app, output, designs=None, only=None, shared=None):
             (root / "results.json").write_text(json.dumps(merge_results(prior, results), indent=2), encoding="utf-8")
     final = merge_results(prior, results) if shared else results
     (root / "results.json").write_text(json.dumps(final, indent=2), encoding="utf-8")
+    sweep_output(root, final)
+    (root / "results.json").write_text(scrub_text(json.dumps(final, indent=2)), encoding="utf-8")
+    sweep_output(root, final)   # results.json has changed: the same look at it again
     zip_path = root / (folder_name + ".zip")
     with zipfile.ZipFile(zip_path, "w" if shared else "x", zipfile.ZIP_DEFLATED) as archive:
         # Files named by the rows, in their sub folders too (an iPart's member files live under its factory's name).
@@ -2331,7 +3523,20 @@ if __name__ == "__main__":
     if started_here:
         # Only an Inventor this script started is shown or hidden; a running one is never touched.
         application.Visible = not unattended(shared_folder_from_env())
-    run(application, sys.argv[1] if len(sys.argv) > 1 else str(Path.cwd() / "inventor-fixtures"))
+    chosen = sys.argv[1] if len(sys.argv) > 1 else (PUBLIC_OUTPUT if sys.platform == "win32" else str(Path.cwd() / "inventor-fixtures"))
+    try:
+        refuse_private_output(chosen)
+    except ValueError as exc:
+        print(exc)
+        sys.exit(2)
+    try:
+        run(application, chosen)
+    except SystemExit:
+        raise
+    except BaseException:
+        import traceback
+        print(scrub_text(traceback.format_exc()))   # a traceback names the profile folder: it is scrubbed before it is shown
+        sys.exit(1)
 '''
 
 _VB = r'''Option Explicit On
@@ -2384,10 +3589,16 @@ Sub Main()
     Dim major As Integer = CInt(ThisApplication.SoftwareVersion.Major)
     app = If(major < 22, ComProxy.Wrap(ThisApplication), ThisApplication)
     tg = app.TransientGeometry
-    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "inventor-fixtures"))
+    Dim output As String = InputBox("Output folder for fixture files", "Inventor fixtures", PublicOutput)
     If output = "" Then
         Return
     End If
+    Try
+        RefuseOutput(output)
+    Catch ex As InvalidOperationException
+        MsgBox(ex.Message)
+        Return
+    End Try
     ' Run with Inventor's own dialogs switched off (SilentOperation) and put the old value back at the end, also on error.
     Dim previousSilent As Object = Nothing
     Dim silentChanged As Boolean = False
@@ -2399,12 +3610,31 @@ Sub Main()
         End If
     Catch ex As Exception
     End Try
+    ' Inventor writes its user name into every file it saves (Last Saved By): the neutral name for the run, the old one back in Finally
+    Dim previousUser As Object = Nothing
+    Dim userChanged As Boolean = False
+    Try
+        If major >= 20 Then
+            previousUser = app.GeneralOptions.UserName
+            app.GeneralOptions.UserName = "Fixture Builder"
+            userChanged = True
+        End If
+    Catch ex As Exception
+    End Try
     Try
         RunRecipes(major, output)
+    Catch ex As Exception
+        MsgBox(ScrubText(ex.ToString()))   ' a stack trace names the profile folder: scrubbed before it is shown
     Finally
         If silentChanged Then
             Try
                 app.SilentOperation = previousSilent
+            Catch ex As Exception
+            End Try
+        End If
+        If userChanged Then
+            Try
+                app.GeneralOptions.UserName = previousUser
             Catch ex As Exception
             End Try
         End If
@@ -2566,6 +3796,7 @@ Sub RunRecipes(major As Integer, output As String)
                 End Try
             End If
         End Try
+        PrivacyCheckRow(root, row, archiveFiles)
         row("seconds") = watch.Elapsed.TotalSeconds
         results.Add(row)
         File.AppendAllText(logPath, Stamp() & " " & CStr(row("id")) & " " & CStr(row("status")) & If(CStr(row("error")) <> "", ": " & CStr(row("error")), "") & vbCrLf)
@@ -2587,6 +3818,10 @@ Sub RunRecipes(major As Integer, output As String)
     End If
     File.WriteAllText(Path.Combine(root, "results.json"), serializer.Serialize(finalRows), New System.Text.UTF8Encoding(False))
     archiveFiles.Add("results.json")
+    SweepOutput(root, archiveFiles, finalRows)
+    ' the sweep may have failed rows: results.json says so (and is looked at once more)
+    File.WriteAllText(Path.Combine(root, "results.json"), ScrubText(serializer.Serialize(finalRows)), New System.Text.UTF8Encoding(False))
+    SweepOutput(root, archiveFiles, finalRows)
     Dim zipPath As String = Path.Combine(root, folderName & ".zip")
     Using zipStream As New FileStream(zipPath, If(sharedFolder, FileMode.Create, FileMode.CreateNew))
         Using archive As New ZipArchive(zipStream, ZipArchiveMode.Create)
@@ -2618,6 +3853,221 @@ Sub RunRecipes(major As Integer, output As String)
     End If
 End Sub
 
+' --- Privacy: nothing of this machine's user profile goes into the zip (same rules as the Python builder) ---
+' Default output C:\Users\Public\FixtureOut; a folder in the profile or OneDrive is refused; every file a recipe keeps is scanned (raw bytes,
+' ASCII and UTF-16, and zlib/gzip streams inside it): a hit fails the row and deletes its files. Counts only, the match is never shown.
+Const PublicOutput As String = "C:\Users\Public\FixtureOut"
+Function ProfilePaths() As List(Of String)
+    Dim found As New List(Of String)()
+    For Each key As String In New String() {"USERPROFILE", "OneDrive", "OneDriveConsumer", "OneDriveCommercial"}
+        Dim value As String = If(Environment.GetEnvironmentVariable(key), "").Trim().TrimEnd("\"c, "/"c)
+        If value.Length > 3 AndAlso Not found.Contains(value) Then
+            found.Add(value)
+        End If
+    Next
+    Return found
+End Function
+Function UserNames() As List(Of String)
+    Dim found As New List(Of String)()
+    Dim user As String = If(Environment.GetEnvironmentVariable("USERNAME"), "").Trim()
+    ' a name that is also an ordinary path part or word cannot be told from it: only the profile path is looked for then
+    If user.Length >= 3 AndAlso Not New String() {"public", "default", "system", "administrator", "admin", "user", "users", "guest", "test", "temp", "tmp", "owner", "home", "data", "work", "docs", "documents", "desktop", "downloads", "windows", "program", "files", "appdata", "local", "roaming", "autodesk", "inventor", "templates", "metric", "english", "fixture", "fixtures", "output", "results", "build", "builder"}.Contains(user.ToLowerInvariant()) Then
+        found.Add(user)
+    End If
+    Return found
+End Function
+Sub RefuseOutput(output As String)
+    Dim text As String = output.Replace("/", "\").ToLowerInvariant()
+    Dim bad As Boolean = text.Contains("onedrive")
+    For Each profile As String In ProfilePaths()
+        Dim lowered As String = profile.Replace("/", "\").ToLowerInvariant()
+        If text = lowered OrElse text.StartsWith(lowered & "\") Then
+            bad = True
+        End If
+    Next
+    For Each name As String In UserNames()
+        If (text & "\").Contains("\" & name.ToLowerInvariant() & "\") Then
+            bad = True
+        End If
+    Next
+    ' any other C:\Users\<name> (not Public, Default, All Users, Shared) is somebody's profile too
+    If Regex.IsMatch(text & "\", "(?:[a-z]:)?[\\/]+users[\\/]+(?!(?:public|default|all users|shared)(?![a-z0-9_~$.-]))[^\\/\s""'<>|*?:]") Then
+        bad = True
+    End If
+    If bad Then
+        Throw New InvalidOperationException("The output folder is in your user profile or OneDrive, so the files would carry your name inside them. Use " & PublicOutput & " (or another folder outside your profile and OneDrive).")
+    End If
+End Sub
+Function PrivacyHitsInText(text As String, patterns As List(Of Regex)) As Integer
+    Dim count As Integer = 0
+    For Each pattern As Regex In patterns
+        count += pattern.Matches(text).Count
+    Next
+    Return count
+End Function
+Function PrivacyHitsInBytes(data As Byte(), patterns As List(Of Regex)) As Integer
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim best As Integer = PrivacyHitsInText(latin.GetString(data), patterns)
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(data), patterns))
+    best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.UTF8.GetString(data), patterns))   ' a Cyrillic or accented name in UTF-8
+    If data.Length > 1 Then
+        Dim shifted(data.Length - 2) As Byte
+        Array.Copy(data, 1, shifted, 0, shifted.Length)
+        best = Math.Max(best, PrivacyHitsInText(System.Text.Encoding.Unicode.GetString(shifted), patterns))
+    End If
+    Return best
+End Function
+Function PrivacyPatterns() As List(Of Regex)
+    Dim patterns As New List(Of Regex)()
+    Dim ci As RegexOptions = RegexOptions.IgnoreCase
+    patterns.Add(New Regex("(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))[^\\/\s""'<>|*?:\x00]", ci))
+    patterns.Add(New Regex("OneDrive", ci))
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("/", "\")}
+            patterns.Add(New Regex(Regex.Escape(form), ci))
+        Next
+    Next
+    For Each name As String In UserNames()
+        patterns.Add(New Regex("[\\/]" & Regex.Escape(name) & "[\\/]", ci))
+    Next
+    Return patterns
+End Function
+Function PrivacyHits(path As String) As Integer
+    Dim patterns As List(Of Regex) = PrivacyPatterns()
+    Dim data As Byte() = File.ReadAllBytes(path)
+    Dim total As Integer = PrivacyHitsInBytes(data, patterns)
+    For position As Integer = 0 To data.Length - 3
+        Dim isZlib As Boolean = data(position) = &H78 AndAlso (data(position + 1) = &H1 OrElse data(position + 1) = &H5E OrElse data(position + 1) = &H9C OrElse data(position + 1) = &HDA)
+        Dim isGzip As Boolean = data(position) = &H1F AndAlso data(position + 1) = &H8B
+        If isZlib OrElse isGzip Then
+            Try
+                Using source As New MemoryStream(data, position + If(isZlib, 2, 0), data.Length - position - If(isZlib, 2, 0))
+                    Using inflater As Stream = If(isZlib, CType(New DeflateStream(source, CompressionMode.Decompress), Stream), CType(New GZipStream(source, CompressionMode.Decompress), Stream))
+                        Using inflated As New MemoryStream()
+                            Dim buffer(8191) As Byte
+                            Dim got As Integer = inflater.Read(buffer, 0, buffer.Length)
+                            While got > 0 AndAlso inflated.Length < 8388608
+                                inflated.Write(buffer, 0, got)
+                                got = inflater.Read(buffer, 0, buffer.Length)
+                            End While
+                            If inflated.Length >= 16 Then
+                                total += PrivacyHitsInBytes(inflated.ToArray(), patterns)
+                            End If
+                        End Using
+                    End Using
+                End Using
+            Catch ex As Exception
+            End Try
+        End If
+    Next
+    Return total
+End Function
+Sub RemoveFile(path As String)
+    ' fail closed: the file does not stay with its content. Delete (three tries), and if it cannot be deleted, truncate it.
+    For attempt As Integer = 1 To 3
+        Try
+            If File.Exists(path) Then
+                File.Delete(path)
+            End If
+            Return
+        Catch ex As Exception
+            System.Threading.Thread.Sleep(200 * attempt)
+        End Try
+    Next
+    Try
+        Using truncated As New FileStream(path, FileMode.Create)
+        End Using
+    Catch ex As Exception
+    End Try
+End Sub
+Function FileLeaks(path As String) As Integer
+    Try
+        Return PrivacyHits(path)
+    Catch ex As Exception
+        Return 1   ' a file that cannot be read or scanned counts as a hit
+    End Try
+End Function
+Sub PrivacyCheckRow(root As String, row As Object, archiveFiles As List(Of String))
+    If CStr(row("status")) <> "ok" Then
+        Return
+    End If
+    Dim bad As String = ""
+    Dim hits As Integer = 0
+    For Each name As String In CType(row("files"), String())
+        Dim target As String = Path.Combine(root, name)
+        If Not File.Exists(target) Then
+            Continue For
+        End If
+        Dim found As Integer = FileLeaks(target)
+        If found > 0 AndAlso bad = "" Then
+            bad = name
+            hits = found
+        End If
+    Next
+    If bad <> "" Then
+        For Each kept As String In CType(row("files"), String())
+            RemoveFile(Path.Combine(root, kept))
+            archiveFiles.Remove(kept)
+        Next
+        row("status") = "failed"
+        row("files") = New String() {}
+        row("error") = bad & " carries the profile path or user name of this machine (" & hits & " hits): its files were removed, not shipped"
+    End If
+End Sub
+Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))
+    ' last look before the zip: EVERY file under the output folder (the zip excepted), text files scrubbed first, then byte-scanned
+    For Each target As String In Directory.GetFiles(root, "*", SearchOption.AllDirectories)
+        If target.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) Then
+            Continue For
+        End If
+        If New String() {".json", ".log", ".txt", ".csv", ".md", ".ini"}.Contains(Path.GetExtension(target).ToLowerInvariant()) Then
+            Try
+                RedactProfile(target)
+            Catch ex As Exception
+            End Try
+        End If
+        If FileLeaks(target) > 0 Then
+            RemoveFile(target)
+            Dim relative As String = target.Substring(root.Length).TrimStart("\"c, "/"c)
+            archiveFiles.Remove(relative)
+            For Each row As Object In rows   ' a row that listed the file is not ok any more, and ships none of its files
+                If CStr(row("status")) = "ok" Then
+                    Dim listed As Boolean = False
+                    For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                        If String.Equals(CStr(name), relative, StringComparison.OrdinalIgnoreCase) Then
+                            listed = True
+                        End If
+                    Next
+                    If listed Then
+                        For Each name As Object In CType(row("files"), System.Collections.IEnumerable)
+                            RemoveFile(Path.Combine(root, CStr(name)))
+                            archiveFiles.Remove(CStr(name))
+                        Next
+                        row("status") = "failed"
+                        row("files") = New String() {}
+                        row("error") = relative & " carries the profile path or user name of this machine: its files were removed, not shipped"
+                    End If
+                End If
+            Next
+        End If
+    Next
+End Sub
+Function ScrubText(text As String) As String
+    For Each profile As String In ProfilePaths()
+        For Each form As String In New String() {profile, profile.Replace("\", "/"), profile.Replace("\", "\\")}
+            text = Regex.Replace(text, Regex.Escape(form), "%USERPROFILE%", RegexOptions.IgnoreCase)
+        Next
+    Next
+    ' any other C:\Users\<name>, also an 8.3 short name and a path that ends a sentence
+    text = Regex.Replace(text, "(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:public|default|all users|shared)(?![A-Za-z0-9_~$.-]))([^\\/\s""'<>|*?:\x00]+)", Function(m As Match) "%USERPROFILE%" & m.Groups(1).Value.Substring(m.Groups(1).Value.TrimEnd("."c, ","c, ";"c, "!"c, ")"c, "]"c, "}"c).Length), RegexOptions.IgnoreCase)
+    For Each name As String In UserNames()
+        text = Regex.Replace(text, "([\\/])" & Regex.Escape(name) & "(?=[\\/])", "$1%USERNAME%", RegexOptions.IgnoreCase)
+    Next
+    Return text
+End Function
+Sub RedactProfile(path As String)
+    File.WriteAllText(path, ScrubText(File.ReadAllText(path)), New System.Text.UTF8Encoding(False))
+End Sub
 Function FinishMessage(total As Integer, built As Integer, failed As Integer, notScripted As Integer, zipPath As String) As String
     Return CStr(total) & " recipe" & If(total = 1, "", "s") & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & " not scripted (details in run.log)." & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
 End Function
@@ -2757,10 +4207,14 @@ Function Token(value As String) As String
 End Function
 
 Function SafeError(value As String, root As String) As String
-    Return Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Dim text As String = Regex.Replace(value.Replace(root, "<output>"), "[A-Za-z]:[\\/][^\r\n""']+", "<path>")
+    Return Regex.Replace(text, "\\\\[^\\\s""']+\\[^\r\n""']*", "<path>")   ' a UNC path
 End Function
 
 Sub Preflight(o As Object)
+    If CStr(o("type")) = "drawing" Then
+        Throw New NotSupportedException("drawing: the Python builder (build_inventor.py) builds drawings; the iLogic rule does not script them")
+    End If
     Dim supported As String = "|sketch|extrude|revolve|hole|fillet|fillet_variable|chamfer|pattern_rect|pattern_circ|shell|loft|sweep|thread|assembly|sheetmetal|app_specific|"
     If Not supported.Contains("|" & CStr(o("type")) & "|") Then
         Throw New NotSupportedException(CStr(o("type")) & ": native adapter not implemented")
@@ -4426,6 +5880,7 @@ Sub BuildOp(o As Object)
             If hole_attempt = 2 Then
                 result.Delete()
                 direction = If(direction = 20993, 20994, 20993)
+                hole_face = SelectGeometry(G(o, "face", G(o, "on_face", Nothing)))   ' the deleted hole invalidated the old face
                 hole_holeSketch = cd.Sketches.Add(hole_face)
                 hole_points.Clear()
                 For Each hole_at As Object In hole_locations
@@ -4584,7 +6039,7 @@ Sub BlankProperties(doc As Object)
             Dim prop As Object = props.Item(j)
             If names.Contains("|" & CStr(prop.Name) & "|") Then
                 Try
-                    prop.Value = ""
+                    prop.Value = If(CStr(prop.Name) = "Author" OrElse CStr(prop.Name) = "Last Saved By", "Fixture Builder", "")
                 Catch
                     If CStr(prop.Name) <> "Last Saved By" Then
                         Throw
@@ -4607,6 +6062,53 @@ Sub ExportStep(doc As Object, target As String)
     Dim medium As Object = app.TransientObjects.CreateDataMedium()
     medium.FileName = target
     translator.SaveCopyAs(doc, context, options, medium)
+    SanitizeStep(target)
+End Sub
+Function StepFields(text As String) As List(Of String)
+    ' the top-level comma separated fields of a STEP header entity's argument list (quotes and parentheses respected)
+    Dim fields As New List(Of String)()
+    Dim depth As Integer = 0
+    Dim quoted As Boolean = False
+    Dim start As Integer = 0
+    For index As Integer = 0 To text.Length - 1
+        Dim ch As Char = text(index)
+        If ch = "'"c Then
+            quoted = Not quoted
+        ElseIf Not quoted AndAlso ch = "("c Then
+            depth += 1
+        ElseIf Not quoted AndAlso ch = ")"c Then
+            depth -= 1
+        ElseIf Not quoted AndAlso depth = 0 AndAlso ch = ","c Then
+            fields.Add(text.Substring(start, index - start).Trim())
+            start = index + 1
+        End If
+    Next
+    fields.Add(text.Substring(start).Trim())
+    Return fields
+End Function
+Sub SanitizeStep(target As String)
+    ' the STEP header's FILE_NAME holds the full output path, the author and the organisation: the bare file name, Fixture Builder for both
+    ' and no authorisation text, so a custom output folder never travels in the file
+    Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
+    Dim data As Byte() = File.ReadAllBytes(target)
+    Dim head As String = latin.GetString(data, 0, Math.Min(data.Length, 131072))
+    Dim found As Match = Regex.Match(head, "FILE_NAME\s*\((.*?)\)\s*;", RegexOptions.Singleline)
+    If Not found.Success Then
+        Return
+    End If
+    Dim fields As List(Of String) = StepFields(found.Groups(1).Value)
+    If fields.Count < 4 Then
+        Return
+    End If
+    fields(0) = "'" & Path.GetFileName(target).Replace("'", "") & "'"
+    fields(2) = "('Fixture Builder')"
+    fields(3) = "('Fixture Builder')"
+    If fields.Count >= 7 Then
+        fields(6) = "''"
+    End If
+    Dim entity As String = "FILE_NAME(" & String.Join(",", fields.ToArray()) & ");"
+    Dim text As String = latin.GetString(data)
+    File.WriteAllBytes(target, latin.GetBytes(text.Substring(0, found.Index) & entity & text.Substring(found.Index + found.Length)))
 End Sub
 '''
 

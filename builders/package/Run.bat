@@ -1,6 +1,6 @@
 @echo off
 rem Fixture Builder for Inventor: double-click this file. No install, no admin rights.
-rem Everything it writes goes in this folder (the results folder next to it), apart from what Inventor itself writes.
+rem Everything it writes goes in C:\Users\Public\FixtureOut (outside your user profile, so no file carries your name), apart from what Inventor itself writes.
 setlocal EnableExtensions
 title Fixture Builder for Inventor
 chcp 65001 >nul
@@ -10,8 +10,8 @@ if errorlevel 1 goto :incomplete
 set "HERE=%~dp0"
 set "PYEXE=%HERE%python\python.exe"
 set "SCRIPT=%HERE%build_inventor.py"
-set "OUT=%HERE%results"
-set "NOTE=%HERE%results\last-run.txt"
+set "OUT=%PUBLIC%\FixtureOut"
+set "NOTE=%PUBLIC%\FixtureOut\last-run.txt"
 
 echo.
 echo   Fixture Builder for Inventor
@@ -52,7 +52,7 @@ goto :end
 :failed
 set "RC=1"
 echo   The builder did not finish cleanly. The text above says why.
-echo   It is also saved as last-run.txt in the results folder next to Run.bat.
+echo   It is also saved as last-run.txt in C:\Users\Public\FixtureOut.
 echo   Please send that file to Dutchy in a Discord direct message.
 goto :end
 

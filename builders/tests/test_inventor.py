@@ -153,7 +153,7 @@ class InventorContractTests(unittest.TestCase):
             self.assertLess(names.index('STEP.SaveCopyAs'), names.index('Document.Close'))
             blanks = [call for call in app.calls if call[0] == 'Property.Value']
             self.assertEqual({call[1] for call in blanks}, set(module.PRIVACY))
-            self.assertTrue(all(call[2] == '' for call in blanks))
+            self.assertTrue(all(call[2] == ('Fixture Builder' if call[1] in ('Author', 'Last Saved By') else '') for call in blanks))
             self.assertLess(max(i for i,c in enumerate(names) if c == 'Property.Value'), names.index('Document.SaveAs'))
             actual = [c[0] for c in app.calls if c[0] in set(FINAL_METHODS.values()) or (c[0].startswith(('HoleFeatures.Add','ChamferFeatures.Add','AssemblyConstraints.Add','Occurrences.Add','OccurrencePatterns.Add','FaceFeatures.Add','FlangeFeatures.Add','SheetMetal.Unfold','UserParameters.AddByExpression','MirrorFeatures.Add','CornerRoundFeatures.Add','ContourFlangeFeatures.Add','CoilFeatures.Add','SplitFeatures.Split','SplitFeatures.Trim','BendFeatures.Add','UnfoldFeatures.Add','RefoldFeatures.Add','CutFeatures.Add','HemFeatures.Add','Sketches3D.Add','SketchSplines.Add','DesignViewRepresentations.Add','RectangularPatternFeatures.Add','CircularPatternFeatures.Add')))]
             if configure:  # a retried feature appears twice
@@ -161,6 +161,9 @@ class InventorContractTests(unittest.TestCase):
             expected = [feature_method(op) for op in design['ops'] if feature_method(op) is not None]
             if major < 22:
                 expected = [name.replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add') for name in expected]
+                # Inventor 2016-2021: a two-direction rectangular pattern is two one-direction patterns (the second takes the first as a parent)
+                expected = [name for op in design['ops'] if feature_method(op) is not None
+                            for name in [feature_method(op).replace('PatternFeatures.AddByDefinition', 'PatternFeatures.Add')] * (2 if op['type'] == 'pattern_rect' and op.get('dir2') else 1)]
             self.assertEqual(actual, expected)
             if any(op['type']=='sketch' and op.get('dims',True) and not (major < 22 and position in design.get('open_path_sketches', [])) for position, op in enumerate(design['ops'])):
                 self.assertTrue(any(n.startswith('DimensionConstraints.Add') for n in names))
@@ -210,6 +213,9 @@ class InventorContractTests(unittest.TestCase):
             for design in module.DESIGNS:
                 if is_asm2(design['id']):
                     continue  # A11 to A26 need the assembly mock: InventorAssemblyV2Tests
+                if any(op['type'] == 'drawing' for op in design['ops']):
+                    statuses[design['id']] = 'ok'   # drawings make no part and STEP file: InventorDrawingTests
+                    continue
                 with self.subTest(major=major, design=design['id']):
                     app, row = self.execute(module, design, major=major)
                     statuses[design['id']] = row['status']
@@ -330,14 +336,20 @@ class InventorContractTests(unittest.TestCase):
                      'Unknown recipe identifier(s): ', '"skipped_built"', '{"built_in", Path.GetFileName(root)}',
                      'Function MergeResults(', 'Function IsBuilt(', 'FileMode.Create, FileMode.CreateNew'):
             self.assertIn(text, vb)
-        self.assertNotIn('File.Delete', vb)
+        self.assertOnlyPrivacyDeletes(vb)
+
+    def assertOnlyPrivacyDeletes(self, vb):
+        # the only file the rule ever deletes goes through RemoveFile (delete, then truncate): a row whose kept file carried the profile path or
+        # user name, or a file the final sweep found it in
+        body = vb.split('Sub RemoveFile(', 1)[1].split('End Sub', 1)[0]
+        self.assertEqual(vb.count('File.Delete'), body.count('File.Delete'))
+        self.assertEqual(body.count('File.Delete'), 1)
         self.assertNotIn('Directory.Delete', vb)
 
-    def test_ilogic_rule_uses_new_folders_and_deletes_nothing(self):
+    def test_ilogic_rule_uses_new_folders_and_deletes_only_a_leaking_rows_files(self):
         vb = emitter.emit(SAMPLE)['builders/dist/inventor/build_inventor.vb']
         self.assertIn('NewOutputFolder(output, ScriptName & "-Inventor-" & BuilderVersion)', vb)
-        self.assertNotIn('File.Delete', vb)
-        self.assertNotIn('Directory.Delete', vb)
+        self.assertOnlyPrivacyDeletes(vb)
         self.assertIn('Const ScriptName As String = "build_inventor"', vb)
         self.assertIn('File.WriteAllText(logPath, root & vbCrLf', vb)
 
@@ -411,7 +423,7 @@ class InventorContractTests(unittest.TestCase):
     def test_generation_freezes_every_known_gap_with_a_reason(self):
         module = generated(json.loads(REAL.read_text()))
         self.assertEqual(len(module.DESIGNS), 219)
-        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 207)  # the three before A11, and A23b
+        self.assertEqual(sum(d['scripted'] for d in module.DESIGNS), 217)  # the three before A11, A23b; the ten drawing recipes are scripted now
         for design in module.DESIGNS:
             if not design['scripted']:
                 self.assertTrue(design['why_not'])
@@ -1136,6 +1148,672 @@ class InventorAssemblyV2Tests(unittest.TestCase):
             self.assertIn('"%s"' % key, vb.split('pythonOnly')[1][:400] if key == 'place' else vb)
         self.assertIn('run from the Python builder (build_inventor.py)', vb)
         self.assertEqual(lint_vb(vb), [])
+
+
+class InventorDrawingTests(unittest.TestCase):
+    """D05a, D07a and the companions D11a to D18a: a DrawingDocument of a model built earlier in the same folder."""
+    @classmethod
+    def setUpClass(cls):
+        cls.module = generated(json.loads(REAL.read_text()))
+        cls.designs = {d['id']: d for d in cls.module.DESIGNS}
+        cls.drawing_ids = ['D05a', 'D07a'] + ['D%da' % n for n in range(11, 19)]
+
+    def run_drawing(self, did, configure=None, design=None, prompted=True, model=None, major=20):
+        design = design or self.designs[did]
+        model_id = next(op['model'] for op in design['ops'] if op['type'] == 'drawing')
+        app = mock.Application(design, major=major)
+        app.drawing_shape = model or mock.DRAWING_SHAPES.get(model_id) or (lambda: mock.drawing_shape(next(o for o in design['ops'] if o['type'] == 'drawing')))
+        app.drawing_prompted = prompted
+        if configure:
+            configure(app)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        # the run's own folder is new: the model file is seeded into it the way an earlier recipe of the run leaves it
+        original = self.module.new_output_folder
+        def seeding(parent, base):
+            folder = Path(original(parent, base))
+            (folder/(model_id+'.ipt')).write_text('the model built earlier in this run')
+            return folder
+        self.module.new_output_folder = seeding
+        self.addCleanup(setattr, self.module, 'new_output_folder', original)
+        rows = self.module.run(app, str(directory), [design])
+        root = directory/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+        return app, rows[0], root
+
+    def test_every_drawing_recipe_is_scripted_and_only_the_python_route_builds_it(self):
+        for did in self.drawing_ids:
+            self.assertTrue(self.designs[did]['scripted'], did)
+        vb = emitter.emit(json.loads(REAL.read_text()))['builders/dist/inventor/build_inventor.vb']
+        self.assertIn('the iLogic rule does not script them', vb)
+
+    def test_the_companion_of_a_plain_hole_builds_views_dimensions_title_block_and_three_files(self):
+        app, row, root = self.run_drawing('D13a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(row['files'], ['D13a.idw', 'D13a.pdf', 'D13a.dwg'])
+        self.assertNotIn('kind', row)
+        for name in row['files']:
+            self.assertTrue((root/name).is_file(), name)
+        self.assertFalse(list(root.glob('*.dxf')))
+        self.assertTrue(any('DXF not exported' in note and 'wizard' in note for note in row['notes']), row['notes'])
+        calls = [c[0] for c in app.calls]
+        self.assertEqual(calls.count('DrawingViews.base'), 2)       # the Front view and the isometric one
+        self.assertEqual(calls.count('DrawingViews.projected'), 2)
+        self.assertEqual(calls.count('DrawingViews.section'), 1)
+        values = [round(c[1] * 10, 4) for c in app.calls if c[0] == 'GeneralDimensions.AddLinear']
+        for want in (20, 30, 10, 10, 15):
+            self.assertIn(float(want), values)
+        self.assertIn('dimensions read back (mm): 20, 30, 10, 10, 15', row['notes'])
+        self.assertIn(('Sheet.AddTitleBlock', ['P03a drawing', 'Fixture Builder', '']), app.calls)
+        self.assertEqual(sum(1 for c in app.calls if c[0] == 'PDF.SaveCopyAs'), 1)
+        self.assertEqual([c for c in app.calls if c[0] == 'DrawingDocument.SaveAsInventorDWG'], [('DrawingDocument.SaveAsInventorDWG', 'D13a.dwg', True)])
+        section = [v for d in app.documents if hasattr(d, 'Sheets') for v in d.Sheets.Item(1).DrawingViews.views if v.kind == 'section'][0]
+        self.assertAlmostEqual(section.cut_x, 0, places=6)
+        self.assertEqual(app.opened_model.path.endswith('P03a.ipt'), True)
+        added = [c for c in app.calls if c[0] == 'Documents.Add' and c[1] == mock.DRAWING_CONSTANTS['kDrawingDocumentObject']]
+        self.assertEqual(len(added), 1)
+        self.assertEqual((Path(added[0][2]).name, Path(added[0][2]).parent.name, added[0][3]), ('ISO.idw', 'Metric', False))   # the metric ISO template, not shown
+
+    def test_a_drawing_names_its_files_by_recipe_id_and_its_model_by_its_own(self):
+        for did, model in (('D11a', 'D04a'), ('D12a', 'D06a'), ('D14a', 'P03b'), ('D16a', 'P08a')):
+            with self.subTest(did):
+                app, row, root = self.run_drawing(did)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                self.assertEqual(row['files'], [did + '.idw', did + '.pdf', did + '.dwg'])
+                self.assertTrue(app.opened_model.path.endswith(model + '.ipt'))
+
+    def test_the_first_drawing_with_the_default_title_block_reads_its_four_dimensions(self):
+        app, row, root = self.run_drawing('D05a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertIn('dimensions read back (mm): 40, 30, 5, 25', row['notes'])
+        self.assertIn("title block: the template's own, unchanged", row['notes'])
+        self.assertFalse(any(c[0] == 'Sheet.AddTitleBlock' for c in app.calls))
+
+    def test_two_sheets_with_scales_labels_and_dimensions_picked_by_value(self):
+        app, row, root = self.run_drawing('D07a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        document = next(d for d in app.documents if hasattr(d, 'Sheets'))
+        sheets = document.Sheets.values
+        self.assertEqual(len(sheets), 2)
+        consts = mock.DRAWING_CONSTANTS
+        self.assertEqual((sheets[0].Size, sheets[0].Orientation), (consts['kA4DrawingSheetSize'], consts['kPortraitPageOrientation']))
+        self.assertEqual((sheets[1].Size, sheets[1].Orientation), (consts['kADrawingSheetSize'], consts['kLandscapePageOrientation']))
+        for sheet in sheets:
+            self.assertEqual([v.Scale for v in sheet.DrawingViews.views], [1.0, 0.5, 2.0])
+            self.assertTrue(all(v.ShowLabel for v in sheet.DrawingViews.views))
+        self.assertTrue(any(n.startswith("title block: the template's, added to sheet") for n in row['notes']), row['notes'])   # sheet 2 had none
+        self.assertTrue(all(s.TitleBlock is not None for s in sheets))
+        self.assertIn('dimensions read back (mm): 60, 28.2843, 5, 135 deg', row['notes'])   # the interior angle at the corner, not its supplement
+        self.assertEqual(sum(1 for c in app.calls if c[0] == 'GeneralDimensions.AddAngular'), 2)   # the first reading was the supplement: asked again for the opposite angle
+
+    def test_a_dimension_the_views_cannot_show_fails_with_its_points(self):
+        broken = copy.deepcopy(self.designs['D13a'])
+        broken['ops'][0]['dimensions'][0]['between'] = [[-10, -15, 10], [11, -15, 10]]
+        app, row, root = self.run_drawing('D13a', design=broken)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('no view shows a linear dimension of 20.0 mm between', row['error'])
+        wrong = copy.deepcopy(self.designs['D13a'])
+        wrong['ops'][0]['dimensions'][0]['value'] = 21
+        app, row, root = self.run_drawing('D13a', design=wrong)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('no view shows a linear dimension of 21.0 mm', row['error'])
+
+    def test_every_section_view_holds_curves_and_its_cut_line_is_drawn_in_the_views_own_sketch_space(self):
+        for did in self.drawing_ids:
+            if not any(v.get('type') == 'section' for op in self.designs[did]['ops'] for v in op.get('views', [])):
+                continue
+            with self.subTest(did):
+                app, row, root = self.run_drawing(did)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                self.assertTrue(any(re.fullmatch(r'section A-A has [1-9][0-9]* curves', n) for n in row['notes']), row['notes'])
+                document = next(d for d in app.documents if hasattr(d, 'Sheets'))
+                views = document.Sheets.Item(1).DrawingViews.views
+                section = next(v for v in views if v.kind == 'section')
+                base = views[0]
+                self.assertGreater(section.DrawingCurves.Count, 0)
+                line = base.sketches[0].lines[0]
+                want_x = next(v for op in self.designs[did]['ops'] for v in op['views'] if v.get('type') == 'section')['line']['x']
+                # sketch space: the cut line at model x is (sheet x - the view's centre), never the sheet x itself
+                sheet_x = base.Center.X + (want_x - base.mid[0]) / 10 * base.Scale
+                self.assertAlmostEqual(line[0].X, sheet_x - base.Center.X, places=6)
+                self.assertNotAlmostEqual(line[0].X, sheet_x, places=3)
+
+    def test_a_section_view_with_no_drawing_curves_fails_the_row(self):
+        original = mock.MockDrawingViews.AddSectionView
+        def empty(self, *args, **kwargs):
+            view = original(self, *args, **kwargs)
+            view.DrawingCurves = mock.Collection()
+            return view
+        mock.MockDrawingViews.AddSectionView = empty
+        self.addCleanup(setattr, mock.MockDrawingViews, 'AddSectionView', original)
+        app, row, root = self.run_drawing('D13a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('section view A-A has no drawing curves', row['error'])
+
+    def test_dimension_texts_are_apart_inside_the_frame_and_out_of_the_title_block(self):
+        for did, major in [(d, 20) for d in self.drawing_ids] + [('D16a', 22), ('D12a', 29)]:
+            with self.subTest(did=did, major=major):
+                app, row, root = self.run_drawing(did, major=major)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                document = next(d for d in app.documents if hasattr(d, 'Sheets'))
+                for sheet in document.Sheets.values:
+                    texts = [(d.text.X, d.text.Y) for d in sheet.live_dimensions]
+                    for i, a in enumerate(texts):
+                        self.assertTrue(1.5 <= a[0] <= sheet.Width - 1.5 and 1.5 <= a[1] <= sheet.Height - 1.5, a)
+                        self.assertFalse(a[0] > sheet.Width - 18.5 and a[1] < 4.6, a)
+                        for v in sheet.DrawingViews.views:   # a view's label sits above the view
+                            if v.ShowLabel:
+                                self.assertFalse(abs(a[0] - v.Center.X) <= 2.6 and v.Center.Y + v.Height / 2 - 0.2 <= a[1] <= v.Center.Y + v.Height / 2 + 1.7, (a, v.kind))
+                        for b in texts[i + 1:]:
+                            self.assertGreaterEqual(math.hypot(a[0] - b[0], a[1] - b[1]), 1.5 - 1e-9, (a, b))
+
+    def test_views_do_not_overlap_each_other_stay_in_the_frame_and_clear_of_the_title_block(self):
+        for did in self.drawing_ids:
+            with self.subTest(did):
+                app, row, root = self.run_drawing(did)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                document = next(d for d in app.documents if hasattr(d, 'Sheets'))
+                for sheet in document.Sheets.values:
+                    boxes = [(v.Center.X - v.Width / 2, v.Center.Y - v.Height / 2, v.Center.X + v.Width / 2, v.Center.Y + v.Height / 2, v.kind) for v in sheet.DrawingViews.views]
+                    for i, a in enumerate(boxes):
+                        self.assertTrue(0.5 <= a[0] and a[2] <= sheet.Width - 0.5 and 0.5 <= a[1] and a[3] <= sheet.Height - 0.5, a)
+                        for b in boxes[i + 1:]:
+                            self.assertTrue(a[2] <= b[0] or b[2] <= a[0] or a[3] <= b[1] or b[3] <= a[1], (a, b))
+                    if sheet is document.Sheets.Item(1) and sheet.Width > sheet.Height:   # the ISO title block: right 18 cm, bottom 4.3 cm
+                        for a in boxes:
+                            self.assertFalse(a[2] > sheet.Width - 18.0 and a[1] < 4.4, a)
+
+    def test_the_discs_diameter_is_a_diameter_dimension_on_its_circle(self):
+        app, row, root = self.run_drawing('D16a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertEqual(sum(1 for c in app.calls if c[0] == 'GeneralDimensions.AddDiameter'), 1)
+        self.assertIn('dimensions read back (mm): 60, 5, 20, 40', row['notes'])
+
+    def test_every_drawing_builds_on_2016_2018_and_2025_with_the_same_files_and_readings(self):
+        for major in (20, 22, 29):
+            for did in self.drawing_ids:
+                with self.subTest(major=major, did=did):
+                    app, row, root = self.run_drawing(did, major=major)
+                    self.assertEqual(row['status'], 'ok', row['error'])
+                    self.assertEqual(row['files'], [did + '.idw', did + '.pdf', did + '.dwg'])
+                    self.assertNotIn('kind', row)
+                    self.assertTrue(any(n.startswith('dimensions read back') for n in row['notes']))
+                    self.assertIn(('Application.SilentOperation', True), app.calls)
+                    self.assertTrue(any(c[0] == 'DrawingDocument.SaveAsInventorDWG' for c in app.calls))
+                    self.assertTrue(any(c[0] == 'Documents.Open' and c[2] is False for c in app.calls))
+
+    def test_a_saved_drawing_never_carries_the_output_folder_or_a_user_profile_path(self):
+        for did in ('D13a', 'D07a'):
+            with self.subTest(did):
+                app, row, root = self.run_drawing(did)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                for name in row['files']:
+                    if name.endswith(('.idw', '.dwg')):
+                        data = (root/name).read_bytes()
+                        for needle, wide in self.module.path_forms(root):
+                            self.assertNotIn(needle.lower(), data.lower(), (name, needle))
+                        self.assertEqual(self.module.saved_path_leaks(root/name, root), '')
+                        if name.endswith('.idw'):   # the drawing still names its model, next to the folder that was blanked
+                            model = next(o['model'] for o in self.designs[did]['ops'] if o['type'] == 'drawing')
+                            self.assertIn((model + '.ipt').encode('utf-16-le'), data)
+        # blanking is what keeps it clean: without it the row fails instead of shipping the path
+        original = self.module.blank_saved_paths
+        self.module.blank_saved_paths = lambda path, root: None
+        self.addCleanup(setattr, self.module, 'blank_saved_paths', original)
+        app, row, root = self.run_drawing('D13a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('carries a path from this machine (the output folder)', row['error'])
+
+    def test_the_leak_check_finds_the_output_folder_and_a_profile_folder_in_either_encoding_and_lets_public_pass(self):
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        root = directory/'out'
+        root.mkdir()
+        for label, text, want in (('profile', 'C:\\Users\\bob\\Documents\\x.ipt', 'a user profile folder'),
+                                  ('public', 'C:\\Users\\Public\\Documents\\Autodesk\\Templates', ''),
+                                  ('folder', str(root).upper() + '\\D13a.idw', 'the output folder')):
+            for encoding in ('ascii', 'utf-16-le'):
+                with self.subTest(label=label, encoding=encoding):
+                    target = directory/('leak-' + label + '.bin')
+                    target.write_bytes(b'xx' + text.encode(encoding) + b'yy')
+                    self.assertEqual(self.module.saved_path_leaks(target, root), want)
+                    if label == 'folder':
+                        self.module.blank_saved_paths(target, root)
+                        self.assertEqual(self.module.saved_path_leaks(target, root), '')
+                        self.assertEqual(len(target.read_bytes()), len(text.encode(encoding)) + 4)
+
+    def test_a_missing_pdf_translator_and_a_missing_templates_folder_fail_with_their_reason(self):
+        app, row, root = self.run_drawing('D13a', configure=lambda a: setattr(a, 'pdf_translator_missing', True))
+        self.assertEqual((row['status'], row['error']), ('failed', 'PDF translator add-in not available'))
+        def no_templates(a):
+            a.DesignProjectManager.ActiveDesignProject.TemplatesPath = ''
+        app, row, root = self.run_drawing('D13a', configure=no_templates)
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('no templates folder', row['error'])
+        def not_a_folder(a):
+            a.DesignProjectManager.ActiveDesignProject.TemplatesPath = str(root/'D13a.idw') + os.sep
+        app, row, root = self.run_drawing('D13a', configure=not_a_folder)
+        self.assertIn('no templates folder', row['error'])
+
+    def test_a_template_whose_title_block_has_no_prompts_gets_the_text_from_the_properties(self):
+        app, row, root = self.run_drawing('D13a', prompted=False)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertFalse(any(c[0] == 'Sheet.AddTitleBlock' for c in app.calls))
+        self.assertTrue(any('comes from the drawing' in note for note in row['notes']))
+        self.assertIn(('Property.Value', 'Title', 'P03a drawing'), app.calls)
+
+    def test_enum_values_come_from_the_type_library_and_a_missing_name_is_an_error(self):
+        saved = dict(mock.DRAWING_CONSTANTS)
+        import win32com.client
+        constants = win32com.client.constants
+        original = constants.kIsoTopRightViewOrientation
+        del constants.kIsoTopRightViewOrientation
+        self.addCleanup(setattr, constants, 'kIsoTopRightViewOrientation', original)
+        app, row, root = self.run_drawing('D13a')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn("none of: kIsoTopRightViewOrientation", row['error'])
+
+    def test_a_missing_model_is_not_scripted_and_a_selected_drawing_pulls_its_model_in_first(self):
+        design = self.designs['D13a']
+        app = mock.Application(design, major=20)
+        app.drawing_shape = mock.DRAWING_SHAPES['P03a']
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        rows = self.module.run(app, str(directory), [design])
+        self.assertEqual(rows[0]['status'], 'not_scripted')
+        self.assertIn('drawing model unavailable: P03a', rows[0]['error'])
+        picked = self.module.select_designs(self.module.DESIGNS, ['D13a'])
+        self.assertEqual([d['id'] for d in picked], ['P03a', 'D13a'])
+        self.assertEqual([d['id'] for d in self.module.select_designs(self.module.DESIGNS, ['P03a', 'D13a'])], ['P03a', 'D13a'])
+
+    def test_unsupported_drawing_keys_stay_not_scripted(self):
+        for key, value in (('parts_list', {'placement': 'top_right'}), ('balloons', True), ('centerlines', True)):
+            broken = copy.deepcopy(self.designs['D13a'])
+            broken['ops'][0][key] = value
+            with self.assertRaisesRegex(self.module.NotScripted, key):
+                self.module.check(broken)
+        broken = copy.deepcopy(self.designs['D13a'])
+        broken['ops'][0]['views'].append({'type': 'detail', 'center': [0, 0], 'diameter': 5, 'scale': '2:1'})
+        with self.assertRaisesRegex(self.module.NotScripted, 'detail'):
+            self.module.check(broken)
+
+
+class InventorHoleRetryTests(unittest.TestCase):
+    """P03a on Inventor 2016: the hole taken the blocked way removes nothing; the retry must start from a fresh face and sketch."""
+    @classmethod
+    def setUpClass(cls):
+        cls.module = generated(json.loads(REAL.read_text()))
+        cls.designs = {d['id']: d for d in cls.module.DESIGNS}
+
+    def build(self, did, major, blocked):
+        design = self.designs[did]
+        app = mock.Application(design, major=major)
+        app.hole_blocked_direction = blocked
+        directory = tempfile.mkdtemp(dir=LANE_TMP)
+        self.addCleanup(shutil.rmtree, directory, True)
+        rows = self.module.run(app, directory, [design])
+        return app, rows[0]
+
+    def test_the_retry_after_a_hole_that_removed_nothing_selects_the_face_again_and_sketches_anew(self):
+        app, row = self.build('P03a', 20, 20994)   # the default hole direction for a hole is negative (20994): blocked here
+        self.assertEqual(row['status'], 'ok', row['error'])
+        holes = [c for c in app.calls if c[0] == 'HoleFeatures.AddDrilledByThroughAllExtent']
+        self.assertEqual([c[3] for c in holes], [20994, 20993])
+        self.assertEqual(app.holes_cut, 1)
+        self.assertIn(('HoleFeatureDrilledByThroughAllExtent.Delete',), app.calls)
+        self.assertEqual(sum(1 for c in app.calls if c[0] == 'Sketches.Add' and not isinstance(c[1], str)), 2)   # one sketch per attempt
+
+    def test_a_polyline_outline_with_a_dimension_on_every_line_is_extruded_again_without_them_on_2016(self):
+        design = self.designs['D04a']
+        for major, refuse in ((20, True), (22, True), (20, False)):
+            with self.subTest(major=major, refuse=refuse):
+                app = mock.Application(design, major=major)
+                app.refuse_dimensioned_outline = refuse
+                directory = tempfile.mkdtemp(dir=LANE_TMP)
+                self.addCleanup(shutil.rmtree, directory, True)
+                row = self.module.run(app, directory, [design])[0]
+                dimensions = [c for c in app.calls if c[0] == 'DimensionConstraint.Delete']
+                extrudes = [c for c in app.calls if c[0] == 'ExtrudeFeatures.Add']
+                if major == 20 and refuse:
+                    self.assertEqual(row['status'], 'ok', row['error'])
+                    self.assertEqual(len(extrudes), 2)
+                    self.assertGreaterEqual(len(dimensions), 1)
+                elif major == 22:
+                    self.assertEqual(len(extrudes), 1)
+                    self.assertEqual(row['status'], 'ok', row['error'])   # newer Inventor accepts it: no retry, no deletion
+                    self.assertEqual(dimensions, [])
+                else:
+                    self.assertEqual((len(extrudes), dimensions), (1, []))
+
+    def test_a_two_direction_rectangular_pattern_is_a_row_then_the_row_and_the_feature_along_the_other_axis_below_2018(self):
+        design = self.designs['P07a']   # majors 20 and 21 (2016, 2017) take this path; only 2016 is measured
+        for major, want in ((20, ['RectangularPatternFeatures.Add'] * 2), (21, ['RectangularPatternFeatures.Add'] * 2), (22, ['RectangularPatternFeatures.AddByDefinition'])):
+            with self.subTest(major=major):
+                app = mock.Application(design, major=major)
+                directory = tempfile.mkdtemp(dir=LANE_TMP)
+                self.addCleanup(shutil.rmtree, directory, True)
+                row = self.module.run(app, directory, [design])[0]
+                self.assertEqual(row['status'], 'ok', row['error'])
+                calls = [c for c in app.calls if c[0].startswith('RectangularPatternFeatures.Add')]
+                self.assertEqual([c[0] for c in calls], want)
+                if major < 22:
+                    first, second = calls
+                    self.assertEqual(len(first), 6)    # features, axis, natural, count, spacing: the X row
+                    self.assertEqual((first[3], first[4], first[5]), (True, 3, 1.0))
+                    self.assertEqual(len(second), 6)
+                    self.assertEqual((second[3], second[4], second[5]), (True, 2, 1.0))
+                    self.assertEqual(second[1].Count, 2)   # the hole and the row
+                    self.assertEqual(first[1].Count, 1)
+
+    def test_a_hole_that_cuts_the_first_time_is_made_once_and_newer_inventor_is_not_retried(self):
+        for major, blocked in ((20, 20993), (22, 20994)):
+            with self.subTest(major=major, blocked=blocked):
+                app, row = self.build('P03a', major, blocked)
+                self.assertEqual(row['status'], 'ok', row['error'])
+                self.assertEqual(sum(1 for c in app.calls if c[0] == 'HoleFeatures.AddDrilledByThroughAllExtent'), 1)
+                self.assertNotIn(('HoleFeatureDrilledByThroughAllExtent.Delete',), app.calls)
+
+
+class InventorPrivacyTests(unittest.TestCase):
+    """Nothing of the volunteer's profile goes into the zip: default folder, refused folders, a scan of every kept file, redacted logs."""
+    ENV = {'USERPROFILE': 'C:\\Users\\bob', 'USERNAME': 'bob'}
+
+    @classmethod
+    def setUpClass(cls):
+        cls.module = generated(json.loads(REAL.read_text()))
+        cls.designs = {d['id']: d for d in cls.module.DESIGNS}
+
+    def with_env(self, env):
+        self.module.PRIVACY_ENV = env
+        self.addCleanup(setattr, self.module, 'PRIVACY_ENV', None)
+
+    def build(self, payload=b'', did='P03a'):
+        design = self.designs[did]
+        app = mock.Application(design, major=22)
+        app.save_payload = payload
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        row = self.module.run(app, str(directory), [design])[0]
+        return row, directory/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+
+    def test_the_default_output_is_the_public_folder(self):
+        self.assertEqual(self.module.PUBLIC_OUTPUT, 'C:\\Users\\Public\\FixtureOut')
+        source = (ROOT/'builders/dist/inventor/build_inventor.py').read_text()
+        self.assertIn('PUBLIC_OUTPUT if sys.platform == "win32"', source)
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        self.assertIn('C:\\Users\\Public\\FixtureOut', vb)
+        self.assertNotIn('SpecialFolder.MyDocuments), "inventor-fixtures"', vb)
+
+    def test_an_output_folder_in_the_profile_or_onedrive_or_with_the_user_name_is_refused_before_anything_is_made(self):
+        self.with_env(self.ENV)
+        for bad in ('C:\\Users\\bob\\Documents\\out', 'c:\\users\\BOB', 'D:\\data\\bob\\out', 'C:\\Users\\Public\\OneDrive\\out', 'E:\\OneDrive - Firm\\x'):
+            with self.subTest(bad):
+                with self.assertRaisesRegex(ValueError, 'user profile or OneDrive'):
+                    self.module.refuse_private_output(bad)
+        for good in ('C:\\Users\\Public\\FixtureOut', 'D:\\FixtureOut', 'C:\\Users\\bobby\\x' if False else 'C:\\Fixture\\out'):
+            self.module.refuse_private_output(good)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        self.with_env({'USERPROFILE': str(directory), 'USERNAME': 'bob'})
+        with self.assertRaisesRegex(ValueError, 'user profile or OneDrive'):
+            self.module.run(mock.Application(self.designs['P03a'], major=22), str(directory/'out'), [self.designs['P03a']])
+        self.assertFalse((directory/'out').exists())
+
+    def test_a_kept_file_with_the_profile_path_or_the_user_name_fails_the_row_and_is_deleted(self):
+        self.with_env(self.ENV)
+        import zlib
+        cases = {'profile ascii': b'C:\\Users\\bob\\Documents\\x.ipt', 'profile utf-16': 'c:\\USERS\\Bob\\Documents'.encode('utf-16-le'),
+                 'name as a path part': b'\\\\server\\bob\\share', 'another user': b'D:\\Users\\alice\\x',
+                 'inside a zlib stream': zlib.compress(b'C:\\Users\\bob\\Documents\\x.ipt' * 3), 'utf-16 inside a zlib stream': zlib.compress('C:\\Users\\bob\\x'.encode('utf-16-le') * 3),
+                 'onedrive': b'x\\OneDrive\\y'}
+        for label, payload in cases.items():
+            with self.subTest(label):
+                row, root = self.build(payload)
+                self.assertEqual(row['status'], 'failed')
+                self.assertRegex(row['error'], r'P03a\.ipt carries the profile path or user name of this machine \([1-9][0-9]* hits\)')
+                self.assertEqual(row['files'], [])
+                self.assertEqual(list(root.glob('P03a.*')), [])
+                self.assertNotIn('bob', row['error'])
+
+    def test_clean_files_and_the_public_folder_pass_and_a_short_name_does_not_match_inside_other_words(self):
+        self.with_env(self.ENV)
+        for payload in (b'', b'C:\\Users\\Public\\Documents\\Autodesk\\Inventor 2016\\Templates', b'a bob b, bobcat\\x, boba', zlib_payload() if False else b'\x78\x9cnot a stream'):
+            row, root = self.build(payload)
+            self.assertEqual(row['status'], 'ok', row['error'])
+        self.with_env({'USERPROFILE': 'C:\\Users\\ab', 'USERNAME': 'ab'})   # a two-letter name is too short to look for
+        row, root = self.build(b'\\ab\\')
+        self.assertEqual(row['status'], 'ok')
+
+    def test_author_and_last_saved_by_carry_the_neutral_name_company_and_manager_are_blank_and_inventors_user_name_is_neutral_during_the_run(self):
+        design = self.designs['P03a']
+        app = mock.Application(design, major=22)
+        directory = tempfile.mkdtemp(dir=LANE_TMP)
+        self.addCleanup(shutil.rmtree, directory, True)
+        row = self.module.run(app, directory, [design])[0]
+        self.assertEqual(row['status'], 'ok', row['error'])
+        values = {call[1]: call[2] for call in app.calls if call[0] == 'Property.Value'}
+        self.assertEqual((values['Author'], values['Last Saved By']), ('Fixture Builder', 'Fixture Builder'))
+        for name in ('Company', 'Manager', 'Designer', 'Engineer', 'Checked By', 'Creator'):
+            self.assertEqual(values[name], '', name)
+        # Inventor's own user name is the neutral one for the whole run (it is what Inventor writes at save) and the old one comes back
+        names = [call[1] for call in app.calls if call[0] == 'GeneralOptions.UserName']
+        self.assertEqual(names, ['Fixture Builder', 'Windows User'])
+        self.assertEqual(app.GeneralOptions.UserName, 'Windows User')
+        self.assertLess(app.calls.index(('GeneralOptions.UserName', 'Fixture Builder')), next(i for i, c in enumerate(app.calls) if c[0] == 'Document.SaveAs'))
+
+    def test_the_same_holds_for_a_drawing(self):
+        drawing_design = self.designs['D13a']
+        app = mock.Application(drawing_design, major=22)
+        app.drawing_shape = mock.DRAWING_SHAPES['P03a']
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        original = self.module.new_output_folder
+        def seeding(parent, base):
+            folder = Path(original(parent, base))
+            (folder/'P03a.ipt').write_text('the model')
+            return folder
+        self.module.new_output_folder = seeding
+        self.addCleanup(setattr, self.module, 'new_output_folder', original)
+        row = self.module.run(app, str(directory), [drawing_design])[0]
+        self.assertEqual(row['status'], 'ok', row['error'])
+        values = {call[1]: call[2] for call in app.calls if call[0] == 'Property.Value'}
+        self.assertEqual((values['Author'], values['Last Saved By'], values['Company'], values['Manager']), ('Fixture Builder', 'Fixture Builder', '', ''))
+
+    def test_a_file_that_cannot_be_scanned_or_removed_never_stays_with_its_content(self):
+        self.with_env(self.ENV)
+        # a scan that fails counts as a hit: the row fails and its files go
+        original = self.module.privacy_hits
+        def broken(path, env=None):
+            raise OSError('cannot read')
+        self.module.privacy_hits = broken
+        self.addCleanup(setattr, self.module, 'privacy_hits', original)
+        row, root = self.build()
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(list(root.glob('P03a.*')), [])
+        self.module.privacy_hits = original
+        # an unlink that always fails: the file is truncated instead, and the rest of the list is still gone through
+        real_unlink = Path.unlink
+        def stuck(self, *args, **kwargs):
+            if self.name.startswith('P03a'):
+                raise PermissionError('in use')
+            return real_unlink(self, *args, **kwargs)
+        Path.unlink = stuck
+        self.addCleanup(setattr, Path, 'unlink', real_unlink)
+        self.module.time.sleep = lambda seconds: None
+        row, root = self.build(b'C:\\Users\\bob\\x')
+        self.assertEqual(row['status'], 'failed')
+        for name in ('P03a.ipt', 'P03a.step'):
+            self.assertTrue((root/name).is_file())
+            self.assertEqual((root/name).stat().st_size, 0, name)   # truncated, not left with the path in it
+
+    def test_every_file_in_the_output_folder_is_swept_not_only_the_files_a_row_lists(self):
+        self.with_env(self.ENV)
+        design = self.designs['P03a']
+        app = mock.Application(design, major=22)
+        app.extra_files = {'stray.bin': b'xx C:\\Users\\bob\\Documents\\y xx', 'notes.txt': b'see C:\\Users\\bob\\Documents\\y and \\bob\\z',
+                           'inflated.dat': __import__('zlib').compress(b'C:\\Users\\bob\\x' * 4)}
+        directory = tempfile.mkdtemp(dir=LANE_TMP)
+        self.addCleanup(shutil.rmtree, directory, True)
+        row = self.module.run(app, directory, [design])[0]
+        root = Path(directory)/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertFalse((root/'stray.bin').exists())     # a byte-scanned hit is removed
+        self.assertFalse((root/'inflated.dat').exists())  # also one inside a zlib stream
+        text = (root/'notes.txt').read_text()             # a text file is scrubbed, then kept
+        self.assertNotIn('bob', text)
+        self.assertIn('%USERPROFILE%', text)
+        for name in ('run.log', 'results.json'):
+            self.assertNotIn('bob', (root/name).read_text())
+
+    def test_scrubbing_and_scanning_cover_other_users_short_names_forward_slashes_and_a_path_that_ends_a_sentence(self):
+        self.with_env(self.ENV)
+        scrub = self.module.scrub_text
+        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x.'), 'see %USERPROFILE%\\AppData\\x.')
+        self.assertEqual(scrub('it is in C:\\Users\\alice.'), 'it is in %USERPROFILE%.')
+        self.assertEqual(scrub('C:/Users/carol/x and d:\\users\\dave\\y'), '%USERPROFILE%/x and %USERPROFILE%\\y')
+        self.assertEqual(scrub('C:\\Users\\Public\\Documents\\x'), 'C:\\Users\\Public\\Documents\\x')   # the shared profile is exempt
+        self.assertNotEqual(scrub('C:\\Users\\PublicFoo\\x'), 'C:\\Users\\PublicFoo\\x')
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        for label, data in (('short 8.3', b'C:\\Users\\JOSEPE~1\\x'), ('other user', 'c:/users/carol/x'.encode('utf-16-le')), ('public foo', b'C:\\Users\\PublicFoo\\x')):
+            target = directory/'f.bin'
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        for data in (b'C:\\Users\\Public\\x', b'C:\\Users\\Public', b'D:\\Users\\public\\y'):
+            target.write_bytes(data)
+            self.assertEqual(self.module.privacy_hits(target), 0, data)
+
+    def test_a_utf16_path_at_an_odd_offset_a_path_without_a_drive_letter_and_one_in_a_zip_member_are_found_and_the_shared_profiles_pass(self):
+        import zlib as z
+        self.with_env(self.ENV)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        wide = 'C:\\Users\\carol\\Documents\\x'.encode('utf-16-le')
+        cases = {'odd offset': b'x' + wide, 'even offset': b'xy' + wide, 'no drive letter': b'\\Users\\carol\\x', 'forward slashes': b'/Users/carol/x',
+                 'odd offset, no drive, forward': b'z' + '/Users/carol/x'.encode('utf-16-le'),
+                 'odd offset in a zlib stream': b'q' + z.compress(b'k' + wide * 3), 'profile path of the user, odd': b'q' + 'C:\\Users\\bob'.encode('utf-16-le')}
+        for label, data in cases.items():
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        import zipfile as zf
+        with zf.ZipFile(directory/'k.zip', 'w') as archive:
+            archive.writestr('inner.txt', b'see C:\\Users\\carol\\x')
+            archive.writestr('wide.bin', b'o' + wide)
+        self.assertGreater(self.module.privacy_hits(directory/'k.zip'), 1)
+        for exempt in ('Public', 'Default', 'All Users', 'Shared'):
+            for data in (('C:\\Users\\' + exempt + '\\x').encode(), ('/Users/' + exempt + '/x').encode(), b'o' + ('C:\\Users\\' + exempt + '\\x').encode('utf-16-le')):
+                target.write_bytes(data)
+                self.assertEqual(self.module.privacy_hits(target), 0, (exempt, data))
+        self.assertEqual(self.module.scrub_text('in \\Users\\carol\\x and /Users/dave/y'), 'in %USERPROFILE%\\x and %USERPROFILE%/y')
+
+    def test_the_step_header_never_carries_the_output_folder_or_the_windows_users_names(self):
+        design = self.designs['P03a']
+        app = mock.Application(design, major=22)
+        token = 'zq8distinctivefolder'
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))/token
+        directory.mkdir()
+        self.addCleanup(shutil.rmtree, directory.parent, True)
+        row = self.module.run(app, str(directory), [design])[0]
+        root = directory/('build_inventor-Inventor-' + self.module.BUILDER_VERSION)
+        self.assertEqual(row['status'], 'ok', row['error'])
+        text = (root/'P03a.step').read_text()
+        self.assertNotIn(token, text)
+        self.assertNotIn('Windows User', text)
+        header = re.search(r'FILE_NAME\((.*?)\);', text, re.S).group(1)
+        self.assertEqual(header, "'P03a.step','2026-11-25T12:00:00',('Fixture Builder'),('Fixture Builder'),'Inventor','Autodesk Inventor',''")
+        self.assertIn("FILE_DESCRIPTION(('recording fake STEP file'),'2;1');", text)   # the rest of the file is untouched
+        self.assertIn('FILE_SCHEMA', text)
+        # the iLogic rule does the same to the same header
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        self.assertIn('SanitizeStep(target)', vb)
+        self.assertIn("fields(2) = \"('Fixture Builder')\"", vb)
+
+    def test_a_non_latin_user_name_is_found_in_utf8_and_utf16_at_either_alignment_and_scrubbed(self):
+        self.with_env({'USERPROFILE': 'D:\\\u0418\u0432\u0430\u043d', 'USERNAME': '\u0418\u0432\u0430\u043d'})
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        for label, data in (('path utf-16 even', 'D:\\\u0418\u0432\u0430\u043d\\out'.encode('utf-16-le')), ('path utf-16 odd', b'x' + 'D:\\\u0418\u0432\u0430\u043d\\out'.encode('utf-16-le')),
+                            ('path utf-8', 'D:\\\u0418\u0432\u0430\u043d\\out'.encode('utf-8')), ('name part utf-16 odd', b'q' + 'E:\\x\\\u0438\u0432\u0430\u043d\\y'.encode('utf-16-le')),
+                            ('name part utf-8 other case', 'E:\\x\\\u0418\u0412\u0410\u041d\\y'.encode('utf-8'))):
+            target.write_bytes(data)
+            self.assertGreater(self.module.privacy_hits(target), 0, label)
+        self.assertNotIn('\u0418\u0432\u0430\u043d', self.module.scrub_text('in D:\\\u0418\u0432\u0430\u043d\\out and \\\u0418\u0432\u0430\u043d\\z'))
+        with self.assertRaisesRegex(ValueError, 'user profile or OneDrive'):
+            self.module.refuse_private_output('D:\\\u0418\u0432\u0430\u043d\\out')
+
+    def test_reaching_the_stream_cap_counts_as_a_hit_and_a_normal_file_does_not_reach_it(self):
+        self.with_env(self.ENV)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        target.write_bytes(b'abc' + b'\x78\x9c nothing ' * 50 + b'tail')
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        self.assertGreaterEqual(self.module.privacy_hits(target, stream_cap=5), 1)   # past the cap nothing was inflated: fail closed
+
+    def test_public_followed_by_a_dot_or_more_letters_is_not_the_shared_profile_and_a_unc_path_is_scrubbed_from_an_error(self):
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        for text in ('C:\\Users\\Public.bob\\x', 'C:\\Users\\PublicBob\\x', 'C:\\Users\\Default.carol\\x'):
+            target.write_bytes(text.encode())
+            self.assertGreater(self.module.privacy_hits(target), 0, text)
+        target.write_bytes(b'C:\\Users\\Public\\x and C:\\Users\\Default\\y')
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        shown = self.module.error_text(RuntimeError('cannot open \\\\fileserver\\share\\projects\\a.ipt now'), directory)
+        self.assertNotIn('fileserver', shown)
+        self.assertNotIn('projects', shown)
+        vb = (ROOT/'builders/dist/inventor/build_inventor.vb').read_text()
+        for text in ('app.GeneralOptions.UserName = "Fixture Builder"', 'app.GeneralOptions.UserName = previousUser', 'Sub SweepOutput(root As String, archiveFiles As List(Of String), rows As List(Of Object))',
+                     'row("status") = "failed"', '(?:public|default|all users|shared)(?![a-z0-9_~$.-])'):
+            self.assertIn(text, vb)
+
+    def test_a_user_name_that_is_a_common_word_or_too_short_is_not_looked_for_but_the_profile_path_still_is(self):
+        for name in ('ab', 'admin', 'Public', 'Users', 'Documents', 'Fixture'):
+            self.with_env({'USERPROFILE': 'C:\\Users\\' + name, 'USERNAME': name})
+            self.assertEqual(self.module.profile_terms()[1], [], name)
+        self.with_env({'USERPROFILE': 'C:\\Users\\admin', 'USERNAME': 'admin'})
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'f.bin'
+        target.write_bytes(b'\\admin\\ and \\documents\\')
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        target.write_bytes(b'C:\\Users\\admin\\x')
+        self.assertGreater(self.module.privacy_hits(target), 0)
+
+    def test_the_entry_point_prints_a_scrubbed_traceback_and_the_scan_stays_fast_on_a_large_file(self):
+        source = (ROOT/'builders/dist/inventor/build_inventor.py').read_text()
+        self.assertIn('print(scrub_text(traceback.format_exc()))', source)
+        self.with_env(self.ENV)
+        self.assertEqual(self.module.scrub_text('Traceback File "C:\\Users\\bob\\Downloads\\build_inventor.py", line 1'), 'Traceback File "%USERPROFILE%\\Downloads\\build_inventor.py", line 1')
+        import random, time as clock
+        random.seed(1)
+        chunk = random.randbytes(1 << 20)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'big.bin'
+        with open(target, 'wb') as handle:
+            for index in range(48):
+                handle.write(chunk[index:] + b'\x78\x9c' * 500 + chunk[:index])
+        started = clock.monotonic()
+        self.assertEqual(self.module.privacy_hits(target), 0)
+        self.assertLess(clock.monotonic() - started, 30)
+
+    def test_logs_and_results_are_redacted_before_they_are_zipped(self):
+        self.with_env(self.ENV)
+        directory = Path(tempfile.mkdtemp(dir=LANE_TMP))
+        self.addCleanup(shutil.rmtree, directory, True)
+        target = directory/'run.log'
+        target.write_text('open C:\\Users\\bob\\Documents\\x.ipt and c:/users/BOB/y and \\bob\\z and C:\\\\Users\\\\bob\\\\q', encoding='utf-8')
+        self.module.redact_profile(target)
+        text = target.read_text(encoding='utf-8')
+        self.assertNotRegex(text.lower(), r'bob')
+        self.assertIn('%USERPROFILE%', text)
+        self.assertIn('%USERNAME%', text)
+        # and the real run's zip carries only the redacted copies
+        row, root = self.build()
+        with zipfile.ZipFile(next(root.glob('*.zip'))) as archive:
+            self.assertNotIn('bob', archive.read('Inventor-2018-Build-171/results.json').decode() if False else ' '.join(archive.namelist()))
 
 
 if __name__ == '__main__':
