@@ -7,6 +7,7 @@ Public\\Documents\\FixtureBuilder, and an output folder that carries a personal 
 Nothing here ran on a real Windows; the environment values are the mock's (builders.mock.solidworks_com.Environment).
 """
 import json
+import zipfile
 import os
 import re
 import tempfile
@@ -25,7 +26,7 @@ REFUSED = [
     ('C:\\Users\\jdoe\\Documents\\FixtureBuilder', 'inside your user profile folder'),
     ('c:\\users\\JDOE\\documents', 'inside your user profile folder'),
     ('C:/Users/jdoe/Documents/FixtureBuilder/', 'inside your user profile folder'),
-    ('D:\\work\\JDoe\\fixtures', 'named after your Windows user name'),
+    ('D:\\work\\JDoe\\fixtures', 'contains your Windows user name'),
     ('C:\\Users\\jdoe\\OneDrive - Acme Tooling\\Documents', 'inside your user profile folder'),
     ('D:\\Acme Tooling OneDrive\\Fixtures', 'a OneDrive folder'),
     ('E:\\OneDrive\\CAD', 'a OneDrive folder'),
@@ -39,7 +40,8 @@ NEUTRAL = ['C:\\Users\\Public\\Documents\\FixtureBuilder', 'C:\\FixtureBuilder',
 
 def plain(text):
     """A VBA body without the builder's generated line numbers and spacing."""
-    return [' '.join(re.sub(r'^\s*\d+\s+', '', line).split()) for line in text.splitlines() if line.strip()]
+    lines = [' '.join(re.sub(r'^\s*\d+\s+', '', line).split()) for line in text.splitlines() if line.strip()]
+    return [line for line in lines if not line.startswith('stepLabel = ')]
 
 
 def reason(scope, folder, **env):
@@ -88,8 +90,9 @@ class Privacy(Round4Base):
             with self.subTest(folder=folder):
                 text = reason(self.scope, folder)
                 self.assertIn(why, text)
-                self.assertIn('Output folder refused: ' + folder.strip(), text)
-                self.assertIn("SolidWorks stores this folder's path inside every assembly and drawing it saves", text)
+                self.assertIn('The output folder was refused because', text)
+                self.assertNotIn(folder.strip(), text)                  # the message never repeats the folder: a screenshot shows no name
+                self.assertIn('SolidWorks stores this path inside every assembly and drawing it saves', text)
                 self.assertIn('Nothing was built.', text)
                 self.assertIn('C:\\Users\\Public\\Documents\\FixtureBuilder', text)
 
@@ -141,8 +144,8 @@ class Privacy(Round4Base):
         for folder in ('D:\\Fixtures\\Xylophone', 'D:\\exports\\max', 'C:\\Users\\Public\\Documents\\FixtureBuilder', 'D:\\a\\b\\xx', 'X:\\FixtureBuilder'):
             with self.subTest(folder=folder):
                 self.assertEqual(reason(self.scope, folder, **one), '')
-        self.assertIn('named after your Windows user name', reason(self.scope, 'D:\\work\\X\\fixtures', **one))
-        self.assertIn('named after your Windows user name', reason(self.scope, 'D:\\work\\x', **one))
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\work\\X\\fixtures', **one))
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\work\\x', **one))
 
     def test_nothing_is_refused_without_a_profile_or_user_name_but_the_folder_rules_still_apply(self):
         self.assertEqual(reason(self.scope, 'D:\\Fixtures', PUBLIC='C:\\Users\\Public'), '')
@@ -176,7 +179,7 @@ class VbaFront(Round4Base):
             self.assertLess(check, main.index(later), later)
         self.assertNotIn('SpecialFolders', self.builder)
         self.assertNotIn('MyDocuments', self.builder)
-        self.assertIn('If Not IsUnattended() Then MsgBox finalMessage', main)             # the refusal is shown in a message box
+        self.assertIn('If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage)', main)             # the refusal is shown in a message box
 
     def test_the_log_names_the_root_and_the_passed_check_and_never_a_refused_path(self):
         main = self.main(self.builder)
@@ -196,18 +199,19 @@ class VbaFront(Round4Base):
         self.assertIn('EnsureFolder fs, parent', ensure)
 
     def test_the_vba_rules_in_order(self):
-        body = vba_body(self.builder, 'Function PersonalPathReason')
+        body = vba_body(self.builder, 'Function PersonalWhy')
         order = [body.index(x) for x in ('EnvText("USERPROFILE")', 'EnvText("USERNAME")', 'inside your user profile folder',
-                                         'named after your Windows user name', 'InStr(parts(i), "onedrive")',
+                                         'contains your Windows user name', 'InStr(parts(i), "onedrive")',
                                          'parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public"')]
         self.assertEqual(order, sorted(order))
         self.assertIn('LCase$', body)
-        self.assertIn('parts(i) = user', body)          # a whole folder name, never InStr: a one-letter user name has no false hit
-        self.assertNotIn('InStr(parts(i), user)', body)
+        self.assertIn('parts(i) = user', body)          # a whole folder name always; inside a name only when NameInsideComponents says so
+        self.assertIn('If inside And InStr(parts(i), user) > 0', body)
         self.assertNotIn('ReDim', body)
 
     def test_the_builder_and_the_launcher_carry_the_same_check(self):
-        for name in ('Function EnvText', 'Function DefaultOutputRoot', 'Function PersonalPathRefusal', 'Function PersonalPathReason'):
+        for name in ('Function EnvText', 'Function DefaultOutputRoot', 'Function UserNameNotice', 'Function NameInsideComponents', 'Function PersonalPathRefusal',
+                     'Function PersonalWhy', 'Function PersonalPathReason', 'Function PersonalTemplateReason', 'Function EscapeRegex', 'Function PrivacyScrub'):
             self.assertEqual(plain(vba_body(self.builder, name)), plain(vba_body(self.launcher, name)), name)
 
     def test_the_launcher_refuses_a_saved_output_root_and_settings_refuses_an_answer(self):
@@ -222,25 +226,464 @@ class VbaFront(Round4Base):
         self.assertIn('refusal = PersonalPathReason(answer)', settings)
         self.assertLess(settings.index('refusal = PersonalPathReason(answer)'), settings.index('SaveSetting SETTINGS_APP, SETTINGS_SECTION, "OutputRoot", answer'))
         self.assertIn('DefaultOutputRoot()', settings)
+        self.assertIn('Scrub(refusal', settings)
         self.assertIn('SolidWorks keeps the full path of the files it references inside every assembly and drawing it saves', settings)
         self.assertNotIn('Documents\\FixtureBuilder.', settings)
 
     def test_the_twin_and_the_vba_say_the_same_thing(self):
         # Rule texts, in order, from the VBA's PersonalPathReason against the twin's; the refusal text composed from the VBA's literals
         # against the twin's output; the default root against the twin's.
-        vba = vba_body(self.builder, 'Function PersonalPathReason')
-        vba_whys = re.findall(r'why = "([^"]+)"', vba)
+        vba = vba_body(self.builder, 'Function PersonalWhy')
+        vba_whys = list(dict.fromkeys(re.findall(r'why = "([^"]+)"', vba)))
         source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
-        twin = source.split('def personal_path_reason(path):', 1)[1].split('\n\n\n', 1)[0]
+        twin = source.split('def personal_why(path):', 1)[1].split('\n\n\n', 1)[0]
         twin_whys = [w.replace('\\\\', '\\') for w in re.findall(r"why = '([^']+)'", twin)]
         self.assertEqual(vba_whys, twin_whys)
         self.assertEqual(len(vba_whys), 4)
         literals = [l.replace('""', '"') for l in re.findall(r'"((?:[^"]|"")*)"', vba_body(self.builder, 'Function PersonalPathRefusal'))]
-        for folder, why in (('D:\\x', 'it is bad'), ('C:\\Users\\a b', 'a folder is bad')):
-            composed = literals[0] + folder + '\n' + literals[1] + why + literals[2] + literals[3] + literals[4] + 'C:\\Users\\Public\\Documents\\FixtureBuilder' + literals[5]
+        for what, why in (('output folder', 'it is bad'), ('thing', 'a folder is bad')):
+            composed = literals[0] + what + literals[1] + why + literals[2] + literals[3] + literals[4] + 'C:\\Users\\Public\\Documents\\FixtureBuilder' + literals[5]
             with patch.dict(self.scope, {'environment_value': sw.Environment(**ENV)}):
-                self.assertEqual(composed, self.scope['personal_path_refusal'](folder, why))
+                self.assertEqual(composed, self.scope['personal_path_refusal'](what, why))
         # The same inputs through the twin land on the same rule the VBA's order gives.
         cases = {'C:\\Users\\jdoe': 0, 'D:\\jdoe': 1, 'D:\\OneDrive': 2, 'C:\\Users\\bob': 3}
         for folder, index in cases.items():
             self.assertIn(twin_whys[index], reason(self.scope, folder))
+
+
+# ---------------------------------------------------------------------------------------------------------------- addenda
+# A: the user name inside a folder name, 8.3 names, any drive. B: the sweep. C: the templates. D: scrubbed messages.
+# F/G: SolidWorks stamps the saving user; the notice, the neutral values, the read-back.
+RAY = dict(USERPROFILE='C:\\Users\\ray', USERNAME='ray', PUBLIC='C:\\Users\\Public')
+
+
+class NameRules(Round4Base):
+    def test_the_user_name_inside_a_folder_name_is_refused(self):
+        for folder in ('D:\\ray-work', 'E:\\Projects\\ray_cad', 'D:\\Fixtures\\RAYMOND\\x'):
+            with self.subTest(folder=folder):
+                self.assertIn('contains your Windows user name', reason(self.scope, folder, **RAY))
+
+    def test_a_short_name_and_a_common_word_are_matched_only_as_a_whole_folder_name(self):
+        for user in ('jo', 'x', 'admin', 'user', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'users'):
+            env = dict(USERPROFILE='C:\\Users\\' + user, USERNAME=user, PUBLIC='C:\\Users\\Public')
+            with self.subTest(user=user):
+                self.assertEqual(reason(self.scope, 'D:\\Fixtures\\latest%sing\\a%sb' % (user, user), **env).count('contains your Windows user name'), 0)
+                self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\Fixtures\\%s\\a' % user.upper(), **env))
+
+    def test_any_users_folder_on_any_drive_with_short_names_but_public_is_exempt(self):
+        for folder in ('C:\\Users\\JOSEPE~1\\Documents', 'D:\\Users\\bob', 'z:\\users\\ray~1\\x', '\\\\nas\\Users\\mary'):
+            with self.subTest(folder=folder):
+                self.assertIn('personal folder of a Windows user', reason(self.scope, folder, PUBLIC='C:\\Users\\Public'))
+        for folder in ('C:\\Users\\Public\\Documents', 'D:\\Users\\Public', 'C:\\USERS\\PUBLIC\\x'):
+            with self.subTest(folder=folder):
+                self.assertEqual(reason(self.scope, folder, **RAY), '')
+
+    def test_the_default_root_is_not_refused_for_a_normal_user_name(self):
+        self.assertEqual(reason(self.scope, 'C:\\Users\\Public\\Documents\\FixtureBuilder', **RAY), '')
+        self.assertEqual(reason(self.scope, 'C:\\FixtureBuilder', **RAY), '')
+
+
+class Scrub(Round4Base):
+    def scrub(self, text, **env):
+        with patch.dict(self.scope, {'environment_value': sw.Environment(**(env or RAY))}):
+            return self.scope['scrub_text'](text)
+
+    def test_profile_users_folder_name_and_sentence_ending_paths(self):
+        cases = {
+            'saved in C:\\Users\\ray\\Documents\\x.sldprt': 'saved in <user>\\Documents\\x.sldprt',
+            'C:\\\\Users\\\\ray\\\\Documents': '<user>\\\\Documents',                       # the doubled backslashes of a JSON log line
+            'C:/Users/ray/Documents': '<user>/Documents',
+            'see D:\\Users\\bob\\x and E:\\Users\\JOSEPE~1\\y': 'see D:\\Users\\<user>\\x and E:\\Users\\<user>\\y',
+            'the folder is C:\\Users\\mary.': 'the folder is C:\\Users\\<user>.',            # a path ending a sentence keeps its full stop
+            'the folder is D:\\work\\ray.': 'the folder is D:\\work\\<user>.',
+            'D:\\ray-work\\x': 'D:\\<user>-work\\x',
+            'C:\\Users\\Public\\Documents\\FixtureBuilder': 'C:\\Users\\Public\\Documents\\FixtureBuilder',
+            'C:\\Users\\Public.': 'C:\\Users\\Public.',
+            'nothing to hide here': 'nothing to hide here',
+        }
+        for text, want in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(self.scrub(text), want)
+
+    def test_a_short_name_is_scrubbed_only_as_a_whole_folder_name(self):
+        env = dict(USERPROFILE='', USERNAME='jo', PUBLIC='')
+        self.assertEqual(self.scrub('D:\\jo\\x D:\\jon\\jo. and jolly', **env), 'D:\\<user>\\x D:\\jon\\<user>. and jolly')
+
+    def test_scrubbing_twice_changes_nothing(self):
+        once = self.scrub('C:\\Users\\bob\\x D:\\ray\\y')
+        self.assertEqual(self.scrub(once), once)
+
+    def test_the_top_level_error_is_a_scrubbed_traceback(self):
+        try:
+            raise PermissionError('cannot create C:\\Users\\ray\\Documents\\FixtureBuilder: access denied')
+        except PermissionError as exc:
+            with patch.dict(self.scope, {'environment_value': sw.Environment(**RAY)}):
+                text = self.scope['scrubbed_traceback'](exc)
+        self.assertIn('PermissionError', text)
+        self.assertIn('<user>', text)
+        self.assertNotIn('ray\\Documents', text)
+        self.assertNotIn('C:\\Users\\ray', text)
+        source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
+        main = source.split("if __name__ == '__main__':", 1)[1]
+        self.assertIn('print(scrubbed_traceback(exc), file=sys.stderr)', main)
+
+    def test_log_lines_and_errors_are_scrubbed_as_they_are_written(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
+            folder = Path(folder)
+            with patch.dict(self.scope, {'environment_value': sw.Environment(**RAY)}):
+                self.scope['log_line'](folder, 'x', 'opened C:\\Users\\bob\\a.sldprt')
+                self.scope['log_error'](folder, RuntimeError('failed in C:\\Users\\ray\\Documents'))
+            text = (folder / 'FixtureBuilder.log').read_text()
+        self.assertNotIn('bob', text)
+        self.assertNotIn('ray\\\\Documents', text)
+        self.assertIn('<user>', text)
+
+
+class Sweep(Round4Base):
+    def setUp(self):
+        super().setUp()
+        patcher = patch.dict(self.scope, {'environment_value': sw.Environment(**RAY)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.dir = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.dir.cleanup)
+        self.folder = Path(self.dir.name)
+
+    def write(self, name, text='saved in C:\\Users\\bob\\Documents and D:\\work\\ray.'):
+        (self.folder / name).write_text(text)
+        return self.folder / name
+
+    def test_every_file_is_swept_listed_or_not_and_lock_files_go(self):
+        self.write('results.json', '{"error": "C:\\\\Users\\\\bob\\\\x"}')
+        self.write('notes.txt')                      # nobody lists this one
+        self.write('table.csv')
+        self.write('FixtureBuilder.log')
+        self.write('P01a.SLDPRT', 'C:\\Users\\bob\\ binary stays')
+        self.write('~$P01a.SLDPRT', 'lock')
+        self.write('half.tmp', 'partial')
+        sub = self.folder / 'sub'
+        sub.mkdir()
+        (sub / 'deep.txt').write_text('C:\\Users\\bob\\x')
+        notes = self.scope['privacy_sweep'](self.folder)
+        self.assertEqual(notes, [])
+        for name in ('results.json', 'notes.txt', 'table.csv', 'FixtureBuilder.log', 'sub/deep.txt'):
+            with self.subTest(name=name):
+                text = (self.folder / name).read_text()
+                self.assertNotIn('bob', text)
+                self.assertNotIn('ray.', text.replace('<user>.', ''))
+                self.assertIn('<user>', text)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), ['FixtureBuilder.log', 'P01a.SLDPRT', 'notes.txt', 'results.json', 'sub', 'table.csv'])
+        self.assertIn('C:\\Users\\bob', (self.folder / 'P01a.SLDPRT').read_text())      # a binary cannot be cleaned: the output root prevents it
+
+    def test_a_file_that_cannot_be_read_is_truncated_and_the_list_still_finishes(self):
+        locked = self.write('locked.log')
+        later = self.write('zz-later.txt')
+        original = self.scope['sweep_read']
+        def read(path):
+            if Path(path).name == 'locked.log':
+                raise PermissionError('locked')
+            return original(path)
+        with patch.dict(self.scope, {'sweep_read': read}):
+            notes = self.scope['privacy_sweep'](self.folder)
+        self.assertEqual(notes, ['privacy sweep: locked.log truncated (unreadable)'])
+        self.assertEqual(locked.read_bytes(), b'')
+        self.assertNotIn('bob', later.read_text())              # the file after the failure was still cleaned
+
+    def test_a_file_that_can_neither_be_read_nor_truncated_is_deleted_and_noted(self):
+        self.write('stuck.json')
+        later = self.write('zz.txt')
+        original = self.scope['sweep_read']
+        def read(path):
+            if Path(path).name == 'stuck.json':
+                raise OSError('no')
+            return original(path)
+        def truncate(path):
+            raise OSError('no')
+        with patch.dict(self.scope, {'sweep_read': read, 'sweep_truncate': truncate}):
+            notes = self.scope['privacy_sweep'](self.folder)
+        self.assertEqual(notes, ['privacy sweep: stuck.json removed (unreadable)'])
+        self.assertFalse((self.folder / 'stuck.json').exists())
+        self.assertNotIn('bob', later.read_text())
+
+    def test_a_file_that_cannot_be_written_back_is_treated_the_same(self):
+        target = self.write('a.log')
+        def write(path, text):
+            raise PermissionError('read-only')
+        with patch.dict(self.scope, {'sweep_write': write}):
+            notes = self.scope['privacy_sweep'](self.folder)
+        self.assertEqual(notes, ['privacy sweep: a.log truncated (unreadable)'])
+        self.assertEqual(target.read_bytes(), b'')
+
+    def test_nothing_that_fails_stops_the_sweep(self):
+        for name in ('a.txt', 'b.txt', 'c.txt'):
+            self.write(name)
+        def boom(path):
+            raise OSError('everything fails')
+        with patch.dict(self.scope, {'sweep_read': boom, 'sweep_truncate': boom, 'sweep_delete': boom}):
+            notes = self.scope['privacy_sweep'](self.folder)
+        self.assertEqual(notes, ['privacy sweep: %s could not be cleaned or removed' % n for n in ('a.txt', 'b.txt', 'c.txt')])
+
+    def test_a_lock_file_that_cannot_be_deleted_is_truncated(self):
+        lock = self.write('~$x.SLDASM', 'lock')
+        def boom(path):
+            raise OSError('in use')
+        with patch.dict(self.scope, {'sweep_delete': boom}):
+            notes = self.scope['privacy_sweep'](self.folder)
+        self.assertEqual(notes, ['privacy sweep: ~$x.SLDASM truncated (could not be removed)'])
+        self.assertEqual(lock.read_bytes(), b'')
+
+
+class WholeRun(Round4Base):
+    """The run itself: templates, the notice, the neutral values and the read-back, the sweep before the zip."""
+    def start(self, folder, ids=('P01a',), env=None, **flags):
+        # jdoe, not ray: the mock's folders live under a temp path of this machine.
+        patcher = patch.dict(self.scope, {'environment_value': sw.Environment(**(env or ENV))})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.scope['DESIGNS'] = [d for d in self.designs if d['id'] in ids]
+        app = sw.Application('26.5.0')
+        for name, value in flags.items():
+            setattr(app, name, value)
+        sw.prepare_topology(self.scope, app)
+        return app
+
+    def log(self, folder):
+        run = next(p for p in Path(folder).iterdir() if p.is_dir())
+        return [json.loads(line) for line in (run / 'FixtureBuilder.log').read_text().splitlines()], run
+
+    def test_a_template_under_a_personal_path_is_refused_before_anything_is_built(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app = self.start(output)
+            original = self.scope['resolve_template']
+            def resolve(app_, kind):
+                return 'C:\\Users\\bob\\AppData\\Local\\drawing.drwdot' if kind == 'drawing' else original(app_, kind)
+            with patch.dict(self.scope, {'resolve_template': resolve}):
+                with self.assertRaises(self.scope['PersonalPathError']) as caught:
+                    self.scope['run'](app, output)
+            text = str(caught.exception)
+            self.assertIn('drawing template', text)
+            self.assertIn('Users\\<name> folder', text)
+            self.assertNotIn('bob', text)
+            self.assertNotIn('AppData', text)                      # the path itself is never repeated
+            self.assertEqual(list(Path(output).iterdir()), [])
+            self.assertEqual([c for c in app.calls if c[0] == 'NewDocument'], [])
+
+    def test_a_neutral_template_is_logged_as_neutral(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app = self.start(output)
+            self.scope['run'](app, output)
+            entries, _ = self.log(output)
+        self.assertIn('template path: neutral', [e['Err.Description'] for e in entries if e['step'] == 'setup'])
+
+    def test_the_notice_is_shown_once_per_run_and_its_answer_is_logged(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app = self.start(output, ids=('P01a', 'P02a', 'P04a'))
+            asked = []
+            def ask(text):
+                asked.append(text)
+                return True
+            with patch.dict(self.scope, {'ask_ok_cancel': ask}):
+                rows = self.scope['run'](app, output)
+            entries, _ = self.log(output)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(asked, ['SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
+                                 'to avoid this, run SolidWorks under a neutral Windows account.'])
+        self.assertIn('user name notice: shown, answer OK', [e['Err.Description'] for e in entries])
+
+    def test_cancel_at_the_notice_builds_nothing(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app = self.start(output)
+            with patch.dict(self.scope, {'ask_ok_cancel': lambda text: False}):
+                with self.assertRaises(self.scope['UserCancelled']):
+                    self.scope['run'](app, output)
+            self.assertEqual(list(Path(output).iterdir()), [])
+            self.assertEqual([c for c in app.calls if c[0] in ('NewDocument', 'SaveAs', 'SetUserPreferenceToggle')], [])
+
+    def test_an_unattended_run_shows_no_window_and_says_so(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app = self.start(output)
+            with patch.dict(self.scope, {'unattended': lambda: True}):
+                self.scope['run'](app, output)
+            entries, _ = self.log(output)
+        self.assertIn('user name notice: not shown (unattended run)', [e['Err.Description'] for e in entries])
+
+    def read_back(self, output, **flags):
+        app = self.start(output, **flags)
+        self.scope['run'](app, output)
+        entries, folder = self.log(output)
+        return app, [e['Err.Description'] for e in entries], folder
+
+    def test_neutral_values_are_set_before_the_save_and_solidworks_restamps_the_user(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app, lines, folder = self.read_back(output)
+        puts = [c[1:] for c in app.calls if c[0] == 'SummaryInfo']
+        self.assertEqual(puts[:4], [(2, 'Fixture Builder'), (3, ''), (4, ''), (5, 'Fixture Builder')])
+        self.assertIn('summary info read-back after save: author=Fixture Builder keywords=blank comment=blank savedby=set by SolidWorks (redacted)', lines)
+        self.assertIn('SolidWorks stamps the saving user in each file: not removable by the API', lines)
+        self.assertFalse(any('mock-windows-user' in line for line in lines))       # a value that is not ours is never logged
+
+    def test_the_read_back_when_solidworks_does_not_restamp_or_refuses_the_write(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app, lines, folder = self.read_back(output, restamp_saved_by=False)
+        self.assertIn('summary info read-back after save: author=Fixture Builder keywords=blank comment=blank savedby=Fixture Builder', lines)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app, lines, folder = self.read_back(output, restamp_saved_by=False, saved_by_read_only=True)
+        self.assertIn('summary info read-back after save: author=Fixture Builder keywords=blank comment=blank savedby=blank', lines)
+
+    def test_the_sweep_runs_before_the_zip_and_cleans_an_unlisted_leftover(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app = self.start(output)
+            original = self.scope['new_output_folder']
+            def with_leftovers(parent):
+                folder = original(parent)
+                (folder / 'notes.txt').write_text('made in C:\\Users\\bob\\Documents by jdoe')
+                (folder / '~$P01a.SLDPRT').write_text('lock')
+                return folder
+            with patch.dict(self.scope, {'new_output_folder': with_leftovers}):
+                self.scope['run'](app, output)
+            entries, folder = self.log(output)
+            with zipfile.ZipFile(str(folder) + '.zip') as bundle:
+                names = bundle.namelist()
+                self.assertFalse(any('~$' in n for n in names))
+                for name in bundle.namelist():
+                    if name.endswith(('.log', '.json', '.txt')):
+                        self.assertNotIn('bob', bundle.read(name).decode('utf-8'))
+            self.assertEqual((folder / 'notes.txt').read_text(), 'made in C:\\Users\\<user>\\Documents by <user>')
+            self.assertFalse((folder / '~$P01a.SLDPRT').exists())
+
+    def test_a_truncated_file_is_recorded_in_the_run_summary(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            app = self.start(output)
+            original, read = self.scope['new_output_folder'], self.scope['sweep_read']
+            def with_leftover(parent):
+                folder = original(parent)
+                (folder / 'locked.txt').write_text('x')
+                return folder
+            def fail(path):
+                if Path(path).name == 'locked.txt':
+                    raise PermissionError('locked')
+                return read(path)
+            with patch.dict(self.scope, {'new_output_folder': with_leftover, 'sweep_read': fail}):
+                self.scope['run'](app, output)
+            entries, folder = self.log(output)
+        self.assertIn('privacy sweep: locked.txt truncated (unreadable)', [e['Err.Description'] for e in entries])
+
+
+class VbaAddenda(Round4Base):
+    def setUp(self):
+        super().setUp()
+        self.builder = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.launcher = (Path(__file__).resolve().parents[1] / 'dist' / 'solidworks' / 'FixtureLauncher.bas').read_text(encoding='utf-8')
+        self.source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
+
+    def main(self, text):
+        return text.split('Public Sub main()', 1)[1].split('\nEnd Sub', 1)[0]
+
+    def test_the_notice_text_is_the_same_in_the_builder_the_launcher_and_the_twin(self):
+        text = ('SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
+                'to avoid this, run SolidWorks under a neutral Windows account.')
+        for macro in (self.builder, self.launcher):
+            self.assertIn('"' + text + '"', macro)
+        self.assertEqual(self.scope['USER_NAME_NOTICE'], text)
+        self.assertIn(text, (Path(__file__).resolve().parents[1] / 'dist' / 'solidworks' / 'README.md').read_text(encoding='utf-8'))
+
+    def test_the_builder_asks_once_before_a_preference_and_cancel_builds_nothing(self):
+        main = self.main(self.builder)
+        asked = main.index('noticeNote = NoticeStep(launched)')
+        self.assertEqual(main.count('NoticeStep('), 1)
+        self.assertLess(main.index('finalMessage = TemplateRefusal()'), asked)
+        self.assertLess(asked, main.index('SetUserPreferenceToggle'))
+        self.assertLess(asked, main.index('EnsureFolder'))
+        cancel = main[asked:main.index('For i = 2 To 5')]
+        self.assertIn('If Len(noticeNote) = 0 Then', cancel)
+        self.assertIn('GoTo Cleanup', cancel)
+        step = vba_body(self.builder, 'Function NoticeStep')
+        self.assertIn('vbOKCancel', step)
+        self.assertIn('= vbOK Then', step)
+        self.assertEqual(step.count('MsgBox('), 1)
+        self.assertIn('If launched Then', step)                # the launcher already asked: not twice
+        self.assertIn('IsUnattended()', step)
+        self.assertIn('"user name notice: shown, answer OK"', step)
+        self.assertIn('AppendLog folder, "setup", "user name notice", 0, 0, noticeNote', main)
+        self.assertNotIn('Do While', step)
+
+    def test_the_launcher_asks_in_its_first_prompt_and_cancel_runs_nothing(self):
+        main = self.main(self.launcher)
+        self.assertEqual(main.count('ConfirmNotice()'), 1)
+        self.assertLess(main.index('If Not ConfirmNotice() Then Exit Sub'), main.index('FetchBuilder()'))
+        self.assertLess(main.index('refusal = PersonalPathReason(savedRoot)'), main.index('ConfirmNotice()'))
+        body = vba_body(self.launcher, 'Function ConfirmNotice')
+        self.assertIn('vbOKCancel', body)
+        for text in ('"user name notice: shown, answer OK"', '"user name notice: shown, answer Cancel; nothing was built"', '"NoticeAnswer"'):
+            self.assertIn(text, body)
+        self.assertIn('"NoticeAnswer", "OK")', vba_body(self.builder, 'Function NoticeStep'))
+
+    def test_every_message_box_goes_through_the_scrub(self):
+        main = self.main(self.builder)
+        self.assertIn('MsgBox PrivacyScrub(finalMessage)', main)
+        self.assertIn('MsgBox PrivacyScrub(finishText)', main)
+        statements = re.findall(r'^\s*(?:\d+\s+)?MsgBox [^\n]*', self.launcher, re.M)
+        self.assertTrue(statements)
+        for line in statements:
+            self.assertTrue('Scrub(' in line or 'UserNameNotice()' in line or 'static' in line or line.strip().endswith('_'), line)
+        launcher_scrub = vba_body(self.launcher, 'Function Scrub')
+        self.assertIn('Scrub = PrivacyScrub(text)', launcher_scrub)
+        for name in ('Function CleanError', 'Function ZipErrorHead'):
+            self.assertIn('PrivacyScrub(', vba_body(self.builder, name), name)
+
+    def test_the_sweep_comes_before_the_zip_and_has_the_same_notes_as_the_twin(self):
+        main = self.main(self.builder)
+        self.assertLess(main.index('sweepNotes = PrivacySweep(folder)'), main.index('zipMade = MakeZip(folder)'))
+        self.assertLess(main.index('AppendLog folder, "setup", "summary info"'), main.index('PrivacySweep(folder)'))
+        sweep = vba_body(self.builder, 'Sub SweepFile')
+        for note in (' truncated (could not be removed)', ' could not be removed', ' truncated (unreadable)', ' removed (unreadable)', ' could not be cleaned or removed'):
+            self.assertIn('"' + note + '"', sweep)
+        text_part = sweep[sweep.index('ext <> "log"'):]
+        order = [text_part.index(x) for x in ('SweepRead(path)', 'SweepTruncate(fs, path)', 'SweepDelete(fs, path)')]
+        self.assertEqual(order, sorted(order))
+        self.assertIn('"~$"', sweep)
+        for ext in ('"log"', '"json"', '"txt"', '"csv"'):
+            self.assertIn(ext, sweep)
+        self.assertIn('SweepFolder fs, CStr(entries(i)), notes', vba_body(self.builder, 'Sub SweepFolder'))      # subfolders too
+        self.assertIn('For attempt = 1 To 3', sweep)                                                            # retried
+        for note in ('truncated (could not be removed)', 'could not be removed', 'truncated (unreadable)', 'removed (unreadable)', 'could not be cleaned or removed'):
+            self.assertIn(note, self.source)
+
+    def test_templates_are_checked_before_anything_is_built(self):
+        body = vba_body(self.builder, 'Function TemplateRefusal')
+        for kind in ('"part"', '"assembly"', '"drawing"'):
+            self.assertIn(kind, body)
+        self.assertIn('PersonalTemplateReason(CStr(kind), path)', body)
+        self.assertIn('AppendLog folder, "setup", "template path", 0, 0, "template path: neutral"', self.main(self.builder))
+        self.assertEqual(plain(vba_body(self.builder, 'Function PersonalTemplateReason')), plain(vba_body(self.launcher, 'Function PersonalTemplateReason')))
+
+    def test_the_vba_sets_the_neutral_values_and_reads_every_field_back_after_the_save(self):
+        blank = vba_body(self.builder, 'Sub BlankProperties')
+        self.assertIn('doc.SummaryInfo(2) = NEUTRAL_VALUE', blank)
+        self.assertIn('doc.SummaryInfo(3) = ""', blank)
+        self.assertIn('doc.SummaryInfo(4) = ""', blank)
+        self.assertLess(blank.index('On Error Resume Next'), blank.index('doc.SummaryInfo(5) = NEUTRAL_VALUE'))     # saved-by may be refused
+        self.assertIn('Private Const NEUTRAL_VALUE As String = "Fixture Builder"', self.builder)
+        save = vba_body(self.builder, 'Sub SaveFile')
+        self.assertLess(save.index('SaveAs('), save.index('RecordReadback'))
+        status = vba_body(self.builder, 'Function SummaryStatus')
+        for word in ('"blank"', 'NEUTRAL_VALUE', '"set by SolidWorks (redacted)"'):
+            self.assertIn(word, status)
+        self.assertNotIn('Print', status)
+        text = vba_body(self.builder, 'Function ReadbackText')
+        self.assertIn('"summary info read-back after save:"', text)
+        self.assertIn('Array("author", "keywords", "comment", "savedby")', text)
+        self.assertIn('"SolidWorks stamps the saving user in each file: not removable by the API"', self.main(self.builder))
+        self.assertIn("'summary info read-back after save: '", self.source)
+        self.assertIn('SolidWorks stamps the saving user in each file: not removable by the API', self.source)
+
+    def test_the_scrub_patterns_are_the_same_in_the_twin_and_the_vba(self):
+        scrub = vba_body(self.builder, 'Function PrivacyScrub')
+        patterns = [p.replace('""', '"') for p in re.findall(r'regex\.Pattern = "((?:[^"]|"")*)"', scrub)]
+        twin = self.scope['_USERS_FOLDER'].pattern.replace("\\'", "'").replace('(?i)', '')
+        self.assertEqual(patterns[0], twin)
+        self.assertIn('"([\\\\/])" & EscapeRegex(user) & "(?=[.,;)]*(?:[\\\\/\\s""\'<>|:*?]|$))"', scrub)
+        for common in ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home'):
+            self.assertIn('|' + common + '|', vba_body(self.builder, 'Function NameInsideComponents'))
+            self.assertIn("'" + common + "'", self.source)
+        self.assertIn('Len(user) >= 3', vba_body(self.builder, 'Function NameInsideComponents'))
