@@ -5874,19 +5874,20 @@ class Builder:
             feature = feature.GetNextFeature()
         return found
 
-    def mirror_define(self, feature, orientation):
+    def mirror_define(self, orientation):
         """mirror-orientation-definition: the orientation of the instanced component set through the feature's own definition
-        (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. Returns '' or why it did not work."""
-        if feature is None:
-            return 'no MirrorCompFeat feature in the tree'
-        set_step('GetDefinition', 'mirror_define')
-        data = feature.GetDefinition()
-        if data is None:
-            set_step('Name', 'mirror_define')
-            return 'GetDefinition of %s answered Nothing' % feature.Name
-        reason = ''
-        accessed = False
+        (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. Returns '' or why it did not work: an error
+        in any step (the tree walk, GetDefinition, the set, ModifyDefinition) is that reason, so the ladder goes on to the next rung."""
+        data, accessed = (None, False)
         try:
+            feature = self.mirror_feature()
+            if feature is None:
+                return 'no MirrorCompFeat feature in the tree'
+            set_step('GetDefinition', 'mirror_define')
+            data = feature.GetDefinition()
+            if data is None:
+                set_step('Name', 'mirror_define')
+                return 'GetDefinition of %s answered Nothing' % feature.Name
             set_step('AccessSelections', 'mirror_define')
             accessed = bool(data.AccessSelections(self.doc, None))
             if not accessed:
@@ -5895,10 +5896,9 @@ class Builder:
             data.ComponentOrientationsAlignToComponentOrigin = int_array([orientation])
             set_step('ModifyDefinition', 'mirror_define')
             ok = feature.ModifyDefinition(data, self.doc, None)
-            if not ok:
-                reason = 'ModifyDefinition answered %s' % ok
+            return '' if ok else 'ModifyDefinition answered %s' % ok
         except Exception as exc:
-            reason = 'the definition route raised: ' + safe_error(exc)
+            return 'the definition route raised: ' + safe_error(exc)
         finally:
             if accessed:
                 try:
@@ -5906,53 +5906,88 @@ class Builder:
                     data.ReleaseSelectionAccess()
                 except Exception:
                     pass
-        return reason
 
-    def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries):
+    def tree_text(self):
+        """The feature tree as 'type:name' items, for comparing before and after a try."""
+        set_step('FirstFeature', 'tree_text')
+        items, feature = ([], self.doc.FirstFeature())
+        for _ in range(5000):
+            if feature is None:
+                break
+            set_step('GetTypeName2', 'tree_text')
+            items.append('%s:%s' % (feature.GetTypeName2(), feature.Name))
+            set_step('GetNextFeature', 'tree_text')
+            feature = feature.GetNextFeature()
+        return items
+
+    def mirror_left(self, assembly, before, tree_before):
+        """What a try left in the assembly: '' when the top-level components and the feature tree are what they were before the first mirror call."""
+        now, _ = self.component_names(assembly)
+        left = []
+        extra = [n for n in now if n not in before]
+        if extra:
+            left.append('%d new component(s) (%s)' % (len(extra), ', '.join(extra[:3])))
+        if len(now) != len(before) and (not extra):
+            left.append('%d top-level component(s) where there were %d' % (len(now), len(before)))
+        tree = self.tree_text()
+        if tree != tree_before:
+            new = [t for t in tree if t not in tree_before]
+            left.append('a changed feature tree (%s)' % (', '.join(new[:3]) or 'features missing'))
+        return ', '.join(left)
+
+    def mirror_restore(self, assembly, rung, before, tree_before):
+        """Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an
+        undo entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at
+        most 4 times. If they still differ the rung is named and the ladder stops (no further tries on a changed assembly)."""
+        for _ in range(4):
+            if not self.mirror_left(assembly, before, tree_before):
+                return
+            set_step('EditUndo2', 'mirror_restore')
+            self.doc.EditUndo2(1)
+        left = self.mirror_left(assembly, before, tree_before)
+        if left:
+            set_step('the assembly after the try', 'mirror_restore')
+            raise RuntimeError('the mirror rung %s left %s in the assembly' % (rung, left))
+
+    def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before):
         """Round 25: the rungs after the orientation loop, each logged and judged by the same corner test; stops at the first that is right.
         a. mirror-orientation-int-array: the orientations as an Integer (VT_I2) array, then as a Variant array;
         b. mirror-orientation-definition: the mirror made, then its orientation set in IMirrorComponentFeatureData and ModifyDefinition;
         c. mirror-orientation-center-of-mass-off: OrientAboutCenterOfMass False.
+        The assembly is put back to its snapshot (mirror_restore) before the first try and after every try that fails, made or not.
         Returns (component, problem, one result text per try); problem is '' when a rung worked."""
-        ladder, state = ([], dict(made=True))
+        ladder = []
         rungs = (('mirror-orientation-int-array', 'Integer array', dict(kind='int16')), ('mirror-orientation-int-array', 'Variant array', dict(kind='variant')), ('mirror-orientation-definition', 'definition', dict(definition=True)), ('mirror-orientation-center-of-mass-off', 'OrientAboutCenterOfMass False', dict(center=False)))
         recorded, problem, created = (set(), 'no rung ran', None)
+        self.mirror_restore(assembly, 'the orientation loop', before, tree_before)
         for name, how, options in rungs:
             if name not in recorded:
                 recorded.add(name)
                 record_mitigation(name, primary_failed=True, always=True)
             for orientation in tries:
-                if state['made']:
-                    set_step('EditUndo2', 'mirror_orientation_ladder')
-                    self.doc.EditUndo2(1)
-                    state['made'] = False
                 label = 'mirror rung %s (%s), orientation %s' % (name, how, orientation)
+                problem = ''
                 try:
                     if options.get('definition'):
                         created = self.mirror_call(assembly, plane, p, source, path, tries[0], before)
-                        state['made'] = True
-                        reason = self.mirror_define(self.mirror_feature(), orientation)
-                        if reason:
-                            self.note_option('%s: %s' % (label, reason))
-                            problem = reason
-                            ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, reason))
-                            continue
-                        self.rebuild_noted(self.doc, 'the mirror definition')
-                        now, _ = self.component_names(assembly)
-                        created = next((c for n, c in now.items() if n not in before), created)
+                        problem = self.mirror_define(orientation)
+                        if not problem:
+                            self.rebuild_noted(self.doc, 'the mirror definition')
+                            now, _ = self.component_names(assembly)
+                            created = next((c for n, c in now.items() if n not in before), created)
                     else:
                         created = self.mirror_call(assembly, plane, p, source, path, orientation, before, **options)
-                        state['made'] = True
-                except RuntimeError as exc:
+                except Exception as exc:
                     problem = safe_error(exc)
+                if problem:
                     self.note_option('%s: %s' % (label, problem))
-                    ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, problem))
-                    continue
-                problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, False, label)
+                else:
+                    problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, False, label)
                 if not problem:
                     mitigations[name]['fallback_ok'] += 1
                     return (created, '', ladder)
                 ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, problem))
+                self.mirror_restore(assembly, name, before, tree_before)
         return (created, problem, ladder)
 
     def mirror(self, p):
@@ -5973,6 +6008,7 @@ class Builder:
         wanted = list(corner)
         wanted[axis_index] = 2 * offset - corner[axis_index]
         before, _ = self.component_names(assembly)
+        tree_before = self.tree_text()
         tries = [1] if new_part else list(p['orientations'])
         self.note_option('mirror %s: %s about %s = %s mm, %d top-level component(s) before, %d orientation(s) to try' % (p['name'], p['component'], normal, mm_list([offset]), len(before), len(tries)))
         created, problem = (None, '')
@@ -5990,7 +6026,7 @@ class Builder:
         else:
             if new_part:
                 raise RuntimeError('the new mirrored part %s does not have the rounded corner at its mirror image about %s = %s mm (orientation tried: 1): %s' % (path.name, normal, offset, problem))
-            created, problem, ladder = self.mirror_orientation_ladder(assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries)
+            created, problem, ladder = self.mirror_orientation_ladder(assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before)
             if problem:
                 set_step('orientation ladder exhausted', 'mirror')
                 raise RuntimeError('no component orientation of MirrorComponents3 puts the rounded corner at its mirror image about %s = %s mm (orientations tried: %s): %s; then, with the orientation given another way: %s' % (normal, offset, tries, problem, '; '.join(ladder)))

@@ -452,7 +452,14 @@ class Feature:
         self.definition = data
         if isinstance(data, MirrorComponentFeatureData):
             values = data.ComponentOrientationsAlignToComponentOrigin
+            if getattr(self.app, 'mirror_definition_raises', False):
+                raise RuntimeError('Automation error\nThe operation could not be performed.')
+            # Round 25: a knob where the definition takes Integer (VT_I2) orientations and refuses the Long array the macro and the twin set.
+            if getattr(self.app, 'mirror_definition_needs_integer', False) and getattr(values, 'kind', None) != 8192 | 2:
+                return False
             values = tuple(getattr(values, 'value', values) or ())
+            # SolidWorks adds an undo entry of its own for a modified feature: the next EditUndo2 takes only that (the mirror stays).
+            self.doc.mirror_undo.append([])
             if not data.accessed or self.app.mirror_orientation_works_with not in ('any', 'definition'):
                 return True          # accepted, and nothing turns (the field's array form behaved so)
             for component, orientation in zip(self.made, values):
@@ -2962,7 +2969,7 @@ class Document:
         if made and not tuple(raw(to_mirror) or ()):
             # Round 25: the mirror feature, as the field's tree showed (last feature MirrorCompFeat); its definition turns the instances.
             feature = Feature(self.app, 'MirrorCompFeat')
-            feature.made, feature.pose = made, pose
+            feature.made, feature.pose, feature.doc = made, pose, self
             feature.definition = MirrorComponentFeatureData(self.app, feature)
             self.latest = feature
         for index, source in enumerate(tuple(raw(to_mirror) or ())):
@@ -4330,6 +4337,8 @@ class Application:
         # 'int_array' (the array is VT_I2), 'variant_array' (VT_VARIANT), 'center_of_mass_off' (OrientAboutCenterOfMass False), 'definition' (only
         # IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin set through ModifyDefinition turns it).
         self.mirror_orientation_works_with, self.mirror_ignored_orientation = 'any', 0
+        # Round 25: ModifyDefinition of a MirrorCompFeat refuses a Long array (needs Integer) / raises (Automation error).
+        self.mirror_definition_needs_integer = self.mirror_definition_raises = False
         self.specific_configuration_ignored = False
         self.saved_parts, self.selected_component_mark = {}, 0
         # Round 19c: titles of documents closed with unsaved changes; limit-mate read-back unavailable; the part a mirror writes is not

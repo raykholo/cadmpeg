@@ -168,6 +168,137 @@ class MirrorOrientationLadder(Round19bBase):
         self.assertIn('ComponentOrientationsAlignToComponentOrigin', PROPERTIES['IMirrorComponentFeatureData'])
 
 
+class MirrorLadderCleanup(Round19bBase):
+    """Review: what a try leaves in the assembly is judged by a diff against a snapshot, not by an undo count."""
+    def build_b(self, works_with, **flags):
+        return self.build_asm(('A20a', 'A20b'), mirror_orientation_works_with=works_with, revision='31.5.0', **flags)
+
+    def components(self, app):
+        return [c.Name2 for c in app.currentdoc.state.components if c.Name2.startswith('P04a')] if hasattr(app, 'currentdoc') else []
+
+    def spy_restore(self, replacement=None):
+        """Wrap Builder.mirror_restore: record what each call left behind (mirror_left after it)."""
+        leftovers, real = [], self.scope['Builder'].mirror_restore
+
+        def wrapped(builder, assembly, rung, before, tree_before):
+            (replacement or real)(builder, assembly, rung, before, tree_before)
+            leftovers.append((rung, builder.mirror_left(assembly, before, tree_before)))
+        return leftovers, wrapped
+
+    def test_a_modify_that_took_adds_an_undo_entry_and_the_next_try_still_starts_from_the_snapshot(self):
+        # The definition is accepted on every orientation but does not turn the component (works_with centre of mass off), so each definition try is
+        # modify-then-fail: two undo entries per try. One EditUndo2 would leave the mirror and the next call would make a second.
+        leftovers, wrapped = self.spy_restore()
+        with patch.object(self.scope['Builder'], 'mirror_restore', wrapped):
+            rows, app, entries = self.build_b('center_of_mass_off')
+        self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+        self.assertTrue(rows['A20b']['placements'].startswith('pass'), rows['A20b']['placements'])
+        self.assertEqual(rows['A20b']['mitigations']['mirror-orientation-definition'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
+        self.assertEqual(rows['A20b']['mitigations']['mirror-orientation-center-of-mass-off']['fallback_ok'], 1)
+        modifies = [c for c in app.calls if c[0] == 'ModifyDefinition' and c[1] == 'MirrorCompFeat']
+        self.assertEqual(len(modifies), 4)         # every orientation, each accepted
+        self.assertTrue(leftovers)
+        self.assertEqual([x for x in leftovers if x[1]], [])
+
+    def test_with_one_undo_per_try_the_modify_leaves_a_mirror_behind(self):
+        def one_undo(builder, assembly, rung, before, tree_before):
+            if builder.mirror_left(assembly, before, tree_before):
+                builder.doc.EditUndo2(1)
+        leftovers, wrapped = self.spy_restore(one_undo)
+        with patch.object(self.scope['Builder'], 'mirror_restore', wrapped):
+            self.build_b('center_of_mass_off')
+        # the code as it was: the modify's own undo entry takes the one undo, and the mirror stays in the assembly
+        self.assertTrue([x for x in leftovers if x[0] == 'mirror-orientation-definition' and x[1]], leftovers)
+
+    def test_a_restore_that_cannot_put_the_assembly_back_raises_naming_the_rung_and_stops_the_ladder(self):
+        def stuck(builder, assembly, rung, before, tree_before):
+            raise RuntimeError('the mirror rung %s left 1 new component(s) in the assembly' % rung)
+        with patch.object(self.scope['Builder'], 'mirror_restore', stuck):
+            rows, app, entries = self.build_b('none')
+        self.assertEqual(rows['A20b']['status'], 'failed')
+        self.assertIn('the mirror rung the orientation loop left', rows['A20b']['error'])
+
+    def test_the_real_restore_names_what_is_left_when_undo_cannot_remove_it(self):
+        with patch.object(sw.Document, 'EditUndo2', lambda doc, steps: None):
+            rows, app, entries = self.build_b('none')
+        self.assertEqual(rows['A20b']['status'], 'failed')
+        self.assertRegex(rows['A20b']['error'], r'^A20b: mirror_restore the assembly after the try: the mirror rung the orientation loop left 4 new component\(s\) \(P04a-2, .*\), a changed feature tree \(MirrorCompFeat:\w+.*\) in the assembly')
+
+    def test_a_call_that_fails_inside_the_ladder_is_cleaned_like_one_that_made_something(self):
+        original = sw.Document.MirrorComponents3
+        calls = []
+        def fails_after_making(document, *args):
+            made = original(document, *args)
+            calls.append(len(calls))
+            if len(calls) == 6:                      # A20a made one; the loop's four tries are 2 to 5: the first ladder call makes the mirror and then raises
+                raise RuntimeError('Automation error')
+            return made
+        with patch.object(sw.Document, 'MirrorComponents3', fails_after_making):
+            rows, app, entries = self.build_b('center_of_mass_off')
+        self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+        self.assertTrue(rows['A20b']['placements'].startswith('pass'), rows['A20b']['placements'])
+
+    def test_an_error_in_the_definition_steps_is_that_rungs_reason_and_the_ladder_goes_on(self):
+        def tree_walk_raises(builder):
+            raise RuntimeError('Automation error in the tree walk')
+        original = sw.Feature.GetDefinition
+
+        def definition_raises(feature):
+            if feature.kind == 'MirrorCompFeat':
+                raise RuntimeError('Automation error in GetDefinition')
+            return original(feature)
+        for patched, name, replacement, text in ((self.scope['Builder'], 'mirror_feature', tree_walk_raises, 'tree walk'),
+                                                 (sw.Feature, 'GetDefinition', definition_raises, 'GetDefinition')):
+            with self.subTest(step=text), patch.object(patched, name, replacement):
+                rows, app, entries = self.build_b('center_of_mass_off')
+                self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+                self.assertEqual(rows['A20b']['mitigations']['mirror-orientation-center-of-mass-off']['fallback_ok'], 1)
+                self.assertTrue(any('mirror-orientation-definition (definition)' in t and 'raised' in t and text in t for t in self.options(entries, 'A20b')), text)
+
+    def test_the_twin_catches_every_exception_from_a_ladder_call_as_that_tries_reason(self):
+        original = sw.Document.MirrorComponents3
+        seen = []
+        def odd(document, *args):
+            seen.append(1)
+            if len(seen) == 6:
+                raise KeyError('odd')
+            return original(document, *args)
+        with patch.object(sw.Document, 'MirrorComponents3', odd):
+            rows, app, entries = self.build_b('center_of_mass_off')
+        self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+        self.assertTrue(any('odd' in t for t in self.options(entries, 'A20b')))
+
+    def test_a_definition_that_refuses_the_long_array_and_one_that_raises_are_both_reported(self):
+        rows, app, entries = self.build_b('center_of_mass_off', mirror_definition_needs_integer=True)
+        self.assertEqual(rows['A20b']['status'], 'ok', rows['A20b'])
+        self.assertTrue(any('mirror-orientation-definition (definition), orientation 3: ModifyDefinition answered False' in t for t in self.options(entries, 'A20b')))
+        rows, app, entries = self.build_b('none', mirror_definition_raises=True)
+        self.assertEqual(rows['A20b']['status'], 'failed')
+        self.assertIn('mirror-orientation-definition (definition), orientation 3: the definition route raised: ', rows['A20b']['error'])
+        self.assertIn('Automation error', rows['A20b']['error'])
+        # and ReleaseSelectionAccess is still called after a raise (AccessSelections answered True)
+        self.assertTrue([c for c in app.calls if c[0] == 'ReleaseSelectionAccess'])
+
+    def test_the_macro_snapshots_restores_by_diff_guards_the_definition_and_releases_only_after_a_true_access(self):
+        macro = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        component = vba_body(macro, 'Sub MirrorComponent(')
+        self.assertLess(component.index('treeBefore = TreeText()'), component.index('MirrorCall('))
+        ladder = vba_body(macro, 'Function MirrorLadder(')
+        self.assertLess(ladder.index('MirrorRestore "the orientation loop"'), ladder.index('For rung = 0 To 3'))
+        self.assertLess(ladder.index('ladder = ladder & "; "'), ladder.index('MirrorRestore rungName, before, treeBefore'))
+        self.assertNotIn('doc.EditUndo2 1', ladder)
+        restore = vba_body(macro, 'Sub MirrorRestore(')
+        for text in ('For attempt = 1 To 4', 'MirrorLeft(before, treeBefore)', 'doc.EditUndo2 1', '"the mirror rung " & rungName & " left " & remains & " in the assembly"'):
+            self.assertIn(text, restore)
+        left = vba_body(macro, 'Function MirrorLeft(')
+        for text in ('NewComponents(before)', 'TreeText()', 'new component(s)'):
+            self.assertIn(text, left)
+        define = vba_body(macro, 'Function MirrorDefine(')
+        for text in ('Set feature = MirrorFeature()', 'the feature tree walk raised', 'GetDefinition raised', 'If accessed Then mirrorData.ReleaseSelectionAccess'):
+            self.assertIn(text, define)
+        self.assertLess(define.index('On Error Resume Next'), define.index('Set feature = MirrorFeature()'))
+
+
 class MirrorMacro(Round19bBase):
     def setUp(self):
         super().setUp()
@@ -189,7 +320,7 @@ class MirrorMacro(Round19bBase):
         self.assertEqual(order, sorted(order))
         for text in ('"Integer array"', '"Variant array"', '"definition"', '"OrientAboutCenterOfMass False"', 'RecordMitigation rungName, True, True',
                      'MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, wanted, True, label)', 'MirrorDefine(orientation)',
-                     'fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1', 'doc.EditUndo2 1', 'NewComponents(before)', 'mirror rung '):
+                     'fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1', 'MirrorRestore rungName, before, treeBefore', 'NewComponents(before)', 'mirror rung '):
             self.assertIn(text, body)
         self.assertNotIn('ReDim', body)
         # the same corner check as the loop

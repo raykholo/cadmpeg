@@ -6048,81 +6048,113 @@ class Builder:
             feature = feature.GetNextFeature()
         return found
 
-    def mirror_define(self, feature, orientation):
+    def mirror_define(self, orientation):
         """mirror-orientation-definition: the orientation of the instanced component set through the feature's own definition
-        (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. Returns '' or why it did not work."""
-        if feature is None:
-            return 'no MirrorCompFeat feature in the tree'
-        data = feature.GetDefinition()
-        if data is None:
-            return 'GetDefinition of %s answered Nothing' % feature.Name
-        reason = ''
-        accessed = False
+        (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. Returns '' or why it did not work: an error
+        in any step (the tree walk, GetDefinition, the set, ModifyDefinition) is that reason, so the ladder goes on to the next rung."""
+        data, accessed = None, False
         try:
+            feature = self.mirror_feature()
+            if feature is None:
+                return 'no MirrorCompFeat feature in the tree'
+            data = feature.GetDefinition()
+            if data is None:
+                return 'GetDefinition of %s answered Nothing' % feature.Name
             accessed = bool(data.AccessSelections(self.doc, None))
             if not accessed:
                 self.note_option('IMirrorComponentFeatureData.AccessSelections answered False')
             data.ComponentOrientationsAlignToComponentOrigin = int_array([orientation])
             ok = feature.ModifyDefinition(data, self.doc, None)
-            if not ok:
-                reason = 'ModifyDefinition answered %s' % ok
+            return '' if ok else 'ModifyDefinition answered %s' % ok
         except Exception as exc:
-            reason = 'the definition route raised: ' + safe_error(exc)
+            return 'the definition route raised: ' + safe_error(exc)
         finally:
             if accessed:
                 try:
                     data.ReleaseSelectionAccess()
                 except Exception:
                     pass
-        return reason
 
-    def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries):
+    def tree_text(self):
+        """The feature tree as 'type:name' items, for comparing before and after a try."""
+        items, feature = [], self.doc.FirstFeature()
+        for _ in range(5000):
+            if feature is None:
+                break
+            items.append('%s:%s' % (feature.GetTypeName2(), feature.Name))
+            feature = feature.GetNextFeature()
+        return items
+
+    def mirror_left(self, assembly, before, tree_before):
+        """What a try left in the assembly: '' when the top-level components and the feature tree are what they were before the first mirror call."""
+        now, _ = self.component_names(assembly)
+        left = []
+        extra = [n for n in now if n not in before]
+        if extra:
+            left.append('%d new component(s) (%s)' % (len(extra), ', '.join(extra[:3])))
+        if len(now) != len(before) and not extra:
+            left.append('%d top-level component(s) where there were %d' % (len(now), len(before)))
+        tree = self.tree_text()
+        if tree != tree_before:
+            new = [t for t in tree if t not in tree_before]
+            left.append('a changed feature tree (%s)' % (', '.join(new[:3]) or 'features missing'))
+        return ', '.join(left)
+
+    def mirror_restore(self, assembly, rung, before, tree_before):
+        """Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an
+        undo entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at
+        most 4 times. If they still differ the rung is named and the ladder stops (no further tries on a changed assembly)."""
+        for _ in range(4):
+            if not self.mirror_left(assembly, before, tree_before):
+                return
+            self.doc.EditUndo2(1)
+        left = self.mirror_left(assembly, before, tree_before)
+        if left:
+            set_step('the assembly after the try', 'mirror_restore')       # the snapshot reads above set their own labels
+            raise RuntimeError('the mirror rung %s left %s in the assembly' % (rung, left))
+
+    def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before):
         """Round 25: the rungs after the orientation loop, each logged and judged by the same corner test; stops at the first that is right.
         a. mirror-orientation-int-array: the orientations as an Integer (VT_I2) array, then as a Variant array;
         b. mirror-orientation-definition: the mirror made, then its orientation set in IMirrorComponentFeatureData and ModifyDefinition;
         c. mirror-orientation-center-of-mass-off: OrientAboutCenterOfMass False.
+        The assembly is put back to its snapshot (mirror_restore) before the first try and after every try that fails, made or not.
         Returns (component, problem, one result text per try); problem is '' when a rung worked."""
-        ladder, state = [], dict(made=True)       # the loop left its last try in place
+        ladder = []
         rungs = (('mirror-orientation-int-array', 'Integer array', dict(kind='int16')),
                  ('mirror-orientation-int-array', 'Variant array', dict(kind='variant')),
                  ('mirror-orientation-definition', 'definition', dict(definition=True)),
                  ('mirror-orientation-center-of-mass-off', 'OrientAboutCenterOfMass False', dict(center=False)))
         recorded, problem, created = set(), 'no rung ran', None
+        self.mirror_restore(assembly, 'the orientation loop', before, tree_before)       # the loop's last try is still in place
         for name, how, options in rungs:
             if name not in recorded:
                 recorded.add(name)
                 record_mitigation(name, primary_failed=True, always=True)
             for orientation in tries:
-                if state['made']:
-                    self.doc.EditUndo2(1)
-                    state['made'] = False
                 label = 'mirror rung %s (%s), orientation %s' % (name, how, orientation)
+                problem = ''
                 try:
                     if options.get('definition'):
                         created = self.mirror_call(assembly, plane, p, source, path, tries[0], before)
-                        state['made'] = True
-                        reason = self.mirror_define(self.mirror_feature(), orientation)
-                        if reason:
-                            self.note_option('%s: %s' % (label, reason))
-                            problem = reason
-                            ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, reason))
-                            continue
-                        self.rebuild_noted(self.doc, 'the mirror definition')
-                        now, _ = self.component_names(assembly)
-                        created = next((c for n, c in now.items() if n not in before), created)
+                        problem = self.mirror_define(orientation)
+                        if not problem:
+                            self.rebuild_noted(self.doc, 'the mirror definition')
+                            now, _ = self.component_names(assembly)
+                            created = next((c for n, c in now.items() if n not in before), created)
                     else:
                         created = self.mirror_call(assembly, plane, p, source, path, orientation, before, **options)
-                        state['made'] = True
-                except RuntimeError as exc:
+                except Exception as exc:
                     problem = safe_error(exc)
+                if problem:
                     self.note_option('%s: %s' % (label, problem))
-                    ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, problem))
-                    continue
-                problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, False, label)
+                else:
+                    problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, False, label)
                 if not problem:
                     mitigations[name]['fallback_ok'] += 1
                     return created, '', ladder
                 ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, problem))
+                self.mirror_restore(assembly, name, before, tree_before)
         return created, problem, ladder
 
     def mirror(self, p):
@@ -6143,6 +6175,7 @@ class Builder:
         wanted = list(corner)
         wanted[axis_index] = 2 * offset - corner[axis_index]
         before, _ = self.component_names(assembly)
+        tree_before = self.tree_text()
         tries = [1] if new_part else list(p['orientations'])
         # Round 22: where the recipe is before the first MirrorComponents3 call is in the log (field 2026.11.24.6: nothing was, so the Err 9 had no place).
         self.note_option('mirror %s: %s about %s = %s mm, %d top-level component(s) before, %d orientation(s) to try' % (
@@ -6164,7 +6197,7 @@ class Builder:
                     path.name, normal, offset, problem))
             # Round 25 (field 2026.11.25.3, A20b): the orientation argument did not reach SolidWorks in the array form, so every orientation gave the
             # same corner. The same orientations again with the argument given another way, each rung stopping at the first corner that is right.
-            created, problem, ladder = self.mirror_orientation_ladder(assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries)
+            created, problem, ladder = self.mirror_orientation_ladder(assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries, tree_before)
             if problem:
                 set_step('orientation ladder exhausted', 'mirror')       # the helpers' own labels (arraydata of the last check) are not the failing step
                 raise RuntimeError('no component orientation of MirrorComponents3 puts the rounded corner at its mirror image about %s = %s mm (orientations tried: %s): %s; '
@@ -11353,22 +11386,30 @@ End Function
 
 Private Function MirrorDefine(ByVal orientation As Long) As String
     ' mirror-orientation-definition: the orientation of the instanced component set through the feature's own definition
-    ' (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. "" when it took, else why not.
+    ' (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. "" when it took, else why not. An error in any
+    ' step (the tree walk, GetDefinition, the set, ModifyDefinition) is that reason, so the ladder goes on to the next rung.
     Dim feature As Object, mirrorData As Object, accessed As Boolean, reason As String, taken As Boolean
-    Set feature = MirrorFeature()
-    If feature Is Nothing Then
-        MirrorDefine = "no MirrorCompFeat feature in the tree"
-        Exit Function
-    End If
-    Set mirrorData = feature.GetDefinition()
-    If mirrorData Is Nothing Then
-        MirrorDefine = "GetDefinition of " & CStr(feature.Name) & " answered Nothing"
-        Exit Function
-    End If
     On Error Resume Next
-    accessed = mirrorData.AccessSelections(doc, Nothing)
-    If Err.Number <> 0 Then reason = "AccessSelections raised: " & CleanError(Err.Description)
+    Set feature = MirrorFeature()
+    If Err.Number <> 0 Then reason = "the feature tree walk raised: " & CleanError(Err.Description)
     Err.Clear
+    If Len(reason) = 0 Then
+        If feature Is Nothing Then reason = "no MirrorCompFeat feature in the tree"
+    End If
+    If Len(reason) = 0 Then
+        Set mirrorData = feature.GetDefinition()
+        If Err.Number <> 0 Then
+            reason = "GetDefinition raised: " & CleanError(Err.Description)
+        ElseIf mirrorData Is Nothing Then
+            reason = "GetDefinition answered Nothing"
+        End If
+        Err.Clear
+    End If
+    If Len(reason) = 0 Then
+        accessed = mirrorData.AccessSelections(doc, Nothing)
+        If Err.Number <> 0 Then reason = "AccessSelections raised: " & CleanError(Err.Description)
+        Err.Clear
+    End If
     If Len(reason) = 0 Then
         If Not accessed Then NoteOption "IMirrorComponentFeatureData.AccessSelections answered False"
         mirrorData.ComponentOrientationsAlignToComponentOrigin = LongArray1(orientation)
@@ -11384,11 +11425,53 @@ Private Function MirrorDefine(ByVal orientation As Long) As String
         End If
         Err.Clear
     End If
-    mirrorData.ReleaseSelectionAccess
+    If accessed Then mirrorData.ReleaseSelectionAccess
     Err.Clear
     On Error GoTo 0
     MirrorDefine = reason
 End Function
+
+Private Function TreeText() As String
+    ' The feature tree as "|type:name" items, for comparing before and after a mirror try.
+    Dim walker As Object, text As String, i As Long
+    Set walker = doc.FirstFeature()
+    For i = 1 To 5000
+        If walker Is Nothing Then Exit For
+        text = text & "|" & CStr(walker.GetTypeName2()) & ":" & CStr(walker.Name)
+        Set walker = walker.GetNextFeature()
+    Next i
+    TreeText = text
+End Function
+
+Private Function MirrorLeft(ByVal before As Object, ByVal treeBefore As String) As String
+    ' What a try left in the assembly: "" when the top-level components and the feature tree are what they were before the first mirror call.
+    Dim nowNames As Object, fresh As Variant, lower As Long, upper As Long, remains As String
+    Set nowNames = ComponentNames()
+    fresh = NewComponents(before)
+    If ArrayItems(fresh, lower, upper) Then
+        remains = CStr(upper - lower + 1) & " new component(s)"
+    ElseIf nowNames.Count <> before.Count Then
+        remains = CStr(nowNames.Count) & " top-level component(s) where there were " & CStr(before.Count)
+    End If
+    If TreeText() <> treeBefore Then
+        If Len(remains) > 0 Then remains = remains & ", "
+        remains = remains & "a changed feature tree"
+    End If
+    MirrorLeft = remains
+End Function
+
+Private Sub MirrorRestore(ByVal rungName As String, ByVal before As Object, ByVal treeBefore As String)
+    ' Put the assembly back to what it was before the first mirror call, by diff and not by undo count (a successful ModifyDefinition adds an undo
+    ' entry of its own, so one undo takes only that): EditUndo2 until the top-level components and the feature tree equal the snapshot, at most 4
+    ' times. If they still differ the rung is named and the ladder stops.
+    Dim attempt As Long, remains As String
+    For attempt = 1 To 4
+        If Len(MirrorLeft(before, treeBefore)) = 0 Then Exit Sub
+        doc.EditUndo2 1
+    Next attempt
+    remains = MirrorLeft(before, treeBefore)
+    If Len(remains) > 0 Then Err.Raise 5, , "the mirror rung " & rungName & " left " & remains & " in the assembly"
+End Sub
 
 Private Function MirrorCheck(ByVal madeComponent As Object, ByVal sourceComponent As Object, ByVal axisIndex As Long, ByVal offset As Double, ByVal corner As Variant, ByVal wanted As Variant, ByVal showPoint As Boolean, ByVal label As String) As String
     ' The corner test of one mirror try, logged: "" when the part's rounded corner (the fillet's axis, read from the part's own geometry) is at the
@@ -11420,17 +11503,18 @@ Private Function MirrorCheck(ByVal madeComponent As Object, ByVal sourceComponen
     MirrorCheck = problem
 End Function
 
-Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Object, ByVal path As String, ByVal before As Object, ByVal corner As Variant, ByVal wanted As Variant, ByVal axisIndex As Long, ByVal offset As Double, ByVal orientationList As Variant, ByRef problem As String, ByRef ladder As String) As Object
+Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Object, ByVal path As String, ByVal before As Object, ByVal corner As Variant, ByVal wanted As Variant, ByVal axisIndex As Long, ByVal offset As Double, ByVal orientationList As Variant, ByVal treeBefore As String, ByRef problem As String, ByRef ladder As String) As Object
     ' Round 25 (field 2026.11.25.3, A20b: the orientation argument did not reach SolidWorks in the array form): the rungs after the orientation loop,
     ' each logged and judged by the same corner test, stopping at the first that is right. 0 and 1: mirror-orientation-int-array (an Integer array,
     ' then a Variant array); 2: mirror-orientation-definition (the orientation set through IMirrorComponentFeatureData and ModifyDefinition);
-    ' 3: mirror-orientation-center-of-mass-off. problem is "" when a rung worked; ladder lists every try's result.
-    Dim rung As Long, number As Long, lower As Long, upper As Long, orientation As Long, rungName As String, how As String, made As Boolean
+    ' 3: mirror-orientation-center-of-mass-off. problem is "" when a rung worked; ladder lists every try's result. The assembly is put back to its
+    ' snapshot (MirrorRestore) before the first try and after every try that fails, made or not.
+    Dim rung As Long, number As Long, lower As Long, upper As Long, orientation As Long, rungName As String, how As String
     Dim madeComponent As Object, label As String, reason As String, fresh As Variant, entry As Object, nameText As String, freshLower As Long, freshUpper As Long
     problem = "no rung ran"
     ladder = ""
     If Not ArrayItems(orientationList, lower, upper) Then Exit Function
-    made = True
+    MirrorRestore "the orientation loop", before, treeBefore
     For rung = 0 To 3
         Select Case rung
             Case 0
@@ -11445,10 +11529,6 @@ Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Ob
         If rung <> 1 Then RecordMitigation rungName, True, True
         For number = lower To upper
             orientation = CLng(orientationList(number))
-            If made Then
-                doc.EditUndo2 1
-                made = False
-            End If
             label = "mirror rung " & rungName & " (" & how & "), orientation " & CStr(orientation)
             reason = ""
             Set madeComponent = Nothing
@@ -11467,7 +11547,6 @@ Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Ob
             Err.Clear
             On Error GoTo 0
             If Len(reason) = 0 Then
-                made = True
                 If rung = 2 Then
                     reason = MirrorDefine(orientation)
                     If Len(reason) = 0 Then
@@ -11493,6 +11572,7 @@ Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Ob
                 reason = problem
             End If
             ladder = ladder & "; " & rungName & " (" & how & "), orientation " & CStr(orientation) & ": " & reason
+            MirrorRestore rungName, before, treeBefore
         Next number
     Next rung
     Set MirrorLadder = madeComponent
@@ -11598,7 +11678,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
     ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
     Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
-    Dim wanted(2) As Double, axisIndex As Long, c As Long, path As String, problem As String, ladderText As String
+    Dim wanted(2) As Double, axisIndex As Long, c As Long, path As String, problem As String, ladderText As String, treeBefore As String
     Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long
     If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
     If cornerUpper - cornerLower < 2 Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point has " & CStr(cornerUpper - cornerLower + 1) & " number(s), not 3"
@@ -11615,6 +11695,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     Next c
     wanted(axisIndex) = 2# * offset * 1000# - CDbl(corner(cornerLower + axisIndex))
     Set before = ComponentNames()
+    treeBefore = TreeText()
     NoteOption "mirror " & newLabel & ": " & sourceLabel & " about " & normal & " = " & NoteList(Array(offset * 1000#)) & " mm, " & CStr(before.Count) & " top-level component(s) before, " & CStr(orientCount) & " orientation(s) to try"
     For number = 0 To orientCount - 1
         If number > 0 Then
@@ -11630,7 +11711,7 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
         If newPart Then Err.Raise 5, , "The new mirrored part " & partFile & ".sldprt does not have the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
     Next number
     If Len(problem) > 0 Then
-        Set madeComponent = MirrorLadder(plane, sourceComponent, path, before, corner, Array(wanted(0), wanted(1), wanted(2)), axisIndex, offset, orientationList, problem, ladderText)
+        Set madeComponent = MirrorLadder(plane, sourceComponent, path, before, corner, Array(wanted(0), wanted(1), wanted(2)), axisIndex, offset, orientationList, treeBefore, problem, ladderText)
         If Len(problem) > 0 Then
             step = currentIdentity & ": MirrorComponent orientation ladder exhausted"
             Err.Raise 5, , "No component orientation of MirrorComponents3 puts the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem & "; then, with the orientation given another way:" & Mid$(ladderText, 2)
