@@ -299,6 +299,39 @@ class MirrorLadderCleanup(Round19bBase):
         self.assertLess(define.index('On Error Resume Next'), define.index('Set feature = MirrorFeature()'))
 
 
+class MirroredPartFrame(Round19bBase):
+    """A20c: SolidWorks gives a new mirrored part a half turn as its own frame; the answer key (R_scored false on the mirrored instance) does not
+    compare it. The key is baked into the generated macro and twin, so the test sets it on the design before the build."""
+    def build_c(self, scored, **flags):
+        by_id = {d['id']: d for d in self.designs}
+        item = by_id['A20c']['placements']['instances'][1]
+        self.assertFalse(item.get('R_scored', True), 'the key in expect.json: R of the mirrored part is not scored')
+        before = item.get('R_scored')
+        if scored:
+            item['R_scored'] = True
+        try:
+            return self.build_asm(('A20c',), mirror_part_half_turn=True, **flags)
+        finally:
+            if before is None:
+                item.pop('R_scored', None)
+            else:
+                item['R_scored'] = before
+
+    def test_with_the_new_key_a_half_turned_mirrored_part_passes(self):
+        rows, app, entries = self.build_c(False)
+        self.assertEqual(rows['A20c']['status'], 'ok', rows['A20c'])
+        self.assertTrue(rows['A20c']['placements'].startswith('pass'), rows['A20c']['placements'])
+
+    def test_with_r_scored_as_before_the_same_part_fails_on_r(self):
+        rows, app, entries = self.build_c(True)
+        self.assertEqual(rows['A20c']['status'], 'failed', rows['A20c'])
+        self.assertIn('fillet_m: R = -1,0,0,0,-1,0,0,0,1, expected 1,0,0,0,1,0,0,0,1', rows['A20c']['error'])
+
+    def test_without_the_half_turn_the_part_passes_either_way(self):
+        rows, app, entries = self.build_asm(('A20c',))
+        self.assertEqual(rows['A20c']['status'], 'ok', rows['A20c'])
+
+
 class MirrorMacro(Round19bBase):
     def setUp(self):
         super().setUp()

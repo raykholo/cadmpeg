@@ -2984,7 +2984,10 @@ class Document:
             instance = '%s-%d' % (path.stem, sum(1 for c in self.state.components if c.name == path.stem))
             object.__setattr__(component, 'Name2', instance)
             component.local_name, component.path, component.mirrored = instance, str(path), True
-            component.transform = MathTransform(self.app, matrix_array([[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]], origin))
+            # Round 26 (field: SolidWorks frames a new mirrored part with a half turn): with app.mirror_part_half_turn the component carries a half turn
+            # about Z (the part is symmetric about Z, so its box does not change) and the part's own geometry is turned the same way, so the corner is where it was in the world and only the frame differs.
+            turn = (-1.0, -1.0, 1.0) if getattr(self.app, 'mirror_part_half_turn', False) else (1.0, 1.0, 1.0)
+            component.transform = MathTransform(self.app, matrix_array([[turn[0], 0, 0], [0, turn[1], 0], [0, 0, turn[2]]], origin))
             # The new part's own geometry: the source's fillet with the coordinate along the plane normal negated (about the part's origin),
             # or a plain copy of it when the test says the program wrote an unmirrored file.
             source_bodies = getattr(source.model, 'part_bodies', None)
@@ -2992,7 +2995,8 @@ class Document:
                 local = list(source_bodies[0].faces[0].cylinder[0])
                 if not self.app.mirror_part_unmirrored:
                     local[axis] = -local[axis]
-                model.part_bodies = [Body(faces=(Face(self.app, tuple(local), (0.0, 0.0, 1.0), cylinder=(tuple(local), (0.0, 0.0, 1.0), 0.002)),))]
+                local = [v * t for v, t in zip(local, turn)]
+                model.part_bodies = [Body(faces=(Face(self.app, tuple(local), (0.0, 0.0, turn[2]), cylinder=(tuple(local), (0.0, 0.0, turn[2]), 0.002)),))]
             made.append(component)
         self.mirror_undo.append(made)
         if getattr(self.app, 'mirror_empty_variant_one_based', False):
@@ -4339,6 +4343,8 @@ class Application:
         self.mirror_orientation_works_with, self.mirror_ignored_orientation = 'any', 0
         # Round 25: ModifyDefinition of a MirrorCompFeat refuses a Long array (needs Integer) / raises (Automation error).
         self.mirror_definition_needs_integer = self.mirror_definition_raises = False
+        # Round 26 (field, A20c): a new mirrored part is framed with a half turn about Z (the geometry turned with it; the part is symmetric about Z, so its box is unchanged).
+        self.mirror_part_half_turn = False
         self.specific_configuration_ignored = False
         self.saved_parts, self.selected_component_mark = {}, 0
         # Round 19c: titles of documents closed with unsaved changes; limit-mate read-back unavailable; the part a mirror writes is not
