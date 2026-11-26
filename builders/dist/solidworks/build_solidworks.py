@@ -6394,15 +6394,40 @@ NEUTRAL_VALUE = 'Fixture Builder'
 USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
 
 def environment_value(name):
-    """The one place the twin reads the environment (the VBA reads it with Environ$); tests replace it."""
-    return os.environ.get(name, '').strip()
+    """The one place the twin reads the environment (the VBA reads it with WScript.Shell); tests replace it. MYDOCUMENTS is the (possibly
+    redirected) Documents folder, which has no environment variable."""
+    value = os.environ.get(name, '').strip()
+    if name == 'MYDOCUMENTS' and (not value) and (sys.platform == 'win32'):
+        try:
+            import ctypes
+            buffer = ctypes.create_unicode_buffer(1024)
+            set_step('SHGetFolderPathW', 'environment_value')
+            ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer)
+            value = buffer.value.strip()
+        except Exception:
+            value = ''
+    return value
 
 def _backslashes(text):
     return str(text).strip().replace('/', '\\').lower().rstrip('\\')
 
 def name_inside_components(user):
-    """A user name of 3 or more characters that is not a common word is matched inside a folder name; any other only as a whole one."""
+    """A guarded word: 3 or more characters and not a common word. Only a guarded user name or profile folder name is matched inside a
+    folder name; any other (and every computer, domain and logon server name) only as a whole folder name or token."""
     return len(user) >= 3 and user not in COMMON_NAMES
+
+def leaf_of(normal):
+    return normal.rsplit('\\', 1)[-1]
+
+def identity_names():
+    """The Windows user name and the profile folder's own name (jsmith.ACME is often not the user name)."""
+    return [n for n in (environment_value('USERNAME'), leaf_of(_backslashes(environment_value('USERPROFILE')))) if n]
+
+def identity_machines():
+    return [m for m in (environment_value('COMPUTERNAME'), environment_value('USERDOMAIN'), environment_value('LOGONSERVER').replace('\\', '')) if m]
+
+def identity_roots():
+    return [environment_value(n) for n in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'MYDOCUMENTS') if environment_value(n)]
 
 def default_output_root():
     public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
@@ -6411,22 +6436,33 @@ def default_output_root():
 def personal_path_refusal(what, why):
     return 'The ' + what + ' was refused because ' + why + '. SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. Choose a neutral one instead, for example ' + default_output_root() + ' for the output folder. Nothing was built.'
 
+def under_root(p, root):
+    return bool(root) and (p == root or p.startswith(root + '\\'))
+
 def personal_why(path):
     """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA."""
     p = _backslashes(path)
     profile = _backslashes(environment_value('USERPROFILE'))
-    user = environment_value('USERNAME').lower()
     parts = p.split('\\')
-    why = ''
-    if profile and (p == profile or p.startswith(profile + '\\')):
-        why = 'it is inside your user profile folder'
-    if not why and user and any((part == user or (name_inside_components(user) and user in part) for part in parts)):
-        why = 'a folder in its path contains your Windows user name'
-    if not why and any(('onedrive' in part for part in parts)):
-        why = 'a folder in its path is a OneDrive folder'
-    if not why and any((part == 'users' and following and (following != 'public') for part, following in zip(parts, parts[1:]))):
-        why = 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
-    return why
+    reasons = []
+    if under_root(p, profile):
+        return 'it is inside your user profile folder'
+    if any((under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE'))):
+        return 'it is inside your OneDrive or redirected Documents folder'
+    for name in (environment_value('USERNAME').lower(), leaf_of(profile)):
+        if name and any((part == name or (name_inside_components(name) and name in part) for part in parts)):
+            return 'a folder in its path contains your Windows user name'
+    for machine in identity_machines():
+        machine = machine.lower()
+        if name_inside_components(machine) and machine in parts:
+            return 'a folder in its path is named after this computer, its domain or its logon server'
+    if any(('onedrive' in part for part in parts)):
+        return 'a folder in its path is a OneDrive folder'
+    if p.startswith('\\\\'):
+        return 'it is on a network share (a \\\\server\\share path)'
+    if any((part == 'users' and following and (following != 'public') for part, following in zip(parts, parts[1:]))):
+        return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return ''
 
 def personal_path_reason(path):
     """'' when the output folder is neutral, else the refusal text (which never repeats the folder)."""
@@ -6438,23 +6474,36 @@ def personal_template_reason(kind, path):
     if not why:
         return ''
     return 'The ' + kind + ' template SolidWorks would use was refused because ' + why + '. A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder (for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.'
-_USERS_FOLDER = re.compile('(?i)([\\\\/]Users[\\\\/]+)(?!public(?:[\\\\/\\s"\\\'<>|:*?.,;)]|$))[^\\\\/\\s"\\\'<>|:*?]+?(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))')
+_TAIL_END = '(?=[.,;)]*(?:["\\\'\\r\\n\\t<>|]|$))'
+_USERS_HEAD = '(?i)([\\\\/]Users[\\\\/]+)(?!public(?:[\\\\/\\s"\\\'<>|:*?.,;)]|$))[^\\\\/"\\\'\\r\\n\\t<>|:*?]+?'
+_USERS_TAIL = re.compile(_USERS_HEAD + '([\\\\/]+)[^"\\\'\\r\\n\\t<>|]*?' + _TAIL_END)
+_USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
+_UNC_SHARE = re.compile('(^|[^\\\\\\w:])(?:\\\\\\\\){1,2}[^\\\\/\\s"\\\'<>|:*?]+[\\\\/]+[^\\\\/\\s"\\\'<>|:*?]*')
+
+def root_pattern(root):
+    """A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms."""
+    return re.escape(root).replace('\\\\\\\\', '[\\\\/]+')
 
 def scrub_text(text):
-    """Replace the profile folder, the folder after \\Users\\ (not Public), and the Windows user name with <user>. Same as PrivacyScrub in the VBA."""
+    """Same as PrivacyScrub in the VBA. In order: the whole tail of a path under \\Users\\<x> (not Public) becomes <user>\\<path>; so do the
+    profile, OneDrive and Documents folders; the Windows user name and the profile folder's own name become <user> (anywhere when guarded,
+    else only as a whole folder name); the computer, domain and logon server names become <host>; a \\\\server\\share prefix becomes <share>."""
     result = str(text)
-    profile = environment_value('USERPROFILE')
-    if profile:
-        for form in (profile, profile.replace('\\', '\\\\'), profile.replace('\\', '/')):
-            result = re.sub(re.escape(form), '<user>', result, flags=re.IGNORECASE)
+    result = _USERS_TAIL.sub('\\1<user>\\2<path>', result)
     result = _USERS_FOLDER.sub('\\1<user>', result)
-    user = environment_value('USERNAME')
-    if user:
+    for root in identity_roots() + ([environment_value('USERPROFILE')] if environment_value('USERPROFILE') else []):
+        pattern = root_pattern(root)
+        result = re.sub(pattern + '([\\\\/]+)[^"\\\'\\r\\n\\t<>|]*?' + _TAIL_END, '<user>\\1<path>', result, flags=re.IGNORECASE)
+        result = re.sub(pattern, '<user>', result, flags=re.IGNORECASE)
+    for user in sorted(identity_names(), key=len, reverse=True):
         if name_inside_components(user.lower()):
             result = re.sub(re.escape(user), '<user>', result, flags=re.IGNORECASE)
         else:
             result = re.sub('(?i)([\\\\/])' + re.escape(user) + '(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))', '\\1<user>', result)
-    return result
+    for machine in identity_machines():
+        if name_inside_components(machine.lower()):
+            result = re.sub('(?i)(^|[\\\\/\\s"\\\'<>|:*?.,;()=])' + re.escape(machine) + '(?=[\\\\/\\s"\\\'<>|:*?.,;()=]|$)', '\\1<host>', result)
+    return _UNC_SHARE.sub('\\1<share>', result)
 
 def scrubbed_traceback(exc):
     import traceback
@@ -6538,6 +6587,19 @@ def sweep_file(path):
         return 'privacy sweep: %s could not be cleaned or removed' % name
     except Exception:
         return 'privacy sweep: %s could not be cleaned or removed' % name
+run_folder = []
+swept = []
+
+def final_sweep():
+    """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
+    once; a run that stopped before it is swept here, so a crash leaves no unswept text file. Never raises."""
+    try:
+        if run_folder and (not swept):
+            swept.append(True)
+            for note in privacy_sweep(run_folder[0]):
+                log_line(run_folder[0], 'summary', note)
+    except Exception:
+        pass
 
 def privacy_sweep(folder):
     """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
@@ -6665,6 +6727,8 @@ def readback_text():
     return 'summary info read-back after save: ' + ' '.join(('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS))
 
 def run(app, output=None, run_mode='left', previous=None):
+    run_folder.clear()
+    swept.clear()
     output = output or default_output_root()
     reason = personal_path_reason(output)
     if reason:
@@ -6694,7 +6758,10 @@ def run(app, output=None, run_mode='left', previous=None):
                 try:
                     set_step('SetUserPreferenceIntegerValue', 'run')
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
-                    return run_quiet(app, output, run_mode, previous)
+                    try:
+                        return run_quiet(app, output, run_mode, previous)
+                    finally:
+                        final_sweep()
                 finally:
                     set_step('SetUserPreferenceIntegerValue', 'run')
                     app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
@@ -6839,6 +6906,8 @@ def run_quiet(app, output, run_mode='left', previous=None):
     build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
     check_templates(app)
     folder = new_output_folder(output)
+    run_folder[:] = [folder]
+    swept.clear()
     log_setup(folder, revision)
     log_line(folder, 'setup', 'template path: neutral')
     for note in notices:
@@ -7078,6 +7147,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (sum((p.startswith('pass') for p in checked)), sum((p.startswith('fail') for p in checked))))
         log_line(folder, 'summary', readback_text())
         log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        swept[:] = [True]
         for note in privacy_sweep(folder):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')

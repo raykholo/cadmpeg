@@ -431,13 +431,18 @@ End Function
 ' contains "onedrive"; a folder under \Users\<name> (any drive, 8.3 short names included) where <name> is not Public.
 ' PersonalPathReason returns "" when the folder is neutral, else the refusal text, which never repeats the folder.
 Private Function EnvText(ByVal variable As String) As String
-    ' WScript.Shell expands the variable as UTF-16: Environ$ would turn a Cyrillic or CJK user name into "?" before any rule saw it.
+    ' WScript.Shell reads the variable as UTF-16: Environ$ would turn a Cyrillic or CJK user name into "?" before any rule saw it.
+    ' MYDOCUMENTS is the (possibly redirected) Documents folder, which has no environment variable.
     Dim value As String
     On Error Resume Next
-    value = CreateObject("WScript.Shell").ExpandEnvironmentStrings("%" & variable & "%")
+    If variable = "MYDOCUMENTS" Then
+        value = CreateObject("WScript.Shell").SpecialFolders("MyDocuments")
+    Else
+        value = CreateObject("WScript.Shell").ExpandEnvironmentStrings("%" & variable & "%")
+        If value = "%" & variable & "%" Then value = ""
+    End If
     If Err.Number <> 0 Then value = ""
     Err.Clear
-    If value = "%" & variable & "%" Then value = ""
     EnvText = Trim$(value)
 End Function
 
@@ -460,11 +465,31 @@ Private Function UserNameNotice() As String
 End Function
 
 Private Function NameInsideComponents(ByVal user As String) As Boolean
-    ' A short user name or a common word is matched only as a whole folder name; anything else also inside a folder name.
+    ' A guarded word: 3 or more characters and not a common word. Only a guarded user name or profile folder name is matched inside a
+    ' folder name; any other (and every computer, domain and logon server name) only as a whole folder name or token.
     Dim inside As Boolean
     inside = (Len(user) >= 3)
     If InStr("|admin|user|users|owner|public|default|test|cad|work|data|home|", "|" & user & "|") > 0 Then inside = False
     NameInsideComponents = inside
+End Function
+
+Private Function NormalPath(ByVal path As String) As String
+    Dim p As String
+    p = LCase$(Replace(Trim$(path), "/", "\"))
+    Do While Len(p) > 0 And Right$(p, 1) = "\"
+        p = Left$(p, Len(p) - 1)
+    Loop
+    NormalPath = p
+End Function
+
+Private Function LeafOf(ByVal normal As String) As String
+    LeafOf = Mid$(normal, InStrRev(normal, "\") + 1)
+End Function
+
+Private Function UnderRoot(ByVal p As String, ByVal root As String) As Boolean
+    Dim under As Boolean
+    If Len(root) > 0 Then under = (p = root Or Left$(p, Len(root) + 1) = root & "\")
+    UnderRoot = under
 End Function
 
 Private Function PersonalPathRefusal(ByVal what As String, ByVal why As String) As String
@@ -474,32 +499,54 @@ Private Function PersonalPathRefusal(ByVal what As String, ByVal why As String) 
 End Function
 
 Private Function PersonalWhy(ByVal path As String) As String
-    Dim p As String, profile As String, user As String, parts As Variant, i As Long, why As String, inside As Boolean
-    p = LCase$(Replace(Trim$(path), "/", "\"))
-    Do While Len(p) > 0 And Right$(p, 1) = "\"
-        p = Left$(p, Len(p) - 1)
-    Loop
-    profile = LCase$(Replace(EnvText("USERPROFILE"), "/", "\"))
-    Do While Len(profile) > 0 And Right$(profile, 1) = "\"
-        profile = Left$(profile, Len(profile) - 1)
-    Loop
-    user = LCase$(EnvText("USERNAME"))
+    ' The first of these that applies, on the lower-cased path: inside %USERPROFILE%; inside a OneDrive folder or the redirected Documents
+    ' folder; a folder that is, or (guarded names) contains, %USERNAME% or the profile folder's own name; a folder named after the computer,
+    ' domain or logon server; a folder whose name contains "onedrive"; a UNC share; a Users\<name> folder that is not Public.
+    Dim p As String, profile As String, parts As Variant, i As Long, k As Long, why As String
+    Dim names(0 To 1) As String, machines(0 To 2) As String, roots(0 To 3) As String
+    p = NormalPath(path)
+    profile = NormalPath(EnvText("USERPROFILE"))
+    names(0) = LCase$(EnvText("USERNAME"))
+    names(1) = LeafOf(profile)
+    machines(0) = LCase$(EnvText("COMPUTERNAME"))
+    machines(1) = LCase$(EnvText("USERDOMAIN"))
+    machines(2) = LCase$(Replace(EnvText("LOGONSERVER"), "\", ""))
+    roots(0) = NormalPath(EnvText("OneDrive"))
+    roots(1) = NormalPath(EnvText("OneDriveCommercial"))
+    roots(2) = NormalPath(EnvText("OneDriveConsumer"))
+    roots(3) = NormalPath(EnvText("MYDOCUMENTS"))
     parts = Split(p, "\")
-    If Len(profile) > 0 Then
-        If p = profile Or Left$(p, Len(profile) + 1) = profile & "\" Then why = "it is inside your user profile folder"
+    If UnderRoot(p, profile) Then why = "it is inside your user profile folder"
+    If Len(why) = 0 Then
+        For k = 0 To 3
+            If UnderRoot(p, roots(k)) Then why = "it is inside your OneDrive or redirected Documents folder"
+        Next k
     End If
-    If Len(why) = 0 And Len(user) > 0 Then
-        inside = NameInsideComponents(user)
-        For i = 0 To UBound(parts)
-            If parts(i) = user Then why = "a folder in its path contains your Windows user name"
-            If inside And InStr(parts(i), user) > 0 Then why = "a folder in its path contains your Windows user name"
-        Next i
+    If Len(why) = 0 Then
+        For k = 0 To 1
+            If Len(names(k)) > 0 Then
+                For i = 0 To UBound(parts)
+                    If parts(i) = names(k) Then why = "a folder in its path contains your Windows user name"
+                    If NameInsideComponents(names(k)) And InStr(parts(i), names(k)) > 0 Then why = "a folder in its path contains your Windows user name"
+                Next i
+            End If
+        Next k
+    End If
+    If Len(why) = 0 Then
+        For k = 0 To 2
+            If NameInsideComponents(machines(k)) Then
+                For i = 0 To UBound(parts)
+                    If parts(i) = machines(k) Then why = "a folder in its path is named after this computer, its domain or its logon server"
+                Next i
+            End If
+        Next k
     End If
     If Len(why) = 0 Then
         For i = 0 To UBound(parts)
             If InStr(parts(i), "onedrive") > 0 Then why = "a folder in its path is a OneDrive folder"
         Next i
     End If
+    If Len(why) = 0 And Left$(p, 2) = "\\" Then why = "it is on a network share (a \\server\share path)"
     If Len(why) = 0 Then
         For i = 0 To UBound(parts) - 1
             If parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public" Then why = "it is inside the personal folder of a Windows user (a Users\<name> folder)"
@@ -540,33 +587,70 @@ Private Function EscapeRegex(ByVal text As String) As String
     EscapeRegex = result
 End Function
 
+Private Function RootPattern(ByVal root As String) As String
+    ' A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms.
+    RootPattern = Replace(EscapeRegex(root), "\\", "[\\/]+")
+End Function
+
 Private Function PrivacyScrub(ByVal text As String) As String
-    ' Every message a volunteer might screenshot, every log line and every text file in the output goes through this. It replaces
-    ' %USERPROFILE% (also in its doubled-backslash JSON and forward-slash forms), the folder after \Users\ unless it is Public (8.3 short
-    ' names included, a path ending a sentence too), and the Windows user name (anywhere for a name of 3 or more characters that is not a
-    ' common word; else only as a whole folder name) with <user>.
-    Dim regex As Object, profile As String, user As String, result As String
+    ' Every message a volunteer might screenshot, every log line and every text file in the output goes through this. In order: the tail
+    ' of any path under \Users\<x> (x is not Public; a name with a space, an 8.3 name, a Dropbox (Company) folder: all of it, up to a
+    ' quote, a line end, a tab or the sentence end) becomes <user>\<path>; the profile, OneDrive and Documents folders likewise; the
+    ' Windows user name and the profile folder's own name (anywhere when guarded, else only as a whole folder name) become <user>; the
+    ' computer, domain and logon server names (whole tokens, guarded) become <host>; a \\server\share prefix becomes <share>.
+    Dim regex As Object, user As String, result As String, roots(0 To 3) As String, names(0 To 1) As String, machines(0 To 2) As String
+    Dim k As Long, tailEnd As String, swap As String
+    tailEnd = "(?=[.,;)]*(?:[""'\r\n\t<>|]|$))"
     result = text
-    profile = EnvText("USERPROFILE")
-    If Len(profile) > 0 Then
-        result = Replace(result, profile, "<user>", 1, -1, vbTextCompare)
-        result = Replace(result, Replace(profile, "\", "\\"), "<user>", 1, -1, vbTextCompare)
-        result = Replace(result, Replace(profile, "\", "/"), "<user>", 1, -1, vbTextCompare)
-    End If
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     regex.IgnoreCase = True
-    regex.Pattern = "([\\/]Users[\\/]+)(?!public(?:[\\/\s""'<>|:*?.,;)]|$))[^\\/\s""'<>|:*?]+?(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
+    regex.Pattern = "([\\/]Users[\\/]+)(?!public(?:[\\/\s""'<>|:*?.,;)]|$))[^\\/""'\r\n\t<>|:*?]+?([\\/]+)[^""'\r\n\t<>|]*?" & tailEnd
+    result = regex.Replace(result, "$1<user>$2<path>")
+    regex.Pattern = "([\\/]Users[\\/]+)(?!public(?:[\\/\s""'<>|:*?.,;)]|$))[^\\/""'\r\n\t<>|:*?]+?" & tailEnd
     result = regex.Replace(result, "$1<user>")
-    user = EnvText("USERNAME")
-    If Len(user) > 0 Then
-        If NameInsideComponents(LCase$(user)) Then
-            result = Replace(result, user, "<user>", 1, -1, vbTextCompare)
-        Else
-            regex.Pattern = "([\\/])" & EscapeRegex(user) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
-            result = regex.Replace(result, "$1<user>")
+    roots(0) = EnvText("USERPROFILE")
+    roots(1) = EnvText("OneDrive")
+    roots(2) = EnvText("OneDriveCommercial")
+    roots(3) = EnvText("MYDOCUMENTS")
+    For k = 0 To 3
+        If Len(roots(k)) > 0 Then
+            regex.Pattern = RootPattern(roots(k)) & "([\\/]+)[^""'\r\n\t<>|]*?" & tailEnd
+            result = regex.Replace(result, "<user>$1<path>")
+            regex.Pattern = RootPattern(roots(k))
+            result = regex.Replace(result, "<user>")
         End If
+    Next k
+    names(0) = EnvText("USERNAME")
+    names(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
+    ' The longer of the two first (jsmith.ACME before jsmith), so no part of the profile folder's name is left behind.
+    If Len(names(1)) > Len(names(0)) Then
+        swap = names(0)
+        names(0) = names(1)
+        names(1) = swap
     End If
+    For k = 0 To 1
+        user = names(k)
+        If Len(user) > 0 Then
+            If NameInsideComponents(LCase$(user)) Then
+                result = Replace(result, user, "<user>", 1, -1, vbTextCompare)
+            Else
+                regex.Pattern = "([\\/])" & EscapeRegex(user) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
+                result = regex.Replace(result, "$1<user>")
+            End If
+        End If
+    Next k
+    machines(0) = EnvText("COMPUTERNAME")
+    machines(1) = EnvText("USERDOMAIN")
+    machines(2) = Replace(EnvText("LOGONSERVER"), "\", "")
+    For k = 0 To 2
+        If NameInsideComponents(LCase$(machines(k))) Then
+            regex.Pattern = "(^|[\\/\s""'<>|:*?.,;()=])" & EscapeRegex(machines(k)) & "(?=[\\/\s""'<>|:*?.,;()=]|$)"
+            result = regex.Replace(result, "$1<host>")
+        End If
+    Next k
+    regex.Pattern = "(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s""'<>|:*?]+[\\/]+[^\\/\s""'<>|:*?]*"
+    result = regex.Replace(result, "$1<share>")
     PrivacyScrub = result
 End Function
 
