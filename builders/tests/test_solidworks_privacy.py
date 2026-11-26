@@ -193,7 +193,7 @@ class VbaFront(Round4Base):
         self.assertIn('EnvText("PUBLIC")', body)
         self.assertIn('"C:\\FixtureBuilder"', body)
         self.assertIn('pub & "\\Documents\\FixtureBuilder"', body)
-        self.assertIn('Environ$(variable)', vba_body(self.builder, 'Function EnvText'))
+        self.assertIn('ExpandEnvironmentStrings("%" & variable & "%")', vba_body(self.builder, 'Function EnvText'))
         ensure = vba_body(self.builder, 'Sub EnsureFolder')
         self.assertIn('GetParentFolderName', ensure)
         self.assertIn('EnsureFolder fs, parent', ensure)
@@ -407,7 +407,7 @@ class Sweep(Round4Base):
 
     def test_a_file_that_cannot_be_written_back_is_treated_the_same(self):
         target = self.write('a.log')
-        def write(path, text):
+        def write(path, text, encoding):
             raise PermissionError('read-only')
         with patch.dict(self.scope, {'sweep_write': write}):
             notes = self.scope['privacy_sweep'](self.folder)
@@ -687,3 +687,233 @@ class VbaAddenda(Round4Base):
             self.assertIn('|' + common + '|', vba_body(self.builder, 'Function NameInsideComponents'))
             self.assertIn("'" + common + "'", self.source)
         self.assertIn('Len(user) >= 3', vba_body(self.builder, 'Function NameInsideComponents'))
+
+
+# ---------------------------------------------------------------------------------------------------------------- addendum I
+CYRILLIC = dict(USERPROFILE='C:\\Users\\Иван', USERNAME='Иван', PUBLIC='C:\\Users\\Public')
+CJK3 = dict(USERPROFILE='C:\\Users\\张伟明', USERNAME='张伟明', PUBLIC='C:\\Users\\Public')
+CJK2 = dict(USERPROFILE='C:\\Users\\李明', USERNAME='李明', PUBLIC='C:\\Users\\Public')
+
+
+class NonLatin(Round4Base):
+    def test_a_cyrillic_or_cjk_user_name_is_refused_in_a_path_segment(self):
+        for env, folders in ((CYRILLIC, ('D:\\Иван', 'D:\\ИВАН-work', 'E:\\проекты\\иван_cad')), (CJK3, ('D:\\张伟明', 'D:\\张伟明的文件')),
+                             (CJK2, ('D:\\李明', 'D:\\李明'.upper()))):
+            for folder in folders:
+                with self.subTest(folder=folder):
+                    self.assertIn('contains your Windows user name', reason(self.scope, folder, **env))
+
+    def test_a_two_character_cjk_name_is_a_whole_folder_name_only(self):
+        self.assertEqual(reason(self.scope, 'D:\\李明的文件', **CJK2), '')          # fewer than 3 characters: not matched inside a name
+        self.assertEqual(reason(self.scope, 'C:\\Users\\Public\\Documents\\FixtureBuilder', **CYRILLIC), '')
+
+    def test_the_scrub_matches_the_name_and_the_profile_as_unicode(self):
+        with patch.dict(self.scope, {'environment_value': sw.Environment(**CYRILLIC)}):
+            scrub = self.scope['scrub_text']
+            self.assertEqual(scrub('открыт C:\\Users\\Иван\\Документы и D:\\иван\\x'), 'открыт <user>\\Документы и D:\\<user>\\x')
+            self.assertEqual(scrub('C:\\\\Users\\\\Иван\\\\x'), '<user>\\\\x')
+        with patch.dict(self.scope, {'environment_value': sw.Environment(**CJK3)}):
+            self.assertEqual(self.scope['scrub_text']('保存于 C:\\Users\\张伟明\\文档。'), '保存于 <user>\\文档。')
+        with patch.dict(self.scope, {'environment_value': sw.Environment(**CJK2)}):
+            self.assertEqual(self.scope['scrub_text']('D:\\李明\\x 李明的'), 'D:\\<user>\\x 李明的')       # whole folder name only
+
+    def test_a_log_line_with_a_non_latin_name_is_scrubbed(self):
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder:
+            folder = Path(folder)
+            with patch.dict(self.scope, {'environment_value': sw.Environment(**CYRILLIC)}):
+                self.scope['log_line'](folder, 'x', 'opened C:\\Users\\Иван\\a.sldprt')
+            raw = (folder / 'FixtureBuilder.log').read_text(encoding='utf-8')
+        self.assertNotIn('Иван', raw)
+        self.assertNotIn('\\u0418', raw)
+
+
+class SweepEncodings(Round4Base):
+    def setUp(self):
+        super().setUp()
+        for env in (CYRILLIC,):
+            patcher = patch.dict(self.scope, {'environment_value': sw.Environment(**env)})
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.dir = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.dir.cleanup)
+        self.folder = Path(self.dir.name)
+
+    def sweep(self, name, data):
+        path = self.folder / name
+        path.write_bytes(data)
+        notes = self.scope['privacy_sweep'](self.folder)
+        return path, notes
+
+    TEXT = 'saved in C:\\Users\\Иван\\Документы by Иван'
+
+    def test_utf16_files_are_cleaned_and_written_back_utf16_with_their_mark(self):
+        for name, mark, codec in (('a.txt', b'\xff\xfe', 'utf-16-le'), ('b.txt', b'\xfe\xff', 'utf-16-be')):
+            with self.subTest(name=name):
+                path, notes = self.sweep(name, mark + self.TEXT.encode(codec))
+                self.assertEqual(notes, [])
+                data = path.read_bytes()
+                self.assertEqual(data[:2], mark)
+                text = data[2:].decode(codec)
+                self.assertEqual(text, 'saved in <user>\\Документы by <user>')
+
+    def test_utf8_files_with_and_without_a_mark_keep_their_encoding(self):
+        path, notes = self.sweep('plain.json', self.TEXT.encode('utf-8'))
+        self.assertEqual(path.read_bytes(), 'saved in <user>\\Документы by <user>'.encode('utf-8'))
+        path, notes = self.sweep('marked.csv', b'\xef\xbb\xbf' + self.TEXT.encode('utf-8'))
+        self.assertEqual(path.read_bytes(), b'\xef\xbb\xbf' + 'saved in <user>\\Документы by <user>'.encode('utf-8'))
+        self.assertEqual(notes, [])
+
+    def test_an_ansi_file_is_read_in_the_codepage_and_written_back_in_it(self):
+        with patch.dict(self.scope, {'environment_value': sw.Environment(USERPROFILE='C:\\Users\\José', USERNAME='José', PUBLIC='')}):
+            path, notes = self.sweep('FixtureBuilder.log', 'made in C:\\Users\\José\\Café by José'.encode('cp1252'))
+        self.assertEqual(path.read_bytes(), 'made in <user>\\Café by <user>'.encode('cp1252'))
+        self.assertEqual(notes, [])
+
+    def test_anything_that_cannot_be_read_with_certainty_is_a_hit_never_clean(self):
+        cases = {'nul.txt': b'a\x00b C:\\Users\\x', 'undecodable.log': b'\x81\x8d\x8f\x90 C:\\Users\\x\xff\xfe\x81', 'big.json': b'x' * 64}
+        for name, data in cases.items():
+            self.folder.joinpath(name).write_bytes(data)
+        with patch.dict(self.scope, {'SWEEP_CAP': 32}):
+            notes = self.scope['privacy_sweep'](self.folder)
+        self.assertEqual(sorted(notes), ['privacy sweep: big.json truncated (unreadable)', 'privacy sweep: nul.txt truncated (unreadable)',
+                                         'privacy sweep: undecodable.log truncated (unreadable)'])
+        for name in cases:
+            self.assertEqual(self.folder.joinpath(name).read_bytes(), b'')
+
+
+class StepGuard(Round4Base):
+    def setUp(self):
+        super().setUp()
+        self.dir = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.dir.cleanup)
+        self.folder = Path(self.dir.name)
+
+    def export(self, mode, **flags):
+        app = sw.Application('26.5.0')
+        app.step_header = mode
+        return sw.step_file_bytes(app, self.folder / 'P01a.step')
+
+    def test_a_real_header_is_left_alone(self):
+        path = self.folder / 'P01a.step'
+        path.write_bytes(self.export('neutral'))
+        before = path.read_bytes()
+        self.assertFalse(self.scope['step_header_guard'](path))
+        self.assertEqual(path.read_bytes(), before)
+
+    def test_a_neutral_author_is_accepted(self):
+        path = self.folder / 'P01a.step'
+        path.write_bytes(self.export('neutral').replace(b"(''),(''),", b"('Fixture Builder'),('Fixture Builder'),"))
+        self.assertFalse(self.scope['step_header_guard'](path))
+
+    def test_a_path_a_name_and_an_organisation_are_rewritten_and_nothing_else_changes(self):
+        path = self.folder / 'P01a.step'
+        original = self.export('personal')
+        path.write_bytes(original)
+        self.assertTrue(self.scope['step_header_guard'](path))
+        text = path.read_bytes().decode('latin-1')
+        self.assertIn("FILE_NAME('P01a.step','2026-11-25T10:00:00',(''),(''),'SwSTEP 2.0','SolidWorks 2023','');", text)
+        for leaked in ('jdoe', 'Acme', 'Users', 'Documents'):
+            self.assertNotIn(leaked, text)
+        before = original.decode('latin-1').replace("FILE_NAME('C:\\Users\\jdoe\\Documents\\P01a.step','2026-11-25T10:00:00',('jdoe'),('Acme Tooling'),", '')
+        self.assertEqual(text.replace("FILE_NAME('P01a.step','2026-11-25T10:00:00',(''),(''),", ''), before)
+        self.assertFalse(self.scope['step_header_guard'](path))           # and now it passes
+
+    def test_a_forward_slash_path_and_a_comma_inside_a_name_are_handled(self):
+        path = self.folder / 'P01a.step'
+        path.write_bytes(b"HEADER;\nFILE_NAME('/home/a, b/P01a.step','t',('x, y'),(''),'','','');\nENDSEC;\n")
+        self.assertTrue(self.scope['step_header_guard'](path))
+        self.assertIn(b"FILE_NAME('P01a.step','t',(''),(''),'','','');", path.read_bytes())
+
+    def test_a_file_without_a_file_name_in_its_first_4_kb_fails(self):
+        path = self.folder / 'P01a.step'
+        path.write_bytes(self.export('missing'))
+        with self.assertRaisesRegex(RuntimeError, 'no FILE_NAME in the first 4 KB'):
+            self.scope['step_header_guard'](path)
+
+    def run_one(self, mode, patcher=None):
+        patch.dict(self.scope, {'environment_value': sw.Environment(**ENV)}).start()
+        self.addCleanup(patch.stopall)
+        self.scope['DESIGNS'] = [d for d in self.designs if d['id'] == 'P01a']
+        app = sw.Application('26.5.0')
+        app.step_header = mode
+        sw.prepare_topology(self.scope, app)
+        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as output:
+            if patcher:
+                with patcher:
+                    rows = self.scope['run'](app, output)
+            else:
+                rows = self.scope['run'](app, output)
+            run = next(p for p in Path(output).iterdir() if p.is_dir())
+            lines = [json.loads(l)['Err.Description'] for l in (run / 'FixtureBuilder.log').read_text().splitlines()]
+            step = (run / 'P01a.step').read_bytes() if (run / 'P01a.step').exists() else None
+        return rows[0], lines, step
+
+    def test_the_run_logs_a_rewrite_and_the_file_in_the_zip_is_clean(self):
+        row, lines, step = self.run_one('personal')
+        self.assertEqual(row['status'], 'ok', row)
+        self.assertIn('step header: rewritten', lines)
+        self.assertNotIn(b'jdoe', step)
+
+    def test_a_real_header_logs_nothing_and_a_missing_one_fails_the_row(self):
+        row, lines, step = self.run_one('neutral')
+        self.assertEqual(row['status'], 'ok')
+        self.assertNotIn('step header: rewritten', lines)
+        row, lines, step = self.run_one('missing')
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('no FILE_NAME in the first 4 KB', row['error'])
+
+    def test_a_rewrite_that_cannot_be_written_fails_the_row(self):
+        original = Path.write_bytes
+        def refuse(path, data):
+            if str(path).endswith('.step'):
+                raise PermissionError('locked')
+            return original(path, data)
+        row, lines, step = self.run_one('personal', patch.object(Path, 'write_bytes', refuse))
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('locked', row['error'])
+
+
+class VbaEncodings(Round4Base):
+    def setUp(self):
+        super().setUp()
+        self.builder = self.artifacts['builders/dist/solidworks/FixtureBuilder.bas']
+        self.main = self.builder.split('Public Sub main()', 1)[1].split('\nEnd Sub', 1)[0]
+
+    def test_names_are_read_as_unicode_never_through_environ(self):
+        body = vba_body(self.builder, 'Function EnvText')
+        self.assertIn('ExpandEnvironmentStrings("%" & variable & "%")', body)
+        self.assertNotIn('Environ$(variable)', body)
+        shared = vba_body(self.builder, 'Function PrivacyScrub') + vba_body(self.builder, 'Function PersonalWhy')
+        self.assertNotIn('Environ', shared)
+        self.assertNotIn('StrConv', self.builder)
+        self.assertNotIn('vbFromUnicode', self.builder)
+
+    def test_the_sweep_reads_utf8_utf16_and_the_ansi_codepage_and_writes_back_the_same(self):
+        read = vba_body(self.builder, 'Function SweepRead')
+        for needle in ('"unicode"', '"unicodeFFFE"', '"utf-8"', 'bytes(0) = 255 And bytes(1) = 254', 'bytes(0) = 254 And bytes(1) = 255',
+                       'bytes(0) = 239 And bytes(1) = 187 And bytes(2) = 191', 'SweepReencodes(text, bytes)', 'Open path For Binary Access Read',
+                       'size > 4194304', 'NUL bytes without a UTF-16 byte-order mark', 'sweepEncoding = "ansi"'):
+            self.assertIn(needle, read)
+        write = vba_body(self.builder, 'Sub SweepWrite')
+        for needle in ('"unicode"', '"unicodeFFFE"', 'WriteUtf8 path, text', 'Open path For Binary Access Write'):
+            self.assertIn(needle, write)
+        self.assertIn('SweepWrite path, cleaned', vba_body(self.builder, 'Sub SweepFile'))
+        self.assertNotIn('WriteUtf8 path, cleaned', vba_body(self.builder, 'Sub SweepFile'))
+        # An error from the read (a cap, a decode problem) leaves done False: the file is truncated, then deleted, never passed as clean.
+        file_body = vba_body(self.builder, 'Sub SweepFile')
+        self.assertIn('done = (Err.Number = 0)', file_body)
+        for encoding in ('utf-16-le-bom', 'utf-16-be-bom', 'utf-8-bom', 'ansi'):
+            self.assertIn(encoding, read)
+
+    def test_the_vba_step_guard_follows_every_step_export_and_matches_the_twin(self):
+        body = vba_body(self.builder, 'Function StepHeaderGuard')
+        for needle in ('Charset = "iso-8859-1"', 'Left$(text, 4096)', 'FILE_NAME\\s*\\(([\\s\\S]*?)\\)\\s*;', 'InStrRev(bare, "\\")', 'InStrRev(bare, "/")',
+                       '"(\'\')"', 'no FILE_NAME in the first 4 KB', 'the rewrite did not take', 'StepHeaderProblem(again)'):
+            self.assertIn(needle.replace('\\\\', '\\'), body.replace('""', '"') if needle.startswith("\"") else body, needle)
+        run = self.builder[self.builder.index('Private Sub RunDesign'):]
+        self.assertLess(run.index('SaveFile fs.BuildPath(folder, stepFile)'), run.index('StepHeaderGuard(fs.BuildPath(folder, stepFile))'))
+        self.assertIn('AppendLog folder, identity, "step header", 0, 0, "step header: rewritten"', run)
+        problem = vba_body(self.builder, 'Function StepHeaderProblem')
+        self.assertIn('UBound(args) < 3', problem)
+        self.assertIn('InStr(name(0).SubMatches(0), "\\") > 0 Or InStr(name(0).SubMatches(0), "/") > 0', problem.replace('itemName', 'name'))
+        self.assertIn('<> NEUTRAL_VALUE', vba_body(self.builder, 'Function StepFieldBad'))
