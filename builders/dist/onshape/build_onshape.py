@@ -21,6 +21,7 @@ import secrets
 import subprocess
 import sys
 import time
+import traceback
 import urllib.parse
 import zipfile
 import zlib
@@ -2070,16 +2071,26 @@ def sweep_leftovers(client, path, document, log):
 
 
 # ---------- privacy ----------
-# No user profile path may reach a file that leaves the machine (Ray, 2026-11-25). Three rules: the default output folder
-# lies outside every profile; an output folder inside a profile is refused before any API call; every kept file is
-# scanned for profile paths (raw bytes, deflate streams, ZIP members; ASCII and UTF-16LE) and deleted on a hit; the
-# log, the results, the trace and the console text carry "~" or "%USERPROFILE%" instead of the home folder.
+# No user profile path reaches a file that leaves the machine (Ray, 2026-11-25). Rules: the default output folder lies
+# outside every profile; an output folder inside a profile, or with the user name in a folder name, is refused before any
+# API call; every file under the run folder is scanned for profile paths, the account's own name and e-mail (raw bytes,
+# deflate streams, ZIP members; ASCII and UTF-16LE) and a file with a hit or an error is deleted; a STEP file whose header
+# names an author or organization is deleted; the log, the results, the trace and the console text carry "~" or
+# "%USERPROFILE%" instead of the home folder and are themselves scanned.
 DEFAULT_OUTPUT = {"win32": "C:\\Users\\Public\\FixtureOut", "darwin": "/Users/Shared/FixtureOut"}
 DEFAULT_OUTPUT_OTHER = "/var/tmp/FixtureOut"
 SCAN_MAX_BYTES = 64 * 1024 * 1024  # one inflated stream or ZIP member
 SCAN_MAX_TOTAL = 256 * 1024 * 1024  # all bytes looked at in one file
 SCAN_MAX_DEPTH = 6
 SCAN_MAX_SECONDS = 180.0
+MIN_STREAM = 4  # an inflated stream shorter than the shortest pattern ("/abc") cannot hold one
+MIN_NAME = 3
+GENERIC_NAMES = frozenset({"public", "shared", "user", "users", "admin", "administrator", "guest", "default", "root", "home"})
+TEXT_OUTPUTS = ("run.log", "results.json", "trace.json")
+NOTICE = "removed by the privacy scan\n"
+USER_FOLDER = "<user folder>"
+STEP_AUTHOR_OK = ("", "Fixture Builder")
+ACCOUNT_STRINGS = ()  # this run's Onshape account name and e-mail, set by run(); never logged
 
 
 def default_output():
@@ -2107,6 +2118,11 @@ def user_names():
     return out
 
 
+def pattern_names():
+    """The user names safe to search for inside a longer text: 3 characters or more and not a generic word."""
+    return [name for name in user_names() if len(name) >= MIN_NAME and name.casefold() not in GENERIC_NAMES]
+
+
 def _split(path):
     return [part for part in re.split(r"[\\/]+", str(path)) if part]
 
@@ -2123,15 +2139,16 @@ def output_refusal(output):
         homes.add(str(Path(home_dir()).resolve()))
     except (OSError, RuntimeError, ValueError):
         pass
-    names = {name.casefold() for name in user_names()}
+    exact = {name.casefold() for name in user_names() if name.casefold() not in GENERIC_NAMES}
+    inside = [name.casefold() for name in pattern_names()]
     for text in sorted(candidates):
         parts = [part.casefold() for part in _split(text)]
         for home in homes:
             home_parts = [part.casefold() for part in _split(home)]
             if home_parts and parts[:len(home_parts)] == home_parts:
                 return "inside your home folder"
-        if any(part in names for part in parts):
-            return "has your user name as a folder name"
+        if any(part in exact for part in parts) or any(name in part for part in parts for name in inside):
+            return "has your user name in a folder name"
         if "onedrive" in text.casefold():
             return "is inside OneDrive"
     return ""
@@ -2150,18 +2167,36 @@ def _flexible(text):
     return r"[\\/]+".join(re.escape(part) for part in _split(text))
 
 
+_PART = r"[^\\/\s\"'<>|:;,!?()\[\]{}*]"  # one path component in running text
+_WIN_PART = r"[^\\/\"'<>|:;,*?()\[\]{}\r\n]"  # the same after C:\Users\, where a profile name may hold spaces
+_WIN_USERS = re.compile(r"[A-Za-z]:[\\/]+Users[\\/]+(" + _WIN_PART + "+)", re.I)
+_POSIX_USERS = re.compile(r"[\\/]+(?:Users|home)[\\/]+(" + _PART + "+)", re.I)
+
+
 def scrub(text):
-    """Replace the home folder with ~ (or %USERPROFILE% for a Windows path) and the user name as a path component."""
+    """Replace the home folder with ~ (or %USERPROFILE% for a Windows path), any other C:\\Users\\<x>, /Users/<x> or
+    /home/<x> and any path component that holds the user name with <user folder>."""
     text = str(text)
     home = home_dir()
     windows = "\\" in home or bool(re.match(r"[A-Za-z]:", home)) or sys.platform == "win32"
     token = "%USERPROFILE%" if windows else "~"
+    own = {name.casefold() for name in user_names()}
     if _split(home):
-        text = re.sub(_flexible_home(home), token, text, flags=re.I)
-    for name in user_names():
-        text = re.sub(r"(?:[A-Za-z]:)?[\\/]+(?:Users|home)[\\/]+" + re.escape(name) + r"(?![A-Za-z0-9_.\-])", token, text,
+        text = re.sub(_flexible_home(home), lambda _m: token, text, flags=re.I)
+
+    def folder(name):
+        core = name.rstrip(". ")
+        return (token if core.casefold() in own else USER_FOLDER) + name[len(core):]
+
+    def users(match):
+        if match.group(1).rstrip(". ").casefold() in ("public", "shared"):
+            return match.group(0)
+        return folder(match.group(1))
+    text = _WIN_USERS.sub(users, text)
+    text = _POSIX_USERS.sub(users, text)
+    for name in pattern_names():
+        text = re.sub(r"(?<=[\\/])" + _PART + "*" + re.escape(name) + _PART + "*", lambda m: folder(m.group(0)), text,
                       flags=re.I)
-        text = re.sub(r"(?<=[\\/])" + re.escape(name) + r"(?![A-Za-z0-9_.\-])", token, text, flags=re.I)
     return text
 
 
@@ -2182,6 +2217,30 @@ def scrub_value(value):
     return value
 
 
+def identity_strings(info):
+    """The strings of an Onshape account that must not reach a file: name, first and last name, e-mail and its local
+    part. Three characters or more and not a generic word."""
+    values = []
+    if isinstance(info, dict):
+        for key in ("name", "firstName", "lastName", "email"):
+            if isinstance(info.get(key), str):
+                values.append(info[key])
+        if isinstance(info.get("email"), str) and "@" in info["email"]:
+            values.append(info["email"].split("@", 1)[0])
+    out, seen = [], set()
+    for value in values:
+        value = " ".join(value.split())[:200]
+        if len(value) >= MIN_NAME and value.casefold() not in GENERIC_NAMES and value.casefold() not in seen:
+            seen.add(value.casefold())
+            out.append(value)
+    return out
+
+
+def set_account(strings):
+    global ACCOUNT_STRINGS
+    ACCOUNT_STRINGS = tuple(strings)
+
+
 class PrivacyLimit(Exception):
     pass
 
@@ -2189,8 +2248,8 @@ class PrivacyLimit(Exception):
 def privacy_patterns():
     """Byte patterns by kind, built for the current user. Kinds are the only thing ever reported."""
     patterns = {
-        "windows-users-path": re.compile(rb"[A-Za-z]:\\+Users\\+", re.I),
-        "posix-home-path": re.compile(rb"/(?:home|Users)/(?!Shared/)[^/\0]{1,64}/"),
+        "windows-users-path": re.compile(rb"[A-Za-z]:[\\/]+Users[\\/]+(?!Public(?![A-Za-z0-9_~.\-]))", re.I),
+        "posix-home-path": re.compile(rb"/(?:home|Users)/(?!Shared(?![A-Za-z0-9_~\-]))[^/\0\s]{1,64}", re.I),
         "onedrive": re.compile(rb"OneDrive", re.I),
         "unc-path": re.compile(rb"\\\\[A-Za-z0-9._-]{2,}\\"),
     }
@@ -2198,10 +2257,30 @@ def privacy_patterns():
     if _split(home):
         lead = b"" if re.match(r"[A-Za-z]:", home) else rb"[\\/]+"
         patterns["home-path"] = re.compile(lead + _flexible(home).encode("latin-1", "replace"), re.I)
-    names = [name.encode("latin-1", "replace") for name in user_names()]
+    names = [name.encode("latin-1", "replace") for name in pattern_names()]
     if names:
         patterns["user-name"] = re.compile(rb"[\\/]+(?:" + b"|".join(re.escape(n) for n in names) + rb")(?![A-Za-z0-9_.\-])", re.I)
+    words = [rb"\s+".join(re.escape(w.encode("utf-8", "replace")) for w in value.split()) for value in ACCOUNT_STRINGS]
+    if words:  # letter-bounded, so "ari" does not match "variable"
+        patterns["account-identity"] = re.compile(rb"(?<![A-Za-z])(?:" + b"|".join(words) + rb")(?![A-Za-z])", re.I)
     return patterns
+
+
+def _byte_class(values):
+    return b"[" + b"".join(b"\\x%02x" % value for value in sorted(set(values))) + b"]"
+
+
+_ZLIB_HEADERS = frozenset((cmf, flg) for cmf in range(0x08, 0x88, 0x10) for flg in range(256)
+                          if (cmf * 256 + flg) % 31 == 0 and not flg & 0x20)
+_ZLIB_RE = re.compile(b"(?=" + _byte_class(h[0] for h in _ZLIB_HEADERS) + _byte_class(h[1] for h in _ZLIB_HEADERS) + b")")
+_GZIP_RE = re.compile(rb"(?=\x1f\x8b\x08)")
+_ZIP_RE = re.compile(rb"(?=PK\x03\x04)")
+# A raw-deflate stream at no known place: its first block is the last one and fixed (BFINAL=1, BTYPE=01), or dynamic
+# (BFINAL=1, BTYPE=10) with HLIT and HDIST in range. Streams at offset 0, after a ZIP local header, after a zlib or gzip
+# header are tried whatever their first block.
+_RAW_RE = re.compile(_byte_class(b for b in range(256) if b & 7 == 3) + b"|" + _byte_class(
+    b for b in range(256) if b & 7 == 5 and (b >> 3) <= 29) + b"(?=" + _byte_class(b for b in range(256) if b & 31 <= 29) + b")")
+_TEXT_RE = re.compile(rb"[\t\n\r\x20-\x7e]{24}")  # a deflate stream does not start with 24 printable bytes
 
 
 class PrivacyScan:
@@ -2227,45 +2306,90 @@ class PrivacyScan:
                     found.add(kind)
         return found
 
-    def streams(self, data):
-        """Yield every complete zlib or raw-deflate stream found at any offset, bounded."""
-        view = memoryview(data)
-        offset, size = 0, len(data)
-        while offset < size - 2:
-            if offset % 4096 == 0:
-                self.tick(0)
-            first, second = data[offset], data[offset + 1]
-            modes = []
-            if first & 15 == 8 and first >> 4 <= 7 and ((first << 8) + second) % 31 == 0:
-                modes.append(15)
-            if (first >> 1) & 3 in (1, 2):  # stored blocks are plain bytes, already scanned as they stand
-                modes.append(-15)
-            for mode in modes:
-                decoder = zlib.decompressobj(mode)
-                chunks, cursor, got = [], offset, 0
-                try:
-                    stop = min(cursor + 64, size)
-                    part = decoder.decompress(view[cursor:stop], SCAN_MAX_BYTES - got + 1)
-                    cursor = stop
-                    while True:
-                        chunks.append(part)
-                        got += len(part)
-                        if got > SCAN_MAX_BYTES:
-                            raise PrivacyLimit("scan-limit")
-                        if decoder.eof or cursor >= size:
-                            break
-                        stop = min(cursor + 65536, size)
-                        part = decoder.decompress(view[cursor:stop], SCAN_MAX_BYTES - got + 1)
-                        cursor = stop
-                except zlib.error:
-                    continue
-                if decoder.eof and got >= 16:
-                    end = cursor - len(decoder.unused_data)
-                    yield b"".join(chunks)
-                    if mode == 15:
-                        offset = end - 1
+    def inflate(self, view, size, offset, mode):
+        """(inflated bytes, offset where the stream ends) of the stream that starts at offset, or None. A stream that runs
+        to the end of the data without finishing (a cut-off file) gives what it inflated so far."""
+        decoder = zlib.decompressobj(mode)
+        chunks, cursor, got = [], offset, 0
+        try:
+            stop = min(cursor + 64, size)
+            part = decoder.decompress(view[cursor:stop], SCAN_MAX_BYTES + 1)
+            cursor = stop
+            while True:
+                chunks.append(part)
+                got += len(part)
+                if got > SCAN_MAX_BYTES:
+                    raise PrivacyLimit("scan-limit")
+                if decoder.eof or cursor >= size:
                     break
-            offset += 1
+                stop = min(cursor + 65536, size)
+                part = decoder.decompress(view[cursor:stop], SCAN_MAX_BYTES - got + 1)
+                cursor = stop
+        except zlib.error:
+            return None
+        if got < MIN_STREAM:
+            return None
+        return b"".join(chunks), (cursor - len(decoder.unused_data) if decoder.eof else size)
+
+    def streams(self, data):
+        """Yield the inflated bytes of every zlib, gzip and raw-deflate stream, and each ZIP local-header name, bounded.
+        Deflate is tried where a header says a stream starts, not at every byte."""
+        size = len(data)
+        if size < 2:
+            return
+        view = memoryview(data)
+        heads = [(0, -15)]
+        for match in _ZLIB_RE.finditer(data):
+            offset = match.start()
+            if (data[offset], data[offset + 1]) in _ZLIB_HEADERS:
+                heads.append((offset, 15))
+        for match in _GZIP_RE.finditer(data):
+            heads.append((match.start(), 31))
+        for match in _ZIP_RE.finditer(data):
+            offset = match.start()
+            if offset + 30 > size:
+                continue
+            method = data[offset + 8] | data[offset + 9] << 8
+            name_len = data[offset + 26] | data[offset + 27] << 8
+            extra_len = data[offset + 28] | data[offset + 29] << 8
+            yield b"/" + bytes(data[offset + 30:offset + 30 + name_len])
+            if method == 8:
+                heads.append((offset + 30 + name_len + extra_len, -15))
+        heads.sort()
+        spans, consumed = [], 0
+        for count, (offset, mode) in enumerate(heads):
+            if count % 256 == 0:
+                self.tick(0)
+            if offset < consumed or offset >= size:
+                continue
+            found = self.inflate(view, size, offset, mode)
+            if found is None:
+                continue
+            spans.append((offset, found[1]))
+            consumed = max(found[1], offset + 1)
+            yield found[0]
+        pos, index, count = 0, 0, 0
+        while True:
+            match = _RAW_RE.search(data, pos)
+            if match is None:
+                break
+            offset = match.start()
+            while index < len(spans) and spans[index][1] <= offset:
+                index += 1
+            if index < len(spans) and spans[index][0] <= offset:
+                pos = spans[index][1]
+                continue
+            pos = offset + 1
+            count += 1
+            if count % 1024 == 0:
+                self.tick(0)
+            if _TEXT_RE.match(data, offset):
+                continue
+            found = self.inflate(view, size, offset, -15)
+            if found is None:
+                continue
+            pos = max(found[1], offset + 1)
+            yield found[0]
 
     def scan(self, data, depth=0):
         if depth > SCAN_MAX_DEPTH or len(data) > SCAN_MAX_BYTES:
@@ -2298,14 +2422,148 @@ class PrivacyScan:
 
 
 def privacy_kinds(data):
-    """The pattern kinds a file's bytes hold; 'scan-limit' when the bounded scan could not finish."""
+    """The pattern kinds a file's bytes hold; 'scan-limit' when the bounded scan could not finish, 'scan-error' when it
+    failed for any other reason (a file is never taken as clean on an error)."""
     try:
         return PrivacyScan().scan(data)
     except PrivacyLimit as exc:
         return {str(exc)}
+    except Exception:
+        return {"scan-error"}
+
+
+def _step_strings(text):
+    """The string literals of one STEP parameter list, nested lists flattened; None when it does not parse."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        char = text[i]
+        if char == "'":
+            j, value = i + 1, []
+            while True:
+                if j >= n:
+                    return None
+                if text[j] == "'":
+                    if j + 1 < n and text[j + 1] == "'":
+                        value.append("'")
+                        j += 2
+                        continue
+                    break
+                value.append(text[j])
+                j += 1
+            out.append("".join(value))
+            i = j + 1
+        else:
+            i += 1
+    return out
+
+
+def step_author_problem(data):
+    """True when a STEP file's FILE_NAME names an author or organization other than 'Fixture Builder'. A header that
+    cannot be read counts as a problem."""
+    head = data[:262144].decode("latin-1")
+    start = head.find("FILE_NAME")
+    if start < 0:
+        return False
+    start = head.find("(", start)
+    if start < 0:
+        return True
+    depth, end, quoted = 0, None, False
+    for index in range(start, len(head)):
+        char = head[index]
+        if char == "'":
+            quoted = not quoted
+        elif not quoted and char == "(":
+            depth += 1
+        elif not quoted and char == ")":
+            depth -= 1
+            if depth == 0:
+                end = index
+                break
+    if end is None:
+        return True
+    body, fields, depth, quoted, cut = head[start + 1:end], [], 0, False, 0
+    for index, char in enumerate(body):
+        if char == "'":
+            quoted = not quoted
+        elif not quoted and char == "(":
+            depth += 1
+        elif not quoted and char == ")":
+            depth -= 1
+        elif not quoted and depth == 0 and char == ",":
+            fields.append(body[cut:index])
+            cut = index + 1
+    fields.append(body[cut:])
+    if len(fields) < 4:
+        return True
+    for field in fields[2:4]:
+        values = _step_strings(field)
+        if values is None or any(value.strip() not in STEP_AUTHOR_OK for value in values):
+            return True
+    return False
+
+
+def step_kinds(name, data):
+    """'step-author' for a kept STEP file, or a bundle's export.step member, whose header names an author."""
+    try:
+        if name.endswith(".step"):
+            return {"step-author"} if step_author_problem(data) else set()
+        if data[:4] == b"PK\x03\x04":
+            with zipfile.ZipFile(BytesIO(data)) as archive:
+                for info in archive.infolist():
+                    if info.filename.endswith("export.step") and info.file_size <= SCAN_MAX_BYTES:
+                        if step_author_problem(archive.read(info)):
+                            return {"step-author"}
+    except Exception:
+        return set()  # the byte scan reports what it cannot read
+    return set()
+
+
+def scan_file(path):
+    """The pattern kinds a file holds; {'scan-error'} when it could not be read or scanned."""
+    try:
+        data = Path(path).read_bytes()
+        return privacy_kinds(data) | step_kinds(Path(path).name, data)
+    except Exception:
+        return {"scan-error"}
+
+
+def remove_file(path):
+    """Leave no dirty bytes: delete the file, else empty it, else overwrite it in place. Returns what was done."""
+    path = str(path)
+    for _ in range(2):
+        try:
+            os.unlink(path)
+            return "deleted"
+        except FileNotFoundError:
+            return "deleted"
+        except Exception:
+            continue
+    try:
+        with open(path, "wb"):
+            pass
+        if os.path.getsize(path) == 0:
+            return "emptied"
+    except Exception:
+        pass
+    try:
+        size = os.path.getsize(path)
+        with open(path, "r+b") as handle:
+            left = size
+            while left > 0:
+                handle.write(b"\0" * min(left, 1 << 20))
+                left -= 1 << 20
+            handle.flush()
+        return "overwritten"
+    except Exception:
+        return "not removed"
 
 
 FILE_KINDS = (("onshape-bundle", "bundle"), (".step", "STEP"), (".pdf", "PDF"), (".dxf", "DXF"), (".drawing.json", "drawing JSON"))
+SCAN_FAILED = {"scan-limit", "scan-error"}
+
+
+def file_kind(name):
+    return next((label for suffix, label in FILE_KINDS if str(name).endswith(suffix)), "file")
 
 
 class PrivacyError(Exception):
@@ -2316,34 +2574,108 @@ class PrivacyError(Exception):
         self.kept = kept
 
 
-def privacy_check_files(root, names):
-    """Scan each kept file; delete one that holds a user path. The error names the file kind and pattern kinds only."""
+def refuse_file(path, name, kinds):
+    """Remove a file that must not stay and say why, by file kind and pattern kinds only."""
+    how = remove_file(path)
+    kind = file_kind(name)
+    if set(kinds) <= SCAN_FAILED:
+        text = "%s could not be scanned clean (%s)" % (kind, ", ".join(sorted(kinds)))
+    else:
+        text = "%s holds a user path (%s)" % (kind, ", ".join(sorted(kinds)))
+    if how != "deleted":
+        text += "; it could not be deleted and was %s" % how if how != "not removed" else "; it could not be removed"
+    return text
+
+
+def fingerprint(path):
+    try:
+        info = os.stat(path)
+        return (info.st_size, info.st_mtime_ns)
+    except OSError:
+        return None
+
+
+def privacy_check_files(root, names, verified=None):
+    """Scan each kept file; remove one that holds a user path or cannot be scanned. Every file is handled, whatever
+    happens to another. The error names the file kind and pattern kinds only."""
     problems, kept = [], []
     for name in names:
         path = Path(root) / name
-        kinds = privacy_kinds(path.read_bytes())
+        kinds = scan_file(path)
         if not kinds:
+            if verified is not None:
+                verified[str(path)] = fingerprint(path)
             kept.append(name)
             continue
-        path.unlink()
-        kind = next((label for suffix, label in FILE_KINDS if name.endswith(suffix)), "file")
-        problems.append("%s holds a user path (%s)" % (kind, ", ".join(sorted(kinds))))
+        problems.append(refuse_file(path, name, kinds))
     if problems:
         raise PrivacyError("privacy: " + "; ".join(problems), kept)
     return kept
 
 
+def sweep_folder(root, verified=None):
+    """Scan every file under the run folder that was not checked as a kept file (a partial bundle, a file written before
+    an exception), except the three text outputs. Returns (problems, removed names relative to the folder)."""
+    problems, removed, paths = [], [], []
+    root = Path(root)
+    try:
+        for base, dirs, files in os.walk(root):
+            paths.extend(Path(base) / name for name in files)
+            paths.extend(Path(base) / name for name in dirs if os.path.islink(Path(base) / name))
+    except Exception:
+        problems.append("the run folder could not be listed")
+    for path in sorted(paths):
+        try:
+            rel = path.relative_to(root)
+        except ValueError:
+            continue
+        if len(rel.parts) == 1 and rel.name in TEXT_OUTPUTS:
+            continue
+        if os.path.islink(path):
+            kinds = {"scan-error"}
+        elif verified is not None and verified.get(str(path)) is not None and verified.get(str(path)) == fingerprint(path):
+            continue
+        else:
+            kinds = scan_file(path)
+        if kinds:
+            problems.append(refuse_file(path, path.name, kinds))
+            removed.append(rel.as_posix())
+    return problems, removed
+
+
+def scan_text_output(path):
+    """Byte-scan a log or results file. A hit or an error replaces its content with a short notice."""
+    kinds = scan_file(path)
+    if kinds:
+        try:
+            Path(path).write_text(NOTICE, encoding="utf-8")
+        except Exception:
+            remove_file(path)
+    return kinds
+
+
 def new_output_folder(parent, base):
     parent = Path(parent)
-    parent.mkdir(parents=True, exist_ok=True)
-    for number in range(1, 100000):
-        folder = parent / (base if number == 1 else base + "-" + str(number))
-        try:
-            folder.mkdir()
-        except FileExistsError:
-            continue
-        return folder
-    raise RuntimeError("No free output folder name under the output folder")
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+        for number in range(1, 100000):
+            folder = parent / (base if number == 1 else base + "-" + str(number))
+            try:
+                folder.mkdir()
+            except FileExistsError:
+                continue
+            return folder
+    except PermissionError:
+        raise OutputFolderError("The output folder cannot be created: permission denied. Choose a folder you can write to.")
+    except OSError as exc:
+        raise OutputFolderError("The output folder cannot be created (%s). Choose a folder you can write to."
+                                % (exc.strerror or type(exc).__name__))
+    raise OutputFolderError("No free output folder name under the output folder")
+
+
+class OutputFolderError(Exception):
+    """The output folder cannot be made; the text names no path."""
+
 
 
 def check(design):
@@ -2380,16 +2712,53 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
     root = new_output_folder(output, SCRIPT_NAME + "-Onshape-" + BUILDER_VERSION)
     log_path = root / "run.log"
     log_path.write_text(scrub(root) + "\n", encoding="utf-8")
-    leftovers = Path(output) / LEFTOVERS_NAME
 
     def log(text):
         with log_path.open("a", encoding="utf-8") as handle:
             handle.write(scrub(text) + "\n")
     designs = DESIGNS if designs is None else designs
-    results, trace, stopped = [], [], None
+    state = dict(results=[], trace=[], stopped=None)
+    verified = {}
+    try:
+        try:
+            run_designs(client, output, root, log, designs, dutchman, document_name, document, state, verified)
+        except BaseException as exc:
+            # every exit path ends in the same sweep and the same files: the exception goes on to the caller
+            state["stopped"] = "aborted by %s" % type(exc).__name__
+            if not state["results"] and designs:
+                state["results"].append(dict(id=designs[0]["id"], app="Onshape", version="", build="", status="failed",
+                                             error="%s: %s" % (type(exc).__name__, exc), files=[], output=root.name,
+                                             build_calls=client.calls, seconds=0.0))
+            for row in state["results"]:
+                if row["status"] == "failed" and not row["error"]:
+                    row["error"] = "run aborted by %s" % type(exc).__name__
+            try:
+                finish_run(client, output, root, log, state, verified)
+            except Exception:
+                pass
+            raise
+        return finish_run(client, output, root, log, state, verified)
+    finally:
+        set_account(())
+
+
+def run_designs(client, output, root, log, designs, dutchman, document_name, document, state, verified):
+    leftovers = Path(output) / LEFTOVERS_NAME
+    results, trace = state["results"], state["trace"]
+    stopped = None
     first = did = wid = None
     try:
         sweep_leftovers(client, leftovers, document, log)  # before any other call
+        try:
+            status, info = client.call("GET", "/users/sessioninfo")
+            strings = identity_strings(info) if status == 200 else []
+        except (Throttled, BudgetExceeded):
+            raise
+        except Exception:
+            strings = []
+        set_account(strings)
+        if not strings:
+            log("identity patterns: OS user only")
         if document:
             status, doc = client.call("GET", "/documents/" + document)
             if status != 200 or not isinstance(doc, dict):
@@ -2415,10 +2784,12 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
             results.append(dict(id=designs[0]["id"], app="Onshape", version="", build="", status="failed", error=stopped,
                                 files=[], output=root.name, build_calls=client.calls, seconds=0.0))
         designs = []
+        state["stopped"] = stopped
     for index, design in enumerate(designs):
         started, calls_before = time.monotonic(), client.calls
         row = dict(id=design["id"], app="Onshape", version="", build="", status="failed", error="", files=[],
                    output=root.name)
+        results.append(row)  # in the results from the start, so an abort still reports it
         elements = None
         try:
             check(design)
@@ -2430,7 +2801,7 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
                     raise Skipped("call budget left %d is below the drawing reserve %d" % (left, DRAWING_CALL_RESERVE))
                 elements = Elements(leftovers, did, wid, design["id"])
                 row.update(build_drawing(client, did, wid, design, root, trace, elements))
-                row["files"] = privacy_check_files(root, row["files"])
+                row["files"] = privacy_check_files(root, row["files"], verified)
                 elements.release()  # they stay in the document: the bundle and the exports come from them
                 row["status"] = "ok"
             else:
@@ -2453,7 +2824,7 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
                 if dutchman:
                     files, fetch_calls = fetch_bundle(dutchman, url, root, design["id"])
                     row.update(files=files, fetch_calls=fetch_calls)
-                    row["files"] = privacy_check_files(root, files)
+                    row["files"] = privacy_check_files(root, files, verified)
                 row["status"] = "ok"
         except NotScripted as exc:
             row.update(status="not_scripted", error=str(exc))
@@ -2480,22 +2851,62 @@ def run(client, output, designs=None, dutchman=None, document_name=None, documen
                     log("%s left in the document: %s (also in %s)" % (design["id"], " ".join(elements.ids()), LEFTOVERS_NAME))
         row["build_calls"] = client.calls - calls_before
         row["seconds"] = round(time.monotonic() - started, 4)
-        results.append(row)
         log("%s %s calls=%d%s" % (row["id"], row["status"], row["build_calls"], ": " + row["error"] if row["error"] else ""))
         if stopped:
+            state["stopped"] = stopped
             break
+
+
+def finish_run(client, output, root, log, state, verified):
+    """The end of every run, normal or not: sweep the run folder, write the results and the trace, byte-scan them and the
+    log, report what the privacy scan removed (kinds only), print the console text."""
+    results, trace, stopped = state["results"], state["trace"], state["stopped"]
+    notes = []
+    try:
+        problems, removed = sweep_folder(root, verified)
+    except Exception:
+        problems, removed = ["the run folder could not be swept"], []
+    notes += problems
+    if removed:
+        gone = set(removed)
+        for row in results:
+            lost = [name for name in row.get("files", []) if name in gone]
+            if lost:
+                row["files"] = [name for name in row["files"] if name not in gone]
+                row["status"] = "failed"
+                row["error"] = (row["error"] + "; " if row["error"] else "") + "privacy: %d kept file(s) removed by the sweep" % len(lost)
     # nothing leaves this machine with a local path in it: the run folder is only ever named by its own name
     results = [scrub_value(local_free(row, root, output)) for row in results]
     trace = scrub_value(local_free(trace, root, output))
-    (root / "results.json").write_text(scrub(json.dumps(results, indent=2)), encoding="utf-8")
-    (root / "trace.json").write_text(scrub(json.dumps(trace, indent=1)), encoding="utf-8")
+    results_text = scrub(json.dumps(results, indent=2))
+    trace_text = scrub(json.dumps(trace, indent=1))
+    removed_text = set()
+    for name, text in (("results.json", results_text), ("trace.json", trace_text)):
+        try:
+            (root / name).write_text(text, encoding="utf-8")
+        except Exception as exc:
+            notes.append("%s could not be written (%s)" % (name, type(exc).__name__))
+            continue
+        kinds = scan_text_output(root / name)
+        if kinds:
+            removed_text.add(name)
+            notes.append("%s removed by the privacy scan (%s)" % (name, ", ".join(sorted(kinds))))
     log("API calls: %d\nFixture Builder output folder: %s" % (client.calls, root))
-    print("API calls: %d" % client.calls)
-    print("Fixture Builder output folder: " + scrub(root))
     message = finish_message(results, root / "results.json")
+    if "results.json" in removed_text:
+        message = message.split("Next:")[0] + "results.json was removed by the privacy scan: do not send it."
     if stopped:
         message = "Stopped: %s\n%s" % (local_free(stopped, root, output), message)
     log(message)
+    for note in notes:
+        log("privacy: " + note)
+    kinds = scan_text_output(root / "run.log")
+    if kinds:
+        notes.append("run.log removed by the privacy scan (%s)" % ", ".join(sorted(kinds)))
+    print("API calls: %d" % client.calls)
+    print("Fixture Builder output folder: " + scrub(root))
+    for note in notes:
+        print("privacy: " + scrub(note))
     print(scrub(message))  # a console script: no dialog and no Explorer/Finder window
     return results
 
@@ -2532,6 +2943,20 @@ def read_key(path):
 
 
 def main(argv=None):
+    try:
+        return _main(argv)
+    except (SystemExit, KeyboardInterrupt):
+        raise
+    except OutputFolderError as exc:
+        print("error: " + scrub(exc), file=sys.stderr)
+        return 1
+    except Exception:
+        # no traceback leaves the script with a profile path in it; run() has already written the results of the run
+        print("error: " + scrub(traceback.format_exc()), file=sys.stderr)
+        return 1
+
+
+def _main(argv):
     parser = argparse.ArgumentParser(description="Build the fixture recipes in one new private Onshape document.")
     parser.add_argument("output", nargs="?", default=default_output(),
                         help="output folder (default: %s, outside your user profile)" % default_output())
