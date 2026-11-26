@@ -16,9 +16,9 @@ Without the add-on every S design is `not_scripted` with that reason; the other 
 
 1. Download [build_freecad.py](https://fixtures.dutchmancad.xyz/builders/freecad/build_freecad.py).
 2. Run it with FreeCAD's command-line program: `FreeCADCmd build_freecad.py` (on macOS the program is `FreeCAD.app/Contents/Resources/bin/freecadcmd`; on Windows `FreeCADCmd.exe` in the `bin` folder). A full batch takes a few minutes.
-3. Look in `FixtureBuilder/out` inside your home folder for the new `build_freecad-FreeCAD-<builder version>` folder; the last line the script prints and the first line of `run.log` give its full path.
+3. Look in `C:\Users\Public\FixtureOut` (Windows) or `FixtureBuilder/out` inside your home folder (macOS, Linux) for the new `build_freecad-FreeCAD-<builder version>` folder; the last line the script prints and the first line of `run.log` give its full path.
 
-Choices, as environment variables: `FIXTURE_OUTPUT` picks the parent folder (default `~/FixtureBuilder/out`); `FIXTURE_FILTER=P01a,P02a` builds only those designs.
+Choices, as environment variables: `FIXTURE_OUTPUT` picks the parent folder (default `C:\Users\Public\FixtureOut` on Windows, `~/FixtureBuilder/out` on macOS and Linux; a folder whose path has your user name or OneDrive is refused before anything is built); `FIXTURE_FILTER=P01a,P02a` builds only those designs.
 
 Downloads come from **fixtures.dutchmancad.xyz/builders/**.
 
@@ -51,3 +51,5 @@ Native CAD files (.FCStd…) carry your Windows user and computer name inside th
 Open your private contributor page on the portal and use the **bulk upload** page for the generated zip, or send a Google Drive / Dropbox link to Dutchy in a DM. Say "FreeCAD Fixture Builder" and give the FreeCAD version from Help, About.
 
 **Unattended runs.** `FreeCADCmd` is headless: the script only prints the outcome and the next step (and writes them to `run.log`). It never opens a window, with or without `FIXTURE_UNATTENDED=1`.
+
+Privacy: the builder writes your home folder, and everything below it, as `%USERPROFILE%\<path>` (Windows) or `~/<path>` in every log and JSON file inside the zip (a path in a shared `\\server\share`, `//server/share` or `smb://` form likewise; a path ends at the end of its line or at a quote, so a sentence after a path on the same line can be lost), sets the name properties of a saved document (CreatedBy, LastModifiedBy, Company, Author and so on) to "Fixture Builder", sets the saved document's file name in each .FCStd to the bare name, gives the STEP header the bare file name and "Fixture Builder" as author and organisation, and then scans every file in the run folder (also inside the zips and compressed streams) for your user folder path, your user name, your profile folder name, your computer name and OneDrive, as ASCII, UTF-8 and UTF-16. The scan looks for UTF-8 and UTF-16 only: both builders write UTF-8, and legacy ANSI code pages are not searched. A file that still has a hit, cannot be checked, or is too big to check in time (a binary part over 64 MB) is not kept: its row says "a file still contains your user folder path; it was not kept", and the run goes on. An output folder whose path has your user name, profile folder name or OneDrive is refused before anything is built. An account display name such as "John Smith" is removed only from the document properties named above and from paths, not from anywhere else in a file.
