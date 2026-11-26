@@ -4475,7 +4475,7 @@
     }
    ],
    "scripted": true,
-   "title": "Capsule, right centre DistanceX 8",
+   "title": "Capsule, right center DistanceX 8",
    "why_not": ""
   },
   {
@@ -4647,7 +4647,7 @@
     }
    ],
    "scripted": true,
-   "title": "Capsule, right centre DistanceX -8",
+   "title": "Capsule, right center DistanceX -8",
    "why_not": ""
   },
   {
@@ -5108,7 +5108,7 @@
     }
    ],
    "scripted": true,
-   "title": "Annulus, centre DistanceX -7",
+   "title": "Annulus, center DistanceX -7",
    "why_not": ""
   },
   {
@@ -5221,7 +5221,7 @@
     }
    ],
    "scripted": true,
-   "title": "Annulus, centre DistanceX 7",
+   "title": "Annulus, center DistanceX 7",
    "why_not": ""
   },
   {

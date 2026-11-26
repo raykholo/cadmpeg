@@ -331,7 +331,7 @@
  },
  "D07a": {
   "scripted": false,
-  "why_not": "The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (Solid Edge 2026 raised \"TabletPC inking error code. Initialization failure\" (HRESULT 0x80040223) on the test machine, also after Activate on the document and the sheet, and also with the Solid Edge window visible: re-measured on z87 on 2026-11-23 hidden and visible, same error); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the centre is a linear dimension, not a radius"
+  "why_not": "The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (Solid Edge 2026 raised \"TabletPC inking error code. Initialization failure\" (HRESULT 0x80040223) on the test machine, also after Activate on the document and the sheet, and also with the Solid Edge window visible: re-measured on z87 on 2026-11-23 hidden and visible, same error); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the center is a linear dimension, not a radius"
  },
  "D08a": {
   "scripted": true,
@@ -351,7 +351,7 @@
  },
  "D10a": {
   "scripted": false,
-  "why_not": "the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D11a": {
   "scripted": true,
@@ -359,31 +359,31 @@
  },
  "D12a": {
   "scripted": false,
-  "why_not": "the dimension 20 between [0, 20, 10] and [20, 20, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 20 between [0, 20, 10] and [20, 20, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D13a": {
   "scripted": false,
-  "why_not": "the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D14a": {
   "scripted": false,
-  "why_not": "the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 10 between [-10, 0, 10] and [0, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D15a": {
   "scripted": false,
-  "why_not": "the dimension 5 between [0, 5, 5] and [5, 5, 5] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 5 between [0, 5, 5] and [5, 5, 5] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D16a": {
   "scripted": false,
-  "why_not": "the dimension 60 between [-30, 0, 5] and [30, 0, 5] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 60 between [-30, 0, 5] and [30, 0, 5] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D17a": {
   "scripted": false,
-  "why_not": "the dimension 1.5 between [-10, 0, 10] and [-8.5, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 1.5 between [-10, 0, 10] and [-8.5, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D18a": {
   "scripted": false,
-  "why_not": "the dimension 2 between [-10, 0, 10] and [-8, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre"
+  "why_not": "the dimension 2 between [-10, 0, 10] and [-8, 0, 10] is not an edge of the part's bounding box: this builder picks the view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center"
  },
  "D19a": {
   "scripted": false,

@@ -38,7 +38,7 @@ const RULE: &str =
 const DRAWING_RULE: &str = "Send a drawing with the part or assembly it shows and a DXF export of each sheet (or one .zip of them); a PDF is optional.";
 /// How to export a drawing's sheets, everywhere we ask for them.
 pub const DXF_SETTINGS: &str =
-    "scale 1:1, millimetres, text kept as text (not exploded), AutoCAD 2000 or 2018 DXF";
+    "scale 1:1, millimeters, text kept as text (not exploded), AutoCAD 2000 or 2018 DXF";
 const MAX_MODELS: usize = 20;
 const MAX_SHEETS: usize = 50;
 type St = State<Arc<AppState>>;

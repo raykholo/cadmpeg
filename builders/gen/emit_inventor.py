@@ -283,7 +283,7 @@ def drawing_check(op):
     if not isinstance(op.get("model"), str) or not op["model"] or not all(c.isalnum() or c in "_-" for c in op["model"]):
         raise NotScripted("drawing needs the model recipe it shows")
     if op.get("standard", "ISO") != "ISO" or op.get("units", "mm") != "mm":
-        raise NotScripted("drawing: only the ISO standard in millimetres is scripted")
+        raise NotScripted("drawing: only the ISO standard in millimeters is scripted")
     for sheet in drawing_sheets(op):
         if sheet["size"] is not None and sheet["size"] not in DRAWING_SHEET_SIZES:
             raise NotScripted("drawing sheet size " + str(sheet["size"]) + ": only A4, A3 and Letter are scripted")
@@ -335,7 +335,7 @@ def check(design):
             if op["op"] == "appearance":
                 target = op["params"].get("target")
                 if op["params"].get("color") not in COLORS:
-                    raise NotScripted("appearance colour " + str(op["params"].get("color")) + ": only the named plain colours are scripted")
+                    raise NotScripted("appearance color " + str(op["params"].get("color")) + ": only the named plain colors are scripted")
                 if not (target == "part" or (isinstance(target, dict) and ("face" in target or "component" in target))):
                     raise NotScripted("appearance target: only the part, one face or one component are scripted")
             if op["op"] == "model_state" and not (isinstance(op["params"].get("suppress"), list) and op["params"].get("active") in ("master", op["params"].get("name"))):
@@ -885,7 +885,7 @@ class Builder:
         self.cd.Thickness.Expression = str(params["thickness"])+" mm"
 
     def appearance_asset(self, color):
-        """A document-owned copy of a library appearance whose diffuse colour is the named plain colour."""
+        """A document-owned copy of a library appearance whose diffuse color is the named plain color."""
         title = "Fixture " + color
         for asset in items(self.doc.AppearanceAssets):
             if asset.DisplayName == title:
@@ -901,7 +901,7 @@ class Builder:
                 copy.DisplayName = title
                 copy.Item("generic_diffuse").Value = self.app.TransientObjects.CreateColor(*COLORS[color])
                 return copy
-        raise NotScripted("appearance: no library appearance with a generic_diffuse colour was found")
+        raise NotScripted("appearance: no library appearance with a generic_diffuse color was found")
 
     def appearance(self, params):
         asset = self.appearance_asset(params["color"])
@@ -1361,7 +1361,7 @@ class Builder:
         face_axis = axis if kind != "slider" else ("Z" if axis != "Z" else "X")
         moving_face, fixed_face = self.joint_face(moving, face_axis, m["at"]), self.joint_face(fixed, face_axis, m["at"])
         n_moving, n_fixed = face_outward_normal(moving_face), face_outward_normal(fixed_face)
-        # A joint's origin is the CENTRE of its face with Z along the face's outward normal (the intent's point is not used), and
+        # A joint's origin is the CENTER of its face with Z along the face's outward normal (the intent's point is not used), and
         # the solver turns the first (moving) origin onto the second. The joint's positive angle and travel run along the FIXED
         # face's outward normal, so a fixed face that looks against the recipe's axis gets its angle, travel and limits negated.
         direction = 1 if kind == "slider" or sum(a*b for a, b in zip(n_fixed, unit)) >= 0 else -1   # a slider's sign is found by trying
@@ -1439,7 +1439,7 @@ class Builder:
                 if (flip_origin, flip_align) != order[-1]:
                     discard(joint)
             if same_rotation(got, want) and not same_pose(got, want):
-                # The two face centres differ: shift the fixed origin in its own frame. Its x and y axes are found by solving once
+                # The two face centers differ: shift the fixed origin in its own frame. Its x and y axes are found by solving once
                 # with a known offset (1 cm, 2 cm) and reading which way the part went.
                 base = got
                 discard(joint)
@@ -2108,8 +2108,8 @@ def step_fields(text):
 
 
 def sanitize_step(target):
-    """The STEP header's FILE_NAME holds the full output path, the author and the organisation (the Windows user's names): the bare file
-    name, 'Fixture Builder' for both, and no authorisation text, so a custom output folder never travels in the file."""
+    """The STEP header's FILE_NAME holds the full output path, the author and the organization (the Windows user's names): the bare file
+    name, 'Fixture Builder' for both, and no authorization text, so a custom output folder never travels in the file."""
     path = Path(target)
     data = path.read_bytes()
     found = re.search(rb"FILE_NAME\s*\((.*?)\)\s*;", data[:1 << 17], re.S)
@@ -2427,7 +2427,7 @@ class DrawingBuilder:
         return found
 
     def circle_centres(self, view):
-        """[(model centre cm, sheet centre)] of every whole circle and arc of the view."""
+        """[(model center cm, sheet center)] of every whole circle and arc of the view."""
         found = []
         wanted = (api_const("kCircleCurve"), api_const("kCircularArcCurve"))
         for curve in items(view.DrawingCurves):
@@ -2482,7 +2482,7 @@ class DrawingBuilder:
             return all(abs(put(m)[0] - s[0]) + abs(put(m)[1] - s[1]) < 1e-3 for m, s in circles)
         circles = self.circle_centres(view)
         if not segments:
-            fit = self.fit_from_pairs(circles)   # a disc and its holes: only circles, whose centres give the map
+            fit = self.fit_from_pairs(circles)   # a disc and its holes: only circles, whose centers give the map
             if fit is not None:
                 return fit
         longest = sorted(segments, key=lambda s: -math.dist(s[0], s[1]))[:6]
@@ -2499,8 +2499,8 @@ class DrawingBuilder:
         raise RuntimeError("the view's edges do not show a flat projection of the model")
 
     def circle_only_fits(self, view):
-        """Candidate maps for a view that shows round edges only, seen edge-on: the circle centres give one model axis; the other sheet axis is
-        constant over them and its factor is the view scale up to sign, its model axis one of the axes the centres do not vary along. The
+        """Candidate maps for a view that shows round edges only, seen edge-on: the circle centers give one model axis; the other sheet axis is
+        constant over them and its factor is the view scale up to sign, its model axis one of the axes the centers do not vary along. The
         dimension's read-back decides which candidate is right."""
         pairs = self.circle_centres(view)
         if len(pairs) < 2:
@@ -2548,7 +2548,7 @@ class DrawingBuilder:
         sketch.Edit()
         try:
             # A sketch on a view has its own coordinate space (its origin is not the sheet's: measured, a line given in sheet cm came out
-            # shifted by the view's centre). DrawingSketch.SheetToSketchSpace takes a sheet point to the sketch's own.
+            # shifted by the view's center). DrawingSketch.SheetToSketchSpace takes a sheet point to the sketch's own.
             start = sketch.SheetToSketchSpace(cm_point(self.app, x, top))
             end = sketch.SheetToSketchSpace(cm_point(self.app, x, bottom))
             sketch.SketchLines.AddByTwoPoints(start, end)
@@ -2639,7 +2639,7 @@ class DrawingBuilder:
     # ---- dimensions ----
     class Shown:
         """One view with its drawing curves: each straight curve with its model ends (mm) and sheet ends (cm), each circle with its model
-        centre (mm) and radius; project() puts a model point (mm) on the sheet."""
+        center (mm) and radius; project() puts a model point (mm) on the sheet."""
         def __init__(self, view, fit):
             self.view, self.fit, self.lines, self.circles = view, fit, [], []
             straight, circle, arc = api_const("kLineSegmentCurve"), api_const("kCircleCurve"), api_const("kCircularArcCurve")
@@ -2690,7 +2690,7 @@ class DrawingBuilder:
         return -1e-6 <= t <= 1 + 1e-6 and math.hypot(a[0] + t * dx - point[0], a[1] + t * dy - point[1]) <= tolerance
 
     def intents_for(self, sheet, shown, point):
-        """Every (curve, GeometryIntent) of that view that a model point means: a circle's centre, a straight edge's end, or the edge it lies on."""
+        """Every (curve, GeometryIntent) of that view that a model point means: a circle's center, a straight edge's end, or the edge it lies on."""
         place = shown.project(point)
         found = []
         for curve, centre, radius in shown.circles:
@@ -5165,7 +5165,7 @@ End Function
 
 Function LegacyRectPattern(features As Object, o As Object) As Object
     ' Inventor 2016-2021 has no pattern CreateDefinition: RectangularPatternFeatures.Add only. Counts go as Integer
-    ' (a Double count is refused), spacing in centimetres. The forms run from the typed interop call to late-bound ones.
+    ' (a Double count is refused), spacing in centimeters. The forms run from the typed interop call to late-bound ones.
     Dim d1 As Object = o("dir1")
     Dim d2 As Object = Nothing
     If o.ContainsKey("dir2") Then
@@ -5266,7 +5266,7 @@ Function LegacyGeometryProxy(occurrence As Object, native As Object) As Object
 End Function
 
 Function LegacyConstraint(constraint As Object, a As Object, b As Object, offset As Double) As Object
-    ' Inventor 2016-2021 assembly constraints: the offset as a number (centimetres), then as an expression string.
+    ' Inventor 2016-2021 assembly constraints: the offset as a number (centimeters), then as an expression string.
     Dim failures As String = ""
     For form As Integer = 1 To 2
         Try
@@ -5310,7 +5310,7 @@ Function Relief(value As String) As Integer
     End Select
 End Function
 
-' A document-owned copy of a library appearance whose diffuse colour is the named plain colour.
+' A document-owned copy of a library appearance whose diffuse color is the named plain color.
 Function AppearanceAsset(color As String) As Object
     Dim title As String = "Fixture " & color
     Dim existing As Object = cd.Document.AppearanceAssets
@@ -5350,7 +5350,7 @@ Function AppearanceAsset(color As String) As Object
             Return copy
         Next
     Next
-    Throw New NotSupportedException("appearance: no library appearance with a generic_diffuse colour was found")
+    Throw New NotSupportedException("appearance: no library appearance with a generic_diffuse color was found")
 End Function
 
 Function BuildAppearance(parameters As Object) As Object
@@ -5971,7 +5971,7 @@ Sub BuildOp(o As Object)
                                 sk.DimensionConstraints.AddRadius(sketch_arc, P2(G(sketch_entity, "a", G(sketch_entity, "c", G(sketch_entity, "centre", Nothing)))))
                                 sk.GeometricConstraints.AddGround(sketch_arc.CenterSketchPoint)
                             Catch ex As Exception When Legacy()
-                                ' Joined to its neighbours the arc can already be constrained; not an error on 2016-2021.
+                                ' Joined to its neighbors the arc can already be constrained; not an error on 2016-2021.
                             End Try
                         End If
                         TouchProjected(sketch_arc.StartSketchPoint)
@@ -6259,8 +6259,8 @@ Function StepFields(text As String) As List(Of String)
     Return fields
 End Function
 Sub SanitizeStep(target As String)
-    ' the STEP header's FILE_NAME holds the full output path, the author and the organisation: the bare file name, Fixture Builder for both
-    ' and no authorisation text, so a custom output folder never travels in the file
+    ' the STEP header's FILE_NAME holds the full output path, the author and the organization: the bare file name, Fixture Builder for both
+    ' and no authorization text, so a custom output folder never travels in the file
     Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
     Dim data As Byte() = File.ReadAllBytes(target)
     Dim head As String = latin.GetString(data, 0, Math.Min(data.Length, 131072))
@@ -6291,7 +6291,7 @@ _COM_PROXY = r'''
 ' --- Inventor 2016 COM proxy (fixtures lead, 11-20) ---
 ' Inventor 2016's IDispatch refuses some calls the way VB's late binder makes them (DISP_E_MEMBERNOTFOUND on
 ' AddTwoPointDistance / AddGround); the same calls work through Type.InvokeMember. ComProxy is a DLR object that
-' VB 10's late binder honours: it forwards each member access through InvokeMember, wraps returned COM objects
+' VB 10's late binder honors: it forwards each member access through InvokeMember, wraps returned COM objects
 ' (one proxy per COM object, so Is still compares identity) and unwraps arguments.
 <System.Reflection.DefaultMember("Item")>
 Public Class ComProxy

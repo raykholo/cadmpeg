@@ -298,7 +298,7 @@ async fn delete_asset<G: Gh>(gh: &G, id: u64) -> Result<()> {
 }
 
 /// Wait for the run named with `request_id` to finish; its database id. Looks at most every
-/// `POLL`, and gives up (cancelling the run) after `limit`.
+/// `POLL`, and gives up (canceling the run) after `limit`.
 async fn wait_for_run<G: Gh, C: Clock>(
     gh: &G,
     clock: &C,

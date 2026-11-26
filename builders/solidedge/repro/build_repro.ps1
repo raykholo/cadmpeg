@@ -6,7 +6,7 @@ Solid Edge repro-pair generator for cadmpeg issues. One command per issue:
 Builds that issue's before/after native pair (plus a STEP copy where the issue uses one) in YOUR Solid Edge,
 into a NEW folder named se-repro-<issue>-<version> inside -OutputFolder, then strips your identity from the
 files, scans them for it, opens them again, and deletes any pair that fails. Nothing existing is deleted or
-overwritten. Your Windows user, computer name, registered owner/organisation, full name and profile path are
+overwritten. Your Windows user, computer name, registered owner/organization, full name and profile path are
 read on this machine at run time, used in memory only, and are never written to any file or printed.
 Please use a licensed copy. Windows PowerShell 5.1 with a Solid Edge that is not already running.
 #>
@@ -370,7 +370,7 @@ If New List(Of String)(New String() {"author", "company", "lastauthor", "lastsav
                 f=model.Chamfers.AddEqualSetback(1,edges,0.002)
             End If
         Case "pattern","mirror"
-            ' One off-centre additive boss is the seed; it is present in both sides.
+            ' One off-center additive boss is the seed; it is present in both sides.
             Dim seed As Object=model.ExtrudedProtrusions.Item(2)
             Dim seeds As Array=TypedArray("ExtrudedProtrusion",New Object(){seed})
             If operation="pattern" Then
@@ -1068,7 +1068,7 @@ foreach ($f in $steps) {
         $found = [int[]][ReproPrivacy]::CountFile($f.FullName, $termText, $termCategory, $categoryCount)
     } catch { Fail-Pair $f.Name ('privacy-pass ' + (Get-Reason $_)); continue }
     $hits = Total $found
-    Say ($f.Name + ': neutralised, identity hits after ' + $hits)
+    Say ($f.Name + ': neutralized, identity hits after ' + $hits)
     if ($hits -gt 0) { Fail-Pair $f.Name ('identity-scan ' + $hits + ' hits') }
 }
 

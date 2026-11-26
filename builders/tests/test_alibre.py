@@ -503,7 +503,7 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertTrue(all(ord(c) < 128 for c in SCRIPT))
         for case in ("removes another user's non-Latin folder in UTF-8", "removes another user's non-Latin folder in UTF-16 at an odd offset",
                      'removes a file whose compressed stream is too large to check (a cap is a hit)', 'removes a compound file that cannot be read whole',
-                     'rewrites the STEP FILE_NAME to the bare name, author and organisation empty', 'refuses a custom folder outside FixtureOut'):
+                     'rewrites the STEP FILE_NAME to the bare name, author and organization empty', 'refuses a custom folder outside FixtureOut'):
             self.assertIn(case, SCRIPT)
         # a private word counts only when long and uncommon enough
         self.assertIn("function PrivWordOk([string]$w) { return ($w.Length -ge 3 -and $PrivCommon -notcontains $w.ToLowerInvariant()) }", SCRIPT)

@@ -323,7 +323,7 @@ def n30_40():
                 C('Angle', -1, 0, v=ang, deg=True), C('Distance', 0, v=10), C('Vertical', 1), C('PointOnObject', 2, 1, -1)]
         out.append(sketch_pad('N32' + v, 'Right triangle, hypotenuse of 10 at %+d degrees' % ang, geo, cons,
                               [seg((0, 0), (px, py)), seg((px, py), (px, 0)), seg((px, 0), (0, 0))], 2))
-    # N33: capsule; b mirrors it so the right centre sits at DistanceX -8
+    # N33: capsule; b mirrors it so the right center sits at DistanceX -8
     for v, s in (('a', 1), ('b', -1)):
         cx = 8 * s
         if s == 1:
@@ -341,7 +341,7 @@ def n30_40():
         arcs = [circle_curve((0, 0), 2, -pi / 2, pi / 2), circle_curve((cx, 0), 2, pi / 2, 3 * pi / 2)] if s == -1 else \
                [circle_curve((0, 0), 2, pi / 2, 3 * pi / 2), circle_curve((cx, 0), 2, -pi / 2, pi / 2)]
         order = [arcs[0], seg(bot_a, bot_b), arcs[1], seg(top_b, top_a)] if s == 1 else [arcs[0], seg(top_a, top_b), arcs[1], seg(bot_b, bot_a)]
-        out.append(sketch_pad('N33' + v, 'Capsule, right centre DistanceX %d' % cx, geo, cons, order, 2))
+        out.append(sketch_pad('N33' + v, 'Capsule, right center DistanceX %d' % cx, geo, cons, order, 2))
     # N34: triangle with the base symmetric about a vertical construction line
     for v, lx in (('a', 2), ('b', -2)):
         b0, b1, ap = (lx - 4, 1), (lx + 4, 1), (lx, 7)
@@ -356,7 +356,7 @@ def n30_40():
         geo = [{'t': 'circle', 'c': [cx, 0], 'r': 5}, {'t': 'circle', 'c': [cx, 0], 'r': 2}]
         cons = [C('Radius', 0, v=5), C('Diameter', 1, v=4), C('Diameter', 0, v=10, driving=False), C('Radius', 1, v=2, driving=False),
                 C('Coincident', 0, 3, 1, 3), C('DistanceX', -1, 1, 0, 3, v=cx), C('PointOnObject', 0, 3, -1)]
-        row = sketch_pad('N35' + v, 'Annulus, centre DistanceX %d' % cx, geo, cons, [circle_curve((cx, 0), 5, 0, 2 * pi)], 2)
+        row = sketch_pad('N35' + v, 'Annulus, center DistanceX %d' % cx, geo, cons, [circle_curve((cx, 0), 5, 0, 2 * pi)], 2)
         row['expect']['volume'] = round(math.pi * (25 - 4) * 2, 5)
         out.append(row)
     # N36: blocked circle; a and b differ in the pad direction, c needs a Lock constraint that FreeCAD does not have

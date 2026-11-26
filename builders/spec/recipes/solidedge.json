@@ -35,7 +35,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, centre clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
+          "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, center clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
           "scripted": true,
           "why_not": ""
         },
@@ -57,8 +57,8 @@
       "id": "P01",
       "rev": 2,
       "app": "solidedge",
-      "title": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
-      "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, centre clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
+      "title": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
+      "source_text": "Sketch on XY: rectangle 20 (X) \u00d7 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, center clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -92,7 +92,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -202,7 +202,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -232,7 +232,7 @@
               "through_all": true
             }
           ],
-          "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the centre of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face centre (new sketch on that face, Point at the projected centre). Through All.",
+          "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the center of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face center (new sketch on that face, Point at the projected center). Through All.",
           "scripted": true,
           "why_not": ""
         },
@@ -256,8 +256,8 @@
       "id": "P03",
       "rev": 4,
       "app": "solidedge",
-      "title": "Copy of P01a. Simple hole \u00d85 through all, at the centre of the top face (0, 0, 10).",
-      "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the centre of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face centre (new sketch on that face, Point at the projected centre). Through All.",
+      "title": "Copy of P01a. Simple hole \u00d85 through all, at the center of the top face (0, 0, 10).",
+      "source_text": "Copy of P01a. Simple hole \u00d85 through all, at the center of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face center (new sketch on that face, Point at the projected center). Through All.",
       "expect": {
         "a": {
           "volume": 5803.65,
@@ -291,7 +291,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -532,7 +532,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -777,7 +777,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -860,7 +860,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -994,7 +994,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1056,7 +1056,7 @@
               "angle": 360
             }
           ],
-          "source_text": "Disc \u00d860 \u00d7 5 centred on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
+          "source_text": "Disc \u00d860 \u00d7 5 centered on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
           "scripted": true,
           "why_not": ""
         },
@@ -1078,8 +1078,8 @@
       "id": "P08",
       "rev": 1,
       "app": "solidedge",
-      "title": "Disc \u00d860 \u00d7 5 centred on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z.",
-      "source_text": "Disc \u00d860 \u00d7 5 centred on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
+      "title": "Disc \u00d860 \u00d7 5 centered on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z.",
+      "source_text": "Disc \u00d860 \u00d7 5 centered on the origin. One \u00d86 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
       "expect": {
         "a": {
           "volume": 13288.94,
@@ -1113,7 +1113,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1171,7 +1171,7 @@
               }
             }
           ],
-          "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
+          "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
           "scripted": true,
           "why_not": ""
         },
@@ -1204,8 +1204,8 @@
       "id": "P09",
       "rev": 3,
       "app": "solidedge",
-      "title": "Copy of P01a. Boss 5\u00d75\u00d75 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
-      "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
+      "title": "Copy of P01a. Boss 5\u00d75\u00d75 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
+      "source_text": "Copy of P01a. Boss 5\u00d75\u00d75 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
       "expect": {
         "a": {
           "volume": 6250,
@@ -1239,7 +1239,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1373,7 +1373,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1427,7 +1427,7 @@
               ]
             }
           ],
-          "source_text": "Square 20 \u00d7 20 centred on the origin on XY. Circle \u00d810 centred on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
+          "source_text": "Square 20 \u00d7 20 centered on the origin on XY. Circle \u00d810 centered on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
           "scripted": true,
           "why_not": ""
         },
@@ -1463,8 +1463,8 @@
       "id": "P11",
       "rev": 1,
       "app": "solidedge",
-      "title": "Square 20 \u00d7 20 centred on the origin on XY. Circle \u00d810 centred on the Z axis on a work plane offset +30. Loft.",
-      "source_text": "Square 20 \u00d7 20 centred on the origin on XY. Circle \u00d810 centred on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
+      "title": "Square 20 \u00d7 20 centered on the origin on XY. Circle \u00d810 centered on the Z axis on a work plane offset +30. Loft.",
+      "source_text": "Square 20 \u00d7 20 centered on the origin on XY. Circle \u00d810 centered on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
       "expect": {
         "a": {
           "bbox": [
@@ -1496,7 +1496,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1612,7 +1612,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1648,7 +1648,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Work plane offset +15 from XY. Circle \u00d810 centred on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
+          "source_text": "Work plane offset +15 from XY. Circle \u00d810 centered on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
           "scripted": true,
           "why_not": ""
         },
@@ -1684,8 +1684,8 @@
       "id": "P13",
       "rev": 1,
       "app": "solidedge",
-      "title": "Work plane offset +15 from XY. Circle \u00d810 centred on the Z axis, extrude 5 upward.",
-      "source_text": "Work plane offset +15 from XY. Circle \u00d810 centred on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
+      "title": "Work plane offset +15 from XY. Circle \u00d810 centered on the Z axis, extrude 5 upward.",
+      "source_text": "Work plane offset +15 from XY. Circle \u00d810 centered on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
       "expect": {
         "a": {
           "volume": 392.7,
@@ -1719,7 +1719,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1858,7 +1858,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -1946,7 +1946,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -2000,7 +2000,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -2121,7 +2121,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -2568,7 +2568,7 @@
         }
       },
       "scripted": false,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": "Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet (the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected"
     },
     {
@@ -3080,7 +3080,7 @@
         }
       },
       "scripted": false,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": "Probed 2026 CE full-width/default round bend relief with the specified circular corner relief leaves this twin identical to S03a (volume, faces, bounds and vertex fingerprint); cannot satisfy differs_from while preserving the requested defaults"
     },
     {
@@ -3364,7 +3364,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -3433,7 +3433,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -3619,7 +3619,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -3776,7 +3776,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -3977,7 +3977,7 @@
         }
       },
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4076,7 +4076,7 @@
       "source_text": "Place P01a and P02a, no constraints. Reference drawing (PNG)How: New assembly from the standard (mm) template. Place Component P01a (it is grounded automatically), then place P02a off to the side.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4165,7 +4165,7 @@
       "source_text": "A01a + one Mate: P02a bottom face (z = 0) to P01a top face (z = 10), offset 0. Reference drawing (PNG)How: Constrain command, Mate type, face to face.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4254,7 +4254,7 @@
       "source_text": "A01a + one Flush: P02a bottom face to P01a bottom face, offset 0. Reference drawing (PNG)How: Constrain command, Mate type with Flush solution.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4343,7 +4343,7 @@
       "source_text": "A01a + one Angle constraint between P01a top face and P02a top face, 30\u00b0. Reference drawing (PNG)How: Constrain command, Angle type, Directed Angle, two faces.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4467,7 +4467,7 @@
       "source_text": "P03a + P16. Insert: pin bottom circular edge into the hole top edge. Reference drawing (PNG)How: Constrain command, Insert type, hole edge to pin end edge.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4575,7 +4575,7 @@
       "source_text": "P01a + P16. Tangent: the pin's cylindrical face to P01a top face (z = 10). Reference drawing (PNG)How: Constrain command, Tangent type, cylinder face to planar face.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4638,7 +4638,7 @@
       "source_text": "A01a + rectangular component pattern of P02a, 3 \u00d7 1, spacing 70.How: Pattern Component, Rectangular tab.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4691,7 +4691,7 @@
       "source_text": "A01a + a second model state where P02a is suppressed. Save with the master active.How: Model browser, Model States folder, New. In the new state, suppress P02a. Activate the master again before saving.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4744,7 +4744,7 @@
       "source_text": "A01a + a View Representation \"View1\" where P02a is hidden. Save with Default active.How: Representations folder, View, New View Representation, rename View1, turn off P02a visibility. Activate Default before saving.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4764,7 +4764,7 @@
               }
             }
           ],
-          "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
+          "source_text": "A01a + color override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
           "scripted": true,
           "why_not": ""
         },
@@ -4791,11 +4791,11 @@
       "id": "A10",
       "rev": 1,
       "app": "solidedge",
-      "title": "A01a + colour override in the assembly: P01a blue.",
-      "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
+      "title": "A01a + color override in the assembly: P01a blue.",
+      "source_text": "A01a + color override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -4923,7 +4923,7 @@
       "source_text": "P01a placed twice, same part, different placements. Instance \"block\" at (0, 0, 0), grounded. Instance \"block2\" at (40, 0, 0) turned 90\u00b0 about Z, not grounded. Free motion: block2 turns about X, Y and Z and moves along X, Y and Z (block is grounded).How: Place Component P01a twice (the second is another instance of the same file, not a copy). Move the second to x = 40 and rotate it 90\u00b0 about Z by typing the numbers (Move/Rotate component, Component Placement, Transform).",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -5142,7 +5142,7 @@
       "source_text": "A nested subassembly, 2 levels. Subassembly A12-sub = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10) (standing on the block's top face), both grounded in the sub. Top A12a = P02a \"ring\" at (0, 0, 0), grounded, + A12-sub placed at (60, 0, 0), not grounded. Free motion: the sub, as one rigid body, turns about X, Y, Z and moves along X, Y, Z (the ring is grounded). b: none.How: Make A12-sub first (new assembly, place P01a, place P16 and type its position, ground both, save). New top assembly: place P02a, then place A12-sub as a component (Insert Subassembly / Component / Part Instance). Move it to x = 60. Onshape: a subassembly is flexible by default, so make it rigid with Lock position / Group.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -5348,7 +5348,7 @@
       "source_text": "A nested subassembly, 3 levels. A13-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10), both grounded. A13-mid = P02a \"ring\" at (0, 0, 0) + A13-pair at (0, 0, 0), both grounded. Top A13a = A13-mid at (0, 0, 0), grounded. The block and pin sit inside the ring (the block's corner is 18.03 from the axis, the ring's hole radius is 20). Free motion: none (everything is grounded). b: mid2, as one rigid body, turns about X, Y, Z and moves along X, Y, Z.How: Build bottom-up: pair, then mid, then the top; save each file under the name given. Onshape: make each subassembly rigid with Lock position / Group.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -5723,7 +5723,7 @@
       "source_text": "High priorityRigid joint (no motion). P01a \"block\" at (0, 0, 0) grounded + P01a \"block2\" on top of it at (0, 0, 10), joined rigidly: block2's bottom face to block's top face, side faces aligned (x = \u00b110, y = \u00b115). 0 degrees of freedom. Free motion: none (0 degrees of freedom).How: Joint / Assemble: Rigid (Fusion, Inventor Joint, Onshape Fastened, Creo Rigid, FreeCAD Fixed). Constraint programs: three planar mates (bottom to top, then flush x = 10 and flush y = 15 between the two blocks), or Lock.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -5824,7 +5824,7 @@
               }
             }
           ],
-          "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
+          "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's center and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
           "scripted": true,
           "why_not": ""
         },
@@ -6047,10 +6047,10 @@
       "rev": 1,
       "app": "solidedge",
       "title": "A turning motion with rotation limits.",
-      "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
+      "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's center and nothing else, limited to \u221245\u00b0 \u2026 +90\u00b0. Save at 0\u00b0. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits \u221245\u00b0 and +90\u00b0 where the program can; else say \"no limit\" on the card.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -6382,7 +6382,7 @@
       "source_text": "High priorityA sliding motion with travel limits. P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" sitting on it, free to slide along X and nothing else; its bottom face stays on block's top face and the y faces stay aligned. Travel limits \u221220 \u2026 +20 mm, measured as block2's x offset from the aligned position. Save at 0. Free motion: block2: translation along X; no rotation.How: use your program's own tools for a one-axis slide (see the tool table) and store the travel limits \u221220 and 20 where the program can.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -6562,7 +6562,7 @@
       "source_text": "A slide-and-turn motion about one axis. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it on the same Z axis, free to slide along Z and to turn about Z and nothing else. Travel limit 0 \u2026 40 mm, turning unlimited. Save at travel 0, angle 0. Free motion: block: rotation about Z, translation along Z.How: keep the block's Z axis on the ring's Z axis and leave the slide along it and the turn about it free (see the tool table); store the travel limits 0 and 40 where the program can.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -6868,7 +6868,7 @@
       "source_text": "A motion on a plane (slides on it and turns about its normal). P01a \"block\" at (0, 0, 0), grounded + P01a \"block2\" lying on its top face, free to slide along X and Y and to turn about Z, and nothing else. Limits: X \u221220 \u2026 20, Y \u221220 \u2026 20, turn \u221290\u00b0 \u2026 +90\u00b0. Save at the start pose (0, 0, 10), no turn. Free motion: block2: translation along X and Y, rotation about Z.How: keep block2's bottom face on block's top face and leave the slide in the plane and the turn about Z free (see the tool table); store the limits where the program can. Inventor: its Planar joint refuses limits, so make the pose and say \"no limit stored\" on the card (not a skip).",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -6944,7 +6944,7 @@
               }
             }
           ],
-          "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+          "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle center held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
           "scripted": true,
           "why_not": ""
         },
@@ -7125,10 +7125,10 @@
       "rev": 1,
       "app": "solidedge",
       "title": "A turning motion about a point (any direction, no slide).",
-      "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+      "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, \u221210) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle center held on the assembly origin (0, 0, 0), standing up (z 0 \u2026 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -7239,7 +7239,7 @@
       "source_text": "A mirrored component. P04a \"fillet\" at (0, 0, 0), grounded, + its mirror image across the plane x = 20, named \"fillet_m\". The mirror is at (40, 0, 0), so its R2 rounded corner is at x = 30, y = +15 (the original's is at x = 10, y = +15). For a and b, a rotated copy of the same file or a new mirrored part are both fine: the result is scored on the bounding box and the probe points only, not on the placement matrix. The degrees of freedom are recorded as your program reports them, not scored.How: Work plane offset 20 from the YZ plane. Mirror Components (Inventor, SolidWorks), Mirror (Fusion), Mirror Part Instances (Onshape), Mirror Component (Creo): either a mirrored instance or a new part file is fine. Check the rounded corner is at x = 30.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -7445,7 +7445,7 @@
       "source_text": "A linear pattern of a subassembly. A21-pair = P01a \"block\" at (0, 0, 0) + P16 \"pin\" at (0, 0, 10). Top: A21-pair at (0, 0, 0), grounded, pattern of the whole subassembly, 3 instances along +X, spacing 40. Free motion: none (the pattern instances are placed by the pattern).How: Pattern Component / Component Pattern, pick the subassembly (not its parts), Rectangular / Linear, direction +X, count 3, spacing 40.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -7511,7 +7511,7 @@
               }
             }
           ],
-          "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbours (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+          "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbors (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
           "scripted": true,
           "why_not": ""
         },
@@ -7584,10 +7584,10 @@
       "rev": 1,
       "app": "solidedge",
       "title": "A circular pattern of a subassembly.",
-      "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbours (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+      "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120\u00b0 between neighbors (the whole turn is 360\u00b0). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -7718,7 +7718,7 @@
       "source_text": "A linked (external) part. P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (40, 0, 0), both placed from their own files as linked references (an external reference, not an embedded copy). Save the assembly so it keeps the links. Free motion: pin: turns about X, Y, Z and moves along X, Y, Z (block is grounded).How: Fusion: Insert into Current Design with the link kept (not a copy), the two files unchanged; save as A23a.f3d and also A23a.f3z. Onshape: Insert a part from another document (linked). Inventor, SolidWorks, Creo, NX, CATIA, Solid Edge, Alibre: every placed part is already a file link, so place both from files and say so on the card. FreeCAD: App::Link to a body in another .FCStd. A23b: Inventor keeps every placed part as a link to its own file: there is no embedded copy to break",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -7834,7 +7834,7 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: no API call moves a Mated child inside a flexible instance, so A24 is not scripted there (skipped). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
+          "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its center is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: no API call moves a Mated child inside a flexible instance, so A24 is not scripted there (skipped). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
           "scripted": true,
           "why_not": ""
         },
@@ -7966,7 +7966,7 @@
               }
             }
           ],
-          "source_text": "both instances flexible: pair1's pin moved 6 along \u2212X (centre (\u22126, 0, 10)), pair2's pin at (56, 0, 10)",
+          "source_text": "both instances flexible: pair1's pin moved 6 along \u2212X (center (\u22126, 0, 10)), pair2's pin at (56, 0, 10)",
           "scripted": true,
           "why_not": ""
         }
@@ -7975,10 +7975,10 @@
       "rev": 1,
       "app": "solidedge",
       "title": "A flexible subassembly.",
-      "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: no API call moves a Mated child inside a flexible instance, so A24 is not scripted there (skipped). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
+      "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its center is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: no API call moves a Mated child inside a flexible instance, so A24 is not scripted there (skipped). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -8310,7 +8310,7 @@
       "source_text": "Suppressed components and an unsuppressed twin. P01a \"block\" at (0, 0, 0), grounded; P16 \"pin\" at (0, 0, 10) Mated to the block's top face (bottom to top, offset 0; 3 degrees of freedom left); P02a \"ring\" at (60, 0, 0), grounded. Nothing suppressed. Free motion: pin: turns about Z and moves along X and Y. b: none. d: the pin turns about X, Y, Z and moves along X, Y, Z.How: As A01 and A02. Place the three, ground the block and ring, add the pin's Mate.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     },
     {
@@ -8389,7 +8389,7 @@
               }
             }
           ],
-          "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+          "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centered (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
           "scripted": true,
           "why_not": ""
         },
@@ -8475,10 +8475,10 @@
       "rev": 1,
       "app": "solidedge",
       "title": "A part configuration switched in the assembly.",
-      "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+      "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centered (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
       "expect": {},
       "scripted": true,
-      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimetres, API lengths converted to metres. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
+      "app_notes": "Ordered Solid Edge API; coordinates in XYZ millimeters, API lengths converted to meters. See builders/docs/solidedge-api.md for expected signatures and real-run checks.",
       "why_not": ""
     }
   ]

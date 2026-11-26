@@ -194,7 +194,7 @@ def _nested_regions(rects, circles, picks):
 
 
 def _union(polys):
-    """Outline loops of convex polygons that share whole or partial edges (cancelling the shared parts)."""
+    """Outline loops of convex polygons that share whole or partial edges (canceling the shared parts)."""
     polys = [p if _area(p) > 0 else p[::-1] for p in polys]
     vertices = [v for p in polys for v in p]
 

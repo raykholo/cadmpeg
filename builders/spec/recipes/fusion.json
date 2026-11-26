@@ -35,7 +35,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, centre clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body."
+          "source_text": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, center clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body."
         },
         "b": {
           "from": "a",
@@ -53,8 +53,8 @@
       "id": "F01",
       "rev": 2,
       "app": "fusion",
-      "title": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z).",
-      "source_text": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, centre clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body.",
+      "title": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z).",
+      "source_text": "Fusion and Solid Edge onlySketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Reference drawing (PNG)How: Create Sketch on XY. Center Rectangle tool, center clicked on the origin. Sketch Dimension 20 and 30: the 30 runs along Y (vertical in the sketch), as in Fig. 1. Finish Sketch. Extrude, One Side, 10, New Body.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -401,7 +401,7 @@
               "through_all": true
             }
           ],
-          "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All."
+          "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face center (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its center, Simple, Through All."
         },
         "b": {
           "from": "a",
@@ -471,8 +471,8 @@
       "id": "F04",
       "rev": 2,
       "app": "fusion",
-      "title": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10).",
-      "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face centre (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its centre, Simple, Through All.",
+      "title": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face center (0, 0, 10).",
+      "source_text": "Fusion and Solid Edge onlyHigh priorityF01a + hole Ø5 through, at the top face center (0, 0, 10). Reference drawing (PNG)How: Hole tool (not an extrude cut), placed with a point on the top face at its center, Simple, Through All.",
       "expect": {
         "a": {
           "volume": 5803.65,
@@ -1405,7 +1405,7 @@
               }
             }
           ],
-          "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces."
+          "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom center to block top-face center (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces."
         },
         "b": {
           "from": "a",
@@ -1562,8 +1562,8 @@
       "id": "F10",
       "rev": 4,
       "app": "fusion",
-      "title": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).",
-      "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom centre to block top-face centre (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces.",
+      "title": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom center to block top-face center (0, 0, 10).",
+      "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom center to block top-face center (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces.",
       "expect": {},
       "scripted": true
     },
@@ -2053,7 +2053,7 @@
               }
             }
           ],
-          "source_text": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the centre, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs."
+          "source_text": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centered on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the center line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the center, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs."
         },
         "b": {
           "from": "a",
@@ -2088,8 +2088,8 @@
       "id": "F13",
       "rev": 3,
       "app": "fusion",
-      "title": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6",
-      "source_text": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centred on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the centre line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the centre, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs.",
+      "title": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centered on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the center line. Fig. 6",
+      "source_text": "Fusion onlyHigh priorityA right-hand coil, like a standard screw thread: looking down from above (+Z), the wire turns counter-clockwise as it climbs. About the Z axis, centered on the origin, starting on XY: diameter 20, pitch 5, 4 revolutions, angle 0, round wire 2 mm thick (Section Size 2) on the center line. Fig. 6 Reference drawing (PNG)How: Create → Coil, New Body. Pick the XY plane, click the origin for the center, type 20 for the diameter. Type: Revolution and Pitch; Revolutions 4, Pitch 5, Angle 0. Section: Circular, Section Position On Center, Section Size 2 (the wire's diameter; Fusion's default is thicker than the pitch, and the turns would collide). Leave Fusion's rotation checkbox as it comes (unticked): that makes the right-hand coil. Check it: looking down from above, the wire turns counter-clockwise as it climbs.",
       "expect": {},
       "scripted": true
     },
@@ -2206,7 +2206,7 @@
               }
             }
           ],
-          "source_text": "new design: a Cylinder primitive (Create → Cylinder): an offset plane 3 above XY, a sketch point on it at (5, −7), the cylinder's centre snapped to that point (if it won't snap, make it at the origin and move it Point to Point onto the point), diameter 8, height 12 upward, so it spans x 1…9, y −11…−3, z 3…15"
+          "source_text": "new design: a Cylinder primitive (Create → Cylinder): an offset plane 3 above XY, a sketch point on it at (5, −7), the cylinder's center snapped to that point (if it won't snap, make it at the origin and move it Point to Point onto the point), diameter 8, height 12 upward, so it spans x 1…9, y −11…−3, z 3…15"
         }
       },
       "id": "F14",
@@ -2607,7 +2607,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Offset Plane from the XY origin plane, distance 20; sketch on it a rectangle 20 × 30 centred on the origin, Extrude 5 up, New Body (it spans z 20…25)"
+          "source_text": "Offset Plane from the XY origin plane, distance 20; sketch on it a rectangle 20 × 30 centered on the origin, Extrude 5 up, New Body (it spans z 20…25)"
         },
         "c": {
           "from": "a",
@@ -2661,7 +2661,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Offset Plane from the block's top face, distance 5; sketch on it a rectangle 20 × 30 centred on the origin, Extrude 5 up, New Body (it spans z 15…20)"
+          "source_text": "Offset Plane from the block's top face, distance 5; sketch on it a rectangle 20 × 30 centered on the origin, Extrude 5 up, New Body (it spans z 15…20)"
         },
         "d": {
           "from": "a",
@@ -3151,7 +3151,7 @@
               }
             }
           ],
-          "source_text": "new design: the F01a block (rectangle 20 × 30 centred on XY, Extrude 10 up), a Hole Ø8.5 through at the top-face centre (0, 0, 10), Simple, and the same thread on the hole's wall (cosmetic, Full Length), but Class 6H: a hole takes an internal class, and Fusion offers no 6g there"
+          "source_text": "new design: the F01a block (rectangle 20 × 30 centered on XY, Extrude 10 up), a Hole Ø8.5 through at the top-face center (0, 0, 10), Simple, and the same thread on the hole's wall (cosmetic, Full Length), but Class 6H: a hole takes an internal class, and Fusion offers no 6g there"
         },
         "f": {
           "from": "a",
@@ -3334,7 +3334,7 @@
               }
             }
           ],
-          "source_text": "one Joint Origin snapped to the top-face centre (0, 0, 10)"
+          "source_text": "one Joint Origin snapped to the top-face center (0, 0, 10)"
         },
         "c": {
           "from": "a",
@@ -3401,7 +3401,7 @@
               }
             }
           ],
-          "source_text": "one Joint Origin at the top-face centre with Angle 45 and Offset Z 5"
+          "source_text": "one Joint Origin at the top-face center with Angle 45 and Offset Z 5"
         },
         "e": {
           "from": "a",
@@ -3432,7 +3432,7 @@
               }
             }
           ],
-          "source_text": "two Joint Origins: the top-face centre and the bottom-face centre (0, 0, 0)"
+          "source_text": "two Joint Origins: the top-face center and the bottom-face center (0, 0, 0)"
         },
         "f": {
           "from": "a",
@@ -3474,7 +3474,7 @@
               }
             }
           ],
-          "source_text": "Type Between Two Faces: the top and bottom faces, snapped to the centre, so it sits at (0, 0, 5)"
+          "source_text": "Type Between Two Faces: the top and bottom faces, snapped to the center, so it sits at (0, 0, 5)"
         }
       },
       "id": "F18",
@@ -3732,7 +3732,7 @@
               "distance2": 4
             }
           ],
-          "source_text": "High priorityFusion onlyA rectangle 20 × 30 centred on XY, Extrude with Direction Two Sides: 10 up and 4 down, so it spans z −4…10. Reference drawing (PNG)How: Sketch on XY, rectangle 20 × 30 centred on the origin, dimensioned. Finish Sketch. Create → Extrude, New Body, Direction Two Sides: Side 1 distance 10 (up), Side 2 distance 4 (down)."
+          "source_text": "High priorityFusion onlyA rectangle 20 × 30 centered on XY, Extrude with Direction Two Sides: 10 up and 4 down, so it spans z −4…10. Reference drawing (PNG)How: Sketch on XY, rectangle 20 × 30 centered on the origin, dimensioned. Finish Sketch. Create → Extrude, New Body, Direction Two Sides: Side 1 distance 10 (up), Side 2 distance 4 (down)."
         },
         "b": {
           "from": "a",
@@ -3786,8 +3786,8 @@
       "id": "F20",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityFusion onlyA rectangle 20 × 30 centred on XY, Extrude with Direction Two Sides: 10 up and 4 down, so it spans z −4…10.",
-      "source_text": "High priorityFusion onlyA rectangle 20 × 30 centred on XY, Extrude with Direction Two Sides: 10 up and 4 down, so it spans z −4…10. Reference drawing (PNG)How: Sketch on XY, rectangle 20 × 30 centred on the origin, dimensioned. Finish Sketch. Create → Extrude, New Body, Direction Two Sides: Side 1 distance 10 (up), Side 2 distance 4 (down).",
+      "title": "High priorityFusion onlyA rectangle 20 × 30 centered on XY, Extrude with Direction Two Sides: 10 up and 4 down, so it spans z −4…10.",
+      "source_text": "High priorityFusion onlyA rectangle 20 × 30 centered on XY, Extrude with Direction Two Sides: 10 up and 4 down, so it spans z −4…10. Reference drawing (PNG)How: Sketch on XY, rectangle 20 × 30 centered on the origin, dimensioned. Finish Sketch. Create → Extrude, New Body, Direction Two Sides: Side 1 distance 10 (up), Side 2 distance 4 (down).",
       "expect": {
         "a": {
           "volume": 8400,
@@ -3921,7 +3921,7 @@
               }
             }
           ],
-          "source_text": "High priorityFusion onlyF01a + Emboss: a rectangle 10 × 10 centred on the top face, raised 2 (it spans z 0…12). Reference drawing (PNG)How: Sketch on the top face, rectangle 10 × 10 centred on the origin, dimensioned. Finish Sketch. Create → Emboss: Profile the rectangle, Face the top face, Depth 2, Effect Emboss."
+          "source_text": "High priorityFusion onlyF01a + Emboss: a rectangle 10 × 10 centered on the top face, raised 2 (it spans z 0…12). Reference drawing (PNG)How: Sketch on the top face, rectangle 10 × 10 centered on the origin, dimensioned. Finish Sketch. Create → Emboss: Profile the rectangle, Face the top face, Depth 2, Effect Emboss."
         },
         "b": {
           "from": "a",
@@ -3988,14 +3988,14 @@
               }
             }
           ],
-          "source_text": "instead of the rectangle, Text \"AB\" on the top face, centred, height 5, Emboss, Depth 1"
+          "source_text": "instead of the rectangle, Text \"AB\" on the top face, centered, height 5, Emboss, Depth 1"
         }
       },
       "id": "F21",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityFusion onlyF01a + Emboss: a rectangle 10 × 10 centred on the top face, raised 2 (it spans z 0…12).",
-      "source_text": "High priorityFusion onlyF01a + Emboss: a rectangle 10 × 10 centred on the top face, raised 2 (it spans z 0…12). Reference drawing (PNG)How: Sketch on the top face, rectangle 10 × 10 centred on the origin, dimensioned. Finish Sketch. Create → Emboss: Profile the rectangle, Face the top face, Depth 2, Effect Emboss.",
+      "title": "High priorityFusion onlyF01a + Emboss: a rectangle 10 × 10 centered on the top face, raised 2 (it spans z 0…12).",
+      "source_text": "High priorityFusion onlyF01a + Emboss: a rectangle 10 × 10 centered on the top face, raised 2 (it spans z 0…12). Reference drawing (PNG)How: Sketch on the top face, rectangle 10 × 10 centered on the origin, dimensioned. Finish Sketch. Create → Emboss: Profile the rectangle, Face the top face, Depth 2, Effect Emboss.",
       "expect": {
         "a": {
           "volume": 6200,
@@ -4106,7 +4106,7 @@
               }
             }
           ],
-          "source_text": "Modify → Align, Objects Bodies: From the second body's bottom-face centre (35, 5, 0), To the first body's top-face centre (0, 0, 10). It then sits on top, x −5…5, y −5…5, z 10…20"
+          "source_text": "Modify → Align, Objects Bodies: From the second body's bottom-face center (35, 5, 0), To the first body's top-face center (0, 0, 10). It then sits on top, x −5…5, y −5…5, z 10…20"
         },
         "c": {
           "from": "a",
@@ -4611,14 +4611,14 @@
               "activate": "root"
             }
           ],
-          "source_text": "Fusion onlyThree sketches in three places: one in the root, one in a component Bracket, one in a component Pin. Root: a sketch on XY with a circle Ø8 at (−15, 10), not extruded. Bracket: a sketch on XY with a rectangle x 0…40, y 0…20, Extrude 5 up (it spans z 0…5). Pin: a sketch on XY with a circle Ø6 at (60, 10), Extrude 15 up (it spans x 57…63, y 7…13, z 0…15). Nothing moved, no joints.How: New design. With the root active, Create Sketch on XY, circle Ø8 centred at (−15, 10), dimensioned from the origin, Finish Sketch. Assemble → New Component, Type Empty, Name Bracket, Activate ticked, OK. With Bracket active (its dot filled in the browser), expand Bracket → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 5, New Body. Activate the root (the dot on the top row of the browser), then New Component again, Name Pin, Activate ticked, and in the same way sketch on Pin's own XY: circle Ø6 centred at (60, 10), dimensioned from the origin. Finish Sketch. Extrude 15, New Body. Activate the root again before saving. Check the browser: the root, Bracket, and Pin each show one sketch in their own Sketches folder; leave the names Fusion gives them."
+          "source_text": "Fusion onlyThree sketches in three places: one in the root, one in a component Bracket, one in a component Pin. Root: a sketch on XY with a circle Ø8 at (−15, 10), not extruded. Bracket: a sketch on XY with a rectangle x 0…40, y 0…20, Extrude 5 up (it spans z 0…5). Pin: a sketch on XY with a circle Ø6 at (60, 10), Extrude 15 up (it spans x 57…63, y 7…13, z 0…15). Nothing moved, no joints.How: New design. With the root active, Create Sketch on XY, circle Ø8 centered at (−15, 10), dimensioned from the origin, Finish Sketch. Assemble → New Component, Type Empty, Name Bracket, Activate ticked, OK. With Bracket active (its dot filled in the browser), expand Bracket → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 5, New Body. Activate the root (the dot on the top row of the browser), then New Component again, Name Pin, Activate ticked, and in the same way sketch on Pin's own XY: circle Ø6 centered at (60, 10), dimensioned from the origin. Finish Sketch. Extrude 15, New Body. Activate the root again before saving. Check the browser: the root, Bracket, and Pin each show one sketch in their own Sketches folder; leave the names Fusion gives them."
         }
       },
       "id": "F26",
       "rev": 1,
       "app": "fusion",
       "title": "Fusion onlyThree sketches in three places: one in the root, one in a component Bracket, one in a component Pin. Root: a sketch on XY with a circle Ø8 at (−15, 10), not extruded. Bracket: a sketch on XY with a rectangle x 0…40, y 0…20, Extrude 5 up (it spans z 0…5). Pin: a sketch on XY with a circle Ø6 at (60, 10), Extrude 15 up (it spans x 57…63, y 7…13, z 0…15). Nothing moved, no joints.",
-      "source_text": "Fusion onlyThree sketches in three places: one in the root, one in a component Bracket, one in a component Pin. Root: a sketch on XY with a circle Ø8 at (−15, 10), not extruded. Bracket: a sketch on XY with a rectangle x 0…40, y 0…20, Extrude 5 up (it spans z 0…5). Pin: a sketch on XY with a circle Ø6 at (60, 10), Extrude 15 up (it spans x 57…63, y 7…13, z 0…15). Nothing moved, no joints.How: New design. With the root active, Create Sketch on XY, circle Ø8 centred at (−15, 10), dimensioned from the origin, Finish Sketch. Assemble → New Component, Type Empty, Name Bracket, Activate ticked, OK. With Bracket active (its dot filled in the browser), expand Bracket → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 5, New Body. Activate the root (the dot on the top row of the browser), then New Component again, Name Pin, Activate ticked, and in the same way sketch on Pin's own XY: circle Ø6 centred at (60, 10), dimensioned from the origin. Finish Sketch. Extrude 15, New Body. Activate the root again before saving. Check the browser: the root, Bracket, and Pin each show one sketch in their own Sketches folder; leave the names Fusion gives them.",
+      "source_text": "Fusion onlyThree sketches in three places: one in the root, one in a component Bracket, one in a component Pin. Root: a sketch on XY with a circle Ø8 at (−15, 10), not extruded. Bracket: a sketch on XY with a rectangle x 0…40, y 0…20, Extrude 5 up (it spans z 0…5). Pin: a sketch on XY with a circle Ø6 at (60, 10), Extrude 15 up (it spans x 57…63, y 7…13, z 0…15). Nothing moved, no joints.How: New design. With the root active, Create Sketch on XY, circle Ø8 centered at (−15, 10), dimensioned from the origin, Finish Sketch. Assemble → New Component, Type Empty, Name Bracket, Activate ticked, OK. With Bracket active (its dot filled in the browser), expand Bracket → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 5, New Body. Activate the root (the dot on the top row of the browser), then New Component again, Name Pin, Activate ticked, and in the same way sketch on Pin's own XY: circle Ø6 centered at (60, 10), dimensioned from the origin. Finish Sketch. Extrude 15, New Body. Activate the root again before saving. Check the browser: the root, Bracket, and Pin each show one sketch in their own Sketches folder; leave the names Fusion gives them.",
       "expect": {
         "a": {
           "volume": 4424.12,
@@ -4859,7 +4859,7 @@
               }
             }
           ],
-          "source_text": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser."
+          "source_text": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centered on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centered at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser."
         },
         "b": {
           "from": "a",
@@ -4890,8 +4890,8 @@
       "id": "F28",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.",
-      "source_text": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centred on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centred at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser.",
+      "title": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centered on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centered at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.",
+      "source_text": "Fusion onlyHigh priorityTwo components, no joints. Component1 holds one body: a rectangle 20 × 30 centered on the origin, extruded 10 (as F01a). Component2 holds two bodies: a cylinder Ø16 centered at (40, 0), extruded 15, and a block from (60, −5) to (70, 5), extruded 5. Everything shown.How: New Component, then the sketch and Extrude inside it. Activate the top-level design, New Component again, and make both of its bodies inside it: the block as a New Body, not a Join. Keep each eye icon on. Each twin changes only one eye icon in the browser.",
       "expect": {
         "a": {
           "volume": 9515.93,
@@ -4989,7 +4989,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Fusion onlyTwo overlapping circles in one sketch, and one region of them extruded 10 as a New Body. Circle A: Ø40 centred on the origin. Circle B: Ø12 centred at (0, −20), so it crosses A and makes three regions: A-only (inside A, outside B), the lens (inside both), and B-only (inside B, outside A). a extrudes A-only: a Ø40 disk with a notch.How: New design. Create Sketch on XY. Circle A: centre at the origin, Ø40. Circle B: centre at (0, −20), Ø12. Dimension the two circles and B's centre, nothing else. Finish Sketch. Extrude, Distance 10, Operation New Body, and click inside only the A-only region (the big area, not the small lens where the circles overlap). Don't edit the sketch after the extrude. Start each twin from a new, empty design, the same way."
+          "source_text": "Fusion onlyTwo overlapping circles in one sketch, and one region of them extruded 10 as a New Body. Circle A: Ø40 centered on the origin. Circle B: Ø12 centered at (0, −20), so it crosses A and makes three regions: A-only (inside A, outside B), the lens (inside both), and B-only (inside B, outside A). a extrudes A-only: a Ø40 disk with a notch.How: New design. Create Sketch on XY. Circle A: center at the origin, Ø40. Circle B: center at (0, −20), Ø12. Dimension the two circles and B's center, nothing else. Finish Sketch. Extrude, Distance 10, Operation New Body, and click inside only the A-only region (the big area, not the small lens where the circles overlap). Don't edit the sketch after the extrude. Start each twin from a new, empty design, the same way."
         },
         "b": {
           "from": "a",
@@ -5062,8 +5062,8 @@
       "id": "F29",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion onlyTwo overlapping circles in one sketch, and one region of them extruded 10 as a New Body. Circle A: Ø40 centred on the origin. Circle B: Ø12 centred at (0, −20), so it crosses A and makes three regions: A-only (inside A, outside B), the lens (inside both), and B-only (inside B, outside A). a extrudes A-only: a Ø40 disk with a notch.",
-      "source_text": "Fusion onlyTwo overlapping circles in one sketch, and one region of them extruded 10 as a New Body. Circle A: Ø40 centred on the origin. Circle B: Ø12 centred at (0, −20), so it crosses A and makes three regions: A-only (inside A, outside B), the lens (inside both), and B-only (inside B, outside A). a extrudes A-only: a Ø40 disk with a notch.How: New design. Create Sketch on XY. Circle A: centre at the origin, Ø40. Circle B: centre at (0, −20), Ø12. Dimension the two circles and B's centre, nothing else. Finish Sketch. Extrude, Distance 10, Operation New Body, and click inside only the A-only region (the big area, not the small lens where the circles overlap). Don't edit the sketch after the extrude. Start each twin from a new, empty design, the same way.",
+      "title": "Fusion onlyTwo overlapping circles in one sketch, and one region of them extruded 10 as a New Body. Circle A: Ø40 centered on the origin. Circle B: Ø12 centered at (0, −20), so it crosses A and makes three regions: A-only (inside A, outside B), the lens (inside both), and B-only (inside B, outside A). a extrudes A-only: a Ø40 disk with a notch.",
+      "source_text": "Fusion onlyTwo overlapping circles in one sketch, and one region of them extruded 10 as a New Body. Circle A: Ø40 centered on the origin. Circle B: Ø12 centered at (0, −20), so it crosses A and makes three regions: A-only (inside A, outside B), the lens (inside both), and B-only (inside B, outside A). a extrudes A-only: a Ø40 disk with a notch.How: New design. Create Sketch on XY. Circle A: center at the origin, Ø40. Circle B: center at (0, −20), Ø12. Dimension the two circles and B's center, nothing else. Finish Sketch. Extrude, Distance 10, Operation New Body, and click inside only the A-only region (the big area, not the small lens where the circles overlap). Don't edit the sketch after the extrude. Start each twin from a new, empty design, the same way.",
       "expect": {
         "a": {
           "volume": 12036.97,
@@ -5794,7 +5794,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "High priorityFusion onlyA plate with two walls, from one sketch. Sketch on XY: a square 40 × 40 centred on the origin, a circle Ø15 at the origin, lines x = −17 and x = 17 from y = −20 to y = 20 (making a 3 mm strip along each side), and short lines at y = 0 across each strip, from (−20, 0) to (−17, 0) and from (17, 0) to (20, 0). Extrude1: the plate between the strips, outside the circle, 3 up. Extrude2: the four strip pieces, 15 up, as walls.How: New design. Create Sketch on XY and draw all of it in one sketch, dimensioned from the origin. Finish Sketch. Extrude1: click the one region between the strips and outside the circle (the circle stays a hole), Distance 3, New Body. Show Sketch1 again (the eye in the browser), Extrude2: click the four strip pieces, Distance 15, Join. Keep every feature in the timeline."
+          "source_text": "High priorityFusion onlyA plate with two walls, from one sketch. Sketch on XY: a square 40 × 40 centered on the origin, a circle Ø15 at the origin, lines x = −17 and x = 17 from y = −20 to y = 20 (making a 3 mm strip along each side), and short lines at y = 0 across each strip, from (−20, 0) to (−17, 0) and from (17, 0) to (20, 0). Extrude1: the plate between the strips, outside the circle, 3 up. Extrude2: the four strip pieces, 15 up, as walls.How: New design. Create Sketch on XY and draw all of it in one sketch, dimensioned from the origin. Finish Sketch. Extrude1: click the one region between the strips and outside the circle (the circle stays a hole), Distance 3, New Body. Show Sketch1 again (the eye in the browser), Extrude2: click the four strip pieces, Distance 15, Join. Keep every feature in the timeline."
         },
         "b": {
           "from": "a",
@@ -5881,8 +5881,8 @@
       "id": "F33",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityFusion onlyA plate with two walls, from one sketch. Sketch on XY: a square 40 × 40 centred on the origin, a circle Ø15 at the origin, lines x = −17 and x = 17 from y = −20 to y = 20 (making a 3 mm strip along each side), and short lines at y = 0 across each strip, from (−20, 0) to (−17, 0) and from (17, 0) to (20, 0). Extrude1: the plate between the strips, outside the circle, 3 up. Extrude2: the four strip pieces, 15 up, as walls.",
-      "source_text": "High priorityFusion onlyA plate with two walls, from one sketch. Sketch on XY: a square 40 × 40 centred on the origin, a circle Ø15 at the origin, lines x = −17 and x = 17 from y = −20 to y = 20 (making a 3 mm strip along each side), and short lines at y = 0 across each strip, from (−20, 0) to (−17, 0) and from (17, 0) to (20, 0). Extrude1: the plate between the strips, outside the circle, 3 up. Extrude2: the four strip pieces, 15 up, as walls.How: New design. Create Sketch on XY and draw all of it in one sketch, dimensioned from the origin. Finish Sketch. Extrude1: click the one region between the strips and outside the circle (the circle stays a hole), Distance 3, New Body. Show Sketch1 again (the eye in the browser), Extrude2: click the four strip pieces, Distance 15, Join. Keep every feature in the timeline.",
+      "title": "High priorityFusion onlyA plate with two walls, from one sketch. Sketch on XY: a square 40 × 40 centered on the origin, a circle Ø15 at the origin, lines x = −17 and x = 17 from y = −20 to y = 20 (making a 3 mm strip along each side), and short lines at y = 0 across each strip, from (−20, 0) to (−17, 0) and from (17, 0) to (20, 0). Extrude1: the plate between the strips, outside the circle, 3 up. Extrude2: the four strip pieces, 15 up, as walls.",
+      "source_text": "High priorityFusion onlyA plate with two walls, from one sketch. Sketch on XY: a square 40 × 40 centered on the origin, a circle Ø15 at the origin, lines x = −17 and x = 17 from y = −20 to y = 20 (making a 3 mm strip along each side), and short lines at y = 0 across each strip, from (−20, 0) to (−17, 0) and from (17, 0) to (20, 0). Extrude1: the plate between the strips, outside the circle, 3 up. Extrude2: the four strip pieces, 15 up, as walls.How: New design. Create Sketch on XY and draw all of it in one sketch, dimensioned from the origin. Finish Sketch. Extrude1: click the one region between the strips and outside the circle (the circle stays a hole), Distance 3, New Body. Show Sketch1 again (the eye in the browser), Extrude2: click the four strip pieces, Distance 15, Join. Keep every feature in the timeline.",
       "expect": {},
       "scripted": true
     },
@@ -6058,14 +6058,14 @@
               "extent": "through_all"
             }
           ],
-          "source_text": "High priorityFusion onlyAn X-braced window cut through a block. Block x −30…30, y −20…20, z −5…5. On XY, a window 40 × 24 centred on the origin with R4 corners, and two crossing ribs that join its top and bottom edges. Rib 1: lines (−11.5, −12) → (8.5, 12) and (−8.5, −12) → (11.5, 12). Rib 2: lines (11.5, −12) → (−8.5, 12) and (8.5, −12) → (−11.5, 12). One cut through all, symmetric, takes the four openings around the ribs: left, right, top, and bottom.How: New design. Create Sketch on XY, Center Rectangle 60 × 40. Finish Sketch, Extrude Symmetric, 5 on each side (z −5…5), New Body. Create Sketch on XY again: Center Rectangle 40 × 24, Sketch Fillet R4 on its four corners, then the four rib lines with their ends on the window's top and bottom edges, dimensioned from the origin. Finish Sketch. Extrude: click the four openings (not the ribs or the small diamond where they cross), Extent All, Direction Symmetric, Operation Cut. Keep every feature in the timeline."
+          "source_text": "High priorityFusion onlyAn X-braced window cut through a block. Block x −30…30, y −20…20, z −5…5. On XY, a window 40 × 24 centered on the origin with R4 corners, and two crossing ribs that join its top and bottom edges. Rib 1: lines (−11.5, −12) → (8.5, 12) and (−8.5, −12) → (11.5, 12). Rib 2: lines (11.5, −12) → (−8.5, 12) and (8.5, −12) → (−11.5, 12). One cut through all, symmetric, takes the four openings around the ribs: left, right, top, and bottom.How: New design. Create Sketch on XY, Center Rectangle 60 × 40. Finish Sketch, Extrude Symmetric, 5 on each side (z −5…5), New Body. Create Sketch on XY again: Center Rectangle 40 × 24, Sketch Fillet R4 on its four corners, then the four rib lines with their ends on the window's top and bottom edges, dimensioned from the origin. Finish Sketch. Extrude: click the four openings (not the ribs or the small diamond where they cross), Extent All, Direction Symmetric, Operation Cut. Keep every feature in the timeline."
         }
       },
       "id": "F34",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityFusion onlyAn X-braced window cut through a block. Block x −30…30, y −20…20, z −5…5. On XY, a window 40 × 24 centred on the origin with R4 corners, and two crossing ribs that join its top and bottom edges. Rib 1: lines (−11.5, −12) → (8.5, 12) and (−8.5, −12) → (11.5, 12). Rib 2: lines (11.5, −12) → (−8.5, 12) and (8.5, −12) → (−11.5, 12). One cut through all, symmetric, takes the four openings around the ribs: left, right, top, and bottom.",
-      "source_text": "High priorityFusion onlyAn X-braced window cut through a block. Block x −30…30, y −20…20, z −5…5. On XY, a window 40 × 24 centred on the origin with R4 corners, and two crossing ribs that join its top and bottom edges. Rib 1: lines (−11.5, −12) → (8.5, 12) and (−8.5, −12) → (11.5, 12). Rib 2: lines (11.5, −12) → (−8.5, 12) and (8.5, −12) → (−11.5, 12). One cut through all, symmetric, takes the four openings around the ribs: left, right, top, and bottom.How: New design. Create Sketch on XY, Center Rectangle 60 × 40. Finish Sketch, Extrude Symmetric, 5 on each side (z −5…5), New Body. Create Sketch on XY again: Center Rectangle 40 × 24, Sketch Fillet R4 on its four corners, then the four rib lines with their ends on the window's top and bottom edges, dimensioned from the origin. Finish Sketch. Extrude: click the four openings (not the ribs or the small diamond where they cross), Extent All, Direction Symmetric, Operation Cut. Keep every feature in the timeline.",
+      "title": "High priorityFusion onlyAn X-braced window cut through a block. Block x −30…30, y −20…20, z −5…5. On XY, a window 40 × 24 centered on the origin with R4 corners, and two crossing ribs that join its top and bottom edges. Rib 1: lines (−11.5, −12) → (8.5, 12) and (−8.5, −12) → (11.5, 12). Rib 2: lines (11.5, −12) → (−8.5, 12) and (8.5, −12) → (−11.5, 12). One cut through all, symmetric, takes the four openings around the ribs: left, right, top, and bottom.",
+      "source_text": "High priorityFusion onlyAn X-braced window cut through a block. Block x −30…30, y −20…20, z −5…5. On XY, a window 40 × 24 centered on the origin with R4 corners, and two crossing ribs that join its top and bottom edges. Rib 1: lines (−11.5, −12) → (8.5, 12) and (−8.5, −12) → (11.5, 12). Rib 2: lines (11.5, −12) → (−8.5, 12) and (8.5, −12) → (−11.5, 12). One cut through all, symmetric, takes the four openings around the ribs: left, right, top, and bottom.How: New design. Create Sketch on XY, Center Rectangle 60 × 40. Finish Sketch, Extrude Symmetric, 5 on each side (z −5…5), New Body. Create Sketch on XY again: Center Rectangle 40 × 24, Sketch Fillet R4 on its four corners, then the four rib lines with their ends on the window's top and bottom edges, dimensioned from the origin. Finish Sketch. Extrude: click the four openings (not the ribs or the small diamond where they cross), Extent All, Direction Symmetric, Operation Cut. Keep every feature in the timeline.",
       "expect": {},
       "scripted": true
     },
@@ -6460,7 +6460,7 @@
               "activate": "root"
             }
           ],
-          "source_text": "High priorityFusion onlyTwo components, A and B, nothing moved, no joints. A: a box x 0…40, y 0…20, z 0…10. B: a plate x 10…30, y 0…20, z −5…0, and a cylinder Ø8 centred at (20, 10) whose Extrude starts From Object on A's top face (z = 10) and goes 15 up, so it spans z 10…25.How: New design. Assemble → New Component, Type Empty, Name A, Activate ticked, OK. With A active, expand A → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 10 up, New Body. Activate the root, then New Component again, Name B, Activate ticked. Sketch on B's own XY: rectangle from (10, 0) to (30, 20), dimensioned. Finish Sketch. Extrude 5 down (z −5…0), New Body. With B still active, a new sketch on B's XY: circle Ø8 centred at (20, 10), dimensioned from the origin. Finish Sketch. Extrude the circle: Start From Object, click A's top face (z = 10); Extent Distance 15, going up (+Z); Operation New Body. Check the browser: A holds one sketch and one body, and B holds two sketches and two bodies, the cylinder among them. Activate the root before saving."
+          "source_text": "High priorityFusion onlyTwo components, A and B, nothing moved, no joints. A: a box x 0…40, y 0…20, z 0…10. B: a plate x 10…30, y 0…20, z −5…0, and a cylinder Ø8 centered at (20, 10) whose Extrude starts From Object on A's top face (z = 10) and goes 15 up, so it spans z 10…25.How: New design. Assemble → New Component, Type Empty, Name A, Activate ticked, OK. With A active, expand A → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 10 up, New Body. Activate the root, then New Component again, Name B, Activate ticked. Sketch on B's own XY: rectangle from (10, 0) to (30, 20), dimensioned. Finish Sketch. Extrude 5 down (z −5…0), New Body. With B still active, a new sketch on B's XY: circle Ø8 centered at (20, 10), dimensioned from the origin. Finish Sketch. Extrude the circle: Start From Object, click A's top face (z = 10); Extent Distance 15, going up (+Z); Operation New Body. Check the browser: A holds one sketch and one body, and B holds two sketches and two bodies, the cylinder among them. Activate the root before saving."
         },
         "b": {
           "from": "a",
@@ -6818,8 +6818,8 @@
       "id": "F37",
       "rev": 1,
       "app": "fusion",
-      "title": "High priorityFusion onlyTwo components, A and B, nothing moved, no joints. A: a box x 0…40, y 0…20, z 0…10. B: a plate x 10…30, y 0…20, z −5…0, and a cylinder Ø8 centred at (20, 10) whose Extrude starts From Object on A's top face (z = 10) and goes 15 up, so it spans z 10…25.",
-      "source_text": "High priorityFusion onlyTwo components, A and B, nothing moved, no joints. A: a box x 0…40, y 0…20, z 0…10. B: a plate x 10…30, y 0…20, z −5…0, and a cylinder Ø8 centred at (20, 10) whose Extrude starts From Object on A's top face (z = 10) and goes 15 up, so it spans z 10…25.How: New design. Assemble → New Component, Type Empty, Name A, Activate ticked, OK. With A active, expand A → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 10 up, New Body. Activate the root, then New Component again, Name B, Activate ticked. Sketch on B's own XY: rectangle from (10, 0) to (30, 20), dimensioned. Finish Sketch. Extrude 5 down (z −5…0), New Body. With B still active, a new sketch on B's XY: circle Ø8 centred at (20, 10), dimensioned from the origin. Finish Sketch. Extrude the circle: Start From Object, click A's top face (z = 10); Extent Distance 15, going up (+Z); Operation New Body. Check the browser: A holds one sketch and one body, and B holds two sketches and two bodies, the cylinder among them. Activate the root before saving.",
+      "title": "High priorityFusion onlyTwo components, A and B, nothing moved, no joints. A: a box x 0…40, y 0…20, z 0…10. B: a plate x 10…30, y 0…20, z −5…0, and a cylinder Ø8 centered at (20, 10) whose Extrude starts From Object on A's top face (z = 10) and goes 15 up, so it spans z 10…25.",
+      "source_text": "High priorityFusion onlyTwo components, A and B, nothing moved, no joints. A: a box x 0…40, y 0…20, z 0…10. B: a plate x 10…30, y 0…20, z −5…0, and a cylinder Ø8 centered at (20, 10) whose Extrude starts From Object on A's top face (z = 10) and goes 15 up, so it spans z 10…25.How: New design. Assemble → New Component, Type Empty, Name A, Activate ticked, OK. With A active, expand A → Origin in the browser and sketch on its XY: rectangle from (0, 0) to (40, 20), dimensioned. Finish Sketch. Extrude 10 up, New Body. Activate the root, then New Component again, Name B, Activate ticked. Sketch on B's own XY: rectangle from (10, 0) to (30, 20), dimensioned. Finish Sketch. Extrude 5 down (z −5…0), New Body. With B still active, a new sketch on B's XY: circle Ø8 centered at (20, 10), dimensioned from the origin. Finish Sketch. Extrude the circle: Start From Object, click A's top face (z = 10); Extent Distance 15, going up (+Z); Operation New Body. Check the browser: A holds one sketch and one body, and B holds two sketches and two bodies, the cylinder among them. Activate the root before saving.",
       "expect": {},
       "scripted": true
     },
@@ -7165,7 +7165,7 @@
               }
             }
           ],
-          "source_text": "add a Detail View: centre on the base view's top-right corner, circle 5 mm across, scale 2:1"
+          "source_text": "add a Detail View: center on the base view's top-right corner, circle 5 mm across, scale 2:1"
         },
         "f": {
           "from": "a",
@@ -7295,7 +7295,7 @@
               "dims": false
             }
           ],
-          "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's centre (x = 0), finish the line, and place the view beside it; keep its label A-A."
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's center.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's center (x = 0), finish the line, and place the view beside it; keep its label A-A."
         },
         "b": {
           "from": "a",
@@ -7338,8 +7338,8 @@
       "id": "D03",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.",
-      "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's centre.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's centre (x = 0), finish the line, and place the view beside it; keep its label A-A.",
+      "title": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's center.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyHigh priorityA drawing of F04a (the block with the hole) on one A4 landscape sheet, default title block: a Front base view, scale 1:1, and a section view A-A through the hole's center.How: Open F04a, then File → New Drawing → From Design: Standard ISO, Units mm, Sheet Size A4, the default title block. Base View, Orientation Front, Scale 1:1. Section View: pick the base view, draw the section line straight down through the hole's center (x = 0), finish the line, and place the view beside it; keep its label A-A.",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no section-view call (Views has only add(base view)) and no centerline call."
@@ -7634,14 +7634,14 @@
               }
             }
           ],
-          "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"F04a drawing\", designer \"Fixture Builder\". Save the drawing as D10a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"F04a drawing\", designer \"Fixture Builder\". Save the drawing as D10a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D10",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"F04a drawing\", designer \"Fixture Builder\". Save the drawing as D10a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F04a (the block with the hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.How: Open F04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"F04a drawing\", designer \"Fixture Builder\". Save the drawing as D10a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no projected, isometric or section view call, no title-block text call that sets the title and designer, and Sheet has only autoDimension, no dimension between two chosen points."
@@ -7784,14 +7784,14 @@
               }
             }
           ],
-          "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.How: Open F10a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Tables, Parts List, placed at the top right. Dimension the values above. Title block: title \"F10a drawing\", designer \"Fixture Builder\". Save the drawing as D19a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.How: Open F10a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Tables, Parts List, placed at the top right. Dimension the values above. Title block: title \"F10a drawing\", designer \"Fixture Builder\". Save the drawing as D19a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D19",
       "rev": 1,
       "app": "fusion",
-      "title": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.How: Open F10a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Tables, Parts List, placed at the top right. Dimension the values above. Title block: title \"F10a drawing\", designer \"Fixture Builder\". Save the drawing as D19a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.How: Open F10a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Tables, Parts List, placed at the top right. Dimension the values above. Title block: title \"F10a drawing\", designer \"Fixture Builder\". Save the drawing as D19a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": false,
       "why_not": "Fusion's drawing API (adsk.drawing, a preview; checked live on Fusion 2706.1.17) makes a drawing only from a cloud-saved design: DrawingManager.createDrawingInput takes the design's DataFile, and an unsaved local design has none. The builder does not save to the cloud, so it makes no drawing; the same build has no projected or isometric view call, no parts-list call and no dimension between two chosen points."
@@ -7978,7 +7978,7 @@
               }
             }
           ],
-          "source_text": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1."
+          "source_text": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centered on the origin on XY, extruded 15 up; a 30 × 20 pocket centered on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top center of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top center of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1."
         },
         "b": {
           "from": "a",
@@ -8144,8 +8144,8 @@
       "id": "M01",
       "rev": 2,
       "app": "fusion",
-      "title": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
-      "source_text": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 15 up; a 30 × 20 pocket centred on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top centre of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top centre of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
+      "title": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centered on the origin on XY, extruded 15 up; a 30 × 20 pocket centered on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top center of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top center of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
+      "source_text": "Fusion onlyHigh priorityThe CAM plate and one setup. The plate: a 60 (X) × 40 (Y) rectangle centered on the origin on XY, extruded 15 up; a 30 × 20 pocket centered on the top face, corners R5, 5 deep; and four Ø6 holes through at (±22, ±14). It spans x −30…30, y −20…20, z 0…15. The setup: Milling, the WCS in model orientation with its origin at the top center of the stock, and a stock box 2 larger on each side and 1 above the part. Reference drawing (PNG)How: Design: Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 15 up, New Body. Sketch on the top face: Center Rectangle 30 × 20 from the origin, Sketch Fillet R5 on its four corners; Extrude −5, Cut. Hole tool on the top face, four points at (22, 14), (−22, 14), (−22, −14), and (22, −14), Simple, Ø6, Through All. Manufacture: Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Model orientation, Origin Stock box point, and click the point at the top center of the stock box. Stock tab: Mode Relative size box, Stock Offset Mode Add stock to sides and top-bottom, Stock Side Offset 2, Stock Top Offset 1, Stock Bottom Offset 0. OK, and leave the setup named Setup1.",
       "expect": {
         "a": {
           "volume": 31410.840885362788,
@@ -9088,7 +9088,7 @@
               }
             }
           ],
-          "source_text": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5."
+          "source_text": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centered on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top center; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5."
         },
         "b": {
           "from": "a",
@@ -9118,8 +9118,8 @@
       "id": "M07",
       "rev": 2,
       "app": "fusion",
-      "title": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
-      "source_text": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centred on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top centre; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
+      "title": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centered on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top center; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
+      "source_text": "Fusion onlyHigh priorityThe CAM dome, a setup like M01's, and a 3D Adaptive Clearing with tool 1. The dome: a 60 (X) × 40 (Y) rectangle centered on the origin on XY, extruded 20 up, with R10 fillets on its four top edges. It spans x −30…30, y −20…20, z 0…20. Reference drawing (PNG)How: New design. Sketch on XY, Center Rectangle from the origin, 60 along X and 40 along Y. Extrude 20 up, New Body. Fillet the four top edges in one Fillet, R10. Manufacture: a setup exactly as in M01 (Milling; Model orientation; origin at the stock box's top center; Relative size box, side offset 2, top offset 1, bottom offset 0). Then 3D → Adaptive Clearing. Tool: tool 1 from CAM fixtures, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min. Passes: Optimal Load 1, Maximum Stepdown 2; Stock to Leave ticked, Radial Stock to Leave 0.5, Axial Stock to Leave 0.5.",
       "expect": {
         "a": {
           "volume": 44091.444627436045,
@@ -9381,14 +9381,14 @@
               }
             }
           ],
-          "source_text": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5."
+          "source_text": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the center of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5."
         }
       },
       "id": "M10",
       "rev": 2,
       "app": "fusion",
-      "title": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
-      "source_text": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the centre of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
+      "title": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the center of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
+      "source_text": "Fusion onlyHigh priorityTwo setups: M04a, plus a second setup for the flipped part with a Face of the underside.How: Open M04a, save it as M10a. Setup → New Setup. Setup tab: Operation Type Milling; Work Coordinate System: Orientation Select Z axis/plane & X axis, pick the plate's bottom face for Z and tick Flip Z Axis so Z points down, out of the bottom; Origin Stock box point, the point at the center of the stock's bottom face. Stock tab: as in M01. OK, so it is named Setup2. Then, with Setup2 selected, 2D → Face: tool 1, Spindle Speed 10000 rpm, Cutting Feedrate 1000 mm/min, Stepover 4.5.",
       "expect": {
         "a": {
           "volume": 31410.840885362788,

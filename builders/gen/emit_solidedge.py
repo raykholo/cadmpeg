@@ -45,7 +45,7 @@ COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
 _R_SPIRAL = ('Only the flat spiral about +Y with no taper is measured on Solid Edge 2026 (z87, 2026-11-24: Constructions.HelicalCurves.'
-             'AddSpiralCurve about the base coordinate system Y axis, then a sweep, of one circle on XY centred on +X, default rotation, wire radius under half the pitch); this one asks for something else')
+             'AddSpiralCurve about the base coordinate system Y axis, then a sweep, of one circle on XY centered on +X, default rotation, wire radius under half the pitch); this one asks for something else')
 _R_FLIP = 'The reference index that puts the original hole at the far end of a direction was measured on a 3 x 2 pattern with one direction flipped; other counts and both directions flipped are not mapped'
 _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, trim, split face) and an extruded surface tool (split solid)'
 # Drawings (Draft documents): the part or assembly a drawing shows is a model recipe of another program (Fusion F01a,
@@ -153,7 +153,7 @@ def model_designs(ds):
 # The calls for them are in solidedge_draft.vb; a recipe moves out of this table when a probe reads it back right.
 _R_INK = 'Solid Edge 2026 raised "TabletPC inking error code. Initialization failure" (HRESULT 0x80040223) on the test machine'
 DRAFT_NOT_SCRIPTED = {
-    'D07a': 'The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (' + _R_INK + ', also after Activate on the document and the sheet, and also with the Solid Edge window visible: re-measured on z87 on 2026-11-23 hidden and visible, same error); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the centre is a linear dimension, not a radius',
+    'D07a': 'The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (' + _R_INK + ', also after Activate on the document and the sheet, and also with the Solid Edge window visible: re-measured on z87 on 2026-11-23 hidden and visible, same error); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the center is a linear dimension, not a radius',
 }
 
 
@@ -223,7 +223,7 @@ def reason(design):
             if q.get('type') not in ('rigid','revolute','slider') or q.get('axis')!='Z' or set(q)-{'type','a','b','axis','offset_z','angle'}:
                 return 'Joint '+str(q.get('type'))+' about '+str(q.get('axis'))+' is not mapped (rigid, revolute and slider about Z are)'
             if q['a']!={'component':'pin','at':[0,0,0]} or q['b']!={'component':'block','at':[0,0,10]}:
-                return 'Joints are mapped for the pin bottom centre on the block top-face centre only'
+                return 'Joints are mapped for the pin bottom center on the block top-face center only'
             if q.get('angle'):return _R_JOINT_ANGLE
             continue
         if t == 'app_specific' and o['op']=='drive_joint':
@@ -251,7 +251,7 @@ def reason(design):
         if t == 'sketch':
             if any(e['type'] not in ('rect_center','rect_2pt','circle','arc','line','point','polygon','spline') for e in o['entities']):
                 return 'Sketch entity mapping not implemented'
-            if o.get('fillets') and not (len(o['entities'])==1 and o['entities'][0]['type']=='rect_center' and o.get('plane')=='XY'):return 'Sketch fillets are mapped for a single centred rectangle on XY only'
+            if o.get('fillets') and not (len(o['entities'])==1 and o['entities'][0]['type']=='rect_center' and o.get('plane')=='XY'):return 'Sketch fillets are mapped for a single centered rectangle on XY only'
             for e in o['entities']:
                 if e['type']=='arc' and 'through' in e and (o.get('plane','XY')!='XY' or o.get('on_face')):return 'Three-point arcs are mapped on the XY plane only'
         if t=='pattern_rect':
@@ -329,7 +329,7 @@ def turn_matrix(turn):
 
 
 def transform_args(at,turn):
-    """PutTransform arguments (metres, radians about X, Y, Z) of a placement with at most one turn."""
+    """PutTransform arguments (meters, radians about X, Y, Z) of a placement with at most one turn."""
     angles=[0,0,0]
     if turn:angles['XYZ'.index(turn['axis'])]=math.radians(turn['deg'])
     return [x/1000 for x in at]+angles
@@ -398,7 +398,7 @@ def assembly_plan(design):
         elif 'family_part' in o:
             # Family of Parts (A26): a block whose top step is suppressed in "Default" and kept in "Tall".
             q=o['family_part']
-            # P01a (checked in reason): a 20 x 30 x 10 block, origin at the bottom centre.
+            # P01a (checked in reason): a 20 x 30 x 10 block, origin at the bottom center.
             subfiles[q['name']]=call(fresh('filename'),'helpers','FamilyPartFile','@doc',q['name'],.02,.03,.01,q['extra_height']/1000)
         elif 'insert' in o:
             i=o['insert'];key=i.get('name',i['recipe']);kind=i.get('kind','part');kinds[key]=kind
@@ -495,7 +495,7 @@ def assembly_plan(design):
                 if c.get('name'):named[c['name']]=relation
                 continue
             if c['type']=='ball':
-                # Three point-on-plane connects of the pin's origin (its bottom circle centre): block top face, block YZ, block XZ.
+                # Three point-on-plane connects of the pin's origin (its bottom circle center): block top face, block YZ, block XZ.
                 call('','helpers','BallJoint','@doc',occurrences[c['a']['component']],occurrences[c['b']['component']],*[x/1000 for x in c['a']['edge']['through']],*[x/1000 for x in c['b']['point']])
                 point_joints[0]+=3
                 continue
@@ -559,7 +559,7 @@ def assembly_plan(design):
 
 
 def arc_points(entity):
-    """(centre, start, end) of an arc, counter-clockwise from start to end as the sketch call needs."""
+    """(center, start, end) of an arc, counter-clockwise from start to end as the sketch call needs."""
     if 'through' not in entity:return entity['c'],entity['a'],entity['b']
     (ax,ay,z),(bx,by,_),(cx,cy,_)=entity['a'],entity['through'],entity['b']
     d=2*(ax*(by-cy)+bx*(cy-ay)+cx*(ay-by))
@@ -572,7 +572,7 @@ def arc_points(entity):
 
 
 def filleted_rectangle(rect,fillets):
-    """A centred rectangle with sketch fillets at named corners, as lines and tangent arcs."""
+    """A centered rectangle with sketch fillets at named corners, as lines and tangent arcs."""
     cx,cy,z=rect['c'];w,h=rect['w']/2,rect['h']/2
     corners=[(cx-w,cy-h),(cx+w,cy-h),(cx+w,cy+h),(cx-w,cy+h)]
     radii=[0]*4
@@ -1390,7 +1390,7 @@ function Test-PrivateBytes([byte[]]$bytes, [string]$names = '') {
     return [string][SolidEdgeFixtureBuilder]::PrivateInBytes($bytes, $names)
 }
 function Update-StepHeader([string]$path) {
-    # FILE_NAME keeps the bare file name; author, organisation and authorisation are emptied. A header that cannot be
+    # FILE_NAME keeps the bare file name; author, organization and authorization are emptied. A header that cannot be
     # rewritten throws (the file is then removed).
     $latin = [Text.Encoding]::GetEncoding(28591)
     $text = $latin.GetString([IO.File]::ReadAllBytes($path))
@@ -1886,7 +1886,7 @@ Public Module SolidEdgeFixtureBuilder
     ' The flat spiral coil (measured on z87, 2026-11-24, Solid Edge 2026). Constructions.HelicalCurves.AddSpiralCurve builds
     ' only with the axis given as an edge of a design body or of the base coordinate system (a profile's axis of revolution,
     ' a 2D or 3D sketch line and a construction-surface edge all leave the curve failed), and only with a base plane that
-    ' contains the axis (the plane square to it fails). The start is a space point at the circle centre. With the Y axis,
+    ' contains the axis (the plane square to it fails). The start is a space point at the circle center. With the Y axis,
     ' RightHanded False winds it right-handed about +Y (from +X toward -Z first); the curve itself sits at the far end of
     ' the coordinate-system axis, but the sweep of the sketch along it puts the solid through the sketch (y -1..1).
     Private Function SpiralCoil(ByVal doc As Object, ByVal section As Object, ByVal axisName As String, ByVal cx As Double, ByVal cy As Double, ByVal cz As Double, ByVal pitch As Double, ByVal turns As Double, ByVal rightHand As Boolean) As Object
@@ -2333,7 +2333,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim method As System.Reflection.MethodInfo = ApiType("MultiEdgeFlanges").GetMethod("Add")
         If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
         If method.GetParameters().Length <> 26 Then Throw New Exception("Installed MultiEdgeFlanges.Add has " & CStr(method.GetParameters().Length) & " parameters; expected 26")
-        If height <= 0 Then Throw New Exception("FlangeLength must be positive metres")
+        If height <= 0 Then Throw New Exception("FlangeLength must be positive meters")
         Return Nothing
     End Function
     Private Function PlaneSide(ByVal plane As Object, ByVal axis As Integer, ByVal side As Integer) As Integer
@@ -2527,7 +2527,7 @@ Public Module SolidEdgeFixtureBuilder
             CompareNumber(misses,"joint offset mm",record("offset_mm"),offset*1000,LengthTolerance)
             If CBool(record("normals_aligned"))<>aligned Then misses.Add("joint normal alignment: measured " & CStr(record("normals_aligned")) & ", expected " & CStr(aligned))
         ElseIf kind="ranged" Then
-            ' offset = range low, angle = range high (metres), aligned = normals aligned; re-read after the poses.
+            ' offset = range low, angle = range high (meters), aligned = normals aligned; re-read after the poses.
             record("range_mm")=New Double(){CDbl(relation.RangeLow)*1000,CDbl(relation.RangeHigh)*1000}
             If Not CBool(relation.RangedOffset) Then misses.Add("joint travel range is no longer set")
             CompareNumber(misses,"joint range low mm",CDbl(relation.RangeLow)*1000,offset*1000,LengthTolerance)
@@ -2547,7 +2547,7 @@ Public Module SolidEdgeFixtureBuilder
             Throw ex
         End If
     End Sub
-    ' Fusion joints of the F10 recipes: a pin (bottom centre at its origin) on the top-face centre of a block (z 0..10), axis Z.
+    ' Fusion joints of the F10 recipes: a pin (bottom center at its origin) on the top-face center of a block (z 0..10), axis Z.
     ' Measured on z87 (2026-11-23, Solid Edge 2026): the block's own base coordinate system gives the axis the block has no
     ' feature for (CoordinateSystems.Item(1).Axis(3) is an edge AddAxial accepts), so the parts stay as the recipe makes them.
     '   rigid    = planar mate pin bottom / block top (offset) + pin YZ flush block YZ + pin XZ flush block XZ
@@ -3064,12 +3064,12 @@ Public Module SolidEdgeFixtureBuilder
         End If
         Return relation
     End Function
-    ' Ball (A19): the pin's origin point (the centre of its bottom circle edge) held on the block's top face and on its
+    ' Ball (A19): the pin's origin point (the center of its bottom circle edge) held on the block's top face and on its
     ' YZ and XZ base planes: three point-on-plane connects leave the three turns free and lock the translation.
     Private Sub BallJoint(ByVal doc As Object, ByVal pin As Object, ByVal block As Object, ByVal ex As Double, ByVal ey As Double, ByVal ez As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double)
         stepName = "ball joint"
         Dim circle As Object = CurvedEdgeAt(pin.OccurrenceDocument.Models.Item(1), ex, ey, ez, 0, 1, 0)
-        Dim centre As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dCenterPoint")
+        Dim center As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dCenterPoint")
         Dim onPlane As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dGeometryPlane")
         Dim top As Object = FaceAt(block.OccurrenceDocument.Models.Item(1), px, py, pz, 0, 0, 1)
         Dim names As String() = {"top face", "YZ", "XZ"}
@@ -3143,7 +3143,7 @@ Public Module SolidEdgeFixtureBuilder
         LogMessage(currentRecipe & " " & name & ": " & String.Join(", ", found.ToArray()))
         If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
     End Sub
-    ' Inside test of a world point (metres) against a leaf part: the point moved into the part's frame (R^T (p - t)) and
+    ' Inside test of a world point (meters) against a leaf part: the point moved into the part's frame (R^T (p - t)) and
     ' asked of each shell of its body (Shell.IsPointInside; Body has no point test, measured on z87).
     Private Function LeafContains(ByVal document As Object, ByVal m As Double(), ByVal p As Double()) As Boolean
         Dim d As Double() = {p(0) - m(12), p(1) - m(13), p(2) - m(14)}
@@ -3288,7 +3288,7 @@ Public Module SolidEdgeFixtureBuilder
         End If
         Dim m(15) As Double
         occurrence.GetMatrix(m)
-        ' world point = R * local + t; m holds the columns of R (images of the local X, Y, Z axes), then t in metres
+        ' world point = R * local + t; m holds the columns of R (images of the local X, Y, Z axes), then t in meters
         Dim leaf As Double() = {m(12) * 1000, m(13) * 1000, m(14) * 1000, m(0), m(4), m(8), m(1), m(5), m(9), m(2), m(6), m(10)}
         Dim key As String = ""
         Try

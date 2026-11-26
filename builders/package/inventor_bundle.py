@@ -43,36 +43,36 @@ PYWIN32 = dict(
     url='https://files.pythonhosted.org/packages/03/d9/77040d3b43df3f3be32ea289433d660d2727f5ba327bc73be835127d9d60/'
         'pywin32-312-cp312-cp312-win_amd64.whl',
     sha256='b457f6d628a47e8a7346ce22acb7e1a46a4a78b52e1d17e1af56871bd19a93bc',
-    licence='PSF-style (Python Software Foundation licence); Scintilla and MAPI stub library parts keep their own, shipped alongside',
+    licence='PSF-style (Python Software Foundation license); Scintilla and MAPI stub library parts keep their own, shipped alongside',
 )
-# Upstream licence texts for libraries the Python package bundles whose texts are not in its own LICENSE.txt (expat, zlib,
+# Upstream license texts for libraries the Python package bundles whose texts are not in its own LICENSE.txt (expat, zlib,
 # libmpdec; OpenSSL 3 is Apache-2.0, whose text is in LICENSE.txt too). Pinned by sha256 like the binaries.
 CPYTHON_LICENCES = dict(
-    name='CPython third-party licence notices (Doc/license.rst)',
+    name='CPython third-party license notices (Doc/license.rst)',
     version='3.12.10',
     file='cpython-3.12.10-Doc-license.rst',
     url='https://raw.githubusercontent.com/python/cpython/v3.12.10/Doc/license.rst',
     sha256='341832873fd316a37927e79385093fbbfd40a467428480835fe435a80cadf4e5',
-    licence='PSF licence; documents the licences of expat (MIT), zlib, libmpdec (BSD-2), OpenSSL (Apache-2.0), libffi (MIT)',
+    licence='PSF license; documents the licenses of expat (MIT), zlib, libmpdec (BSD-2), OpenSSL (Apache-2.0), libffi (MIT)',
 )
 PINS = (PYTHON, PYWIN32, CPYTHON_LICENCES)
 PYTHON_LICENCE_PATH = 'LICENSES/Python-LICENSE.txt'
 CPYTHON_LICENCE_PATH = 'LICENSES/Python-third-party-licenses.rst'
 PYWIN32_LICENCE_DIR = 'LICENSES/pywin32/'
-# Every library found in the two archives: (name, where it is, licence, licence text inside the zip or a source for a public-domain one).
+# Every library found in the two archives: (name, where it is, licence, license text inside the zip or a source for a public-domain one).
 LIBRARIES = (
     ('CPython 3.12.10 and its standard library', 'python.exe, python312.dll, python312.zip, *.pyd', 'Python Software Foundation License', PYTHON_LICENCE_PATH),
     ('OpenSSL 3', 'libcrypto-3.dll, libssl-3.dll (_ssl.pyd, _hashlib.pyd)', 'Apache-2.0', PYTHON_LICENCE_PATH + ' (Apache 2.0 text) and ' + CPYTHON_LICENCE_PATH),
     ('libffi 8', 'libffi-8.dll (_ctypes.pyd)', 'MIT', PYTHON_LICENCE_PATH),
-    ('bzip2 1.0.8', '_bz2.pyd', 'bzip2 licence (BSD-style)', PYTHON_LICENCE_PATH),
+    ('bzip2 1.0.8', '_bz2.pyd', 'bzip2 license (BSD-style)', PYTHON_LICENCE_PATH),
     ('expat', 'pyexpat.pyd', 'MIT', CPYTHON_LICENCE_PATH),
-    ('zlib', 'python312.dll', 'zlib licence', CPYTHON_LICENCE_PATH),
+    ('zlib', 'python312.dll', 'zlib license', CPYTHON_LICENCE_PATH),
     ('libmpdec', '_decimal.pyd', 'BSD-2-Clause', CPYTHON_LICENCE_PATH),
-    ('SQLite', 'sqlite3.dll (_sqlite3.pyd)', 'public domain, no licence text needed (https://www.sqlite.org/copyright.html)', ''),
+    ('SQLite', 'sqlite3.dll (_sqlite3.pyd)', 'public domain, no license text needed (https://www.sqlite.org/copyright.html)', ''),
     ('liblzma (XZ Utils)', '_lzma.pyd', 'public domain (https://tukaani.org/xz/)', ''),
     ('Microsoft Visual C++ runtime', 'vcruntime140.dll, vcruntime140_1.dll', 'Microsoft Distributable Code, as python.org ships it', PYTHON_LICENCE_PATH + ' ("Additional Conditions for this Windows binary build")'),
     ('pywin32 312', 'python\\Lib\\site-packages (win32, win32com ...), python\\pythoncom312.dll, python\\pywintypes312.dll', 'PSF-style', PYWIN32_LICENCE_DIR + 'win32/License.txt'),
-    ('Scintilla', 'pythonwin\\scintilla.dll', 'Scintilla licence (HPND-style)', PYWIN32_LICENCE_DIR + 'pythonwin/Scintilla/License.txt'),
+    ('Scintilla', 'pythonwin\\scintilla.dll', 'Scintilla license (HPND-style)', PYWIN32_LICENCE_DIR + 'pythonwin/Scintilla/License.txt'),
     ('IDLE parts in Pythonwin', 'pythonwin\\pywin\\idle', 'PSF', PYWIN32_LICENCE_DIR + 'pythonwin/pywin/idle/LICENSE.txt'),
     ('MAPI Stub Library', 'mapi.pyd, exchange.pyd', 'MIT', PYWIN32_LICENCE_DIR + 'com/win32comext/mapi/src/MAPIStubLibrary/LICENSE'),
     ('adodbapi (pure Python source, unmodified)', 'adodbapi\\', 'LGPL-2.1: you may replace it by editing the files', PYWIN32_LICENCE_DIR + 'adodbapi/license.txt'),
@@ -134,17 +134,17 @@ def notice_text(version):
              'The zip carries these unmodified downloads, checked against these sha256 values when it was built:', '']
     for pin in PINS:
         lines += ['* %s %s' % (pin['name'], pin['version']), '  file:    ' + pin['file'], '  source:  ' + pin['url'],
-                  '  sha256:  ' + pin['sha256'], '  licence: ' + pin['licence'], '']
-    lines += ['Libraries inside them, with their licences (texts: paths inside this zip):', '']
+                  '  sha256:  ' + pin['sha256'], '  license: ' + pin['licence'], '']
+    lines += ['Libraries inside them, with their licenses (texts: paths inside this zip):', '']
     for name, where, licence, text in LIBRARIES:
-        lines += ['* %s' % name, '  files:   ' + where, '  licence: ' + licence]
+        lines += ['* %s' % name, '  files:   ' + where, '  license: ' + licence]
         if text:
             lines.append('  texts:   ' + text)
         lines.append('')
     lines += ['Python is unpacked into python\\. pywin32 is unpacked into python\\Lib\\site-packages\\ and its two DLLs are also',
               'copied next to python.exe. The only edit is python\\python312._pth, which lists those folders; an empty',
               'python\\Lib\\site-packages\\win32com\\gen_py\\__init__.py makes pywin32 keep its generated files inside this folder.',
-              'Python\'s own licence is also python\\LICENSE.txt.',
+              'Python\'s own license is also python\\LICENSE.txt.',
               '', 'The Fixture Builder itself (build_inventor.py, Run.bat) is original code from the cad-fixture-recipes project.', '']
     return '\r\n'.join(lines)
 

@@ -22,9 +22,9 @@ The folder for the files is chosen with `-OutputFolder`. Without it, the script 
 
 - 1863: an empty part, then a 40 x 30 x 20 mm block (stream map of a part).
 - 1865 and 1866: one block, then two bodies (a second block 60 mm along X).
-- 1867: a block from the millimetre template, then the same block from the inch template.
+- 1867: a block from the millimeter template, then the same block from the inch template.
 - 1868: a block, then the same block with a 10 x 10 mm square cut 5 mm deep.
-- 1869: a block extruded 10 mm from a 40 x 30 mm rectangle on the Top plane, with a corner at the origin, then the same block plus a 5 mm high boss from a circle of radius 5 mm centred at (12, 7) mm. The circle is sketched on a reference plane at z = 10 mm, the height of the top face. Both sketches are used by a feature, because a sketch that no feature uses is not saved in the file. No STEP copy is made for this issue.
+- 1869: a block extruded 10 mm from a 40 x 30 mm rectangle on the Top plane, with a corner at the origin, then the same block plus a 5 mm high boss from a circle of radius 5 mm centered at (12, 7) mm. The circle is sketched on a reference plane at z = 10 mm, the height of the top face. Both sketches are used by a feature, because a sketch that no feature uses is not saved in the file. No STEP copy is made for this issue.
 - 1870: a block, then the block plus a revolved ring.
 - 1871: three pairs on the same block: a 4 mm hole through, a 2 mm fillet on an edge, a 2 mm chamfer on the same edge.
 - 1872: two pairs on a block with one small boss: the boss patterned 2 x 2, and the boss mirrored.
@@ -48,7 +48,7 @@ The run ends with `Result: PASS` (exit code 0) or `Result: FAIL` (exit code 1).
 
 ## Privacy: your name stays on your machine
 
-The script reads your Windows user name, computer name, registered owner and organisation, full name and profile folder on your own computer, while it runs. It uses them in memory to clean the files, and it never saves or prints them. Before it finishes it:
+The script reads your Windows user name, computer name, registered owner and organization, full name and profile folder on your own computer, while it runs. It uses them in memory to clean the files, and it never saves or prints them. Before it finishes it:
 
 1. blanks the author, last author and company fields,
 2. replaces those terms with filler everywhere in the file, and rewrites the file without its stale bytes,

@@ -1396,7 +1396,7 @@ struct Pair {
     #[serde(default)]
     consent: String,
 }
-// Intake accepts formats beyond the readers registered in the shared catalogue.
+// Intake accepts formats beyond the readers registered in the shared catalog.
 /// A known format with no reader yet: kept for the team, not checked automatically.
 const NO_CHECK: &str = "no automatic check for this format yet";
 /// The reason a pair shows while it waits for the public runner.

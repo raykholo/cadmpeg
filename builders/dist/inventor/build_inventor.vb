@@ -1649,7 +1649,7 @@ End Function
 
 Function LegacyRectPattern(features As Object, o As Object) As Object
     ' Inventor 2016-2021 has no pattern CreateDefinition: RectangularPatternFeatures.Add only. Counts go as Integer
-    ' (a Double count is refused), spacing in centimetres. The forms run from the typed interop call to late-bound ones.
+    ' (a Double count is refused), spacing in centimeters. The forms run from the typed interop call to late-bound ones.
     Dim d1 As Object = o("dir1")
     Dim d2 As Object = Nothing
     If o.ContainsKey("dir2") Then
@@ -1750,7 +1750,7 @@ Function LegacyGeometryProxy(occurrence As Object, native As Object) As Object
 End Function
 
 Function LegacyConstraint(constraint As Object, a As Object, b As Object, offset As Double) As Object
-    ' Inventor 2016-2021 assembly constraints: the offset as a number (centimetres), then as an expression string.
+    ' Inventor 2016-2021 assembly constraints: the offset as a number (centimeters), then as an expression string.
     Dim failures As String = ""
     For form As Integer = 1 To 2
         Try
@@ -1794,7 +1794,7 @@ Function Relief(value As String) As Integer
     End Select
 End Function
 
-' A document-owned copy of a library appearance whose diffuse colour is the named plain colour.
+' A document-owned copy of a library appearance whose diffuse color is the named plain color.
 Function AppearanceAsset(color As String) As Object
     Dim title As String = "Fixture " & color
     Dim existing As Object = cd.Document.AppearanceAssets
@@ -1834,7 +1834,7 @@ Function AppearanceAsset(color As String) As Object
             Return copy
         Next
     Next
-    Throw New NotSupportedException("appearance: no library appearance with a generic_diffuse colour was found")
+    Throw New NotSupportedException("appearance: no library appearance with a generic_diffuse color was found")
 End Function
 
 Function BuildAppearance(parameters As Object) As Object
@@ -2455,7 +2455,7 @@ Sub BuildOp(o As Object)
                                 sk.DimensionConstraints.AddRadius(sketch_arc, P2(G(sketch_entity, "a", G(sketch_entity, "c", G(sketch_entity, "centre", Nothing)))))
                                 sk.GeometricConstraints.AddGround(sketch_arc.CenterSketchPoint)
                             Catch ex As Exception When Legacy()
-                                ' Joined to its neighbours the arc can already be constrained; not an error on 2016-2021.
+                                ' Joined to its neighbors the arc can already be constrained; not an error on 2016-2021.
                             End Try
                         End If
                         TouchProjected(sketch_arc.StartSketchPoint)
@@ -2743,8 +2743,8 @@ Function StepFields(text As String) As List(Of String)
     Return fields
 End Function
 Sub SanitizeStep(target As String)
-    ' the STEP header's FILE_NAME holds the full output path, the author and the organisation: the bare file name, Fixture Builder for both
-    ' and no authorisation text, so a custom output folder never travels in the file
+    ' the STEP header's FILE_NAME holds the full output path, the author and the organization: the bare file name, Fixture Builder for both
+    ' and no authorization text, so a custom output folder never travels in the file
     Dim latin As System.Text.Encoding = System.Text.Encoding.GetEncoding(28591)
     Dim data As Byte() = File.ReadAllBytes(target)
     Dim head As String = latin.GetString(data, 0, Math.Min(data.Length, 131072))
@@ -2771,7 +2771,7 @@ End Sub
 ' --- Inventor 2016 COM proxy (fixtures lead, 11-20) ---
 ' Inventor 2016's IDispatch refuses some calls the way VB's late binder makes them (DISP_E_MEMBERNOTFOUND on
 ' AddTwoPointDistance / AddGround); the same calls work through Type.InvokeMember. ComProxy is a DLR object that
-' VB 10's late binder honours: it forwards each member access through InvokeMember, wraps returned COM objects
+' VB 10's late binder honors: it forwards each member access through InvokeMember, wraps returned COM objects
 ' (one proxy per COM object, so Is still compares identity) and unwraps arguments.
 <System.Reflection.DefaultMember("Item")>
 Public Class ComProxy

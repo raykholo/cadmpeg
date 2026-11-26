@@ -113,7 +113,7 @@ function Test-PrivateBytes([byte[]]$bytes, [string]$names = '') {
     return [string][SolidEdgeFixtureBuilder]::PrivateInBytes($bytes, $names)
 }
 function Update-StepHeader([string]$path) {
-    # FILE_NAME keeps the bare file name; author, organisation and authorisation are emptied. A header that cannot be
+    # FILE_NAME keeps the bare file name; author, organization and authorization are emptied. A header that cannot be
     # rewritten throws (the file is then removed).
     $latin = [Text.Encoding]::GetEncoding(28591)
     $text = $latin.GetString([IO.File]::ReadAllBytes($path))
@@ -547,7 +547,7 @@ Public Module SolidEdgeFixtureBuilder
     ' The flat spiral coil (measured on z87, 2026-11-24, Solid Edge 2026). Constructions.HelicalCurves.AddSpiralCurve builds
     ' only with the axis given as an edge of a design body or of the base coordinate system (a profile's axis of revolution,
     ' a 2D or 3D sketch line and a construction-surface edge all leave the curve failed), and only with a base plane that
-    ' contains the axis (the plane square to it fails). The start is a space point at the circle centre. With the Y axis,
+    ' contains the axis (the plane square to it fails). The start is a space point at the circle center. With the Y axis,
     ' RightHanded False winds it right-handed about +Y (from +X toward -Z first); the curve itself sits at the far end of
     ' the coordinate-system axis, but the sweep of the sketch along it puts the solid through the sketch (y -1..1).
     Private Function SpiralCoil(ByVal doc As Object, ByVal section As Object, ByVal axisName As String, ByVal cx As Double, ByVal cy As Double, ByVal cz As Double, ByVal pitch As Double, ByVal turns As Double, ByVal rightHand As Boolean) As Object
@@ -994,7 +994,7 @@ Public Module SolidEdgeFixtureBuilder
 780: Dim method As System.Reflection.MethodInfo = ApiType("MultiEdgeFlanges").GetMethod("Add")
 781: If method Is Nothing Then Throw New Exception("Installed MultiEdgeFlanges.Add signature missing")
 782: If method.GetParameters().Length <> 26 Then Throw New Exception("Installed MultiEdgeFlanges.Add has " & CStr(method.GetParameters().Length) & " parameters; expected 26")
-783: If height <= 0 Then Throw New Exception("FlangeLength must be positive metres")
+783: If height <= 0 Then Throw New Exception("FlangeLength must be positive meters")
 784: Return Nothing
     End Function
     Private Function PlaneSide(ByVal plane As Object, ByVal axis As Integer, ByVal side As Integer) As Integer
@@ -1188,7 +1188,7 @@ Public Module SolidEdgeFixtureBuilder
             CompareNumber(misses,"joint offset mm",record("offset_mm"),offset*1000,LengthTolerance)
 975: If CBool(record("normals_aligned"))<>aligned Then misses.Add("joint normal alignment: measured " & CStr(record("normals_aligned")) & ", expected " & CStr(aligned))
         ElseIf kind="ranged" Then
-            ' offset = range low, angle = range high (metres), aligned = normals aligned; re-read after the poses.
+            ' offset = range low, angle = range high (meters), aligned = normals aligned; re-read after the poses.
             record("range_mm")=New Double(){CDbl(relation.RangeLow)*1000,CDbl(relation.RangeHigh)*1000}
 979: If Not CBool(relation.RangedOffset) Then misses.Add("joint travel range is no longer set")
             CompareNumber(misses,"joint range low mm",CDbl(relation.RangeLow)*1000,offset*1000,LengthTolerance)
@@ -1208,7 +1208,7 @@ Public Module SolidEdgeFixtureBuilder
             Throw ex
         End If
     End Sub
-    ' Fusion joints of the F10 recipes: a pin (bottom centre at its origin) on the top-face centre of a block (z 0..10), axis Z.
+    ' Fusion joints of the F10 recipes: a pin (bottom center at its origin) on the top-face center of a block (z 0..10), axis Z.
     ' Measured on z87 (2026-11-23, Solid Edge 2026): the block's own base coordinate system gives the axis the block has no
     ' feature for (CoordinateSystems.Item(1).Axis(3) is an edge AddAxial accepts), so the parts stay as the recipe makes them.
     '   rigid    = planar mate pin bottom / block top (offset) + pin YZ flush block YZ + pin XZ flush block XZ
@@ -1725,12 +1725,12 @@ Public Module SolidEdgeFixtureBuilder
         End If
 1512: Return relation
     End Function
-    ' Ball (A19): the pin's origin point (the centre of its bottom circle edge) held on the block's top face and on its
+    ' Ball (A19): the pin's origin point (the center of its bottom circle edge) held on the block's top face and on its
     ' YZ and XZ base planes: three point-on-plane connects leave the three turns free and lock the translation.
     Private Sub BallJoint(ByVal doc As Object, ByVal pin As Object, ByVal block As Object, ByVal ex As Double, ByVal ey As Double, ByVal ez As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double)
 1517: stepName = "ball joint"
 1518: Dim circle As Object = CurvedEdgeAt(pin.OccurrenceDocument.Models.Item(1), ex, ey, ez, 0, 1, 0)
-1519: Dim centre As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dCenterPoint")
+1519: Dim center As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dCenterPoint")
 1520: Dim onPlane As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dGeometryPlane")
 1521: Dim top As Object = FaceAt(block.OccurrenceDocument.Models.Item(1), px, py, pz, 0, 0, 1)
 1522: Dim names As String() = {"top face", "YZ", "XZ"}
@@ -1804,7 +1804,7 @@ Public Module SolidEdgeFixtureBuilder
         LogMessage(currentRecipe & " " & name & ": " & String.Join(", ", found.ToArray()))
 1591: If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
     End Sub
-    ' Inside test of a world point (metres) against a leaf part: the point moved into the part's frame (R^T (p - t)) and
+    ' Inside test of a world point (meters) against a leaf part: the point moved into the part's frame (R^T (p - t)) and
     ' asked of each shell of its body (Shell.IsPointInside; Body has no point test, measured on z87).
     Private Function LeafContains(ByVal document As Object, ByVal m As Double(), ByVal p As Double()) As Boolean
 1596: Dim d As Double() = {p(0) - m(12), p(1) - m(13), p(2) - m(14)}
@@ -1949,7 +1949,7 @@ Public Module SolidEdgeFixtureBuilder
         End If
 1736: Dim m(15) As Double
         occurrence.GetMatrix(m)
-        ' world point = R * local + t; m holds the columns of R (images of the local X, Y, Z axes), then t in metres
+        ' world point = R * local + t; m holds the columns of R (images of the local X, Y, Z axes), then t in meters
 1739: Dim leaf As Double() = {m(12) * 1000, m(13) * 1000, m(14) * 1000, m(0), m(4), m(8), m(1), m(5), m(9), m(2), m(6), m(10)}
 1740: Dim key As String = ""
         Try
@@ -2862,7 +2862,7 @@ Public Module SolidEdgeFixtureBuilder
 2648: Return misses
     End Function
 
-    ' ---- Drawings (Draft documents). Everything below is read by the emitter from solidedge_draft.vb. Lengths are metres in the API.
+    ' ---- Drawings (Draft documents). Everything below is read by the emitter from solidedge_draft.vb. Lengths are meters in the API.
     Private draftDims As New List(Of Object)()
 
     Private Function DNum(ByVal v As Object) As Double
@@ -2948,7 +2948,7 @@ Public Module SolidEdgeFixtureBuilder
         End Try
     End Sub
     Private Function DLines(ByVal view As Object) As List(Of Double())
-        ' straight edges of a view: x1,y1,x2,y2 in metres in the view's own sheet frame
+        ' straight edges of a view: x1,y1,x2,y2 in meters in the view's own sheet frame
 2738: Dim result As New List(Of Double())()
 2739: Dim lines As Object = view.DVLines2d
         For i As Integer = 1 To CInt(lines.Count)
@@ -2997,7 +2997,7 @@ Public Module SolidEdgeFixtureBuilder
 2783: Return CDbl(d.Value)
     End Function
     Private Sub DMakeHoleCenterline(ByVal sh As Object, ByVal view As Object)
-        ' The centerline of a hole seen in section: Centerlines.AddBetweenTwoParallelLines on the two wall edges (the two vertical edges closest to the view centre line).
+        ' The centerline of a hole seen in section: Centerlines.AddBetweenTwoParallelLines on the two wall edges (the two vertical edges closest to the view center line).
 2787: Dim all As List(Of Double()) = DLines(view)
 2788: Dim first As Integer = 0, second As Integer = 0
         For i As Integer = 0 To all.Count - 1
@@ -3092,7 +3092,7 @@ Public Module SolidEdgeFixtureBuilder
                 For Each candidate As Object In views
 2879: If CInt(candidate.DVCircles2d.Count) > 0 Then view = candidate
                 Next
-                ' hole centre from the back face (x = 0): in the top view, the left edge to the circle centre. Measured on Solid Edge 2026: keyPoint True on both
+                ' hole center from the back face (x = 0): in the top view, the left edge to the circle center. Measured on Solid Edge 2026: keyPoint True on both
                 ' objects reads the horizontal distance (25); keyPoint False on the edge reads 15 (the distance to the far edge).
 2883: Dim circles As Object = view.DVCircles2d
 2884: If CInt(circles.Count) < 1 Then Throw New Exception("the view shows no hole circle")
@@ -3275,7 +3275,7 @@ Public Module SolidEdgeFixtureBuilder
                         baseView.GetOrigin(bx0, by0)
 3062: Dim lx As Double = bx0 + DNum(DDict(v("line"))("x")) / 1000 * baseScale
 3063: If DHas(sd, "x_min") Then
-                            ' A part not centred on x = 0: measure the cut from the left edge of the base view, which is the part's lowest x.
+                            ' A part not centered on x = 0: measure the cut from the left edge of the base view, which is the part's lowest x.
 3065: Dim rx0, ry0, rx1, ry1 As Double
                             baseView.Range(rx0, ry0, rx1, ry1)
                             lx = rx0 + (DNum(DDict(v("line"))("x")) - DNum(sd("x_min"))) / 1000 * baseScale

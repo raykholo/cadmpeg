@@ -413,7 +413,7 @@
  },
  "P15b": {
   "scripted": false,
-  "why_not": "IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPartFeature.FaceColor) can be coloured, so a colour on one face of a feature cannot be set"
+  "why_not": "IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPartFeature.FaceColor) can be colored, so a color on one face of a feature cannot be set"
  },
  "P16a": {
   "scripted": true,

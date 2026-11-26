@@ -66,7 +66,7 @@ def normal_key(text):
 
 
 class Frame:
-    """A sketch plane: outward normal key like '+Z' and an origin point, all in world millimetres."""
+    """A sketch plane: outward normal key like '+Z' and an origin point, all in world millimeters."""
 
     def __init__(self, key, origin=(0.0, 0.0, 0.0)):
         self.key = key
@@ -118,7 +118,7 @@ def named_plane_frame(spec):
 
 
 def arc_mid(a, b, c, r, minor=True):
-    """Midpoint of the arc a->b around centre c; the minor arc unless minor is False (all 2D)."""
+    """Midpoint of the arc a->b around center c; the minor arc unless minor is False (all 2D)."""
     a0 = math.atan2(a[1] - c[1], a[0] - c[0])
     a1 = math.atan2(b[1] - c[1], b[0] - c[0])
     sweep = (a1 - a0) % (2 * math.pi)
@@ -158,7 +158,7 @@ JOINT_FOR_RELATION = {   # recipe relation -> FreeCAD 1.1 joint type
     'mate': 'Distance',      # two planar faces: Distance, offset = the recipe offset (0 = coincident planes)
     'flush': 'Distance',     # two planar faces, same direction: Distance with the recipe offset
     'angle': 'Angle',        # two planar faces at an angle
-    'insert': 'Revolute',    # two circular edges: axes and centres coincide (the offset slides along the axis)
+    'insert': 'Revolute',    # two circular edges: axes and centers coincide (the offset slides along the axis)
     'tangent': 'Distance',   # cylinder face on a planar face: FreeCAD 1.1 has no tangent joint; Distance is the closest ...
 }
 EXTRA_JOINTS = {'tangent': ('Perpendicular',)}   # ... plus Perpendicular, so the cylinder lies down on the face
@@ -526,7 +526,7 @@ def clean_fcstd(path):
 
 
 def material_list_bytes(colours):
-    """FreeCAD's PropertyMaterialList file (version 3) for one RGB colour per face, as the GUI writes it."""
+    """FreeCAD's PropertyMaterialList file (version 3) for one RGB color per face, as the GUI writes it."""
     out = struct.pack('<I', len(colours))
     for r, g, b in colours:
         rgba = (int(round(r * 255)) << 24) | (int(round(g * 255)) << 16) | (int(round(b * 255)) << 8) | 0xff
@@ -545,7 +545,7 @@ def read_material_list(data):
 
 
 def write_face_colours(path, views):
-    """Store per-face colours in the .FCStd's GuiDocument.xml. FreeCADCmd has no view objects, so the one property the GUI
+    """Store per-face colors in the .FCStd's GuiDocument.xml. FreeCADCmd has no view objects, so the one property the GUI
     would save (the view provider's ShapeAppearance, one material per face) is written the way the GUI writes it.
     views: {object name: [(r, g, b) per face]}. Returns what reads back from the saved file."""
     path = Path(path)
@@ -617,7 +617,7 @@ class Build:
         self.params = {}
         self.notes = []
         self.part_mode = False
-        self.face_colours = {}     # face index -> RGB: per-face colours, saved into GuiDocument.xml
+        self.face_colours = {}     # face index -> RGB: per-face colors, saved into GuiDocument.xml
         self.part_colour = (0.8, 0.8, 0.8)
         self.surfaces = []         # surface bodies made by Part extrusions (tools; never part of the finished solid)
         self.counter = 0
@@ -1370,7 +1370,7 @@ class Build:
     def do_appearance(self, params):
         color = self.COLORS.get(params['color'])
         if color is None:
-            raise NotScripted('appearance colour ' + str(params['color']))
+            raise NotScripted('appearance color ' + str(params['color']))
         import Materials
         mat = Materials.Material()
         mat.addAppearanceModel('f006c7e4-35b7-43d5-bbf9-c5d572309e6e')
@@ -1427,7 +1427,7 @@ class Build:
         spiral.Growth = float(params['pitch'])
         spiral.Rotations = float(params['revolutions'])
         spiral.Radius = start
-        # Part::Spiral lies in XY starting on +X; lay it in the plane normal to the coil axis, start on the profile centre.
+        # Part::Spiral lies in XY starting on +X; lay it in the plane normal to the coil axis, start on the profile center.
         spiral.Placement = self.App.Placement(self.V(0, 0, 0), self.App.Rotation(self.V(0, 0, 1), self.V(*axis)))
         spiral.Visibility = False
         self.doc.recompute()
@@ -1441,7 +1441,7 @@ class Build:
         if not sweep.Shape.Solids:
             raise RuntimeError('spiral sweep made no solid')
         self.outputs.append(sweep)
-        self.notes.append('flat spiral: the Part workbench spiral (radius from the profile centre, growth %g per turn, %g turns) '
+        self.notes.append('flat spiral: the Part workbench spiral (radius from the profile center, growth %g per turn, %g turns) '
                           'swept with the circle; its turning sense is the spiral\'s own' % (float(params['pitch']), float(params['revolutions'])))
 
     # -- assemblies
@@ -2119,7 +2119,7 @@ class Build:
         return [[cols[c][r] for c in range(3)] for r in range(3)]
 
     def read_pattern(self, asm2, expect):
-        """The pattern copies of the saved file (links labelled 'pattern copy' to the source subassembly), read as the source
+        """The pattern copies of the saved file (links labeled 'pattern copy' to the source subassembly), read as the source
         placement followed by the copies in label order; None when the file has no copy."""
         copies = [o for o in asm2.Group if o.TypeId == 'App::Link' and o.Label2 == 'pattern copy']
         if not copies:
@@ -2401,7 +2401,7 @@ def top_span(shape, axis, up, sign):
 
 
 def added_centre(shape):
-    """Volume-weighted centre of the solids in a cut result (a compound has no CenterOfMass of its own)."""
+    """Volume-weighted center of the solids in a cut result (a compound has no CenterOfMass of its own)."""
     solids = [x for x in shape.Solids if x.Volume > 1e-9]
     if not solids:
         raise RuntimeError('the feature added no material')
@@ -3958,7 +3958,7 @@ class DrawingBuild:
 
     def keep_group_inside(self, group, margin=20.0):
         """Move a projection group right until its leftmost view is `margin` mm inside the sheet edge: a wide part spreads its
-        side view over the frame when the group is centred for a narrow one (D16a, a 60 mm disc, on FreeCAD 1.1)."""
+        side view over the frame when the group is centered for a narrow one (D16a, a 60 mm disc, on FreeCAD 1.1)."""
         lefts = []
         for item in group.Views:
             xs = [v.X for _, e in self.view_edges(item) for v in e.Vertexes]
@@ -4061,7 +4061,7 @@ class DrawingBuild:
         return pt.dot(xv), pt.dot(yv)
 
     def view_offset(self, view, model):
-        """Offset between the projected model and TechDraw's view coordinates (it centres the view on its extent)."""
+        """Offset between the projected model and TechDraw's view coordinates (it centers the view on its extent)."""
         xv, yv = self.view_frame(view)
         pts = []
         for o in model['objs']:
@@ -4088,7 +4088,7 @@ class DrawingBuild:
         return best
 
     def circle_centre_vertex(self, view, edge_index):
-        """Vertex at a circle's centre; made as a cosmetic vertex when TechDraw has none there."""
+        """Vertex at a circle's center; made as a cosmetic vertex when TechDraw has none there."""
         e = view.getEdgeByIndex(edge_index)
         c = (e.Curve.Center.x, e.Curve.Center.y)
         found = self.find_vertex(view, c)
@@ -4275,7 +4275,7 @@ class DrawingBuild:
         ymax = max(p[1] for p in pts)
         xs = [p[0] for p in pts]
         scale = float(base.Scale)
-        start = ((min(xs) + max(xs)) / 2.0 * scale, ymax * scale)         # on the top edge, in page mm from the view centre
+        start = ((min(xs) + max(xs)) / 2.0 * scale, ymax * scale)         # on the top edge, in page mm from the view center
         leader = self.doc.addObject('TechDraw::DrawLeaderLine', self.name('Leader'))
         entry['page'].addView(leader)
         leader.LeaderParent = base
@@ -4336,14 +4336,14 @@ class DrawingBuild:
         section = entry.get('section')
         walls = entry.get('hole_walls')
         if section is None:
-            raise RuntimeError('centre line asked for a view that is not on the sheet')
+            raise RuntimeError('center line asked for a view that is not on the sheet')
         if walls is None:
-            self.dimension_across_hole(entry, section, dict(value=5), 'centreline lookup')
+            self.dimension_across_hole(entry, section, dict(value=5), 'centerline lookup')
             walls = entry['hole_walls']
             self.dim_log.pop()
             entry['dimdraw'].pop()
         i, j, horizontal = walls
-        # the axis of the hole: half way between its two walls, drawn as a TechDraw centre line through both edges
+        # the axis of the hole: half way between its two walls, drawn as a TechDraw center line through both edges
         section.makeCenterLine(['Edge%d' % i, 'Edge%d' % j], 1 if horizontal else 0)
         self.doc.recompute()
         entry['centerlines'] = entry.get('centerlines', 0) + 1
@@ -4483,7 +4483,7 @@ def read_back_document(app, path, build):
             if entry.get('rows') and not [o for o in doc.Objects if o.TypeId == 'TechDraw::DrawViewSpreadsheet']:
                 problems.append('the parts list is missing')
             if entry.get('centerlines') and not any(len(o.CenterLines) for o in doc.Objects if hasattr(o, 'CenterLines')):
-                problems.append('the centre lines are missing')
+                problems.append('the center lines are missing')
         return problems
     finally:
         settle_techdraw(doc)
@@ -4816,7 +4816,7 @@ def build_drawing_design(app, recipe, out, fc, part, sketcher, importer):
             for kind, view in b.expand_group(entry):
                 if kind != 'group' and hasattr(view, 'Scale'):
                     pts = [(v.X, v.Y) for _, e in b.view_edges(view) for v in e.Vertexes] or [(0, 0)]
-                    sheet_notes.append('sheet %d view %s (%s) centre %.1f, %.1f mm, scale %g, shows %.1f x %.1f' % (
+                    sheet_notes.append('sheet %d view %s (%s) center %.1f, %.1f mm, scale %g, shows %.1f x %.1f' % (
                         n, view.Label, view.TypeId.split('::')[-1], _num(view.X), _num(view.Y), float(view.Scale),
                         max(p[0] for p in pts) - min(p[0] for p in pts), max(p[1] for p in pts) - min(p[1] for p in pts)))
     finally:
@@ -5008,9 +5008,9 @@ def build_design(app, recipe, out, fc, part, sketcher, importer):
                 views[b.body.Tip.Name] = colours
             back = write_face_colours(out / native, views)
             if any(back.get(name) != [tuple(round(c, 3) for c in col) for col in colours] for name, colours in views.items()):
-                raise RuntimeError('the face colours did not read back from the saved file')
-            b.notes.append('face colour: FreeCADCmd has no view objects, so the per-face appearance is written into the '
-                           'FCStd GuiDocument.xml (one material per face, as the GUI saves it) and read back; the part colour '
+                raise RuntimeError('the face colors did not read back from the saved file')
+            b.notes.append('face color: FreeCADCmd has no view objects, so the per-face appearance is written into the '
+                           'FCStd GuiDocument.xml (one material per face, as the GUI saves it) and read back; the part color '
                            'is also set on the body')
         importer.export(objs, str(out / step))
         if hasattr(b, 'verify_saved'):
