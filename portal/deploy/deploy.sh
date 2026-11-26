@@ -181,7 +181,13 @@ echo "deploy: Caddyfile installed and reloaded"
 EOF2
 
 # From outside, through Cloudflare and the Funnel, as a volunteer or their agent reaches it.
-"$repo/portal/deploy/smoke-public.sh" || die "a public path failed from outside (see above)"
+# Right after the restart and Caddy reload, a large file's first HEAD can time out (11-26: the Inventor zip
+# answered 000 once, then 200 in 0.1 s), so one failed pass is retried after 30 s; a second failure is real.
+if ! "$repo/portal/deploy/smoke-public.sh"; then
+  echo "deploy: a public path failed right after the restart; checking again in 30 s"
+  sleep 30
+  "$repo/portal/deploy/smoke-public.sh" || die "a public path failed from outside (see above)"
+fi
 
 # Keep the last five releases.
 ssh "$host" 'cd /opt/fixture-portal/releases && ls -1t | tail -n +6 | xargs -r rm -rf'
