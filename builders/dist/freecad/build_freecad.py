@@ -546,6 +546,10 @@ _P_SHARED = r"(?:Public|Default|All Users|Shared)(?![\w~-])"
 # one path segment: a middle one may hold spaces and brackets (Dropbox (Acme Corp)); the last one ends at a space or sentence punctuation
 _P_SEG = (r"(?:[^\\/'\"<>|*?\r\n]+(?=[\\/])|[^\s\\/'\"<>|*?]+?(?=[.,;:!?)\]]*(?:[\s'\"<>]|$)))")
 _P_TAIL = r"(?P<tail>(?:[\\/]+" + _P_SEG + r")*)"        # everything below a user or home folder: no folder name there is kept
+class PrivacyRefusal(RuntimeError):
+    """A refusal to start whose message is written to hold no private text, so the entry-point guard shows it as it is."""
+
+
 PRIVACY_RUN = {}                                          # the run folder in progress, so a crash can still sweep it
 
 
@@ -633,7 +637,7 @@ def privacy_check_output(parent, ident, safe_default):
         shown = str(safe_default)
         if home and shown.startswith(home):
             shown = ('%USERPROFILE%' if ident['windows'] else '~') + shown[len(home):]
-        raise RuntimeError('The output folder you chose has your user name or a cloud-synced folder in its path, so every file written there '
+        raise PrivacyRefusal('The output folder you chose has your user name or a cloud-synced folder in its path, so every file written there '
                            'would carry it. Nothing was started. Unset FIXTURE_OUTPUT to use the safe default, ' + shown
                            + ', or choose a folder whose path has neither.')
 
@@ -1094,6 +1098,8 @@ def privacy_guard(func, *args, **kwargs):
     PRIVACY_RUN.clear()
     try:
         return func(*args, **kwargs)
+    except PrivacyRefusal as exc:
+        raise exc.with_traceback(None) from None
     except Exception as exc:
         try:
             ident = privacy_identity()
