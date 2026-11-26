@@ -6389,6 +6389,7 @@ notices = []
 
 class PersonalPathError(RuntimeError):
     """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
+USERS_EXEMPT = ('public', 'default', 'all users', 'shared')
 COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home')
 NEUTRAL_VALUE = 'Fixture Builder'
 USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
@@ -6412,9 +6413,19 @@ def _backslashes(text):
     return str(text).strip().replace('/', '\\').lower().rstrip('\\')
 
 def name_inside_components(user):
-    """A guarded word: 3 or more characters and not a common word. Only a guarded user name or profile folder name is matched inside a
-    folder name; any other (and every computer, domain and logon server name) only as a whole folder name or token."""
-    return len(user) >= 3 and user not in COMMON_NAMES
+    """A word-matched name: 4 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a whole
+    path segment. This holds for the user name, the profile folder's own name and the computer, domain and logon-server names."""
+    return len(user) >= 4 and user not in COMMON_NAMES
+_NOT_ALNUM_BEFORE = '(?<![A-Za-z0-9])'
+_NOT_ALNUM_AFTER = '(?![A-Za-z0-9])'
+
+def word_in(text, needle):
+    return re.search(_NOT_ALNUM_BEFORE + re.escape(needle) + _NOT_ALNUM_AFTER, text, flags=re.IGNORECASE) is not None
+
+def segment_matches(part, needle):
+    """A path segment is the needle, or (a word-matched needle) holds it with no letter or digit next to it."""
+    return bool(needle) and (part == needle or (name_inside_components(needle) and word_in(part, needle)))
 
 def leaf_of(normal):
     return normal.rsplit('\\', 1)[-1]
@@ -6450,17 +6461,17 @@ def personal_why(path):
     if any((under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE'))):
         return 'it is inside your OneDrive or redirected Documents folder'
     for name in (environment_value('USERNAME').lower(), leaf_of(profile)):
-        if name and any((part == name or (name_inside_components(name) and name in part) for part in parts)):
+        if name and any((segment_matches(part, name) for part in parts)):
             return 'a folder in its path contains your Windows user name'
     for machine in identity_machines():
         machine = machine.lower()
-        if name_inside_components(machine) and machine in parts:
+        if any((segment_matches(part, machine) for part in parts)):
             return 'a folder in its path is named after this computer, its domain or its logon server'
     if any(('onedrive' in part for part in parts)):
         return 'a folder in its path is a OneDrive folder'
     if p.startswith('\\\\'):
         return 'it is on a network share (a \\\\server\\share path)'
-    if any((part == 'users' and following and (following != 'public') for part, following in zip(parts, parts[1:]))):
+    if any((part == 'users' and following and (following not in USERS_EXEMPT) for part, following in zip(parts, parts[1:]))):
         return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
     return ''
 
@@ -6474,41 +6485,45 @@ def personal_template_reason(kind, path):
     if not why:
         return ''
     return 'The ' + kind + ' template SolidWorks would use was refused because ' + why + '. A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder (for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.'
-_TAIL_END = '(?=[.,;)]*(?:["\\\'\\r\\n\\t<>|]|$))'
-_USERS_HEAD = '(?i)([\\\\/]Users[\\\\/]+)(?!public(?:[\\\\/\\s"\\\'<>|:*?.,;)]|$))[^\\\\/"\\\'\\r\\n\\t<>|:*?]+?'
-_USERS_TAIL = re.compile(_USERS_HEAD + '([\\\\/]+)[^"\\\'\\r\\n\\t<>|]*?' + _TAIL_END)
+_TAIL_END = '(?=[.,;)]*(?:["\\\'\\r\\n<>|]|$))'
+_USERS_HEAD = '(?i)([\\\\/]Users[\\\\/]+)(?!(?:public|default|all users|shared)(?:[\\\\/"\\\'\\r\\n<>|]|$))[^\\\\/"\\\'\\r\\n<>|:*?]+?'
+_USERS_TAIL = re.compile(_USERS_HEAD + '([\\\\/]+)[^"\\\'\\r\\n<>|]*')
 _USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
-_UNC_SHARE = re.compile('(^|[^\\\\\\w:])(?:\\\\\\\\){1,2}[^\\\\/\\s"\\\'<>|:*?]+[\\\\/]+[^\\\\/\\s"\\\'<>|:*?]*')
+_UNC_SHARE = re.compile('(^|[^\\\\\\w:])(?:\\\\\\\\){1,2}[^\\\\/\\s"\\\'<>|:*?]+[\\\\/]+[^"\\\'\\r\\n<>|]*')
 
 def root_pattern(root):
     """A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms."""
     return re.escape(root).replace('\\\\\\\\', '[\\\\/]+')
 
+def scrub_needle(result, needle, replacement):
+    if name_inside_components(needle.lower()):
+        return re.sub('(?i)(^|[^A-Za-z0-9])' + re.escape(needle) + '(?=[^A-Za-z0-9]|$)', '\\1' + replacement, result)
+    return re.sub('(?i)([\\\\/])' + re.escape(needle) + '(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))', '\\1' + replacement, result)
+
 def scrub_text(text):
-    """Same as PrivacyScrub in the VBA. In order: the whole tail of a path under \\Users\\<x> (not Public) becomes <user>\\<path>; so do the
-    profile, OneDrive and Documents folders; the Windows user name and the profile folder's own name become <user> (anywhere when guarded,
-    else only as a whole folder name); the computer, domain and logon server names become <host>; a \\\\server\\share prefix becomes <share>."""
+    """Same as PrivacyScrub in the VBA. In order: after a \\Users\\<x> head (Public, Default, All Users and Shared exactly are exempt) everything
+    to the end of the line, a quote or one of < > | becomes <user>\\<path> (spaces and parentheses included); so do the profile, OneDrive and
+    Documents folders; the Windows user name and the profile folder's own name become <user> (longest first), the computer, domain and
+    logon-server names <host>, each as a word (4+ characters, not a common word: no letter or digit next to it) or else as a whole folder
+    name; a \\\\server\\share head and everything after it on the line becomes <share>."""
     result = str(text)
     result = _USERS_TAIL.sub('\\1<user>\\2<path>', result)
     result = _USERS_FOLDER.sub('\\1<user>', result)
     for root in identity_roots() + ([environment_value('USERPROFILE')] if environment_value('USERPROFILE') else []):
         pattern = root_pattern(root)
-        result = re.sub(pattern + '([\\\\/]+)[^"\\\'\\r\\n\\t<>|]*?' + _TAIL_END, '<user>\\1<path>', result, flags=re.IGNORECASE)
+        result = re.sub(pattern + '([\\\\/]+)[^"\\\'\\r\\n<>|]*', '<user>\\1<path>', result, flags=re.IGNORECASE)
         result = re.sub(pattern, '<user>', result, flags=re.IGNORECASE)
     for user in sorted(identity_names(), key=len, reverse=True):
-        if name_inside_components(user.lower()):
-            result = re.sub(re.escape(user), '<user>', result, flags=re.IGNORECASE)
-        else:
-            result = re.sub('(?i)([\\\\/])' + re.escape(user) + '(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))', '\\1<user>', result)
+        result = scrub_needle(result, user, '<user>')
     for machine in identity_machines():
-        if name_inside_components(machine.lower()):
-            result = re.sub('(?i)(^|[\\\\/\\s"\\\'<>|:*?.,;()=])' + re.escape(machine) + '(?=[\\\\/\\s"\\\'<>|:*?.,;()=]|$)', '\\1<host>', result)
+        result = scrub_needle(result, machine, '<host>')
     return _UNC_SHARE.sub('\\1<share>', result)
 
 def scrubbed_traceback(exc):
     import traceback
     return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
-TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv')
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv', '.tsv', '.xml', '.html', '.htm', '.md', '.ini', '.cfg', '.yaml', '.yml')
+BUILDER_SUFFIXES = ('.sldprt', '.sldasm', '.slddrw', '.step', '.pdf', '.dxf', '.zip')
 TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
 SWEEP_CAP = 4 * 1024 * 1024
 
@@ -6559,8 +6574,39 @@ def sweep_try(action, *args, tries=3):
             continue
     return False
 
-def sweep_file(path):
-    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises."""
+def needle_words():
+    return [w for w in identity_names() + identity_machines() if w]
+
+def needle_patterns(word):
+    """Byte patterns for a needle in UTF-8, UTF-16-LE and the ANSI codepage. A word-matched needle (4+ characters, not a common word) needs no
+    ASCII letter or digit next to it; any other needs a path separator on both sides."""
+    patterns = []
+    for encoding in ('utf-8', 'utf-16-le', ansi_codepage()):
+        try:
+            raw = word.encode(encoding)
+        except (UnicodeEncodeError, LookupError):
+            continue
+        wide = encoding == 'utf-16-le'
+        if name_inside_components(word.lower()):
+            before = b'(?<![A-Za-z0-9]\\x00)' if wide else b'(?<![A-Za-z0-9])'
+            after = b'(?![A-Za-z0-9]\\x00)' if wide else b'(?![A-Za-z0-9])'
+        else:
+            separator = b'(?:\\\\\\x00|/\\x00)' if wide else b'[\\\\/]'
+            before, after = (separator, b'(?=' + separator + b')')
+        patterns.append(re.compile(before + re.escape(raw) + after, re.IGNORECASE))
+    return patterns
+
+def sweep_scan(path):
+    """True when a needle is in the file's bytes (UTF-8, UTF-16-LE or ANSI). A file over the cap or one that cannot be read raises."""
+    data = pathlib.Path(path).read_bytes()
+    if len(data) > SWEEP_CAP:
+        raise ValueError('over the sweep size cap')
+    return any((pattern.search(data) for word in needle_words() for pattern in needle_patterns(word)))
+
+def sweep_file(path, expected=None):
+    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises. A text-like file is
+    scrubbed in its own encoding; a file that is not text and is not one of the builder's own outputs (named in results.json, or, when no
+    list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
     name = pathlib.Path(path).name
     suffix = pathlib.Path(path).suffix.lower()
     try:
@@ -6571,7 +6617,21 @@ def sweep_file(path):
                 return 'privacy sweep: %s truncated (could not be removed)' % name
             return 'privacy sweep: %s could not be removed' % name
         if suffix not in TEXT_SUFFIXES:
-            return ''
+            own = name in expected if expected is not None else suffix in BUILDER_SUFFIXES
+            if own:
+                return ''
+            try:
+                hit = sweep_scan(path)
+                why = 'stray file, name found'
+            except Exception:
+                hit, why = (True, 'stray file, unreadable')
+            if not hit:
+                return ''
+            if sweep_try(sweep_delete, path):
+                return 'privacy sweep: %s removed (%s)' % (name, why)
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (%s)' % (name, why)
+            return 'privacy sweep: %s could not be cleaned or removed' % name
 
         def clean():
             text, encoding = sweep_read(path)
@@ -6589,6 +6649,11 @@ def sweep_file(path):
         return 'privacy sweep: %s could not be cleaned or removed' % name
 run_folder = []
 swept = []
+run_results = []
+
+def sweep_expected(results):
+    """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
+    return {'results.json', 'FixtureBuilder.log'} | {name for row in results for name in row.get('files', [])}
 
 def final_sweep():
     """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
@@ -6596,12 +6661,12 @@ def final_sweep():
     try:
         if run_folder and (not swept):
             swept.append(True)
-            for note in privacy_sweep(run_folder[0]):
+            for note in privacy_sweep(run_folder[0], sweep_expected(run_results[0]) if run_results else None):
                 log_line(run_folder[0], 'summary', note)
     except Exception:
         pass
 
-def privacy_sweep(folder):
+def privacy_sweep(folder, expected=None):
     """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
     truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
     notes = []
@@ -6610,7 +6675,7 @@ def privacy_sweep(folder):
     except Exception:
         return ['privacy sweep: the folder could not be listed']
     for path in paths:
-        note = sweep_file(path)
+        note = sweep_file(path, expected)
         if note:
             notes.append(note)
     return notes
@@ -6729,6 +6794,7 @@ def readback_text():
 def run(app, output=None, run_mode='left', previous=None):
     run_folder.clear()
     swept.clear()
+    run_results.clear()
     output = output or default_output_root()
     reason = personal_path_reason(output)
     if reason:
@@ -6913,6 +6979,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
     for note in notices:
         log_line(folder, 'setup', note)
     results = []
+    run_results[:] = [results]
     write_results(folder, results)
     current_identity = 'setup'
     crashed, crash_notes = scan_crashes(folder.parent, folder.name, version, build)
@@ -7148,7 +7215,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
         log_line(folder, 'summary', readback_text())
         log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
         swept[:] = [True]
-        for note in privacy_sweep(folder):
+        for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
         zip_made = make_zip(app, folder, results, archive)

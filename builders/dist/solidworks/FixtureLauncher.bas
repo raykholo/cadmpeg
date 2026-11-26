@@ -465,12 +465,43 @@ Private Function UserNameNotice() As String
 End Function
 
 Private Function NameInsideComponents(ByVal user As String) As Boolean
-    ' A guarded word: 3 or more characters and not a common word. Only a guarded user name or profile folder name is matched inside a
-    ' folder name; any other (and every computer, domain and logon server name) only as a whole folder name or token.
+    ' A word-matched name: 4 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    ' letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a
+    ' whole path segment. The same for the user name, the profile folder's own name and the computer, domain and logon-server names.
     Dim inside As Boolean
-    inside = (Len(user) >= 3)
+    inside = (Len(user) >= 4)
     If InStr("|admin|user|users|owner|public|default|test|cad|work|data|home|", "|" & user & "|") > 0 Then inside = False
     NameInsideComponents = inside
+End Function
+
+Private Function IsAsciiAlnum(ByVal ch As String) As Boolean
+    IsAsciiAlnum = (ch Like "[A-Za-z0-9]")
+End Function
+
+Private Function WordIn(ByVal text As String, ByVal needle As String) As Boolean
+    ' The needle in the text with no ASCII letter or digit next to it (or the edge of the text): both already lower-cased.
+    Dim pos As Long, before As String, after As String, found As Boolean
+    If Len(needle) > 0 Then
+        pos = InStr(1, text, needle, vbBinaryCompare)
+        Do While pos > 0 And Not found
+            before = ""
+            after = ""
+            If pos > 1 Then before = Mid$(text, pos - 1, 1)
+            If pos + Len(needle) <= Len(text) Then after = Mid$(text, pos + Len(needle), 1)
+            If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
+            pos = InStr(pos + 1, text, needle, vbBinaryCompare)
+        Loop
+    End If
+    WordIn = found
+End Function
+
+Private Function SegmentMatches(ByVal part As String, ByVal needle As String) As Boolean
+    Dim hit As Boolean
+    If Len(needle) > 0 Then hit = (part = needle)
+    If Len(needle) > 0 And Not hit Then
+        If NameInsideComponents(needle) Then hit = WordIn(part, needle)
+    End If
+    SegmentMatches = hit
 End Function
 
 Private Function NormalPath(ByVal path As String) As String
@@ -526,19 +557,16 @@ Private Function PersonalWhy(ByVal path As String) As String
         For k = 0 To 1
             If Len(names(k)) > 0 Then
                 For i = 0 To UBound(parts)
-                    If parts(i) = names(k) Then why = "a folder in its path contains your Windows user name"
-                    If NameInsideComponents(names(k)) And InStr(parts(i), names(k)) > 0 Then why = "a folder in its path contains your Windows user name"
+                    If SegmentMatches(CStr(parts(i)), names(k)) Then why = "a folder in its path contains your Windows user name"
                 Next i
             End If
         Next k
     End If
     If Len(why) = 0 Then
         For k = 0 To 2
-            If NameInsideComponents(machines(k)) Then
-                For i = 0 To UBound(parts)
-                    If parts(i) = machines(k) Then why = "a folder in its path is named after this computer, its domain or its logon server"
-                Next i
-            End If
+            For i = 0 To UBound(parts)
+                If SegmentMatches(CStr(parts(i)), machines(k)) Then why = "a folder in its path is named after this computer, its domain or its logon server"
+            Next i
         Next k
     End If
     If Len(why) = 0 Then
@@ -549,7 +577,7 @@ Private Function PersonalWhy(ByVal path As String) As String
     If Len(why) = 0 And Left$(p, 2) = "\\" Then why = "it is on a network share (a \\server\share path)"
     If Len(why) = 0 Then
         For i = 0 To UBound(parts) - 1
-            If parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public" Then why = "it is inside the personal folder of a Windows user (a Users\<name> folder)"
+            If parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public" And parts(i + 1) <> "default" And parts(i + 1) <> "all users" And parts(i + 1) <> "shared" Then why = "it is inside the personal folder of a Windows user (a Users\<name> folder)"
         Next i
     End If
     PersonalWhy = why
@@ -592,22 +620,39 @@ Private Function RootPattern(ByVal root As String) As String
     RootPattern = Replace(EscapeRegex(root), "\\", "[\\/]+")
 End Function
 
+Private Function ScrubNeedle(ByVal regex As Object, ByVal text As String, ByVal needle As String, ByVal marker As String) As String
+    ' A word-matched needle wherever no ASCII letter or digit is next to it (start of text, tab, quote ...); any other only as a whole folder name.
+    Dim result As String
+    result = text
+    If Len(needle) > 0 Then
+        If NameInsideComponents(LCase$(needle)) Then
+            regex.Pattern = "(^|[^A-Za-z0-9])" & EscapeRegex(needle) & "(?=[^A-Za-z0-9]|$)"
+            result = regex.Replace(result, "$1" & marker)
+        Else
+            regex.Pattern = "([\\/])" & EscapeRegex(needle) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
+            result = regex.Replace(result, "$1" & marker)
+        End If
+    End If
+    ScrubNeedle = result
+End Function
+
 Private Function PrivacyScrub(ByVal text As String) As String
     ' Every message a volunteer might screenshot, every log line and every text file in the output goes through this. In order: the tail
     ' of any path under \Users\<x> (x is not Public; a name with a space, an 8.3 name, a Dropbox (Company) folder: all of it, up to a
     ' quote, a line end, a tab or the sentence end) becomes <user>\<path>; the profile, OneDrive and Documents folders likewise; the
     ' Windows user name and the profile folder's own name (anywhere when guarded, else only as a whole folder name) become <user>; the
     ' computer, domain and logon server names (whole tokens, guarded) become <host>; a \\server\share prefix becomes <share>.
-    Dim regex As Object, user As String, result As String, roots(0 To 3) As String, names(0 To 1) As String, machines(0 To 2) As String
-    Dim k As Long, tailEnd As String, swap As String
-    tailEnd = "(?=[.,;)]*(?:[""'\r\n\t<>|]|$))"
+    Dim regex As Object, result As String, roots(0 To 3) As String, names(0 To 1) As String, machines(0 To 2) As String
+    Dim k As Long, tailEnd As String, swap As String, exempt As String
+    tailEnd = "(?=[.,;)]*(?:[""'\r\n<>|]|$))"
+    exempt = "(?!(?:public|default|all users|shared)(?:[\\/""'\r\n<>|]|$))"
     result = text
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     regex.IgnoreCase = True
-    regex.Pattern = "([\\/]Users[\\/]+)(?!public(?:[\\/\s""'<>|:*?.,;)]|$))[^\\/""'\r\n\t<>|:*?]+?([\\/]+)[^""'\r\n\t<>|]*?" & tailEnd
+    regex.Pattern = "([\\/]Users[\\/]+)" & exempt & "[^\\/""'\r\n<>|:*?]+?([\\/]+)[^""'\r\n<>|]*"
     result = regex.Replace(result, "$1<user>$2<path>")
-    regex.Pattern = "([\\/]Users[\\/]+)(?!public(?:[\\/\s""'<>|:*?.,;)]|$))[^\\/""'\r\n\t<>|:*?]+?" & tailEnd
+    regex.Pattern = "([\\/]Users[\\/]+)" & exempt & "[^\\/""'\r\n<>|:*?]+?" & tailEnd
     result = regex.Replace(result, "$1<user>")
     roots(0) = EnvText("USERPROFILE")
     roots(1) = EnvText("OneDrive")
@@ -615,7 +660,7 @@ Private Function PrivacyScrub(ByVal text As String) As String
     roots(3) = EnvText("MYDOCUMENTS")
     For k = 0 To 3
         If Len(roots(k)) > 0 Then
-            regex.Pattern = RootPattern(roots(k)) & "([\\/]+)[^""'\r\n\t<>|]*?" & tailEnd
+            regex.Pattern = RootPattern(roots(k)) & "([\\/]+)[^""'\r\n<>|]*"
             result = regex.Replace(result, "<user>$1<path>")
             regex.Pattern = RootPattern(roots(k))
             result = regex.Replace(result, "<user>")
@@ -629,27 +674,16 @@ Private Function PrivacyScrub(ByVal text As String) As String
         names(0) = names(1)
         names(1) = swap
     End If
-    For k = 0 To 1
-        user = names(k)
-        If Len(user) > 0 Then
-            If NameInsideComponents(LCase$(user)) Then
-                result = Replace(result, user, "<user>", 1, -1, vbTextCompare)
-            Else
-                regex.Pattern = "([\\/])" & EscapeRegex(user) & "(?=[.,;)]*(?:[\\/\s""'<>|:*?]|$))"
-                result = regex.Replace(result, "$1<user>")
-            End If
-        End If
-    Next k
     machines(0) = EnvText("COMPUTERNAME")
     machines(1) = EnvText("USERDOMAIN")
     machines(2) = Replace(EnvText("LOGONSERVER"), "\", "")
-    For k = 0 To 2
-        If NameInsideComponents(LCase$(machines(k))) Then
-            regex.Pattern = "(^|[\\/\s""'<>|:*?.,;()=])" & EscapeRegex(machines(k)) & "(?=[\\/\s""'<>|:*?.,;()=]|$)"
-            result = regex.Replace(result, "$1<host>")
-        End If
+    For k = 0 To 1
+        result = ScrubNeedle(regex, result, names(k), "<user>")
     Next k
-    regex.Pattern = "(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s""'<>|:*?]+[\\/]+[^\\/\s""'<>|:*?]*"
+    For k = 0 To 2
+        result = ScrubNeedle(regex, result, machines(k), "<host>")
+    Next k
+    regex.Pattern = "(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s""'<>|:*?]+[\\/]+[^""'\r\n<>|]*"
     result = regex.Replace(result, "$1<share>")
     PrivacyScrub = result
 End Function

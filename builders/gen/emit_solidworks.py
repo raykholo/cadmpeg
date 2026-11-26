@@ -6530,6 +6530,7 @@ class PersonalPathError(RuntimeError):
     """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
 
 
+USERS_EXEMPT = ('public', 'default', 'all users', 'shared')      # exactly these folders under Users; 'Public.x' is not one of them
 COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home')
 NEUTRAL_VALUE = 'Fixture Builder'
 USER_NAME_NOTICE = ('SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
@@ -6556,9 +6557,23 @@ def _backslashes(text):
 
 
 def name_inside_components(user):
-    """A guarded word: 3 or more characters and not a common word. Only a guarded user name or profile folder name is matched inside a
-    folder name; any other (and every computer, domain and logon server name) only as a whole folder name or token."""
-    return len(user) >= 3 and user not in COMMON_NAMES
+    """A word-matched name: 4 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a whole
+    path segment. This holds for the user name, the profile folder's own name and the computer, domain and logon-server names."""
+    return len(user) >= 4 and user not in COMMON_NAMES
+
+
+_NOT_ALNUM_BEFORE = r'(?<![A-Za-z0-9])'
+_NOT_ALNUM_AFTER = r'(?![A-Za-z0-9])'
+
+
+def word_in(text, needle):
+    return re.search(_NOT_ALNUM_BEFORE + re.escape(needle) + _NOT_ALNUM_AFTER, text, flags=re.IGNORECASE) is not None
+
+
+def segment_matches(part, needle):
+    """A path segment is the needle, or (a word-matched needle) holds it with no letter or digit next to it."""
+    return bool(needle) and (part == needle or (name_inside_components(needle) and word_in(part, needle)))
 
 
 def leaf_of(normal):
@@ -6604,17 +6619,17 @@ def personal_why(path):
     if any(under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE')):
         return 'it is inside your OneDrive or redirected Documents folder'
     for name in (environment_value('USERNAME').lower(), leaf_of(profile)):
-        if name and any(part == name or (name_inside_components(name) and name in part) for part in parts):
+        if name and any(segment_matches(part, name) for part in parts):
             return 'a folder in its path contains your Windows user name'
     for machine in identity_machines():
         machine = machine.lower()
-        if name_inside_components(machine) and machine in parts:
+        if any(segment_matches(part, machine) for part in parts):
             return 'a folder in its path is named after this computer, its domain or its logon server'
     if any('onedrive' in part for part in parts):
         return 'a folder in its path is a OneDrive folder'
     if p.startswith('\\\\'):
         return 'it is on a network share (a \\\\server\\share path)'
-    if any(part == 'users' and following and following != 'public' for part, following in zip(parts, parts[1:])):
+    if any(part == 'users' and following and following not in USERS_EXEMPT for part, following in zip(parts, parts[1:])):
         return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
     return ''
 
@@ -6635,11 +6650,12 @@ def personal_template_reason(kind, path):
             '(for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.')
 
 
-_TAIL_END = r'(?=[.,;)]*(?:["\'\r\n\t<>|]|$))'
-_USERS_HEAD = r'(?i)([\\/]Users[\\/]+)(?!public(?:[\\/\s"\'<>|:*?.,;)]|$))[^\\/"\'\r\n\t<>|:*?]+?'
-_USERS_TAIL = re.compile(_USERS_HEAD + r'([\\/]+)[^"\'\r\n\t<>|]*?' + _TAIL_END)
+_TAIL_END = r'(?=[.,;)]*(?:["\'\r\n<>|]|$))'
+_USERS_HEAD = (r'(?i)([\\/]Users[\\/]+)(?!(?:public|default|all users|shared)(?:[\\/"\'\r\n<>|]|$))'
+               r'[^\\/"\'\r\n<>|:*?]+?')
+_USERS_TAIL = re.compile(_USERS_HEAD + r'([\\/]+)[^"\'\r\n<>|]*')
 _USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
-_UNC_SHARE = re.compile(r'(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s"\'<>|:*?]+[\\/]+[^\\/\s"\'<>|:*?]*')
+_UNC_SHARE = re.compile(r'(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s"\'<>|:*?]+[\\/]+[^"\'\r\n<>|]*')
 
 
 def root_pattern(root):
@@ -6647,25 +6663,29 @@ def root_pattern(root):
     return re.escape(root).replace('\\\\\\\\', r'[\\/]+')
 
 
+def scrub_needle(result, needle, replacement):
+    if name_inside_components(needle.lower()):
+        return re.sub(r'(?i)(^|[^A-Za-z0-9])' + re.escape(needle) + r'(?=[^A-Za-z0-9]|$)', r'\1' + replacement, result)
+    return re.sub(r'(?i)([\\/])' + re.escape(needle) + r'(?=[.,;)]*(?:[\\/\s"\'<>|:*?]|$))', r'\1' + replacement, result)
+
+
 def scrub_text(text):
-    """Same as PrivacyScrub in the VBA. In order: the whole tail of a path under \\Users\\<x> (not Public) becomes <user>\\<path>; so do the
-    profile, OneDrive and Documents folders; the Windows user name and the profile folder's own name become <user> (anywhere when guarded,
-    else only as a whole folder name); the computer, domain and logon server names become <host>; a \\\\server\\share prefix becomes <share>."""
+    """Same as PrivacyScrub in the VBA. In order: after a \\Users\\<x> head (Public, Default, All Users and Shared exactly are exempt) everything
+    to the end of the line, a quote or one of < > | becomes <user>\\<path> (spaces and parentheses included); so do the profile, OneDrive and
+    Documents folders; the Windows user name and the profile folder's own name become <user> (longest first), the computer, domain and
+    logon-server names <host>, each as a word (4+ characters, not a common word: no letter or digit next to it) or else as a whole folder
+    name; a \\\\server\\share head and everything after it on the line becomes <share>."""
     result = str(text)
     result = _USERS_TAIL.sub(r'\1<user>\2<path>', result)
     result = _USERS_FOLDER.sub(r'\1<user>', result)
     for root in identity_roots() + ([environment_value('USERPROFILE')] if environment_value('USERPROFILE') else []):
         pattern = root_pattern(root)
-        result = re.sub(pattern + r'([\\/]+)[^"\'\r\n\t<>|]*?' + _TAIL_END, r'<user>\1<path>', result, flags=re.IGNORECASE)
+        result = re.sub(pattern + r'([\\/]+)[^"\'\r\n<>|]*', r'<user>\1<path>', result, flags=re.IGNORECASE)
         result = re.sub(pattern, '<user>', result, flags=re.IGNORECASE)
     for user in sorted(identity_names(), key=len, reverse=True):          # the longer first: jsmith.ACME before jsmith
-        if name_inside_components(user.lower()):
-            result = re.sub(re.escape(user), '<user>', result, flags=re.IGNORECASE)
-        else:
-            result = re.sub(r'(?i)([\\/])' + re.escape(user) + r'(?=[.,;)]*(?:[\\/\s"\'<>|:*?]|$))', r'\1<user>', result)
+        result = scrub_needle(result, user, '<user>')
     for machine in identity_machines():
-        if name_inside_components(machine.lower()):
-            result = re.sub(r'(?i)(^|[\\/\s"\'<>|:*?.,;()=])' + re.escape(machine) + r'(?=[\\/\s"\'<>|:*?.,;()=]|$)', r'\1<host>', result)
+        result = scrub_needle(result, machine, '<host>')
     return _UNC_SHARE.sub(r'\1<share>', result)
 
 
@@ -6674,7 +6694,8 @@ def scrubbed_traceback(exc):
     return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
 
 
-TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv')
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv', '.tsv', '.xml', '.html', '.htm', '.md', '.ini', '.cfg', '.yaml', '.yml')
+BUILDER_SUFFIXES = ('.sldprt', '.sldasm', '.slddrw', '.step', '.pdf', '.dxf', '.zip')
 TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
 
 
@@ -6738,8 +6759,42 @@ def sweep_try(action, *args, tries=3):
     return False
 
 
-def sweep_file(path):
-    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises."""
+def needle_words():
+    return [w for w in identity_names() + identity_machines() if w]
+
+
+def needle_patterns(word):
+    """Byte patterns for a needle in UTF-8, UTF-16-LE and the ANSI codepage. A word-matched needle (4+ characters, not a common word) needs no
+    ASCII letter or digit next to it; any other needs a path separator on both sides."""
+    patterns = []
+    for encoding in ('utf-8', 'utf-16-le', ansi_codepage()):
+        try:
+            raw = word.encode(encoding)
+        except (UnicodeEncodeError, LookupError):
+            continue
+        wide = encoding == 'utf-16-le'
+        if name_inside_components(word.lower()):
+            before = rb'(?<![A-Za-z0-9]\x00)' if wide else rb'(?<![A-Za-z0-9])'
+            after = rb'(?![A-Za-z0-9]\x00)' if wide else rb'(?![A-Za-z0-9])'
+        else:
+            separator = rb'(?:\\\x00|/\x00)' if wide else rb'[\\/]'
+            before, after = separator, b'(?=' + separator + b')'
+        patterns.append(re.compile(before + re.escape(raw) + after, re.IGNORECASE))
+    return patterns
+
+
+def sweep_scan(path):
+    """True when a needle is in the file's bytes (UTF-8, UTF-16-LE or ANSI). A file over the cap or one that cannot be read raises."""
+    data = pathlib.Path(path).read_bytes()
+    if len(data) > SWEEP_CAP:
+        raise ValueError('over the sweep size cap')
+    return any(pattern.search(data) for word in needle_words() for pattern in needle_patterns(word))
+
+
+def sweep_file(path, expected=None):
+    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises. A text-like file is
+    scrubbed in its own encoding; a file that is not text and is not one of the builder's own outputs (named in results.json, or, when no
+    list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
     name = pathlib.Path(path).name
     suffix = pathlib.Path(path).suffix.lower()
     try:
@@ -6750,7 +6805,21 @@ def sweep_file(path):
                 return 'privacy sweep: %s truncated (could not be removed)' % name
             return 'privacy sweep: %s could not be removed' % name
         if suffix not in TEXT_SUFFIXES:
-            return ''
+            own = name in expected if expected is not None else suffix in BUILDER_SUFFIXES
+            if own:
+                return ''
+            try:
+                hit = sweep_scan(path)
+                why = 'stray file, name found'
+            except Exception:
+                hit, why = True, 'stray file, unreadable'
+            if not hit:
+                return ''
+            if sweep_try(sweep_delete, path):
+                return 'privacy sweep: %s removed (%s)' % (name, why)
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (%s)' % (name, why)
+            return 'privacy sweep: %s could not be cleaned or removed' % name
         def clean():
             text, encoding = sweep_read(path)
             cleaned = scrub_text(text)
@@ -6769,6 +6838,12 @@ def sweep_file(path):
 
 run_folder = []
 swept = []
+run_results = []
+
+
+def sweep_expected(results):
+    """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
+    return {'results.json', 'FixtureBuilder.log'} | {name for row in results for name in row.get('files', [])}
 
 
 def final_sweep():
@@ -6777,13 +6852,13 @@ def final_sweep():
     try:
         if run_folder and not swept:
             swept.append(True)
-            for note in privacy_sweep(run_folder[0]):
+            for note in privacy_sweep(run_folder[0], sweep_expected(run_results[0]) if run_results else None):
                 log_line(run_folder[0], 'summary', note)
     except Exception:
         pass
 
 
-def privacy_sweep(folder):
+def privacy_sweep(folder, expected=None):
     """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
     truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
     notes = []
@@ -6792,7 +6867,7 @@ def privacy_sweep(folder):
     except Exception:
         return ['privacy sweep: the folder could not be listed']
     for path in paths:
-        note = sweep_file(path)
+        note = sweep_file(path, expected)
         if note:
             notes.append(note)
     return notes
@@ -6923,6 +6998,7 @@ def run(app, output=None, run_mode='left', previous=None):
     # An empty output is the default root; the folder is checked before a preference is touched or anything is built.
     run_folder.clear()
     swept.clear()
+    run_results.clear()
     output = output or default_output_root()
     reason = personal_path_reason(output)
     if reason:
@@ -7124,6 +7200,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
     for note in notices:
         log_line(folder, 'setup', note)
     results = []
+    run_results[:] = [results]
     write_results(folder, results)
     # Crash guard: an attempt that crashed SolidWorks in an earlier run left inprogress.txt; it is skipped from here on.
     current_identity = 'setup'
@@ -7366,7 +7443,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
         log_line(folder, 'summary', readback_text())
         log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
         swept[:] = [True]
-        for note in privacy_sweep(folder):
+        for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
         zip_made = make_zip(app, folder, results, archive)
@@ -8824,18 +8901,22 @@ Private Function StepHeaderProblem(ByRef args As Variant) As Boolean
     StepHeaderProblem = problem
 End Function
 
-Private Function StepReadLatin1(ByVal path As String) As String
-    ' Latin-1 maps one byte to one character, so the file is rewritten byte for byte except the header fields.
+Private Function ReadLatin1(ByVal path As String, ByVal cap As Long) As String
+    ' Latin-1 maps one byte to one character: the text is the file's bytes (searched, or rewritten byte for byte). Over the cap raises.
     Dim stream As Object, text As String
     Set stream = CreateObject("ADODB.Stream")
     stream.Type = 2
     stream.Charset = "iso-8859-1"
     stream.Open
     stream.LoadFromFile path
-    If stream.Size > 50000000 Then Err.Raise 5, , "step header: the file is too large to check"
+    If stream.Size > cap Then Err.Raise 5, , "over the size cap"
     text = stream.ReadText
     stream.Close
-    StepReadLatin1 = text
+    ReadLatin1 = text
+End Function
+
+Private Function StepReadLatin1(ByVal path As String) As String
+    StepReadLatin1 = ReadLatin1(path, 50000000)
 End Function
 
 Private Function StepHeaderGuard(ByVal path As String) As Boolean
@@ -8877,6 +8958,92 @@ Private Function StepHeaderGuard(ByVal path As String) As Boolean
     StepHeaderGuard = True
 End Function
 
+Private Function BytesAsLatin1(ByVal text As String, ByVal charset As String) As String
+    ' The text encoded in the charset (utf-8 or unicode = UTF-16-LE), one character per byte; any byte-order mark dropped.
+    Dim stream As Object, bytes As Variant, i As Long, skip As Long, result As String
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = charset
+    stream.Open
+    stream.WriteText text
+    stream.Position = 0
+    stream.Type = 1
+    If charset = "utf-8" Then skip = 3
+    If charset = "unicode" Then skip = 2
+    stream.Position = skip
+    If stream.Size > skip Then
+        bytes = stream.Read
+        For i = 0 To UBound(bytes)
+            result = result & ChrW(bytes(i))
+        Next i
+    End If
+    stream.Close
+    BytesAsLatin1 = result
+End Function
+
+Private Function AnsiAsLatin1(ByVal text As String) As String
+    ' The single-byte ANSI form (empty when a character does not fit in one byte).
+    Dim i As Long, result As String, ok As Boolean
+    ok = True
+    For i = 1 To Len(text)
+        If AscW(Mid$(text, i, 1)) < 0 Or AscW(Mid$(text, i, 1)) > 255 Then ok = False
+    Next i
+    If ok Then
+        For i = 1 To Len(text)
+            result = result & ChrW(Asc(Mid$(text, i, 1)) And 255)
+        Next i
+    End If
+    AnsiAsLatin1 = result
+End Function
+
+Private Function NeedleInBytes(ByVal data As String, ByVal needle As String, ByVal wide As Boolean) As Boolean
+    ' The needle's bytes (one character each) in the file's bytes (both lower-cased): a word-matched needle with no ASCII letter or digit
+    ' next to it, any other with a path separator on both sides. A UTF-16 character is two bytes, so "next to" is two bytes there.
+    Dim pos As Long, unit As Long, before As String, after As String, found As Boolean, word As Boolean
+    unit = 1
+    If wide Then unit = 2
+    word = NameInsideComponents(LCase$(needle))
+    If Len(needle) > 0 Then
+        pos = InStr(1, data, needle, vbBinaryCompare)
+        Do While pos > 0 And Not found
+            before = ""
+            after = ""
+            If pos > unit Then before = Mid$(data, pos - unit, 1)
+            If pos + Len(needle) <= Len(data) Then after = Mid$(data, pos + Len(needle), 1)
+            If word Then
+                If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
+            Else
+                If (before = "\" Or before = "/") And (after = "\" Or after = "/") Then found = True
+            End If
+            pos = InStr(pos + 1, data, needle, vbBinaryCompare)
+        Loop
+    End If
+    NeedleInBytes = found
+End Function
+
+Private Function StrayHasNeedle(ByVal path As String) As Boolean
+    ' True when a needle (the user name, the profile folder's name, the computer, domain or logon-server name) is in the file's bytes as
+    ' UTF-8, UTF-16-LE or ANSI. A file over 4 MB or one that cannot be read raises.
+    Dim data As String, words(0 To 4) As String, k As Long, hit As Boolean, word As String
+    data = LCase$(ReadLatin1(path, 4194304))
+    words(0) = EnvText("USERNAME")
+    words(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
+    words(2) = EnvText("COMPUTERNAME")
+    words(3) = EnvText("USERDOMAIN")
+    words(4) = Replace(EnvText("LOGONSERVER"), "\", "")
+    For k = 0 To 4
+        word = LCase$(words(k))
+        If Len(word) > 0 Then
+            If NeedleInBytes(data, LCase$(BytesAsLatin1(word, "utf-8")), False) Then hit = True
+            If NeedleInBytes(data, LCase$(BytesAsLatin1(word, "unicode")), True) Then hit = True
+            If Len(AnsiAsLatin1(word)) > 0 Then
+                If NeedleInBytes(data, LCase$(AnsiAsLatin1(word)), False) Then hit = True
+            End If
+        End If
+    Next k
+    StrayHasNeedle = hit
+End Function
+
 Private Function SweepDelete(ByVal fs As Object, ByVal path As String) As Boolean
     Dim attempt As Long, done As Boolean
     For attempt = 1 To 3
@@ -8912,6 +9079,31 @@ Private Sub SweepNote(ByRef notes As String, ByVal note As String)
     notes = notes & note
 End Sub
 
+Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName As String, ByVal ext As String, ByRef notes As String)
+    ' A file that is not text and not one the builder made (named in results.json, or the log): its bytes are searched for the needles and
+    ' it is deleted on a hit, a cap or an error.
+    Dim hit As Boolean, why As String
+    If InStr(resultRows, Chr$(34) & fileName & Chr$(34)) > 0 Then Exit Sub
+    If InStr("|sldprt|sldasm|slddrw|step|pdf|dxf|zip|", "|" & ext & "|") > 0 And Len(resultRows) = 0 Then Exit Sub
+    why = "stray file, name found"
+    On Error Resume Next
+    hit = StrayHasNeedle(path)
+    If Err.Number <> 0 Then
+        hit = True
+        why = "stray file, unreadable"
+    End If
+    Err.Clear
+    On Error GoTo 0
+    If Not hit Then Exit Sub
+    If SweepDelete(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " removed (" & why & ")"
+    ElseIf SweepTruncate(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " truncated (" & why & ")"
+    Else
+        SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+    End If
+End Sub
+
 Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As String)
     ' Scrub one file. A text file that cannot be read or written (a lock, no permission) is retried, then truncated to zero bytes, then
     ' deleted; the note says which. Lock files (~$*) and temporary files are deleted. Never raises, so the whole list is always finished.
@@ -8928,7 +9120,10 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
         End If
         Exit Sub
     End If
-    If ext <> "log" And ext <> "json" And ext <> "txt" And ext <> "csv" Then Exit Sub
+    If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|", "|" & ext & "|") = 0 Then
+        SweepStray fs, path, fileName, ext, notes
+        Exit Sub
+    End If
     For attempt = 1 To 3
         If Not done Then
             On Error Resume Next
