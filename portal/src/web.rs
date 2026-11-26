@@ -14099,9 +14099,9 @@ mod tests {
         assert_eq!(list["pairs"].as_array().unwrap().len(), 1);
         let keys = list["pairs"][0].as_object().unwrap();
         // Consent tells the VM checker which pairs go to the public runner.
-        assert_eq!(keys.len(), 13);
+        assert_eq!(keys.len(), 14);
         assert!(keys.contains_key("consent"));
-        assert!(keys.contains_key("privacy_hit"));
+        assert!(keys.contains_key("privacy_hit") && keys.contains_key("privacy_scan"));
         assert_eq!(keys["step_schema"], serde_json::Value::Null);
         assert!(!keys.contains_key("note"));
         assert!(!keys.contains_key("discord_user_id"));

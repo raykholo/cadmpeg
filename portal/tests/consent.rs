@@ -35,6 +35,11 @@ fn consent_is_per_upload_requires_evidence_and_can_be_cleared() {
                       VALUES(?1,?2,'part.ipt','uploads/part.ipt','x',1,0,'unchecked','{}')", rusqlite::params![vid,step]).unwrap();
     }
     assert!(!run(&["consent", "999999", "private"]).status.success());
+    // A release needs a finished clean privacy scan: an upload that was never scanned (privacy_scan NULL) is refused.
+    let unscanned = run(&["consent", "1", "cc0", "Dutchy DM", "2026-11-20 08:09Z"]);
+    assert!(!unscanned.status.success());
+    assert!(String::from_utf8_lossy(&unscanned.stderr).contains("not been privacy-scanned"));
+    conn.execute("UPDATE uploads SET privacy_scan=1", []).unwrap();
     let state = || -> (String, Option<String>, Option<i64>) {
         conn.query_row(
             "SELECT consent,consent_note,consent_at FROM uploads WHERE id=1",
