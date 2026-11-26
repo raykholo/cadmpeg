@@ -89,6 +89,9 @@ Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $za = [IO.Compression.ZipFile]::Open($zipFile, 'Create'); $e = $za.CreateEntry('a.txt'); $s = $e.Open(); $s.Write($raw, 0, $raw.Length); $s.Dispose(); $za.Dispose()
 Check 'scan: a zip entry' ([bool](Test-PrivateBytes ([IO.File]::ReadAllBytes($zipFile))))
 [IO.File]::Delete($zipFile)
+# A tiny valid deflate block (03 00, an empty fixed-Huffman final block) right before a real stream: every offset is tried,
+# nothing is skipped after a short decode, so the stream behind it is still found (the fixtures reference scanner's gap).
+Check 'scan: a real stream right behind a tiny valid deflate block' ([bool](Test-PrivateBytes ([byte[]](@(0x78, 0x9C, 0x03, 0x00, 0x78, 0x9C) + $z))))
 Check 'scan: a compressed Public path is clean' (-not (Test-PrivateBytes ([byte[]](@(0x78, 0x9C) + (Deflate ($latin.GetBytes('C:\Users\Public\FixtureOut\x.par')))))))
 
 # 5. The sweep, on a made-up run folder.
