@@ -237,7 +237,7 @@ class VbaFront(Round4Base):
         vba = vba_body(self.builder, 'Function PersonalWhy')
         vba_whys = list(dict.fromkeys(re.findall(r'why = "([^"]+)"', vba)))
         source = self.artifacts['builders/dist/solidworks/build_solidworks.py']
-        twin = source.split('def personal_why(path):', 1)[1].split('def personal_path_reason(path):', 1)[0]
+        twin = source.split('def personal_why(path, identity=True):', 1)[1].split('def personal_path_reason(path):', 1)[0]
         twin_whys = [w.replace('\\\\', '\\') for w in re.findall(r"return '([^']+)'", twin)]
         self.assertEqual(vba_whys, twin_whys)
         self.assertEqual(len(vba_whys), 7)
@@ -264,11 +264,12 @@ class NameRules(Round4Base):
         for folder in ('D:\\rayne-work', 'E:\\Projects\\rayne_cad', 'D:\\RAYNE', '\tRAYNE'.strip() + '\\x', 'D:\\a.rayne.b'):
             with self.subTest(folder=folder):
                 self.assertIn('contains your Windows user name', reason(self.scope, folder, **rayne))
-        for folder in ('D:\\Fixtures\\RAYNEMOND\\x', 'D:\\xrayne', 'D:\\ray-work'):                  # a letter or digit next to it, or fewer than 4 characters
+        for folder in ('D:\\Fixtures\\RAYNEMOND\\x', 'D:\\xrayne'):                  # a letter or digit next to it
             with self.subTest(folder=folder):
                 self.assertEqual(reason(self.scope, folder, **rayne), '')
-        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\RAY', **RAY))                    # three characters: a whole folder name only
-        self.assertEqual(reason(self.scope, 'D:\\ray-work', **RAY), '')
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\RAY', **RAY))
+        # Review decision 3: a name of three characters is a word, so a non-alphanumeric neighbour is enough (it was a whole folder name only).
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\ray-work', **RAY))
 
     def test_a_short_name_and_a_common_word_are_matched_only_as_a_whole_folder_name(self):
         for user in ('jo', 'x', 'admin', 'user', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'users'):
@@ -303,7 +304,7 @@ class Scrub(Round4Base):
             '"D:\\Users\\bob\\x" and "E:\\Users\\JOSEPE~1\\y"': '"D:\\Users\\<user>\\<path>" and "E:\\Users\\<user>\\<path>"',
             'the folder is C:\\Users\\mary.': 'the folder is C:\\Users\\<user>.',            # a path ending a sentence keeps its full stop
             'the folder is D:\\work\\ray.': 'the folder is D:\\work\\<user>.',
-            'D:\\ray-work\\x': 'D:\\ray-work\\x',                                   # three characters: a whole folder name only
+            'D:\\ray-work\\x': 'D:\\<user>-work\\x',                                 # three characters are a word (review decision 3)
             'C:\\Users\\Public\\Documents\\FixtureBuilder': 'C:\\Users\\Public\\Documents\\FixtureBuilder',
             'C:\\Users\\Public.x\\y': 'C:\\Users\\<user>\\<path>',                   # only Public, Default, All Users and Shared exactly are exempt
             'C:\\Users\\Shared.x\\y': 'C:\\Users\\<user>\\<path>',
@@ -693,12 +694,13 @@ class VbaAddenda(Round4Base):
         scrub = vba_body(self.builder, 'Function PrivacyScrub')
         patterns = [p.replace('""', '"') for p in re.findall(r'regex\.Pattern = "((?:[^"]|"")*)"', scrub)]
         needle = vba_body(self.builder, 'Function ScrubNeedle')
-        self.assertIn('"([\\\\/])" & EscapeRegex(needle) & "(?=[.,;)]*(?:[\\\\/\\s""\'<>|:*?]|$))"', needle)
-        self.assertIn('"(^|[^A-Za-z0-9])" & EscapeRegex(needle) & "(?=[^A-Za-z0-9]|$)"', needle)
+        # Review finding 7: the needle goes in as CaseForms(needle) (as written, lower-cased, upper-cased), not EscapeRegex(needle) alone.
+        self.assertIn('"([\\\\/])" & CaseForms(needle) & "(?=[.,;)]*(?:[\\\\/\\s""\'<>|:*?]|$))"', needle)
+        self.assertIn('"(^|[^A-Za-z0-9])" & CaseForms(needle) & "(?=[^A-Za-z0-9]|$)"', needle)
         for common in ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home'):
             self.assertIn('|' + common + '|', vba_body(self.builder, 'Function NameInsideComponents'))
             self.assertIn("'" + common + "'", self.source)
-        self.assertIn('Len(user) >= 4', vba_body(self.builder, 'Function NameInsideComponents'))
+        self.assertIn('Len(user) >= 3', vba_body(self.builder, 'Function NameInsideComponents'))
 
 
 # ---------------------------------------------------------------------------------------------------------------- addendum I
@@ -715,8 +717,9 @@ class NonLatin(Round4Base):
                 with self.subTest(folder=folder):
                     self.assertIn('contains your Windows user name', reason(self.scope, folder, **env))
 
-    def test_a_cjk_name_of_fewer_than_four_characters_is_a_whole_folder_name_only(self):
-        self.assertEqual(reason(self.scope, 'D:\\张伟明的文件', **CJK3), '')
+    def test_a_cjk_name_of_three_characters_is_a_word_and_of_two_a_whole_folder_name_only(self):
+        # Review decision 3: three characters are a word (a non-ASCII neighbour is no letter or digit), so the name inside 张伟明的文件 is found.
+        self.assertIn('contains your Windows user name', reason(self.scope, 'D:\\张伟明的文件', **CJK3))
         self.assertEqual(reason(self.scope, 'D:\\李明的文件', **CJK2), '')          # fewer than 3 characters: not matched inside a name
         self.assertEqual(reason(self.scope, 'C:\\Users\\Public\\Documents\\FixtureBuilder', **CYRILLIC), '')
 
@@ -1249,18 +1252,19 @@ class VbaStrays(Round4Base):
 
     def test_the_vba_sweeps_strays_in_the_three_encodings_and_deletes_on_a_hit_a_cap_or_an_error(self):
         stray = vba_body(self.builder, 'Sub SweepStray')
-        self.assertIn('InStr(resultRows, Chr$(34) & fileName & Chr$(34)) > 0 Then Exit Sub', stray)       # the builder's own files
+        # The builder's own files, found without regard to case (review finding 6); its own PDF is still scanned.
+        self.assertIn('InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf" Then Exit Sub', stray)
         self.assertIn('hit = StrayHasNeedle(path)', stray)
         self.assertIn('hit = True', stray)                                                               # an error counts as a hit
         self.assertLess(stray.index('SweepDelete(fs, path)'), stray.index('SweepTruncate(fs, path)'))
         for note in ('removed (', 'truncated (', 'stray file, name found', 'stray file, unreadable'):
             self.assertIn(note, stray)
         has = vba_body(self.builder, 'Function StrayHasNeedle')
-        for needle in ('ReadLatin1(path, 4194304)', 'BytesAsLatin1(word, "utf-8")', 'BytesAsLatin1(word, "unicode")', 'AnsiAsLatin1(word)',
+        for needle in ('ReadLatin1(path, 4194304)', 'BytesAsLatin1(forms(f), "utf-8")', 'BytesAsLatin1(forms(f), "unicode")', 'AnsiAsLatin1(forms(f))',
                        'EnvText("COMPUTERNAME")', 'EnvText("USERDOMAIN")', 'EnvText("LOGONSERVER")', 'EnvText("USERNAME")'):
             self.assertIn(needle, has)
         bytes_ = vba_body(self.builder, 'Function NeedleInBytes')
-        self.assertIn('word = NameInsideComponents(LCase$(needle))', bytes_)
+        self.assertIn('ByVal word As Boolean', bytes_)           # review finding 5: decided on the decoded name in StrayHasNeedle, not on the bytes
         self.assertIn('Not IsAsciiAlnum(before)', bytes_)
         self.assertIn('(before = "\\" Or before = "/") And (after = "\\" Or after = "/")', bytes_)
         file_body = vba_body(self.builder, 'Sub SweepFile')
@@ -1275,10 +1279,11 @@ class VbaStrays(Round4Base):
         word = vba_body(self.builder, 'Function WordIn')
         self.assertIn('Not IsAsciiAlnum(before)', word)
         self.assertIn('Not IsAsciiAlnum(after)', word)
-        self.assertIn('inside = (Len(user) >= 4)', vba_body(self.builder, 'Function NameInsideComponents'))
+        self.assertIn('inside = (Len(user) >= 3)', vba_body(self.builder, 'Function NameInsideComponents'))
         self.assertIn('parts(i + 1) <> "public" And parts(i + 1) <> "default" And parts(i + 1) <> "all users" And parts(i + 1) <> "shared"',
                       vba_body(self.builder, 'Function PersonalWhy'))
         self.assertEqual(self.scope['USERS_EXEMPT'], ('public', 'default', 'all users', 'shared'))
         self.assertEqual(self.scope['name_inside_components']('jsmi'), True)
-        self.assertEqual(self.scope['name_inside_components']('jsm'), False)
+        self.assertEqual(self.scope['name_inside_components']('jsm'), True)       # review decision 3: three characters are a word
+        self.assertEqual(self.scope['name_inside_components']('js'), False)
         self.assertEqual(self.scope['name_inside_components']('test'), False)
