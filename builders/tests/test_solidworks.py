@@ -222,7 +222,7 @@ class SolidWorksTests(unittest.TestCase):
                 # A drawing is saved once with its properties blanked, then copied out as DXF.
                 for save in (saves[:1] if is_drawing else saves):
                     before = calls[start:save]
-                    self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,''),(4,''),(5,'')])
+                    self.assertEqual([c[1:] for c in before if c[0] == 'SummaryInfo'], [(2,'Fixture Builder'),(3,''),(4,''),(5,'Fixture Builder')])   # the neutral name in author and saved-by (2026.11.25.3)
                     # Every configuration is blanked, including the second one of the round-6 configuration recipes.
                     configs = ('', 'Default') + (('second',) if any(o.get('op') == 'configuration' for o in design['ops']) else ())
                     # Round 19b: the copy of the part has its Tall configuration from the second save on (A26).
@@ -236,17 +236,17 @@ class SolidWorksTests(unittest.TestCase):
         self.assertEqual(app.preferences[78],203)
         self.assertEqual(app.calls[0], ('GetUserPreferenceToggle', 10))
         archive = next(Path(self.temp.name).glob('*.zip'))
-        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.25.2.zip')
+        self.assertEqual(archive.name, 'FixtureBuilder-SolidWorks-2026.11.25.3.zip')
         with zipfile.ZipFile(archive) as bundle:
             names = bundle.namelist()
             for row in rows:
                 self.assertEqual(row['version'], '2018')
                 self.assertEqual(row['build'], '5-0')
                 for name in row['files']:
-                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.2/'+name,names)
-            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.25.2/results.json'))
+                    self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.3/'+name,names)
+            stored = json.loads(bundle.read('FixtureBuilder-SolidWorks-2026.11.25.3/results.json'))
             self.assertEqual(stored, rows)
-            self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.2/FixtureBuilder.log', names)
+            self.assertIn('FixtureBuilder-SolidWorks-2026.11.25.3/FixtureBuilder.log', names)
             # A subassembly file (A12-sub.sldasm) is listed by every recipe that builds it and zipped once.
             self.assertEqual(len(names),2+len({name for r in rows for name in r['files']}))
         self.assertTrue(artifacts['builders/dist/solidworks/FixtureBuilder.bas'].startswith('Attribute VB_Name'))
@@ -311,7 +311,9 @@ class SolidWorksTests(unittest.TestCase):
         self.assertLess(main.index('app.SetUserPreferenceToggle swInputDimValOnCreate, False'),
                         main.index('revision = app.RevisionNumber()'))
         self.assertIn('On Error GoTo Fatal', main)
-        self.assertIn('SpecialFolders("MyDocuments"), "FixtureBuilder")', main)
+        # The default output root is Public\Documents\FixtureBuilder (a folder with no user name in it), no longer the user's Documents.
+        self.assertIn('If Len(target) = 0 Then target = DefaultOutputRoot()', main)
+        self.assertNotIn('SpecialFolders("MyDocuments"), "FixtureBuilder")', macro)
         self.assertNotIn('CurDir', main)
         self.assertNotIn('InputBox(', main)
         self.assertIn('Resume Cleanup', main)

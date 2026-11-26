@@ -1,0 +1,1873 @@
+# Generated from the shared SolidWorks recipe spec. Python 3 + pywin32. The optional drawings package: run it after a Fixture Builder run.
+# Full template paths; empty means automatic discovery.
+TEMPLATE_PART = ""
+TEMPLATE_ASSEMBLY = ""
+TEMPLATE_DRAWING = ""
+
+swInputDimValOnCreate = 10
+swShowErrorsEveryRebuild = 77
+swRebuildActiveDoc = 2
+swWarnSaveUpdateErrors = 329
+swRebuildErrorAction = 306
+swContinueResponse_Stop = 1
+swDefaultTemplatePart = 8
+swDefaultTemplateAssembly = 9
+swDefaultTemplateDrawing = 10
+swFileLocationsDocumentTemplates = 6
+swSolidBody = 0
+swFmEdgeFlange = 37
+swBendAllowanceKFactor = 2
+swSheetMetalReliefRectangular = 1
+swSheetMetalReliefObround = 3
+swReliefTearTypeRip = 1
+swSheetMetalReliefTear = 2
+swFlangePositionTypeMaterialInside = 1
+swFlangePositionTypeMaterialOutside = 2
+swFlangeDimTypeOuterVirtualSharp = 1
+swFlangeDimTypeInnerVirtualSharp = 2
+swFlangeOffsetBlind = 1
+swHemTypeOpen = 0
+swHemTypeClosed = 1
+swHemPositionTypeInside = 0
+swBreakCornerTypeFillet = 0
+swCornerReliefError_InvalidBody = 2
+swMateDISTANCE = 5
+swAddMateError_ErrorUknown = 0
+swSuppressionChangeOk = 2
+swThisConfiguration = 1
+swAddMateError_NoError = 1
+swFmFillet = 1
+swFmBaseFlange = 34
+swFmCornerRelief = 120
+swFmVarFillet = 23
+swFmSweep = 17
+swFeatureFilletType_VariableRadius = 1
+swCornerReliefBendType_TwoBend = 0
+swCornerCircularRelief = 0
+swCornerSquareRelief = 1
+swCornerTearRelief = 3
+swEndCondBlind = 0
+swChamferAngleDistance = 1
+swMateTANGENT = 4
+swMateAlignALIGNED = 0
+swMateAlignANTI_ALIGNED = 1
+swMateCOINCIDENT = 0
+swMateANGLE = 6
+swMateAlignCLOSEST = 2
+swSuppressFeature = 0
+swMateCONCENTRIC = 1
+swComponentHidden = 0
+swComponentVisible = 1
+swSpecifyDisplayState = 3
+swDocASSEMBLY = 2
+swOpenDocOptions_Silent = 1
+swDocPART = 1
+swViewEntityType_Edge = 1
+swDxfVersion = 0
+swDxfFormat_R2000 = 3
+swHelixDefinedBy_PitchAndRevolution = 0
+swHelixDefinedBy_HeightAndRevolution = 1
+swHelixDefinedBy_HeightAndPitch = 2
+swHelixDefinedBy_Spiral = 3
+swVariablePitchHelixRegionParameter_Revolution = 0
+swVariablePitchHelixRegionParameter_Pitch = 1
+swVariablePitchHelixRegionParameter_Height = 2
+swVariablePitchHelixRegionParameter_Diameter = 3
+swRefPlaneReferenceConstraint_Perpendicular = 2
+swRefPlaneReferenceConstraint_Coincident = 4
+swRefPlaneReferenceConstraint_OptionOriginOnCurve = 512
+swComponentRigidSolving = 0
+swComponentFlexibleSolving = 1
+swComponentFullyResolved = 2
+swSetValue_InThisConfiguration = 1
+swSetValue_InSpecificConfigurations = 3
+swMirrorNameSuffix = 1
+swMirrorNameCustom = 2
+swFmLocalLPattern = 108
+swFmLocalCirPattern = 109
+swDragTransformTranslation = 0
+swDragModeMinimumMove = 0
+swDetailingNoOptionSpecified = 0
+swOpenDocOptions_ReadOnly = 2
+swDelete_Absorbed = 2
+swCustomInfoText = 30
+swCustomPropertyReplaceValue = 2
+swCustomInfoGetResult_NotPresent = 1
+swDetailingDimensionStandard = 13
+swUnitsLinear = 47
+import json
+import math
+import os
+import pathlib
+import re
+import sys
+import time
+import zipfile
+MM = 0.001
+step = 'setup'
+current_identity = 'setup'
+LAST_ZIP = []
+LAST_FINISH = []
+LAST_FOLDER = []
+BUILDER_VERSION = '2026.11.25.3'
+sw_major = 26
+api_inputs = ''
+call_inputs = ''
+mitigations = {}
+
+def record_mitigation(name, primary_failed=False, always=False):
+    counts = mitigations.setdefault(name, dict(count=0))
+    counts['count'] += 1
+    if primary_failed:
+        counts['primary_failed'] = counts.get('primary_failed', 0) + 1
+        counts.setdefault('fallback_ok', 0)
+
+def mitigation_text():
+    entries = []
+    for name, counts in mitigations.items():
+        entry = name + '=' + str(counts['count'])
+        for key in ('primary_failed', 'fallback_ok'):
+            if key in counts:
+                entry += ',' + key.replace('_', '-') + '=' + str(counts[key])
+        entries.append(entry)
+    return 'mitigations: ' + (' '.join(entries) or 'none')
+
+def log_mitigations(folder):
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step='recipe complete', Erl=0, **{'Err.Number': 0, 'Err.Description': mitigation_text()})
+    with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
+        stream.write(dump_json(entry) + '\n')
+
+def set_step(label, procedure=''):
+    global step
+    step = current_identity + ': ' + (procedure + ' ' if procedure else '') + label
+    geometric_call = label.startswith(('Create', 'Select', 'MultiSelect', 'InsertSketch', 'Insert3DSketch', 'InsertSheetMetal', 'AddEdges', 'SketchUseEdge')) or label in ('ActiveSketch', 'MultiplyTransform')
+    if api_inputs and geometric_call:
+        step += ' inputs(mm)=' + api_inputs
+    if call_inputs and geometric_call:
+        step += ' call(m)=' + call_inputs
+
+class KFactorFailed(Exception):
+    """Round 23, kfactor-continue-diagnostic: the K-factor could not be set, the recipe was carried on to the end (nothing saved); the text starts with
+    the K-factor error and ends with what the later features did."""
+
+def diagnostic_error(exc):
+    if isinstance(exc, KFactorFailed):
+        return safe_error(exc)
+    return step + ': ' + safe_error(exc)
+
+class NotScripted(Exception):
+    pass
+
+class TemplateError(RuntimeError):
+    pass
+
+def resolve_template(app, kind):
+    override, preference, filename = {'part': (TEMPLATE_PART, swDefaultTemplatePart, 'part.prtdot'), 'assembly': (TEMPLATE_ASSEMBLY, swDefaultTemplateAssembly, 'assem.asmdot'), 'drawing': (TEMPLATE_DRAWING, swDefaultTemplateDrawing, 'drawing.drwdot')}[kind]
+    tried = []
+
+    def existing(path):
+        tried.append(str(path))
+        return pathlib.Path(path).is_file()
+    if override:
+        if existing(override):
+            return override
+    set_step('GetUserPreferenceStringValue', 'resolve_template')
+    default = app.GetUserPreferenceStringValue(preference)
+    if default and existing(default):
+        return default
+    set_step('GetUserPreferenceStringValue', 'resolve_template')
+    folders = [p.strip() for p in app.GetUserPreferenceStringValue(swFileLocationsDocumentTemplates).split(';') if p.strip()]
+    install = pathlib.Path(app.GetExecutablePath())
+    if install.suffix.lower() == '.exe':
+        install = install.parent
+    set_step('GetCurrentLanguage', 'resolve_template')
+    language = install / 'lang' / app.GetCurrentLanguage()
+    folders += [language, language / 'Tutorial']
+    for folder in folders:
+        folder = pathlib.Path(folder)
+        canonical = folder / filename
+        if existing(canonical):
+            return str(canonical)
+        pattern = '*' + pathlib.Path(filename).suffix
+        tried.append(str(folder / pattern))
+        for path in sorted(folder.glob(pattern)):
+            if path != canonical and existing(path):
+                return str(path)
+    raise TemplateError(kind.capitalize() + ' template unavailable. Paths tried: ' + '; '.join(tried))
+
+def check(value, message):
+    if value is None or value is False:
+        raise RuntimeError(message)
+    return value
+
+def axis(value):
+    sign = -1 if value.startswith('-') else 1
+    return tuple((sign if c == value[-1] else 0 for c in 'XYZ'))
+
+def matrix_usable(m):
+    """IMathTransform.ArrayData: rotation 0-8, translation 9-11, scale 12."""
+    if m is None or len(m) < 13 or (not all((math.isfinite(v) for v in m[:13]))):
+        return False
+    rows = [m[0:3], m[3:6], m[6:9]]
+    for i in range(3):
+        for j in range(3):
+            dot = sum((a * b for a, b in zip(rows[i], rows[j])))
+            if abs(dot - (1 if i == j else 0)) > 1e-06:
+                return False
+    return abs(m[12]) > 1e-09
+
+def matrix_point(m, p):
+    """Row-vector convention: local = (p x R) * scale + translation."""
+    return tuple(((p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j]) * m[12] + m[9 + j] for j in range(3)))
+
+def mm_list(values):
+    """Compact millimetres for a probe note: 5 significant digits, no negative zero."""
+    return ','.join(('%.5g' % (0.0 if abs(v) < 1e-09 else v) for v in values))
+
+def api_interface(obj, name):
+    """Query the documented COM interface using the installed type library's IID."""
+    import pythoncom
+    from win32com.client import dynamic
+    set_step('GetContainingTypeLib', 'api_interface')
+    library, _ = obj._oleobj_.GetTypeInfo().GetContainingTypeLib()
+    for candidate in ('I' + name, name):
+        set_step('GetTypeInfoCount', 'api_interface')
+        for index in range(library.GetTypeInfoCount()):
+            set_step('GetDocumentation', 'api_interface')
+            if library.GetDocumentation(index)[0] != candidate:
+                continue
+            set_step('GetTypeAttr', 'api_interface')
+            attributes = library.GetTypeInfo(index).GetTypeAttr()
+            if attributes.typekind == 4:
+                set_step('Dispatch', 'api_interface')
+                return dynamic.Dispatch(obj._oleobj_.QueryInterface(attributes[0], pythoncom.IID_IDispatch))
+    raise RuntimeError('SolidWorks interface unavailable: ' + name)
+
+def select(doc, entity, append=False, mark=0, topology=True, view=None):
+    global call_inputs
+    if topology:
+        entity = api_interface(entity, 'Entity')
+    set_step('CreateSelectData', 'select')
+    data = doc.SelectionManager.CreateSelectData()
+    set_step('Mark', 'select')
+    data.Mark = mark
+    if view is not None:
+        set_step('View', 'select')
+        data.View = view
+    modern = topology
+    set_step('GetSelectedObjectCount2', 'select')
+    before = doc.SelectionManager.GetSelectedObjectCount2(-1) if modern else 0
+    try:
+        set_step('Select4', 'select')
+        selected = entity.Select4(append, data)
+    except Exception:
+        if not modern:
+            raise
+        selected = False
+    after_select4 = before
+    if not selected and modern:
+        set_step('GetSelectedObjectCount2', 'select')
+        after_select4 = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        call_inputs += ' select4=False selected-before=%d after-select4=%d' % (before, after_select4)
+        if select4_grew(append, before, after_select4):
+            record_mitigation('select4-false-but-selected', primary_failed=True)
+            mitigations['select4-false-but-selected']['fallback_ok'] += 1
+            selected = True
+    if not selected and modern:
+        import pythoncom
+        from win32com.client import VARIANT
+        record_mitigation('select4->multiselect2', primary_failed=True)
+        set_step('MultiSelect2', 'select')
+        selected = doc.Extension.MultiSelect2(VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH, (entity,)), append, data) == 1
+        if not selected and append:
+            selected = append_count_confirms(doc, before, after_select4)
+        if selected:
+            mitigations['select4->multiselect2']['fallback_ok'] += 1
+    check(selected, 'entity selection failed: append=%s mark=%s' % (append, mark))
+
+def select4_grew(append, before, after):
+    """Did a Select4 that returned False select the entity anyway?
+
+    Appending: the selection grew by exactly one. Replacing: only from an empty
+    selection to exactly one; otherwise the count cannot tell, so fall back."""
+    return after == before + 1 if append else before == 0 and after == 1
+
+def append_count_confirms(doc, before, after_select4=None):
+    """An appending MultiSelect2 may report the whole selection count, not 1.
+
+    Field evidence (revision 34.4.0): the first entity (append=False) returned 1,
+    every appended second entity failed the "== 1" test. Accept it when the
+    selection grew by exactly the one entity since before Select4."""
+    global call_inputs
+    record_mitigation('multiselect2-append-count', primary_failed=True)
+    set_step('GetSelectedObjectCount2', 'append_count_confirms')
+    after = doc.SelectionManager.GetSelectedObjectCount2(-1)
+    call_inputs += ' selected-before=%d after-select4=%s after=%d' % (before, '-' if after_select4 is None else after_select4, after)
+    set_step('MultiSelect2', 'append_count_confirms')
+    if after != before + 1:
+        return False
+    mitigations['multiselect2-append-count']['fallback_ok'] += 1
+    return True
+
+def log_line(folder, label, text):
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
+    with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
+        stream.write(dump_json(entry) + '\n')
+
+def emptied_line():
+    """'' unless the sweep had to empty or delete a text file it could not clean: then the volunteer is told the zip is incomplete."""
+    if not emptied_files:
+        return ''
+    return '\n%d file(s) could not be cleaned and were emptied: %s' % (len(emptied_files), ', '.join(emptied_files))
+
+def zip_ready(archive):
+    """The zip exists and holds something (an empty zip is 22 bytes)."""
+    try:
+        return pathlib.Path(archive).is_file() and pathlib.Path(archive).stat().st_size > 22
+    except OSError:
+        return False
+
+def make_zip(app, folder, results, archive):
+    """The run's zip, checked by looking for the file. An old zip or error file of the same name (a manual Send to, an earlier run) is deleted first and
+    before every attempt, so it never counts and is never shown; an attempt that fails part way deletes its partial zip. A second try after closing
+    every document (zip-verify-retry, its error text kept in <folder>-zip-error.txt), then a stored (uncompressed) zip (zip-shell-application, the
+    macro's Shell.Application route). Counted in a `mitigations:` line of its own (the recipes' lines are written before the zip). Never raises."""
+    names = list(dict.fromkeys(['results.json'] + [n for r in results for n in r['files']]))
+    if (folder / LOG_FILE).exists():
+        names.append(LOG_FILE)
+    error_file = folder.parent / (folder.name + '-zip-error.txt')
+    counts = {}
+
+    def count(name, primary_failed=False, ok=False):
+        entry = counts.setdefault(name, dict(count=0, primary_failed=0, fallback_ok=0))
+        entry['count'] += 0 if ok else 1
+        entry['primary_failed'] += 1 if primary_failed else 0
+        entry['fallback_ok'] += 1 if ok else 0
+
+    def remove_old():
+        for old in (archive, error_file):
+            try:
+                pathlib.Path(old).unlink()
+            except OSError:
+                pass
+
+    def attempt(method):
+        remove_old()
+        try:
+            with zipfile.ZipFile(archive, 'w', method) as bundle:
+                for name in names:
+                    bundle.write(folder / name, folder.name + '/' + name)
+        except Exception as exc:
+            try:
+                pathlib.Path(archive).unlink()
+            except OSError:
+                pass
+            try:
+                error_file.write_text(safe_error(exc), encoding='ascii', errors='replace')
+            except Exception:
+                pass
+            return False
+        return zip_ready(archive)
+
+    def error_head():
+        try:
+            return scrub_text(' '.join(error_file.read_text(encoding='ascii', errors='replace').split()))[:300] or 'no error text'
+        except Exception:
+            return 'no error text'
+
+    def finish(made):
+        if counts:
+            log_line(folder, 'zip', 'mitigations: ' + ' '.join(('%s=%d,primary-failed=%d,fallback-ok=%d' % (n, c['count'], c['primary_failed'], c['fallback_ok']) for n, c in counts.items())))
+        return made
+    remove_old()
+    if attempt(zipfile.ZIP_DEFLATED):
+        return True
+    log_line(folder, 'zip', 'zip: no zip was written; ' + error_head())
+    count('zip-verify-retry', primary_failed=True)
+    try:
+        set_step('CloseAllDocuments', 'make_zip')
+        app.CloseAllDocuments(True)
+    except Exception:
+        pass
+    if attempt(zipfile.ZIP_DEFLATED):
+        count('zip-verify-retry', ok=True)
+        log_line(folder, 'zip', 'zip-verify-retry: the second attempt wrote the zip')
+        return finish(True)
+    log_line(folder, 'zip', 'zip-verify-retry: still no zip; ' + error_head())
+    count('zip-shell-application', primary_failed=True)
+    if attempt(zipfile.ZIP_STORED):
+        count('zip-shell-application', ok=True)
+        log_line(folder, 'zip', 'zip-shell-application: the stored zip was written')
+        return finish(True)
+    log_line(folder, 'zip', 'zip-shell-application: no zip either; the folder is complete, the person zips it by hand')
+    return finish(False)
+
+def unattended():
+    """No person is watching: FIXTURE_UNATTENDED=1, or output that is not a console."""
+    if os.environ.get('FIXTURE_UNATTENDED', '').strip() == '1':
+        return True
+    try:
+        return not sys.stdout.isatty()
+    except Exception:
+        return True
+
+def reveal_file(path):
+    """Select the file in Explorer. Never raises, never waits."""
+    try:
+        import subprocess
+        set_step('Popen', 'reveal_file')
+        subprocess.Popen(['explorer', '/select,' + str(path)])
+    except Exception:
+        pass
+
+def drawing_axis(matrix):
+    """The model axis a drawing view looks along (0, 1, 2), from IView.ModelToViewTransform.ArrayData.
+
+    Row-vector convention (as every transform here): view = (model x R) * scale + t, so the view's z
+    axis is column 2 of R. Round 8 (field, 34.4.0): the view projected beside the Top view has the rows
+    (0,0,1), (-1,0,0), (0,-1,0), so its z column names X and its z row names Y; the old "column and row
+    must agree" test failed a perfectly good Right view. The rotation must be a signed axis permutation
+    (every row and every column holds exactly one +-1 and zeros, within 1e-9); anything else (a tilted or
+    oblique view) fails. The convention is confirmed by the same field data: the view's origin offset
+    (0.16, 0.15, 0) m is the model box centre run through the rows as row vectors, at the sheet position
+    the view was placed at."""
+    if not matrix_usable(matrix):
+        raise RuntimeError('the drawing view transform is not a rotation: ' + repr(tuple(matrix)))
+    rotation = tuple((float(v) for v in matrix[0:9]))
+    for line in (rotation[0:3], rotation[3:6], rotation[6:9], rotation[0::3], rotation[1::3], rotation[2::3]):
+        ones = [v for v in line if abs(abs(v) - 1) <= 1e-09]
+        zeros = [v for v in line if abs(v) <= 1e-09]
+        if len(ones) != 1 or len(zeros) != 2:
+            raise RuntimeError('the drawing view is not an axis-aligned view: its rotation is not a signed axis permutation: %s' % (rotation,))
+    return next((i for i in range(3) if abs(rotation[3 * i + 2]) > 0.5))
+
+def view_to_model(matrix, point):
+    """Undo IView.ModelToViewTransform for a point (row-vector convention, orthonormal rotation)."""
+    v = [(point[j] - matrix[9 + j]) / matrix[12] for j in range(3)]
+    return tuple((sum((v[j] * matrix[3 * i + j] for j in range(3))) for i in range(3)))
+
+def flat(point, drop):
+    return tuple((point[i] for i in range(3) if i != drop))
+
+def near(a, b, tol=1e-06):
+    return all((abs(x - y) <= tol for x, y in zip(a, b)))
+
+def drawing_edges(view, bbox):
+    """The visible line and circle edges of a drawing view, in model metres, flattened along the
+    view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
+    the model's box they are tried as view coordinates (undoing the view transform), and when that
+    fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
+    set_step('GetName2', 'drawing_edges')
+    name = view.GetName2()
+    set_step('ArrayData', 'drawing_edges')
+    matrix = tuple((float(v) for v in view.ModelToViewTransform.ArrayData))
+    drop = drawing_axis(matrix)
+    set_step('GetVisibleEntities2', 'drawing_edges')
+    raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
+    entities = list(raw or ())
+    if not entities:
+        raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
+    found = []
+    for entity in entities:
+        set_step('GetCurve', 'drawing_edges')
+        curve = entity.GetCurve()
+        if curve is None:
+            continue
+        set_step('IsLine', 'drawing_edges')
+        if curve.IsLine():
+            set_step('GetPoint', 'drawing_edges')
+            found.append(dict(kind='line', entity=entity, points=[tuple(entity.GetStartVertex().GetPoint()), tuple(entity.GetEndVertex().GetPoint())]))
+        else:
+            set_step('IsCircle', 'drawing_edges')
+            if curve.IsCircle():
+                set_step('CircleParams', 'drawing_edges')
+                parameters = tuple(curve.CircleParams)
+                found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
+    if not found:
+        raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
+    low, high = ([c * MM for c in row] for row in bbox)
+
+    def inside(point):
+        return all((low[i] - 1e-06 <= point[i] <= high[i] + 1e-06 for i in range(3)))
+    for space, convert in (('model', lambda p: p), ('view', lambda p: view_to_model(matrix, p))):
+        if all((inside(convert(p)) for record in found for p in record['points'])):
+            break
+    else:
+        sample = found[0]['points'][0]
+        raise RuntimeError('%s: the visible edge points lie outside the model box %s mm as model coordinates and as view coordinates (first point %s, transform %s)' % (name, bbox, sample, matrix))
+    for record in found:
+        record['flat'] = [flat(convert(p), drop) for p in record['points']]
+        if record['kind'] == 'circle':
+            axis = record['axis']
+            if space == 'view':
+                axis = tuple((sum((axis[j] * matrix[3 * i + j] for j in range(3))) for i in range(3)))
+            size = math.sqrt(sum((c * c for c in axis)))
+            if abs(size - 1) > 1e-06:
+                record['face_on'] = None
+            elif abs(abs(axis[drop]) - 1) <= 1e-06:
+                record['face_on'] = True
+            elif abs(axis[drop]) <= 1e-06:
+                record['face_on'] = False
+            else:
+                record['face_on'] = None
+            record['flat_axis'] = flat(axis, drop)
+    return (found, drop, space)
+
+def dimension_plan(records, first, second):
+    """The one or two edges whose selection makes SolidWorks measure the distance between two points
+    (flattened, metres): a line whose two ends are the points (its length), else two references, each a
+    circle centred on its point or a line through it that is perpendicular to the measuring direction.
+    None when the view cannot show it. This is the plan D05a has always made, and it is tried first.
+
+    Only when it finds nothing, two more forms are tried (their records are copies marked with `rung`, the mitigation name; the axis of a
+    circle, ICurve.CircleParams[3:6], decides: a zero or non-unit axis is unknown and no circle is taken for either):
+    a circle seen face-on whose diameter the points are the ends of (selected alone, IModelDoc2.AddDimension2 adds a diameter dimension),
+    and circles seen edge-on, each the straight line through its centre 2 x radius long, as references (SolidWorks dimensions two circle
+    edges between their centres, which is the distance between the lines they show)."""
+    delta = (second[0] - first[0], second[1] - first[1])
+    length = math.hypot(*delta)
+    if length < 1e-09:
+        raise RuntimeError('the two dimension points coincide in the view: %s' % (first,))
+    unit = (delta[0] / length, delta[1] / length)
+    lines = [r for r in records if r['kind'] == 'line']
+    for record in lines:
+        a, b = record['flat']
+        if near(a, first) and near(b, second) or (near(a, second) and near(b, first)):
+            return [record]
+
+    def line_reference(point):
+        for record in lines:
+            a, b = record['flat']
+            run = (b[0] - a[0], b[1] - a[1])
+            size = math.hypot(*run)
+            if size < 1e-09 or abs(run[0] * unit[0] + run[1] * unit[1]) > 1e-06 * size:
+                continue
+            along = ((point[0] - a[0]) * run[0] + (point[1] - a[1]) * run[1]) / (size * size)
+            off = abs((point[0] - a[0]) * run[1] - (point[1] - a[1]) * run[0]) / size
+            if -1e-09 <= along <= 1 + 1e-09 and off <= 1e-06:
+                return record
+        return None
+
+    def reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and near(record['flat'][0], point):
+                return record
+        return line_reference(point)
+    one, two = (reference(first), reference(second))
+    if one is not None and two is not None and (one is not two):
+        return [one, two]
+    for record in records:
+        if record['kind'] == 'circle' and record.get('face_on') is True and (abs(2 * record['radius'] - length) <= 1e-06) and near(record['flat'][0], ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)):
+            return [dict(record, rung='drawing-dimension-circle-diameter')]
+
+    def rim_reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and record.get('face_on') is False:
+                centre, axis = (record['flat'][0], record['flat_axis'])
+                run = (point[0] - centre[0], point[1] - centre[1])
+                if abs(-axis[1] * unit[0] + axis[0] * unit[1]) <= 1e-06 and abs(run[0] * axis[0] + run[1] * axis[1]) <= 1e-06 and (abs(-run[0] * axis[1] + run[1] * axis[0]) <= record['radius'] + 1e-09):
+                    return dict(record, rung='drawing-dimension-edge-on-circles')
+        return None
+    one, two = (rim_reference(first), rim_reference(second))
+    if one is None and two is None:
+        return None
+    one = one or reference(first)
+    two = two or reference(second)
+    return [one, two] if one is not None and two is not None and (one['entity'] is not two['entity']) else None
+
+def drawing_dimension_values(drawing):
+    """Every display dimension in the drawing, read from the drawing itself: (view name, millimetres)."""
+    found = []
+    set_step('GetFirstView', 'drawing_dimension_values')
+    view = drawing.GetFirstView()
+    while view is not None:
+        set_step('GetFirstDisplayDimension5', 'drawing_dimension_values')
+        display = view.GetFirstDisplayDimension5()
+        while display is not None:
+            set_step('GetName2', 'drawing_dimension_values')
+            found.append((view.GetName2(), float(display.GetDimension2(0).SystemValue) / MM))
+            set_step('GetNext3', 'drawing_dimension_values')
+            display = display.GetNext3()
+        set_step('GetNextView', 'drawing_dimension_values')
+        view = view.GetNextView()
+    return found
+
+def property_manager(doc, config):
+    from win32com.client import Dispatch
+    set_step('Extension', 'property_manager')
+    extension = doc.Extension
+    set_step('GetIDsOfNames', 'property_manager')
+    dispatch = extension._oleobj_.GetIDsOfNames('CustomPropertyManager')
+    set_step('Invoke', 'property_manager')
+    return Dispatch(extension._oleobj_.Invoke(dispatch, 0, 2, True, config))
+
+def privacy(doc):
+    for field, value in ((2, NEUTRAL_VALUE), (3, ''), (4, '')):
+        set_step('Invoke', 'privacy')
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, value)
+    try:
+        set_step('Invoke', 'privacy')
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, 5, NEUTRAL_VALUE)
+    except Exception:
+        pass
+    set_step('GetConfigurationNames', 'privacy')
+    for config in [''] + list(doc.GetConfigurationNames() or ()):
+        manager = property_manager(doc, config)
+        for name in ('Author', 'Company', 'DrawnBy', 'CheckedBy'):
+            set_step('Delete2', 'privacy')
+            manager.Delete2(name)
+            set_step('Add3', 'privacy')
+            if manager.Add3(name, 30, '', 2) != 0:
+                raise RuntimeError('custom property blanking failed: ' + name)
+
+def save(doc, path):
+    import pythoncom
+    from win32com.client import VARIANT
+    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+    set_step('SaveAs', 'save')
+    success = doc.Extension.SaveAs(str(path), 0, 1, None, errors, warnings)
+    if errors.value:
+        raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
+    check(success, 'SaveAs returned false')
+    export_guard(path)
+    summary_readback(doc)
+
+def export_guard(path):
+    """Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names
+    (never rewritten). A PDF with a name in it, or either file that cannot be read, is deleted and the row fails. The .sld* files are
+    compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard."""
+    path = pathlib.Path(path)
+    suffix = path.suffix.lower()
+    if suffix not in ('.dxf', '.pdf') or not path.is_file():
+        return
+    problem = ''
+    try:
+        if suffix == '.dxf':
+            text, encoding = sweep_read(path)
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned, encoding)
+        elif sweep_scan(path):
+            problem = 'carried a personal name'
+    except SweepTooLarge:
+        problem = TOO_LARGE
+    except Exception:
+        problem = 'could not be checked'
+    if problem:
+        if not sweep_try(sweep_delete, path):
+            sweep_try(sweep_truncate, path)
+        raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
+
+def safe_error(exc):
+    if isinstance(exc, TemplateError):
+        return scrub_text(str(exc))
+    text = scrub_text(str(exc))
+    text = re.sub('[A-Za-z]:[\\\\/][^"\\\'\\r\\n]*', '<path>', text)
+    text = re.sub('\\\\\\\\[^\\s\\"\\\']+', '<path>', text)
+    text = re.sub('(^|[\\s\\"\\\'(\\[=,;:])/[^\\s\\"\\\']+', '\\1<path>', text)
+    return scrub_text(text)
+
+def write_results(folder, results):
+    pending = folder / 'results.json.tmp'
+    pending.write_text(dump_json(results, indent=2), encoding='utf-8')
+    pending.replace(folder / 'results.json')
+
+def log_error(folder, exc):
+    number = getattr(exc, 'hresult', getattr(exc, 'errno', 0)) or 0
+    frames = []
+    trace = exc.__traceback__
+    while trace is not None:
+        frames.append(trace.tb_lineno)
+        trace = trace.tb_next
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity, step=step, Erl=frames[-1] if frames else 0, **{'Err.Number': number, 'Err.Description': scrub_text(safe_error(exc))})
+    with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
+        stream.write(dump_json(entry) + '\n')
+
+def release_documents(app, folder, row, results, doc, old_feature_errors, early, builder):
+    """Close, unsaved, every document a recipe attempt left open; a close that fails turns the row into a failure."""
+
+    def failed(exc):
+        log_error(folder, exc)
+        row.update(status='failed', error=diagnostic_error(exc), files=[])
+        write_results(folder, results)
+    if doc is not None:
+        try:
+            try:
+                if old_feature_errors is not None:
+                    set_step('ShowFeatureErrorDialog', 'release_documents')
+                    doc.ShowFeatureErrorDialog = old_feature_errors
+            finally:
+                set_step('CloseDoc', 'release_documents')
+                app.CloseDoc(doc.GetTitle())
+        except Exception as exc:
+            failed(exc)
+    for title in list(early) + list(builder.loaded if builder is not None else ()):
+        try:
+            set_step('CloseDoc', 'release_documents')
+            app.CloseDoc(title)
+        except Exception as exc:
+            failed(exc)
+
+class UserCancelled(RuntimeError):
+    """Cancel at the up-front notice: nothing is built."""
+notices = []
+
+class PersonalPathError(RuntimeError):
+    """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
+USERS_EXEMPT = ('public', 'default', 'all users', 'shared')
+COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab', 'app', 'sys', 'doc', 'docs', 'temp', 'office', 'pc', 'laptop', 'desktop')
+NEUTRAL_VALUE = 'Fixture Builder'
+USER_NAME_NOTICE = 'SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; to avoid this, run SolidWorks under a neutral Windows account.'
+
+def environment_value(name):
+    """The one place the twin reads the environment (the VBA reads it with WScript.Shell); tests replace it. MYDOCUMENTS is the (possibly
+    redirected) Documents folder, which has no environment variable."""
+    value = os.environ.get(name, '').strip()
+    if name == 'MYDOCUMENTS' and (not value) and (sys.platform == 'win32'):
+        try:
+            import ctypes
+            buffer = ctypes.create_unicode_buffer(1024)
+            set_step('SHGetFolderPathW', 'environment_value')
+            ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer)
+            value = buffer.value.strip()
+        except Exception:
+            value = ''
+    return value
+
+def _backslashes(text):
+    return str(text).strip().replace('/', '\\').lower().rstrip('\\')
+
+def name_inside_components(user):
+    """A word-matched name: 3 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a whole
+    path segment. This holds for the user name, the profile folder's own name and the computer, domain and logon-server names."""
+    return len(user) >= 3 and user not in COMMON_NAMES
+_NOT_ALNUM_BEFORE = '(?<![A-Za-z0-9])'
+_NOT_ALNUM_AFTER = '(?![A-Za-z0-9])'
+
+def word_in(text, needle):
+    return re.search(_NOT_ALNUM_BEFORE + re.escape(needle) + _NOT_ALNUM_AFTER, text, flags=re.IGNORECASE) is not None
+
+def segment_matches(part, needle):
+    """A path segment is the needle, or (a word-matched needle) holds it with no letter or digit next to it."""
+    return bool(needle) and (part == needle or (name_inside_components(needle) and word_in(part, needle)))
+
+def leaf_of(normal):
+    return normal.rsplit('\\', 1)[-1]
+
+def identity_names():
+    """The Windows user name and the profile folder's own name (jsmith.ACME is often not the user name)."""
+    return [n for n in (environment_value('USERNAME'), leaf_of(_backslashes(environment_value('USERPROFILE')))) if n]
+
+def identity_machines():
+    return [m for m in (environment_value('COMPUTERNAME'), environment_value('USERDOMAIN'), environment_value('LOGONSERVER').replace('\\', '')) if m]
+
+def identity_roots():
+    return [environment_value(n) for n in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'MYDOCUMENTS') if environment_value(n)]
+
+def default_output_root():
+    public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
+    return public + '\\Documents\\FixtureBuilder' if public else 'C:\\FixtureBuilder'
+
+def personal_path_refusal(what, why):
+    return 'The ' + what + ' was refused because ' + why + '. SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. Choose a neutral one instead, for example ' + default_output_root() + ' for the output folder. Nothing was built.'
+
+def under_root(p, root):
+    return bool(root) and (p == root or p.startswith(root + '\\'))
+
+def personal_why(path, identity=True):
+    """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA. With identity False (the default output root, the one folder
+    the builder names itself) only the UNC and the Users\\<name> rules apply: a user called Documents, Public or FixtureBuilder is not locked out
+    of the folder the builder chose."""
+    p = _backslashes(path)
+    profile = _backslashes(environment_value('USERPROFILE'))
+    parts = p.split('\\')
+    if not identity:
+        return personal_why_folder(p, parts) or personal_why_drive(path)
+    if under_root(p, profile):
+        return 'it is inside your user profile folder'
+    if any((under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE'))):
+        return 'it is inside your OneDrive or redirected Documents folder'
+    for name in (environment_value('USERNAME').lower(), leaf_of(profile)):
+        if name and any((segment_matches(part, name) for part in parts)):
+            return 'a folder in its path contains your Windows user name'
+    for machine in identity_machines():
+        machine = machine.lower()
+        if any((segment_matches(part, machine) for part in parts)):
+            return 'a folder in its path is named after this computer, its domain or its logon server'
+    if any(('onedrive' in part for part in parts)):
+        return 'a folder in its path is a OneDrive folder'
+    return personal_why_folder(p, parts) or personal_why_drive(path)
+
+def personal_why_folder(p, parts):
+    """The folder rules that name nobody: a UNC share, a Users\\<name> folder that is not Public."""
+    if p.startswith('\\\\'):
+        return 'it is on a network share (a \\\\server\\share path)'
+    if any((part == 'users' and following and (following not in USERS_EXEMPT) for part, following in zip(parts, parts[1:]))):
+        return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return ''
+
+def drive_path_required():
+    """The twin runs on Windows, where every folder is a drive path; the tests on another system force this on to check the rule."""
+    return os.name == 'nt'
+
+def personal_why_drive(path):
+    """The last rule, for every folder: it must be a full path with a drive letter. "FixtureOut", "..\\x" and "%USERPROFILE%\\x" (which is not
+    expanded) resolve against SolidWorks' own current folder, which may be under the profile."""
+    if drive_path_required() and (not re.match('[A-Za-z]:[\\\\/]', str(path).strip())):
+        return 'the folder must be a full path starting with a drive letter'
+    return ''
+
+def personal_path_reason(path):
+    """'' when the output folder is neutral, else the refusal text (which never repeats the folder). The default root is checked by the folder
+    rules only (see personal_why)."""
+    why = personal_why(path, _backslashes(path) != _backslashes(default_output_root()))
+    return personal_path_refusal('output folder', why) if why else ''
+
+def personal_template_reason(kind, path):
+    why = personal_why(path)
+    if not why:
+        return ''
+    return 'The ' + kind + ' template SolidWorks would use was refused because ' + why + '. A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder (for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.'
+_TAIL_END = '(?=[.,;)]*(?:["\\\'\\r\\n<>|]|$))'
+_USERS_HEAD = '(?i)([\\\\/]Users[\\\\/]+)(?!(?:public|default|all users|shared)(?:[\\\\/"\\\'\\r\\n<>|]|$))[^\\\\/"\\\'\\r\\n<>|:*?]+?'
+_TAIL = '(?:[^"\\\'\\r\\n<>|\\\\]|\\\\\\\\|\\\\(?!["\\\']))*'
+_SEP = '(?:\\\\\\\\|[\\\\/](?!["\\\']))+'
+_USERS_TAIL = re.compile(_USERS_HEAD + '(' + _SEP + ')' + _TAIL)
+_USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
+_UNC_SHARE = re.compile('(^|[^\\\\/\\w:])(?:\\\\\\\\|//){1,2}[^\\\\/\\s"\\\'<>|:*?]+' + _SEP + _TAIL)
+
+def root_pattern(root):
+    """A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms."""
+    return re.escape(root).replace('\\\\', '[\\\\/]+')
+
+def scrub_needle(result, needle, replacement):
+    if name_inside_components(needle.lower()):
+        return re.sub('(?i)(^|[^A-Za-z0-9])' + re.escape(needle) + '(?=[^A-Za-z0-9]|$)', '\\1' + replacement, result)
+    return re.sub('(?i)([\\\\/])' + re.escape(needle) + '(?=[.,;)]*(?:[\\\\/\\s"\\\'<>|:*?]|$))', '\\1' + replacement, result)
+
+def scrub_text(text):
+    """Same as PrivacyScrub in the VBA. In order: after a \\Users\\<x> head (Public, Default, All Users and Shared exactly are exempt) everything
+    to the end of the line, a quote or one of < > | becomes <user>\\<path> (spaces and parentheses included); so do the profile, OneDrive and
+    Documents folders; the Windows user name and the profile folder's own name become <user> (longest first), the computer, domain and
+    logon-server names <host>, each as a word (3+ characters, not a common word: no letter or digit next to it) or else as a whole folder
+    name; a \\\\server\\share head and everything after it on the line becomes <share>."""
+    result = str(text)
+    result = _USERS_TAIL.sub('\\1<user>\\2<path>', result)
+    result = _USERS_FOLDER.sub('\\1<user>', result)
+    for root in identity_roots() + ([environment_value('USERPROFILE')] if environment_value('USERPROFILE') else []):
+        pattern = root_pattern(root)
+        result = re.sub(pattern + '(' + _SEP + ')' + _TAIL, '<user>\\1<path>', result, flags=re.IGNORECASE)
+        result = re.sub(pattern, '<user>', result, flags=re.IGNORECASE)
+    for user in sorted(identity_names(), key=len, reverse=True):
+        result = scrub_needle(result, user, '<user>')
+    for machine in identity_machines():
+        result = scrub_needle(result, machine, '<host>')
+    return _UNC_SHARE.sub('\\1<share>', result)
+
+def scrub_value(value):
+    """Every string in a value (dict, list or text) through scrub_text: scrubbed BEFORE it is JSON, never after (the scrub then cannot eat a
+    JSON escape and leave a file that does not parse)."""
+    if isinstance(value, str):
+        return scrub_text(value)
+    if isinstance(value, dict):
+        return {key: scrub_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub_value(item) for item in value]
+    return value
+
+def dump_json(value, **options):
+    """JSON text with every string scrubbed first, and non-ASCII kept as it is (a non-Latin user name stays matchable by the sweep)."""
+    return json.dumps(scrub_value(value), ensure_ascii=False, **options)
+
+def scrubbed_traceback(exc):
+    import traceback
+    return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv', '.tsv', '.xml', '.html', '.htm', '.md', '.ini', '.cfg', '.yaml', '.yml', '.dxf')
+BUILDER_SUFFIXES = ('.sldprt', '.sldasm', '.slddrw', '.step', '.pdf', '.dxf', '.zip')
+TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
+SWEEP_CAP = 4 * 1024 * 1024
+
+class SweepTooLarge(ValueError):
+    """A file over the 4 MB cap: it cannot be checked, which is not the same as a name being in it."""
+TOO_LARGE = 'too large to check (over 4 MB)'
+sweep_failed = []
+ansi_skipped = []
+
+def ansi_codepage():
+    return 'mbcs' if sys.platform == 'win32' else 'cp1252'
+
+def sweep_decode(data):
+    """(text, encoding) from a file's bytes: UTF-16 or UTF-8 with a byte-order mark, UTF-8 without one, else the ANSI codepage (the VBA log
+    is written in it). A file over the cap, NUL bytes without a UTF-16 mark, or a decode error raises: the sweep counts that as a hit."""
+    if len(data) > SWEEP_CAP:
+        raise SweepTooLarge('over the sweep size cap')
+    if data[:2] == b'\xff\xfe':
+        return (data[2:].decode('utf-16-le'), 'utf-16-le-bom')
+    if data[:2] == b'\xfe\xff':
+        return (data[2:].decode('utf-16-be'), 'utf-16-be-bom')
+    if data[:3] == b'\xef\xbb\xbf':
+        return (data[3:].decode('utf-8'), 'utf-8-bom')
+    if b'\x00' in data:
+        raise ValueError('NUL bytes without a UTF-16 byte-order mark')
+    try:
+        return (data.decode('utf-8'), 'utf-8')
+    except UnicodeDecodeError:
+        return (data.decode(ansi_codepage()), 'ansi')
+
+def sweep_encode(text, encoding):
+    """The text back in the encoding it was read in."""
+    return {'utf-16-le-bom': lambda: b'\xff\xfe' + text.encode('utf-16-le'), 'utf-16-be-bom': lambda: b'\xfe\xff' + text.encode('utf-16-be'), 'utf-8-bom': lambda: b'\xef\xbb\xbf' + text.encode('utf-8'), 'utf-8': lambda: text.encode('utf-8'), 'ansi': lambda: text.encode(ansi_codepage())}[encoding]()
+
+def sweep_read(path):
+    return sweep_decode(pathlib.Path(path).read_bytes())
+
+def sweep_write(path, text, encoding):
+    pathlib.Path(path).write_bytes(sweep_encode(text, encoding))
+
+def sweep_truncate(path):
+    pathlib.Path(path).write_bytes(b'')
+
+def sweep_delete(path):
+    pathlib.Path(path).unlink()
+
+def sweep_try(action, *args, tries=3):
+    """True when the action worked within a few tries."""
+    for _ in range(tries):
+        try:
+            action(*args)
+            return True
+        except Exception:
+            continue
+    return False
+
+def needle_words():
+    return [w for w in identity_names() + identity_machines() if w]
+
+def needle_patterns(word):
+    """Byte patterns for a needle in UTF-8, UTF-16-LE and the ANSI codepage. A word-matched needle (3+ characters, not a common word) needs no
+    ASCII letter or digit next to it; any other needs a path separator on both sides."""
+    patterns = []
+    decoded_word = name_inside_components(word.lower())
+    for form, encoding in ((f, e) for f in dict.fromkeys((word, word.lower(), word.upper())) for e in ('utf-8', 'utf-16-le', ansi_codepage())):
+        try:
+            raw = form.encode(encoding)
+        except (UnicodeEncodeError, LookupError):
+            if encoding == ansi_codepage() and word not in ansi_skipped:
+                ansi_skipped.append(word)
+            continue
+        wide = encoding == 'utf-16-le'
+        if decoded_word:
+            before = b'(?<![A-Za-z0-9]\\x00)' if wide else b'(?<![A-Za-z0-9])'
+            after = b'(?![A-Za-z0-9]\\x00)' if wide else b'(?![A-Za-z0-9])'
+        else:
+            separator = b'(?:\\\\\\x00|/\\x00)' if wide else b'[\\\\/]'
+            before, after = (separator, b'(?=' + separator + b')')
+        patterns.append(re.compile(before + re.escape(raw) + after, re.IGNORECASE))
+    return patterns
+
+def sweep_scan(path):
+    """True when a needle is in the file's bytes (UTF-8, UTF-16-LE or ANSI). A file over the cap or one that cannot be read raises."""
+    data = pathlib.Path(path).read_bytes()
+    if len(data) > SWEEP_CAP:
+        raise SweepTooLarge('over the sweep size cap')
+    return any((pattern.search(data) for word in needle_words() for pattern in needle_patterns(word)))
+
+def sweep_file(path, expected=None):
+    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises. A text-like file is
+    scrubbed in its own encoding; a file that is not text and is not one of the builder's own outputs (named in results.json, or, when no
+    list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
+    name = pathlib.Path(path).name
+    suffix = pathlib.Path(path).suffix.lower()
+    try:
+        if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
+            if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():
+                return ''
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (could not be removed)' % name
+            return 'privacy sweep: %s could not be removed' % name
+        if suffix not in TEXT_SUFFIXES:
+            own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
+            if own and suffix != '.pdf':
+                return ''
+            try:
+                hit = sweep_scan(path)
+                why = 'stray file, name found'
+            except SweepTooLarge:
+                hit, why = (True, 'stray file, ' + TOO_LARGE)
+            except Exception:
+                hit, why = (True, 'stray file, unreadable')
+            if not hit:
+                return ''
+            if sweep_try(sweep_delete, path):
+                return 'privacy sweep: %s removed (%s)' % (name, why)
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (%s)' % (name, why)
+            return 'privacy sweep: %s could not be cleaned or removed' % name
+        reasons = []
+
+        def clean():
+            try:
+                text, encoding = sweep_read(path)
+            except SweepTooLarge:
+                reasons.append(TOO_LARGE)
+                raise
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned, encoding)
+        if sweep_try(clean):
+            return ''
+        reason = TOO_LARGE if reasons else 'unreadable'
+        emptied_files.append(name)
+        if sweep_try(sweep_truncate, path):
+            return 'privacy sweep: %s truncated (%s)' % (name, reason)
+        if sweep_try(sweep_delete, path):
+            return 'privacy sweep: %s removed (%s)' % (name, reason)
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+    except Exception:
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+run_folder = []
+swept = []
+run_results = []
+emptied_files = []
+
+def sweep_expected(results):
+    """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
+    return {'results.json', LOG_FILE} | {name for row in results for name in row.get('files', [])}
+
+def final_sweep():
+    """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
+    once; a run that stopped before it is swept here, so a crash leaves no unswept text file. Never raises."""
+    try:
+        if run_folder and (not swept):
+            swept.append(True)
+            for note in privacy_sweep(run_folder[0], sweep_expected(run_results[0]) if run_results else None):
+                log_line(run_folder[0], 'summary', note)
+    except Exception:
+        pass
+
+def privacy_sweep(folder, expected=None):
+    """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
+    truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
+    notes = []
+    failures = []
+    try:
+        paths = sweep_list(folder, failures)
+    except Exception as exc:
+        paths = []
+        failures.append(exc)
+    for failure in failures:
+        sweep_failed.append(True)
+        notes.append('privacy sweep: could not list ' + scrub_text(pathlib.Path(str(getattr(failure, 'filename', None) or folder)).name))
+    for path in paths:
+        note = sweep_file(path, expected)
+        if note:
+            notes.append(note)
+    if ansi_skipped:
+        notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
+        ansi_skipped.clear()
+    return notes
+
+def sweep_list(folder, failures):
+    """Every file under the folder. A folder that cannot be listed (access denied, a path too long) goes into failures; the rest is listed."""
+    found = []
+    for root, _, names in os.walk(folder, onerror=failures.append):
+        found.extend((pathlib.Path(root) / name for name in names))
+    if not pathlib.Path(folder).is_dir():
+        failures.append(FileNotFoundError(2, 'not a folder', str(folder)))
+    return sorted(found)
+
+def ask_ok_cancel(text):
+    """The up-front notice: OK or Cancel. No window for an unattended run (FIXTURE_UNATTENDED=1 or no console)."""
+    if unattended():
+        return None
+    import ctypes
+    set_step('MessageBoxW', 'ask_ok_cancel')
+    return ctypes.windll.user32.MessageBoxW(0, text, 'SolidWorks fixtures', 65) == 1
+
+def confirm_user_name_notice():
+    """Once per run. Returns (go, note): note says whether it was shown and the answer; Cancel means nothing is built."""
+    answer = ask_ok_cancel(USER_NAME_NOTICE)
+    if answer is None:
+        return (True, 'user name notice: not shown (unattended run)')
+    return (bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel'))
+SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
+READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
+readback_state = {}
+
+def summary_readback(doc):
+    """After a save: each summary field is ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours."""
+    for field, label in SUMMARY_FIELDS:
+        try:
+            set_step('Invoke', 'summary_readback')
+            value = doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 2, 1, field)
+        except Exception:
+            continue
+        status = 'blank' if not str(value or '').strip() else NEUTRAL_VALUE if str(value) == NEUTRAL_VALUE else 'set by SolidWorks (redacted)'
+        if READBACK_RANK[status] > READBACK_RANK.get(readback_state.get(label), 0):
+            readback_state[label] = status
+
+def readback_text():
+    if not readback_state:
+        return 'summary info read-back: no file was saved'
+    return 'summary info read-back after save: ' + ' '.join(('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS))
+RUN_PREFIX = 'FixtureBuilder-SolidWorks-'
+OUTPUT_PREFIX = 'FixtureDrawings-SolidWorks-'
+LOG_FILE = 'FixtureDrawings.log'
+PACKAGE_TEXT_STEP = 0.012
+SHEET_FALLBACK = (0.297, 0.21)
+SECTION_MARGIN = 0.01
+SECTION_TOLERANCE = 0.005
+NO_PART = 'the part file is not in this folder'
+PACKAGE = {'D10a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D10a', 'model': 'F04a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'F04a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'F04a'}, 'D11a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D11a', 'model': 'D04a', 'box': [[0.0, 0.0, 0.0], [40.0, 30.0, 30.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 40.0, [0.0, 0.0, 0.0], [40.0, 0.0, 0.0]), ('Dimension', 30.0, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]), ('Dimension', 5.0, [40.0, 0.0, 0.0], [40.0, 0.0, 5.0]), ('Dimension', 25.0, [0.0, 15.0, 5.0], [25.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 25.0, 0.83, 0.65)], 'title': [('Title', 'D04a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'D04a'}, 'D12a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D12a', 'model': 'D06a', 'box': [[0.0, 0.0, 0.0], [60.0, 40.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [0.0, 0.0, 0.0], [60.0, 0.0, 0.0]), ('Dimension', 40.0, [0.0, 0.0, 10.0], [0.0, 40.0, 10.0]), ('Dimension', 10.0, [60.0, 0.0, 0.0], [60.0, 0.0, 10.0]), ('Dimension', 20.0, [0.0, 20.0, 10.0], [20.0, 20.0, 10.0]), ('Dimension', 20.0, [60.0, 0.0, 10.0], [60.0, 20.0, 10.0]), ('Section', 'A', 0, 2, True, 20.0, 0.83, 0.65)], 'title': [('Title', 'D06a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'D06a'}, 'D13a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D13a', 'model': 'P03a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P03a'}, 'D14a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D14a', 'model': 'P03b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03b drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P03b'}, 'D15a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D15a', 'model': 'P07a', 'box': [[0.0, 0.0, 0.0], [60.0, 40.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [0.0, 0.0, 5.0], [60.0, 0.0, 5.0]), ('Dimension', 40.0, [0.0, 0.0, 5.0], [0.0, 40.0, 5.0]), ('Dimension', 5.0, [60.0, 0.0, 0.0], [60.0, 0.0, 5.0]), ('Dimension', 5.0, [0.0, 5.0, 5.0], [5.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [15.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [5.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 5.0, 0.83, 0.65)], 'title': [('Title', 'P07a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P07a'}, 'D16a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D16a', 'model': 'P08a', 'box': [[-30.0, -30.0, 0.0], [30.0, 30.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [-30.0, 0.0, 5.0], [30.0, 0.0, 5.0]), ('Dimension', 5.0, [30.0, 0.0, 0.0], [30.0, 0.0, 5.0]), ('Dimension', 20.0, [0.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Dimension', 40.0, [-20.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Section', 'A', 0, 2, True, 20.0, 0.83, 0.65)], 'title': [('Title', 'P08a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P08a'}, 'D17a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D17a', 'model': 'P06a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 1.5, [-10.0, 0.0, 10.0], [-8.5, 0.0, 10.0]), ('Dimension', 1.5, [0.0, -15.0, 10.0], [0.0, -13.5, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P06a'}, 'D18a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D18a', 'model': 'P06b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 2.0, [-10.0, 0.0, 10.0], [-8.0, 0.0, 10.0]), ('Dimension', 2.0, [0.0, -15.0, 10.0], [0.0, -13.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06b drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P06b'}}
+
+def axis_text(index):
+    return 'XYZ'[index] if 0 <= index < 3 else 'no model axis'
+
+def new_output_folder(parent):
+    base = OUTPUT_PREFIX + BUILDER_VERSION
+    parent = pathlib.Path(parent)
+    parent.mkdir(parents=True, exist_ok=True)
+    number = 1
+    while True:
+        name = base if number == 1 else '%s-%d' % (base, number)
+        if not (parent / (name + '.zip')).exists():
+            try:
+                (parent / name).mkdir(exist_ok=False)
+                return parent / name
+            except FileExistsError:
+                pass
+        number += 1
+
+def log_setup(folder, run_name, revision):
+    entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup', step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description': 'SolidWorks revision %s; run folder %s; output folder %s; personal-path check: passed (output folder and run folder)' % (revision, run_name, folder.name)})
+    with (folder / LOG_FILE).open('a', encoding='utf-8') as stream:
+        stream.write(dump_json(entry) + '\n')
+
+def output_root():
+    """The builder's output root: the launcher's OutputRoot setting when there is one, else the neutral default (Public\\Documents\\FixtureBuilder).
+    The old Documents\\FixtureBuilder is never looked in: it is a personal folder."""
+    try:
+        import winreg
+        set_step('OpenKey', 'output_root')
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Software\\VB and VBA Program Settings\\DutchmanFixtures\\SolidWorksBuilder') as key:
+            set_step('QueryValueEx', 'output_root')
+            value = winreg.QueryValueEx(key, 'OutputRoot')[0]
+            if value:
+                return pathlib.Path(value)
+    except Exception:
+        pass
+    return pathlib.Path(default_output_root())
+
+def run_folder_reason(run_dir):
+    """'' when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
+    so drawings made from a run in a personal folder would carry that path. The text never repeats the folder."""
+    if personal_why_drive(run_dir):
+        return 'The run folder was refused because the folder must be a full path starting with a drive letter. Nothing was drawn.'
+    if not personal_why(str(run_dir)):
+        return ''
+    return "This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " + BUILDER_VERSION + ' or later first; it saves to ' + default_output_root() + '.'
+
+def check_drawing_template(app):
+    """The drawing template is the only one the package uses (a drawing keeps the path of its template and sheet format)."""
+    try:
+        path = resolve_template(app, 'drawing')
+    except Exception:
+        return
+    reason = personal_template_reason('drawing', path)
+    if reason:
+        raise PersonalPathError(reason)
+
+def newest_run(root):
+    """The newest FixtureBuilder-SolidWorks-* folder under root, or None."""
+    try:
+        runs = [p for p in pathlib.Path(root).iterdir() if p.is_dir() and p.name.startswith(RUN_PREFIX)]
+    except OSError:
+        return None
+    return max(runs, key=lambda p: p.stat().st_mtime, default=None)
+
+def finish_message(rows, zip_path, zip_made=True, folder=None):
+    """The outcome and the next step, in plain words. If the zip could not be made, the person is told to zip the folder by hand."""
+
+    def count(status):
+        return sum((1 for row in rows if row['status'] == status))
+    counts = '%d drawing%s: %d made, %d failed, %d not scripted, %d skipped (details in FixtureDrawings.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), count('skipped'))
+    counts += emptied_line()
+    if sweep_failed:
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
+    if zip_made:
+        return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
+    return counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and post that zip in your builder thread or send it to Dutchy in a Discord direct message:\n%s' % (folder, folder)
+
+def sheet_properties(sheet):
+    """ISheet.GetProperties2: [paper size, template, scale numerator, scale denominator, first angle, width, height, same custom property],
+    or None when SolidWorks does not give them."""
+    try:
+        set_step('GetProperties2', 'sheet_properties')
+        values = list(sheet.GetProperties2() or ())
+    except Exception:
+        return None
+    if len(values) < 7:
+        return None
+    return values[:7] + [values[7] if len(values) > 7 else False]
+
+def dimension_rung(plan):
+    """The mitigation name of a dimension made by one of the two forms D05a's plan does not make ('' for a line, or two references): the
+    plan's records carry it (dimension_plan tries D05a's own plan first and these forms only when it finds nothing, so the first way did fail
+    when a name is here). One circle seen face-on is selected alone: IModelDoc2.AddDimension2 then adds a diameter dimension. Circles seen
+    edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centres."""
+    return next((r['rung'] for r in plan if r.get('rung')), '')
+
+def last_dimension_type(view):
+    """swDimensionType_e of the view's last display dimension (IDisplayDimension.GetType), for the log; never a failure on its own."""
+    try:
+        set_step('GetFirstDisplayDimension5', 'last_dimension_type')
+        display, last = (view.GetFirstDisplayDimension5(), None)
+        while display is not None:
+            set_step('GetNext3', 'last_dimension_type')
+            last, display = (display, display.GetNext3())
+        set_step('GetType', 'last_dimension_type')
+        return str(int(last.GetType()))
+    except Exception as exc:
+        return 'unreadable (%s)' % safe_error(exc)
+
+class PackageBuilder:
+
+    def drawing_dimension(self, view, plan, position, expected, label):
+        """Select the planned edges in the view, add the dimension and read its value back."""
+        global call_inputs
+        doc = self.doc
+        set_step('GetName2', 'drawing_dimension')
+        call_inputs = '%s view=%s edges=%s text(m)=%g,%g expected(mm)=%g' % (label, view.GetName2(), [r['kind'] for r in plan], position[0], position[1], expected)
+        set_step('ActivateView', 'drawing_dimension')
+        check(self.drawing_interface.ActivateView(view.GetName2()), 'ActivateView failed: ' + call_inputs)
+        set_step('ClearSelection2', 'drawing_dimension')
+        doc.ClearSelection2(True)
+        for index, record in enumerate(plan):
+            try:
+                select(doc, record['entity'], index > 0, 0, True, view)
+            except RuntimeError as exc:
+                record_mitigation('drawing-select-entity-via-view', primary_failed=True, always=True)
+                set_step('SelectEntity', 'drawing_dimension')
+                check(view.SelectEntity(record['entity'], index > 0), 'IView.SelectEntity failed after: %s: %s' % (exc, call_inputs))
+                mitigations['drawing-select-entity-via-view']['fallback_ok'] += 1
+        set_step('GetSelectedObjectCount2', 'drawing_dimension')
+        selected = doc.SelectionManager.GetSelectedObjectCount2(-1)
+        if selected != len(plan):
+            raise RuntimeError('%d edges are selected, not %d: %s' % (selected, len(plan), call_inputs))
+        set_step('AddDimension2', 'drawing_dimension')
+        display = check(doc.AddDimension2(position[0], position[1], 0.0), 'AddDimension2 returned no dimension: ' + call_inputs)
+        set_step('SystemValue', 'drawing_dimension')
+        measured = float(check(display.GetDimension2(0), 'the new dimension has no value object: ' + call_inputs).SystemValue) / MM
+        if abs(measured - expected) > 1e-06:
+            raise RuntimeError('the drawing dimension measured %.6f mm, not %g mm: %s' % (measured, expected, call_inputs))
+        set_step('ClearSelection2', 'drawing_dimension')
+        doc.ClearSelection2(True)
+        return measured
+
+    def export_drawing(self, path):
+        """Save a copy of the sheet as DXF (R2000, which the recipe allows) and check the file."""
+        global step
+        app = self.app
+        set_step('GetUserPreferenceIntegerValue', 'export_drawing')
+        previous = app.GetUserPreferenceIntegerValue(swDxfVersion)
+        try:
+            set_step('SetUserPreferenceIntegerValue', 'export_drawing')
+            check(app.SetUserPreferenceIntegerValue(swDxfVersion, swDxfFormat_R2000), 'cannot set the DXF version')
+            set_step('GetUserPreferenceIntegerValue', 'export_drawing')
+            if app.GetUserPreferenceIntegerValue(swDxfVersion) != swDxfFormat_R2000:
+                raise RuntimeError('the DXF version did not stay at R2000 (%d)' % swDxfFormat_R2000)
+            save(self.doc, path)
+        finally:
+            failing_step = step
+            set_step('SetUserPreferenceIntegerValue', 'export_drawing')
+            app.SetUserPreferenceIntegerValue(swDxfVersion, previous)
+            step = failing_step
+        set_step('DXF file check')
+        if not path.is_file() or path.stat().st_size == 0:
+            raise RuntimeError('the DXF export wrote no data to ' + path.name)
+        if self.folder is not None:
+            log_line(self.folder, 'option', 'drawing DXF: %s, %d bytes, DXF version R2000 (3), previous setting %d restored; scale and text options left at the user defaults (the interop does not say what their values mean)' % (path.name, path.stat().st_size, previous))
+
+    def __init__(self, app, doc, folder, part, box):
+        self.app, self.doc, self.folder, self.part, self.box = (app, doc, folder, str(part), box)
+        self.loaded = []
+        self.drawing_interface = None
+        self.sheet = None
+        self.sheet_size = SHEET_FALLBACK
+        self.ratio = (1.0, 1.0)
+        self.scale_pending = False
+        self.views, self.search, self.cache = ({}, [], {})
+        self.values = []
+
+    def log(self, text):
+        log_line(self.folder, 'option', text)
+
+    def place(self, fraction_x, fraction_y):
+        return (fraction_x * self.sheet_size[0], fraction_y * self.sheet_size[1])
+
+    def apply(self, step_):
+        getattr(self, 'step_' + step_[0].lower())(*step_[1:])
+
+    def preference(self, label, preference, wanted):
+        """A document preference the drawing must have (the standard, the units): read from the template's drawing, set when it differs, read again."""
+        global call_inputs
+        set_step('Extension', 'preference')
+        extension = self.doc.Extension
+        call_inputs = 'preference=%d wanted=%d' % (preference, wanted)
+        set_step('GetUserPreferenceInteger', 'preference')
+        found = extension.GetUserPreferenceInteger(preference, swDetailingNoOptionSpecified)
+        if found == wanted:
+            return
+        mitigation = 'drawing-%s-set' % label
+        record_mitigation(mitigation, primary_failed=True, always=True)
+        set_step('SetUserPreferenceInteger', 'preference')
+        check(extension.SetUserPreferenceInteger(preference, swDetailingNoOptionSpecified, wanted), 'the drawing %s could not be set: %s' % (label, call_inputs))
+        set_step('GetUserPreferenceInteger', 'preference')
+        again = extension.GetUserPreferenceInteger(preference, swDetailingNoOptionSpecified)
+        if again != wanted:
+            raise RuntimeError('the drawing %s stays %d, not %d, after setting it: %s' % (label, again, wanted, call_inputs))
+        mitigations[mitigation]['fallback_ok'] += 1
+        self.log('drawing %s: the template had %d, set to %d' % (label, found, wanted))
+
+    def step_sheet(self, standard, units, paper, paper_width, paper_height, numerator, denominator):
+        global call_inputs
+        drawing = self.drawing_interface = api_interface(self.doc, 'DrawingDoc')
+        set_step('GetCurrentSheet', 'step_sheet')
+        sheet = self.sheet = check(drawing.GetCurrentSheet(), 'the new drawing has no current sheet')
+        if standard >= 0:
+            self.preference('standard', swDetailingDimensionStandard, standard)
+        if units >= 0:
+            self.preference('units', swUnitsLinear, units)
+        properties = sheet_properties(sheet)
+        if paper >= 0:
+            call_inputs = 'PaperSz=%d Width=%g Height=%g' % (paper, paper_width, paper_height)
+            check(properties, 'ISheet.GetProperties2 returned no sheet properties: ' + call_inputs)
+            if int(properties[0]) != paper:
+                record_mitigation('drawing-sheet-size-set', primary_failed=True, always=True)
+                set_step('SetProperties2', 'step_sheet')
+                sheet.SetProperties2(paper, int(properties[1]), float(properties[2]), float(properties[3]), bool(properties[4]), paper_width, paper_height, bool(properties[7]))
+                properties = check(sheet_properties(sheet), 'ISheet.GetProperties2 returned no sheet properties after setting the size: ' + call_inputs)
+                if int(properties[0]) != paper:
+                    raise RuntimeError('the sheet size stays %d, not %d, after setting it: %s' % (int(properties[0]), paper, call_inputs))
+                mitigations['drawing-sheet-size-set']['fallback_ok'] += 1
+        if properties is not None:
+            self.sheet_size = (float(properties[5]), float(properties[6]))
+        call_inputs = 'Numerator=%g Denominator=%g' % (numerator, denominator)
+        set_step('SetScale', 'step_sheet')
+        check(sheet.SetScale(numerator, denominator, False, False), 'ISheet.SetScale(%g, %g) failed: ' % (numerator, denominator) + call_inputs)
+        self.ratio = (numerator, denominator)
+        properties = sheet_properties(sheet)
+        if properties is None:
+            record_mitigation('drawing-sheet-scale-from-views', primary_failed=True, always=True)
+            self.scale_pending = True
+        elif abs(float(properties[2]) * denominator - float(properties[3]) * numerator) > 1e-09:
+            raise RuntimeError('the sheet scale reads back %g:%g, not %g:%g: %s' % (float(properties[2]), float(properties[3]), numerator, denominator, call_inputs))
+        self.log('drawing: sheet %gx%g m, scale %g:%g, first angle %s' % (self.sheet_size[0], self.sheet_size[1], numerator, denominator, 'unknown' if properties is None else bool(properties[4])))
+
+    def check_scale(self, view, label, own=None):
+        """The view is at the sheet's scale, or at `own` (a scale the recipe gives that view alone, set on the view and read back)."""
+        ratio = own or self.ratio
+        want = ratio[0] / ratio[1]
+        set_step('ScaleDecimal', 'check_scale')
+        if abs(float(view.ScaleDecimal) - want) > 1e-09:
+            if own is None:
+                record_mitigation('drawing-view-scale-explicit', primary_failed=True, always=True)
+            set_step('UseSheetScale', 'check_scale')
+            view.UseSheetScale = 0
+            set_step('ScaleDecimal', 'check_scale')
+            view.ScaleDecimal = want
+            set_step('ScaleDecimal', 'check_scale')
+            if abs(float(view.ScaleDecimal) - want) > 1e-09:
+                set_step('ScaleDecimal', 'check_scale')
+                raise RuntimeError('the %s view scale is %g, not %g, after setting it: %s' % (label, float(view.ScaleDecimal), want, call_inputs))
+            if own is None:
+                mitigations['drawing-view-scale-explicit']['fallback_ok'] += 1
+            else:
+                self.log('drawing: the %s view has its own scale %g:%g, set on the view and read back' % (label, ratio[0], ratio[1]))
+        if self.scale_pending:
+            self.scale_pending = False
+            mitigations['drawing-sheet-scale-from-views']['fallback_ok'] += 1
+
+    def model_view(self, orientation, label, x, y, own=None):
+        global call_inputs
+        set_step('ClearSelection2', 'model_view')
+        self.doc.ClearSelection2(True)
+        call_inputs = 'model=%s view=%s at(m)=%g,%g,0' % (pathlib.Path(self.part).name, orientation, x, y)
+        set_step('CreateDrawViewFromModelView3', 'model_view')
+        view = check(self.drawing_interface.CreateDrawViewFromModelView3(self.part, orientation, x, y, 0.0), 'the %s view was not created: %s' % (label, call_inputs))
+        set_step('ClearSelection2', 'model_view')
+        self.doc.ClearSelection2(True)
+        self.check_scale(view, label, own)
+        return view
+
+    def projected_view(self, label, x, y):
+        global call_inputs
+        base = self.views['base']
+        set_step('ClearSelection2', 'projected_view')
+        self.doc.ClearSelection2(True)
+        set_step('GetName2', 'projected_view')
+        call_inputs = 'projected from %s at(m)=%g,%g,0' % (base.GetName2(), x, y)
+        set_step('SelectByID2', 'projected_view')
+        check(self.doc.Extension.SelectByID2(base.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0), 'the base view could not be selected to project from: ' + call_inputs)
+        set_step('CreateUnfoldedViewAt3', 'projected_view')
+        view = check(self.drawing_interface.CreateUnfoldedViewAt3(x, y, 0.0, False), 'the %s view was not created: %s' % (label, call_inputs))
+        set_step('ClearSelection2', 'projected_view')
+        self.doc.ClearSelection2(True)
+        self.check_scale(view, label)
+        return view
+
+    def view_axis(self, view):
+        """The model axis a view looks along, or -1 when it looks along none (a tilted view)."""
+        try:
+            set_step('ArrayData', 'view_axis')
+            return drawing_axis(tuple((float(v) for v in view.ModelToViewTransform.ArrayData)))
+        except RuntimeError:
+            return -1
+
+    def delete_view(self, view):
+        global call_inputs
+        set_step('GetName2', 'delete_view')
+        call_inputs = 'delete %s' % view.GetName2()
+        set_step('ClearSelection2', 'delete_view')
+        self.doc.ClearSelection2(True)
+        set_step('SelectByID2', 'delete_view')
+        check(self.doc.Extension.SelectByID2(view.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0), 'the view could not be selected to delete it: ' + call_inputs)
+        set_step('DeleteSelection2', 'delete_view')
+        check(self.doc.Extension.DeleteSelection2(swDelete_Absorbed), 'the view could not be deleted: ' + call_inputs)
+        set_step('ClearSelection2', 'delete_view')
+        self.doc.ClearSelection2(True)
+
+    def view_sign(self, view, axis):
+        """Which side of the model the viewer is on along `axis` (+1 or -1): the view's own z axis (toward the viewer) is column 2 of the rotation."""
+        set_step('ArrayData', 'view_sign')
+        return 1 if float(view.ModelToViewTransform.ArrayData[3 * axis + 2]) > 0 else -1
+
+    def step_base(self, orientation, axis, across, up, fraction_x, fraction_y):
+        x, y = self.place(fraction_x, fraction_y)
+        view = self.model_view(orientation, 'base', x, y)
+        found = self.view_axis(view)
+        if found != axis:
+            raise RuntimeError('the base view %s looks along %s, not %s: %s' % (orientation, axis_text(found), axis_text(axis), call_inputs))
+        set_step('ArrayData', 'step_base')
+        matrix = [float(v) for v in view.ModelToViewTransform.ArrayData]
+        if matrix[3 * across] <= 0.5 or matrix[3 * up + 1] <= 0.5:
+            raise RuntimeError("the base view %s does not show the recipe's orientation: model +%s runs %s on the sheet (x component %g) and model +%s runs %s (y component %g); it must be right and up: %s" % (orientation, axis_text(across), 'right' if matrix[3 * across] > 0 else 'left', matrix[3 * across], axis_text(up), 'up' if matrix[3 * up + 1] > 0 else 'down', matrix[3 * up + 1], call_inputs))
+        self.views['base'] = view
+        self.search.append('base')
+        set_step('GetName2', 'step_base')
+        self.log('drawing: base view %s %s looks along %s' % (view.GetName2(), orientation, axis_text(found)))
+
+    def view_ok(self, view, axis, sign):
+        found = self.view_axis(view)
+        return found == axis and (sign == 0 or self.view_sign(view, axis) == sign)
+
+    def step_projected(self, direction, axis, sign, fraction_x, fraction_y, opposite_x, opposite_y):
+        x, y = self.place(fraction_x, fraction_y)
+        view = self.projected_view(direction, x, y)
+        found = self.view_axis(view)
+        if not self.view_ok(view, axis, sign):
+            record_mitigation('drawing-projection-opposite-side', primary_failed=True, always=True)
+            set_step('GetName2', 'step_projected')
+            self.log('drawing: the %s view %s looks along %s with the viewer on side %s, wanted %s along %s; deleting it and projecting on the opposite side' % (direction, view.GetName2(), axis_text(found), self.view_sign(view, found) if found >= 0 else '?', sign or 'either', axis_text(axis)))
+            self.delete_view(view)
+            x, y = self.place(opposite_x, opposite_y)
+            view = self.projected_view(direction, x, y)
+            found = self.view_axis(view)
+            if not self.view_ok(view, axis, sign):
+                raise RuntimeError('the %s view looks along %s, not %s (viewer side %s), on either side of the base view: %s' % (direction, axis_text(found), axis_text(axis), sign or 'either', call_inputs))
+            mitigations['drawing-projection-opposite-side']['fallback_ok'] += 1
+        self.views[direction] = view
+        self.search.append(direction)
+        set_step('GetName2', 'step_projected')
+        self.log('drawing: %s view %s looks along %s' % (direction, view.GetName2(), axis_text(found)))
+
+    def step_iso(self, numerator, denominator, fraction_x, fraction_y):
+        x, y = self.place(fraction_x, fraction_y)
+        view = self.model_view('*Isometric', 'iso', x, y, None if (numerator, denominator) == self.ratio else (numerator, denominator))
+        set_step('ArrayData', 'step_iso')
+        matrix = tuple((float(v) for v in view.ModelToViewTransform.ArrayData))
+        check(matrix_usable(matrix), 'the isometric view transform is not a rotation: ' + call_inputs)
+        if self.view_axis(view) >= 0:
+            raise RuntimeError('the isometric view is an axis-aligned view (it looks along %s): %s' % (axis_text(self.view_axis(view)), call_inputs))
+        self.views['iso'] = view
+        set_step('GetName2', 'step_iso')
+        self.log('drawing: isometric view %s is not axis-aligned' % view.GetName2())
+
+    def step_dimension(self, value, first_mm, second_mm):
+        index = len(self.values)
+        first, second = (tuple((c * MM for c in point)) for point in (first_mm, second_mm))
+        chosen = None
+        for label in self.search:
+            view = self.views[label]
+            if label not in self.cache:
+                self.cache[label] = drawing_edges(view, self.box)
+            records, drop, space = self.cache[label]
+            try:
+                plan = dimension_plan(records, flat(first, drop), flat(second, drop))
+            except RuntimeError as exc:
+                if 'coincide' not in str(exc):
+                    raise
+                plan = None
+            if plan:
+                chosen = (label, view, plan, space)
+                break
+        if chosen is None:
+            raise RuntimeError('no view shows the edges for the %g dimension between %s and %s' % (value, first_mm, second_mm))
+        label, view, plan, space = chosen
+        set_step('GetOutline', 'step_dimension')
+        outline = view.GetOutline()
+        position = (max(outline[0], outline[2]) + PACKAGE_TEXT_STEP * (index + 1), max(outline[1], outline[3]) + PACKAGE_TEXT_STEP * (index + 1))
+        rung = dimension_rung(plan)
+        if rung:
+            record_mitigation(rung, primary_failed=True, always=True)
+        try:
+            measured = self.drawing_dimension(view, plan, position, float(value), 'dimension %d' % (index + 1))
+        except RuntimeError as exc:
+            found = re.search('measured (-?[\\d.]+) mm, not', str(exc))
+            if rung == 'drawing-dimension-edge-on-circles' and found:
+                raise RuntimeError('edge-on circles: SolidWorks measured %s mm, not centre to centre (%g mm): %s' % (found.group(1), value, exc)) from exc
+            raise
+        if rung:
+            mitigations[rung]['fallback_ok'] += 1
+        if rung == 'drawing-dimension-edge-on-circles':
+            self.log('edge-on circles: %s; %d edges selected; dimension type (swDimensionType_e) %s' % ('; '.join(('circle %d CircleParams %s' % (i + 1, ', '.join(('%.9g' % v for v in r['raw']))) for i, r in enumerate(plan) if r['kind'] == 'circle')), len(plan), last_dimension_type(view)))
+        self.values.append(float(value))
+        set_step('GetName2', 'step_dimension')
+        self.log('drawing dimension %g: %s view %s, %s, entity coordinates were %s coordinates, measured %.6f mm' % (value, label, view.GetName2(), ' + '.join((r['kind'] for r in plan)), space, measured))
+
+    def step_section(self, letter, cut_axis, line_axis, vertical, coordinate, fraction_x, fraction_y):
+        """A section view from a line drawn in the base view, in sheet coordinates: the model points of the line go through the base view's
+        ModelToViewTransform (model metres -> sheet metres, scale and position included) and the line is extended past the view's outline."""
+        global call_inputs
+        doc, drawing = (self.doc, self.drawing_interface)
+        source = self.views['base']
+        set_step('ArrayData', 'step_section')
+        matrix = tuple((float(v) for v in source.ModelToViewTransform.ArrayData))
+        low, high = ([c * MM for c in row] for row in self.box)
+        middle = [(low[i] + high[i]) / 2 for i in range(3)]
+        set_step('GetOutline', 'step_section')
+        outline = [float(v) for v in source.GetOutline()]
+        left_edge, right_edge = (min(outline[0], outline[2]), max(outline[0], outline[2]))
+        bottom_edge, top_edge = (min(outline[1], outline[3]), max(outline[1], outline[3]))
+        corners = [(a, b, c) for a in (low[0], high[0]) for b in (low[1], high[1]) for c in (low[2], high[2])]
+
+        def fits(m):
+            points = [matrix_point(m, corner) for corner in corners]
+            return (all((left_edge - SECTION_TOLERANCE <= p[0] <= right_edge + SECTION_TOLERANCE and bottom_edge - SECTION_TOLERANCE <= p[1] <= top_edge + SECTION_TOLERANCE for p in points)), points)
+        fitted, points = fits(matrix)
+        if fitted:
+            self.log('drawing: section line mapped through the base view transform (the model box lands inside the outline %s)' % mm_list(outline))
+        else:
+            record_mitigation('drawing-section-outline-fit', primary_failed=True, always=True)
+            set_step('ScaleDecimal', 'step_section')
+            scale = float(source.ScaleDecimal)
+            rotated = matrix_point(tuple(matrix[0:9]) + (0.0, 0.0, 0.0, scale), middle)
+            translation = ((left_edge + right_edge) / 2 - rotated[0], (bottom_edge + top_edge) / 2 - rotated[1])
+            self.log("drawing: the base view transform puts the model box at %s on the sheet, outside the outline %s; mapping from the outline instead: rotation of the transform, scale %g (the view's), translation %g,%g m" % ([tuple((round(c, 6) for c in p[:2])) for p in points[:2]], mm_list(outline), scale, translation[0], translation[1]))
+            matrix = tuple(matrix[0:9]) + (translation[0], translation[1], 0.0, scale)
+            fitted, points = fits(matrix)
+            if not fitted:
+                raise RuntimeError('the model box does not land inside the view outline %s even when mapped from it (corners at %s): the section line cannot be placed' % (outline, [p[:2] for p in points]))
+            mitigations['drawing-section-outline-fit']['fallback_ok'] += 1
+        ends = []
+        for value in (low[line_axis], high[line_axis]):
+            point = list(middle)
+            point[cut_axis] = coordinate * MM
+            point[line_axis] = value
+            ends.append(matrix_point(matrix, point))
+        if vertical:
+            if abs(ends[0][0] - ends[1][0]) > 1e-09:
+                raise RuntimeError('the %s section line is not vertical in the base view (its ends are at x = %g and %g m)' % (letter, ends[0][0], ends[1][0]))
+            first, second = ((ends[0][0], bottom_edge - SECTION_MARGIN), (ends[0][0], top_edge + SECTION_MARGIN))
+        else:
+            if abs(ends[0][1] - ends[1][1]) > 1e-09:
+                raise RuntimeError('the %s section line is not horizontal in the base view (its ends are at y = %g and %g m)' % (letter, ends[0][1], ends[1][1]))
+            first, second = ((left_edge - SECTION_MARGIN, ends[0][1]), (right_edge + SECTION_MARGIN, ends[0][1]))
+        x, y = self.place(fraction_x, fraction_y)
+        set_step('GetName2', 'step_section')
+        call_inputs = 'section %s line(m)=%g,%g to %g,%g in %s, cut normal %s, view at(m)=%g,%g' % (letter, first[0], first[1], second[0], second[1], source.GetName2(), axis_text(cut_axis), x, y)
+        set_step('ActivateView', 'step_section')
+        check(drawing.ActivateView(source.GetName2()), 'ActivateView failed: ' + call_inputs)
+        set_step('ClearSelection2', 'step_section')
+        doc.ClearSelection2(True)
+        set_step('CreateLine', 'step_section')
+        segment = check(doc.SketchManager.CreateLine(first[0], first[1], 0.0, second[0], second[1], 0.0), 'the section line was not created: ' + call_inputs)
+        try:
+            set_step('GetStartPoint2', 'step_section')
+            start, end = (segment.GetStartPoint2(), segment.GetEndPoint2())
+            got = (float(start.X), float(start.Y), float(end.X), float(end.Y))
+            same = all((abs(a - b) <= 1e-06 for a, b in zip(got, (first[0], first[1], second[0], second[1]))))
+            self.log('drawing: section line asked at(m)=%s, SolidWorks reports %s: %s' % (mm_list(first + second), mm_list(got), 'the same' if same else 'DIFFERENT (the view sketch does not take sheet coordinates as given)'))
+        except Exception as exc:
+            self.log('drawing: section line end points could not be read back: ' + safe_error(exc))
+        set_step('GetSelectedObjectCount2', 'step_section')
+        if doc.SelectionManager.GetSelectedObjectCount2(-1) != 1:
+            record_mitigation('drawing-section-line-reselect', primary_failed=True, always=True)
+            set_step('ClearSelection2', 'step_section')
+            doc.ClearSelection2(True)
+            set_step('Select4', 'step_section')
+            check(segment.Select4(False, doc.SelectionManager.CreateSelectData()), 'the section line could not be selected: ' + call_inputs)
+            set_step('GetSelectedObjectCount2', 'step_section')
+            if doc.SelectionManager.GetSelectedObjectCount2(-1) != 1:
+                set_step('GetSelectedObjectCount2', 'step_section')
+                raise RuntimeError('%d objects are selected, not the one section line: %s' % (doc.SelectionManager.GetSelectedObjectCount2(-1), call_inputs))
+            mitigations['drawing-section-line-reselect']['fallback_ok'] += 1
+        set_step('CreateSectionViewAt5', 'step_section')
+        created = check(drawing.CreateSectionViewAt5(x, y, 0.0, letter, 0, None, 0.0), 'CreateSectionViewAt5 returned no view: ' + call_inputs)
+        set_step('ClearSelection2', 'step_section')
+        doc.ClearSelection2(True)
+        self.check_scale(created, 'section')
+        found = self.view_axis(created)
+        if found != cut_axis:
+            set_step('GetName2', 'step_section')
+            raise RuntimeError('the section view %s looks along %s, not along the cut normal %s: %s' % (created.GetName2(), axis_text(found), axis_text(cut_axis), call_inputs))
+        set_step('GetSection', 'step_section')
+        section = check(created.GetSection(), 'IView.GetSection returned no section data for the new view: ' + call_inputs)
+        set_step('GetLabel', 'step_section')
+        read = str(section.GetLabel())
+        if read.strip().upper() != letter:
+            raise RuntimeError('the section view reads back the label %r, not %r: %s' % (read, letter, call_inputs))
+        self.views['section'] = created
+        set_step('GetName2', 'step_section')
+        self.log('drawing: section view %s, label %s, looks along %s' % (created.GetName2(), read, axis_text(found)))
+
+    def finish(self):
+        """Every display dimension in the drawing, read from the drawing, must be exactly the recipe's."""
+        found = drawing_dimension_values(self.drawing_interface)
+        want = sorted((round(v, 4) for v in self.values))
+        got = sorted((round(value, 4) for _, value in found))
+        if got != want:
+            raise RuntimeError("the drawing holds the dimensions %s mm, not the recipe's %s mm" % (got, want))
+        self.log('drawing read-back: %s' % (', '.join(('%s %g mm' % pair for pair in found)) or 'no dimensions'))
+
+    def title_properties(self, items):
+        """The drawing's custom properties from the recipe's title block text, after the privacy blanking, read back; then a look at the title
+        block's own notes. Never claims the text is shown on the sheet when the notes do not show it."""
+        global call_inputs
+        import pythoncom
+        from win32com.client import VARIANT
+        if not items:
+            return
+        manager = property_manager(self.doc, '')
+        for name, text in items:
+            call_inputs = 'property=%s' % name
+            set_step('Add3', 'title_properties')
+            if manager.Add3(name, swCustomInfoText, text, swCustomPropertyReplaceValue) != 0:
+                raise RuntimeError('the title block property could not be set: ' + call_inputs)
+        for name, text in items:
+            call_inputs = 'property=%s' % name
+            value = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, '')
+            resolved = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, '')
+            was_resolved = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
+            set_step('Get5', 'title_properties')
+            result = manager.Get5(name, False, value, resolved, was_resolved)
+            if result == swCustomInfoGetResult_NotPresent or text not in (str(value.value), str(resolved.value)):
+                raise RuntimeError('the title block property reads back %r, not %r: %s' % (str(value.value), text, call_inputs))
+        shown = False
+        try:
+            set_step('TitleBlock', 'title_properties')
+            block = self.sheet.TitleBlock
+            set_step('GetText', 'title_properties')
+            notes = [str(note.GetText()) for note in block.GetNotes() or ()] if block is not None else []
+        except Exception:
+            block, notes = (None, [])
+        if block is not None:
+            shown = all((any((text in note for note in notes)) for _, text in items))
+        if not shown:
+            record_mitigation('title-block-property-only', primary_failed=True, always=True)
+            mitigations['title-block-property-only']['fallback_ok'] += 1
+            self.log("title block: the properties %s are set and read back; the sheet's title block notes do not show their text, so it is not claimed as shown" % ', '.join((name for name, _ in items)))
+        else:
+            self.log('title block: the properties %s are set, read back, and shown in the title block notes' % ', '.join((name for name, _ in items)))
+
+    def export_pdf(self, path):
+        """Save a copy of the sheet as PDF (the extension picks the format) and check the file."""
+        save(self.doc, path)
+        set_step('PDF file check')
+        if not path.is_file() or path.stat().st_size == 0:
+            raise RuntimeError('the PDF export wrote no data to ' + path.name)
+        self.log('drawing PDF: %s, %d bytes' % (path.name, path.stat().st_size))
+
+def run(app, run_dir, output=None):
+    """Draw every companion entry whose part is in run_dir (a Fixture Builder output folder); the result is a new folder in the output root
+    (the builder's: Public\\Documents\\FixtureBuilder unless the launcher's setting says otherwise). Both folders and the drawing template are
+    checked for a personal path before SolidWorks is touched; the notice is shown once; the output folder is swept on every way out."""
+    run_folder.clear()
+    swept.clear()
+    run_results.clear()
+    emptied_files.clear()
+    sweep_failed.clear()
+    ansi_skipped.clear()
+    root = pathlib.Path(output) if output else output_root()
+    reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
+    if reason:
+        raise PersonalPathError(reason)
+    check_drawing_template(app)
+    go, notice_note = confirm_user_name_notice()
+    if not go:
+        raise UserCancelled('Cancelled at the user name notice; nothing was drawn.')
+    readback_state.clear()
+    notices[:] = [notice_note]
+    toggles = [(swInputDimValOnCreate, False), (swShowErrorsEveryRebuild, False), (swWarnSaveUpdateErrors, False)]
+    saved = []
+    set_step('GetUserPreferenceIntegerValue', 'run')
+    old_action = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
+    try:
+        for key, value in toggles:
+            set_step('GetUserPreferenceToggle', 'run')
+            saved.append((key, app.GetUserPreferenceToggle(key)))
+            set_step('SetUserPreferenceToggle', 'run')
+            app.SetUserPreferenceToggle(key, value)
+        set_step('SetUserPreferenceIntegerValue', 'run')
+        check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
+        try:
+            return run_quiet(app, pathlib.Path(run_dir), root)
+        finally:
+            final_sweep()
+    finally:
+        set_step('SetUserPreferenceIntegerValue', 'run')
+        app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
+        for key, value in reversed(saved):
+            set_step('SetUserPreferenceToggle', 'run')
+            app.SetUserPreferenceToggle(key, value)
+
+def run_quiet(app, run_dir, root):
+    global current_identity, sw_major, api_inputs, call_inputs, mitigations
+    api_inputs = call_inputs = ''
+    set_step('RevisionNumber', 'run_quiet')
+    revision = str(app.RevisionNumber())
+    parts = revision.split('.')
+    major = int(parts[0])
+    sw_major = major
+    version = str(major + 1992)
+    build = '-'.join((re.sub('[^0-9A-Za-z_-]', '_', p) for p in parts[1:])) or '0'
+    folder = new_output_folder(root)
+    run_folder[:] = [folder]
+    swept.clear()
+    current_identity = 'setup'
+    log_setup(folder, run_dir.name, revision)
+    log_line(folder, 'setup', 'template path: neutral')
+    for note in notices:
+        log_line(folder, 'setup', note)
+    results = []
+    run_results[:] = [results]
+    write_results(folder, results)
+    try:
+        for part, entry in PACKAGE.items():
+            api_inputs = call_inputs = ''
+            mitigations = {}
+            current_identity = part
+            set_step('preflight')
+            start = time.perf_counter()
+            row = dict(id=part, status='failed', error='', files=[], app='SolidWorks', version=version, build=build, seconds=0, mitigations=mitigations)
+            doc = builder = None
+            old_feature_errors = None
+            early = []
+            try:
+                part_file = run_dir / (str(entry['model']) + '.sldprt')
+                if entry['state'] == 'not_scripted':
+                    row.update(status='not_scripted', error=entry['reason'])
+                elif major < 26:
+                    row.update(status='not_scripted', error='needs SolidWorks 2018+')
+                elif not part_file.is_file():
+                    row.update(status='skipped', error=NO_PART)
+                else:
+                    plan = entry['plan']
+                    template = resolve_template(app, 'drawing')
+                    set_step('model open')
+                    import pythoncom
+                    from win32com.client import VARIANT
+                    errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+                    set_step('OpenDoc6', 'run_quiet')
+                    model = app.OpenDoc6(str(part_file), swDocPART, swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly, '', errors, warnings)
+                    if errors.value:
+                        raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
+                    set_step('GetTitle', 'run_quiet')
+                    early.append(check(model, 'the drawing model could not be opened').GetTitle())
+                    set_step('NewDocument', 'run_quiet')
+                    doc = app.NewDocument(template, 0, 0.0, 0.0)
+                    if doc is None:
+                        raise TemplateError('Template could not be opened. Paths tried: ' + template)
+                    log_line(folder, 'option', 'drawing template: ' + pathlib.Path(template).name)
+                    set_step('ShowFeatureErrorDialog', 'run_quiet')
+                    old_feature_errors = doc.ShowFeatureErrorDialog
+                    set_step('ShowFeatureErrorDialog', 'run_quiet')
+                    doc.ShowFeatureErrorDialog = False
+                    builder = PackageBuilder(app, doc, folder, part_file, plan['box'])
+                    for step_ in plan['build']:
+                        builder.apply(step_)
+                    builder.finish()
+                    privacy(doc)
+                    builder.title_properties(plan['title'])
+                    native, pdf_file, dxf_file = (part + extension for extension in ('.slddrw', '.pdf', '.dxf'))
+                    save(doc, folder / native)
+                    builder.export_pdf(folder / pdf_file)
+                    set_step('dxf export')
+                    builder.export_drawing(folder / dxf_file)
+                    row.update(status='ok', files=[native, pdf_file, dxf_file])
+            except NotScripted as exc:
+                row.update(status='not_scripted', error=safe_error(exc))
+            except Exception as exc:
+                log_error(folder, exc)
+                row.update(status='failed', error=diagnostic_error(exc))
+            finally:
+                row['seconds'] = round(time.perf_counter() - start, 4)
+                results.append(row)
+                write_results(folder, results)
+                release_documents(app, folder, row, results, doc, old_feature_errors, early, builder)
+                if row['status'] != 'ok' or not row.get('files'):
+                    for extension in ('.slddrw', '.pdf', '.dxf'):
+                        try:
+                            (folder / (part + extension)).unlink(missing_ok=True)
+                        except Exception as exc:
+                            log_error(folder, exc)
+                            row.update(status='failed', error=diagnostic_error(exc), files=[])
+                row['seconds'] = round(time.perf_counter() - start, 4)
+                write_results(folder, results)
+                log_mitigations(folder)
+        counts = {}
+        for r in results:
+            counts[r['status']] = counts.get(r['status'], 0) + 1
+        current_identity = 'setup'
+        log_line(folder, 'summary', 'summary: ' + ' '.join(('%s=%d' % (k, counts.get(k, 0)) for k in ('ok', 'failed', 'not_scripted', 'skipped'))))
+        log_line(folder, 'summary', readback_text())
+        log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        swept[:] = [True]
+        for note in privacy_sweep(folder, sweep_expected(results)):
+            log_line(folder, 'summary', note)
+        archive = folder.parent / (folder.name + '.zip')
+        zip_made = False if sweep_failed else make_zip(app, folder, results, archive)
+        zip_error = folder.parent / (folder.name + '-zip-error.txt')
+        if zip_error.exists():
+            sweep_file(zip_error)
+        LAST_ZIP[:] = [archive] if zip_made else []
+        LAST_FOLDER[:] = [folder]
+        LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
+        log_line(folder, 'summary', safe_error(Exception(LAST_FINISH[0])))
+    except Exception as exc:
+        swept.clear()
+        log_error(folder, exc)
+        raise
+    return results
+if __name__ == '__main__':
+    import win32com.client
+    set_step('Dispatch')
+    application = win32com.client.Dispatch('SldWorks.Application')
+    set_step('Visible')
+    application.Visible = True
+    chosen = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else newest_run(output_root())
+    if chosen is None or not chosen.is_dir():
+        print('No Fixture Builder run folder found. Pass the folder of an earlier run: python build_solidworks_drawings.py <folder>')
+    else:
+        try:
+            run(application, chosen)
+        except Exception as exc:
+            print(scrubbed_traceback(exc), file=sys.stderr)
+            raise SystemExit(1)
+        if LAST_FINISH:
+            print(LAST_FINISH[0])
+            if not unattended():
+                reveal_file(LAST_ZIP[0] if LAST_ZIP else LAST_FOLDER[0])

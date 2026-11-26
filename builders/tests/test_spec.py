@@ -60,6 +60,9 @@ def marked_programs(text):
 PROGRAM_NAMES = {'solidworks': 'SolidWorks', 'solidedge': 'Solid Edge', 'onshape': 'Onshape', 'alibre': 'Alibre Design'}
 
 
+SOLIDWORKS_EXTRA = {('fusion', 'F04'), ('drawings', 'D06'), ('drawings', 'D10'), ('drawings', 'D12')}
+
+
 def booklet_rows(app):
     parser = Booklet()
     parser.feed((ROOT/'recipes.html').read_text())
@@ -79,8 +82,14 @@ def booklet_rows(app):
                        (app == 'inventor' and 'Inventor' in programs) or
                        (app == 'solidworks' and 'SolidWorks' in programs) or
                        (app == 'onshape' and 'Onshape' in programs))
+        # The SolidWorks spec also carries F04 (from the Fusion rows; Extents To has no SolidWorks route, so its variant d is left out), D06 (the
+        # Inventor row) and the drawing companions D10 and D12 of those two parts; the booklet marks them for other programs.
+        extra = app == 'solidworks' and (section, rid) in SOLIDWORKS_EXTRA
+        include = include or extra
         if include:
             letters = ['a'] + re.findall(r'(?:^|\s·\s)([b-z]):\s*', twins)
+            if extra and rid == 'F04':
+                letters = [letter for letter in letters if letter != 'd']
             if app != 'solidworks':
                 # A twin the booklet marks "SolidWorks only" (S02j) is not in any other program's spec.
                 only = re.findall(r'(?:^|\s·\s)([b-z]):\s*SolidWorks only', twins)
@@ -280,9 +289,9 @@ class SpecTests(unittest.TestCase):
                     self.assertEqual(list(recipe['variants']), ['a'])
                     self.check_companion(recipe['id'], ops[0], by_model[self.COMPANIONS[recipe['id']]], expected)
         self.assertEqual(sorted(found), sorted(self.COMPANIONS))
-        self.assertEqual(found['D10'], ['fusion'])
+        self.assertEqual(found['D10'], ['solidworks', 'fusion'])
         self.assertEqual(found['D19'], ['fusion'])
-        self.assertEqual(found['D12'], ['inventor'])
+        self.assertEqual(found['D12'], ['inventor', 'solidworks'])
         self.assertEqual(found['D13'], ['inventor', 'solidworks', 'onshape'])
 
     @staticmethod

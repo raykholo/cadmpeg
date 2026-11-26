@@ -33,6 +33,8 @@ SW_CONSTANTS = {
     # Names and meanings: https://help.solidworks.com/2024/english/api/swconst/ (enum pages).
     'swSolidBody': 0, 'swFmEdgeFlange': 37, 'swBendAllowanceKFactor': 2,
     'swSheetMetalReliefRectangular': 1, 'swSheetMetalReliefObround': 3, 'swReliefTearTypeRip': 1,
+    # Round 23: swSheetMetalReliefTypes_e Tear 2 (the relief type of the Help's "Insert Sheet Metal Base Flange" example call).
+    'swSheetMetalReliefTear': 2,
     'swFlangePositionTypeMaterialInside': 1, 'swFlangePositionTypeMaterialOutside': 2,
     'swFlangeDimTypeOuterVirtualSharp': 1, 'swFlangeDimTypeInnerVirtualSharp': 2,
     'swFlangeOffsetBlind': 1, 'swHemTypeOpen': 0, 'swHemTypeClosed': 1,
@@ -378,8 +380,8 @@ def _designs(spec):
 # versions never go backwards). On the last published date the counter continues from it; on a later
 # date it restarts at 1. `python3 builders/gen/emit_solidworks.py --next-version` prints the next one.
 # When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.25.2'
-LAST_PUBLISHED = '2026.11.25.2'
+BUILDER_VERSION = '2026.11.25.3'
+LAST_PUBLISHED = '2026.11.25.3'
 
 
 def next_version(last_published=None, today=None):
@@ -412,6 +414,9 @@ LAST_FINISH = []
 LAST_FOLDER = []
 BUILDER_VERSION = '@@BUILDER_VERSION@@'
 sw_major = 26
+# Round 23: IBaseFlangeFeatureData.Initialize, GetCustomBendAllowance and the D1/D2 end conditions are in the Help from SOLIDWORKS 2022 FCS (revision
+# 30). On an older revision (the field's 29.5.1 is SolidWorks 2021) the base flange data has the earlier members (KFactor, OverrideKFactor, ...).
+BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
 call_inputs = ''
 mitigations = {}
@@ -580,7 +585,7 @@ def log_mitigations(folder):
                  recipe=current_identity, step='recipe complete', Erl=0,
                  **{'Err.Number': 0, 'Err.Description': mitigation_text()})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 
 def set_step(label, procedure=''):
@@ -611,7 +616,14 @@ def create_entity(sm, method, *args):
         step = saved_step
 
 
+class KFactorFailed(Exception):
+    """Round 23, kfactor-continue-diagnostic: the K-factor could not be set, the recipe was carried on to the end (nothing saved); the text starts with
+    the K-factor error and ends with what the later features did."""
+
+
 def diagnostic_error(exc):
+    if isinstance(exc, KFactorFailed):
+        return safe_error(exc)
     return step + ': ' + safe_error(exc)
 
 
@@ -1236,9 +1248,9 @@ CHILD_ROUTES = ('GetChildren of the instance from the build', 'GetChildren of th
 
 def log_line(folder, label, text):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity,
-                 step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': text})
+                 step=label, Erl=0, **{'Err.Number': 0, 'Err.Description': scrub_text(text)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 
 def finish_message(rows, zip_path, zip_made=True, folder=None):
@@ -1249,11 +1261,21 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     counts = ('%d recipe%s: %d built, %d failed, %d not scripted%s (details in FixtureBuilder.log).'
               % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
                  ', %d already built in an earlier run' % earlier if earlier else ''))
+    counts += emptied_line()
+    if sweep_failed:
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made:
         return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
     return (counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\n'
             'Next: right-click this folder, choose Send to > Compressed (zipped) folder, and send that zip to Dutchy in a Discord direct message:\n%s'
             % (folder, folder))
+
+
+def emptied_line():
+    """'' unless the sweep had to empty or delete a text file it could not clean: then the volunteer is told the zip is incomplete."""
+    if not emptied_files:
+        return ''
+    return '\n%d file(s) could not be cleaned and were emptied: %s' % (len(emptied_files), ', '.join(emptied_files))
 
 
 def zip_ready(archive):
@@ -1309,7 +1331,7 @@ def make_zip(app, folder, results, archive):
 
     def error_head():
         try:
-            return ' '.join(error_file.read_text(encoding='ascii', errors='replace').split())[:300] or 'no error text'
+            return scrub_text(' '.join(error_file.read_text(encoding='ascii', errors='replace').split()))[:300] or 'no error text'
         except Exception:
             return 'no error text'
 
@@ -1365,7 +1387,15 @@ def operation(op):
     return op.get('operation', op.get('op_type', op.get('boolean', op.get('op', 'new'))))
 
 
+# D10a to D19a are the companion drawings: FixtureDrawings.bas (the optional drawings package) makes them from the parts of a builder run.
+# The builder lists them as not scripted with this reason and never tries them.
+DRAWINGS_PACKAGE_IDS = frozenset('D%da' % n for n in range(10, 20))
+DRAWINGS_PACKAGE_REASON = 'made by the drawings package (FixtureDrawings.bas)'
+
+
 def preflight(design):
+    if design.get('id') in DRAWINGS_PACKAGE_IDS:
+        raise NotScripted(DRAWINGS_PACKAGE_REASON)
     if not design['scripted']:
         raise NotScripted(design['why_not'] or 'recipe marked not scripted')
     for position, op in enumerate(design['ops']):
@@ -2180,8 +2210,9 @@ def drawing_edges(view, bbox):
             found.append(dict(kind='line', entity=entity, points=[tuple(entity.GetStartVertex().GetPoint()),
                                                                      tuple(entity.GetEndVertex().GetPoint())]))
         elif curve.IsCircle():
+            # ICurve.CircleParams (SolidWorks API help, "ICurve::CircleParams"): centre x, y, z, axis x, y, z, radius.
             parameters = tuple(curve.CircleParams)
-            found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6]))
+            found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
     if not found:
         raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
     low, high = ([c * MM for c in row] for row in bbox)
@@ -2196,6 +2227,23 @@ def drawing_edges(view, bbox):
                            '(first point %s, transform %s)' % (name, bbox, sample, matrix))
     for record in found:
         record['flat'] = [flat(convert(p), drop) for p in record['points']]
+        if record['kind'] == 'circle':
+            # The circle's axis in model space (a view-space axis is only rotated, never scaled or moved), and whether the view looks straight down it:
+            # then the circle shows as a circle; otherwise (edge-on) it shows as a straight line through its centre, 2 x radius long. An axis that is
+            # zero or not a unit vector, or that is neither along the view's axis nor across it, is unknown (face_on None): never taken for either.
+            axis = record['axis']
+            if space == 'view':
+                axis = tuple(sum(axis[j] * matrix[3 * i + j] for j in range(3)) for i in range(3))
+            size = math.sqrt(sum(c * c for c in axis))
+            if abs(size - 1) > 1e-6:
+                record['face_on'] = None
+            elif abs(abs(axis[drop]) - 1) <= 1e-6:
+                record['face_on'] = True
+            elif abs(axis[drop]) <= 1e-6:
+                record['face_on'] = False
+            else:
+                record['face_on'] = None
+            record['flat_axis'] = flat(axis, drop)
     return found, drop, space
 
 
@@ -2203,7 +2251,13 @@ def dimension_plan(records, first, second):
     """The one or two edges whose selection makes SolidWorks measure the distance between two points
     (flattened, metres): a line whose two ends are the points (its length), else two references, each a
     circle centred on its point or a line through it that is perpendicular to the measuring direction.
-    None when the view cannot show it."""
+    None when the view cannot show it. This is the plan D05a has always made, and it is tried first.
+
+    Only when it finds nothing, two more forms are tried (their records are copies marked with `rung`, the mitigation name; the axis of a
+    circle, ICurve.CircleParams[3:6], decides: a zero or non-unit axis is unknown and no circle is taken for either):
+    a circle seen face-on whose diameter the points are the ends of (selected alone, IModelDoc2.AddDimension2 adds a diameter dimension),
+    and circles seen edge-on, each the straight line through its centre 2 x radius long, as references (SolidWorks dimensions two circle
+    edges between their centres, which is the distance between the lines they show)."""
     delta = (second[0] - first[0], second[1] - first[1])
     length = math.hypot(*delta)
     if length < 1e-9:
@@ -2215,10 +2269,7 @@ def dimension_plan(records, first, second):
         if (near(a, first) and near(b, second)) or (near(a, second) and near(b, first)):
             return [record]
 
-    def reference(point):
-        for record in records:
-            if record['kind'] == 'circle' and near(record['flat'][0], point):
-                return record
+    def line_reference(point):
         for record in lines:
             a, b = record['flat']
             run = (b[0] - a[0], b[1] - a[1])
@@ -2231,8 +2282,37 @@ def dimension_plan(records, first, second):
                 return record
         return None
 
+    def reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and near(record['flat'][0], point):
+                return record
+        return line_reference(point)
+
     one, two = reference(first), reference(second)
-    return [one, two] if one is not None and two is not None and one is not two else None
+    if one is not None and two is not None and one is not two:
+        return [one, two]
+    for record in records:
+        if record['kind'] == 'circle' and record.get('face_on') is True and abs(2 * record['radius'] - length) <= 1e-6 \
+                and near(record['flat'][0], ((first[0] + second[0]) / 2, (first[1] + second[1]) / 2)):
+            return [dict(record, rung='drawing-dimension-circle-diameter')]
+
+    def rim_reference(point):
+        for record in records:
+            if record['kind'] == 'circle' and record.get('face_on') is False:
+                centre, axis = record['flat'][0], record['flat_axis']
+                run = (point[0] - centre[0], point[1] - centre[1])
+                # The line it shows runs along (-axis y, axis x); it is perpendicular to the measuring direction when that is the axis's own.
+                if abs(-axis[1] * unit[0] + axis[0] * unit[1]) <= 1e-6 and abs(run[0] * axis[0] + run[1] * axis[1]) <= 1e-6 \
+                        and abs(-run[0] * axis[1] + run[1] * axis[0]) <= record['radius'] + 1e-9:
+                    return dict(record, rung='drawing-dimension-edge-on-circles')
+        return None
+
+    one, two = rim_reference(first), rim_reference(second)
+    if one is None and two is None:
+        return None
+    one = one or reference(first)
+    two = two or reference(second)
+    return [one, two] if one is not None and two is not None and one['entity'] is not two['entity'] else None
 
 
 def drawing_dimension_values(drawing):
@@ -2324,6 +2404,7 @@ class Builder:
         self.matrix_logged = False
         self.profile_plane = None
         self.sheet = None
+        self.k_failure = None
         self.flange_axis = None
         self.probe_note = ''
         self.parameters = {}
@@ -2466,7 +2547,7 @@ class Builder:
                          recipe=current_identity, step='LocalPoint', Erl=0,
                          **{'Err.Number': 0, 'Err.Description': text})
             with (self.folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-                stream.write(json.dumps(entry) + '\n')
+                stream.write(dump_json(entry) + '\n')
 
     def log(self, label, text):
         if self.folder is not None:
@@ -3349,6 +3430,75 @@ class Builder:
         tried.append('%s: SetCustomBendAllowance %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if put_ok else 'refused', modified, text))
         return ok
 
+    def gauge_state(self, data):
+        """The gauge table and the sheet-metal parameters in force on the Sheet-Metal feature, read through their own guards and logged: (UseGaugeTable
+        or None when it could not be read). ISheetMetalFeatureData.GetUseGaugeTable(ByRef, ByRef) is a method pair (Help), not a property."""
+        import pythoncom
+        from win32com.client import VARIANT
+        use = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BOOL, False)
+        name = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_BSTR, '')
+        parts, gauge = [], None
+        try:
+            answer = data.GetUseGaugeTable(use, name)
+            gauge = bool(use.value)
+            parts.append('UseGaugeTable=%s GaugeTableFile=%s (GetUseGaugeTable returned %s)' % (gauge, name.value or 'none', answer))
+        except Exception as exc:
+            parts.append('GetUseGaugeTable raised %s: %s' % (type(exc).__name__, exc))
+        for member in ('UseMaterialSheetMetalParameters', 'BendRadius', 'Thickness'):
+            try:
+                parts.append('%s=%s' % (member, getattr(data, member)))
+            except Exception as exc:
+                parts.append('%s raised %s: %s' % (member, type(exc).__name__, exc))
+        self.k_note('Sheet-Metal feature state: ' + ' '.join(parts))
+        return gauge
+
+    def modify_sheet_gauge_off(self, tried, label, k):
+        """Round 23 (sheetmetal-kfactor-gauge-off): a gauge table, or the material's sheet-metal parameters, in force on the Sheet-Metal feature would
+        keep the K-factor the table gives (0.5 read back on SolidWorks 2021 after every ModifyDefinition). The state is read and logged, then in ONE
+        ModifyDefinition: SetUseGaugeTable(False), UseMaterialSheetMetalParameters False and the K-factor allowance object put back (the Help's
+        ISheetMetalFeatureData.GetCustomBendAllowance / SetCustomBendAllowance; the KFactor and BendAllowanceType members are obsolete)."""
+        sheet = check(find_feature(self.doc, 'SheetMetal'), 'no Sheet-Metal feature')
+        data = check(sheet.GetDefinition(), 'Sheet-Metal feature data unavailable')
+        accessed = check(data.AccessSelections(self.doc, None), 'ISheetMetalFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            self.gauge_state(data)
+            self.guarded(tried, label + ': SetUseGaugeTable(False)', lambda: data.SetUseGaugeTable(False, ''))
+            self.guarded(tried, label + ': UseMaterialSheetMetalParameters=False', lambda: setattr(data, 'UseMaterialSheetMetalParameters', False))
+            allowance = check(data.GetCustomBendAllowance(), 'GetCustomBendAllowance returned nothing')
+            allowance.Type = swBendAllowanceKFactor
+            allowance.KFactor = k
+            self.k_note('%s: allowance object set to Type=%s KFactor=%.6g' % (label, allowance.Type, float(allowance.KFactor)))
+            data.SetCustomBendAllowance(allowance)
+            modified = sheet.ModifyDefinition(data, self.doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: ModifyDefinition returned %s, read back %s' % (label, modified, text))
+        return ok
+
+    def modify_flange_members(self, tried, label, k):
+        """Round 23 (baseflange-kfactor-members-modify): the base flange's own K-factor members of the releases before 2022 (IBaseFlangeFeatureData
+        OverrideKFactor and KFactor, with its UseGaugeTable off), set on the built flange and put back with IFeature.ModifyDefinition."""
+        flange = check(find_feature(self.doc, 'SMBaseFlange'), 'no base flange feature')
+        data = check(flange.GetDefinition(), 'base flange feature data unavailable')
+        accessed = check(data.AccessSelections(self.doc, None), 'IBaseFlangeFeatureData.AccessSelections failed')
+        self.k_note('%s: AccessSelections returned %s' % (label, accessed))
+        try:
+            put = [self.guarded(tried, label + ': UseGaugeTable=False', lambda: setattr(data, 'UseGaugeTable', False))[0],
+                   self.guarded(tried, label + ': OverrideKFactor=True', lambda: setattr(data, 'OverrideKFactor', True))[0],
+                   self.guarded(tried, label + ': KFactor=%.6g' % k, lambda: setattr(data, 'KFactor', k))[0]]
+            modified = flange.ModifyDefinition(data, self.doc, None)
+        finally:
+            data.ReleaseSelectionAccess()
+        self.k_note('%s: ModifyDefinition returned %s' % (label, modified))
+        ok, text = self.read_sheet_k(k)
+        self.k_note('%s: read back %s' % (label, text))
+        tried.append('%s: members %s, ModifyDefinition returned %s, read back %s' % (label, 'accepted' if all(put) else 'refused', modified, text))
+        return ok
+
     def set_sheet_k_factor(self, k, what):
         """The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the
         Sheet-Metal feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on
@@ -3364,6 +3514,10 @@ class Builder:
         steps = (('members of the Sheet-Metal data', None, lambda label: self.modify_sheet_k(tried, label, k, False)),
                  ('sheetmetal-kfactor-allowance-object', 'sheetmetal-kfactor-allowance-object', lambda label: self.modify_sheet_k(tried, label, k, True)),
                  ('baseflange-kfactor-modify', 'baseflange-kfactor-modify', lambda label: self.modify_flange_k(tried, label, k)))
+        if sw_major < BASEFLANGE_INITIALIZE_FROM:
+            # Round 23: the two steps for a revision before 30 (a revision of 30 or more runs the steps it ran before).
+            steps += (('sheetmetal-kfactor-gauge-off', 'sheetmetal-kfactor-gauge-off', lambda label: self.modify_sheet_gauge_off(tried, label, k)),
+                      ('baseflange-kfactor-members-modify', 'baseflange-kfactor-members-modify', lambda label: self.modify_flange_members(tried, label, k)))
         for label, mitigation, run in steps:
             if mitigation:
                 record_mitigation(mitigation, primary_failed=True, always=True)
@@ -3376,8 +3530,14 @@ class Builder:
             if done:
                 if mitigation:
                     mitigations[mitigation]['fallback_ok'] += 1
+                if mitigation == 'sheetmetal-kfactor-gauge-off':
+                    self.k_note('sheetmetal-kfactor-gauge-off: the K-factor %.6g took with the gauge table off and UseMaterialSheetMetalParameters False; the part is saved with the gauge table off' % k)
                 return
-        raise RuntimeError('the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs))
+        # Round 23, kfactor-continue-diagnostic: the recipe is carried on so that one field run reports the next problem too (edge flanges, hems).
+        # The part is never saved and the row stays failed: run_quiet raises KFactorFailed with this text first and the later outcome after it.
+        record_mitigation('kfactor-continue-diagnostic', primary_failed=True, always=True)
+        self.k_failure = 'the K-factor %.6g did not take on the Sheet-Metal feature after the %s: %s (%s)' % (k, what, '; '.join(tried), call_inputs)
+        self.k_note('kfactor-continue-diagnostic: ' + self.k_failure + '; the recipe goes on to its later features and is not saved')
 
     def base_flange_feature(self, profile, t, r, k, reverse, member='ReverseThickness'):
         """InsertSheetMetalBaseFlange2 returned no feature for every sheet-metal
@@ -3388,8 +3548,9 @@ class Builder:
         route (CreateDefinition(swFmBaseFlange); without Initialize if that
         raises), and the corrected call again with the profile sketch selected
         by SelectByID2 instead of IFeature.Select2. InsertSheetMetalBaseFlange
-        (the older, non-2 method) is not tried: its argument list is not
-        documented anywhere in this repository."""
+        (the older, non-2 method; round 23: its sixteen arguments are the first
+        sixteen of the 2 method, from the Help) is tried on revisions before 30
+        only, after the corrected call and the two verified forms."""
         global call_inputs
         doc, fm = self.doc, self.doc.FeatureManager
         failures = []
@@ -3422,6 +3583,54 @@ class Builder:
             self.base_route = 'insert'
             return feature
         self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (corrected call) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
+        ways = 4
+        if sw_major < BASEFLANGE_INITIALIZE_FROM:
+            # Round 23. SolidWorks 2021 (revision 29): the corrected call and the doc-example shape both returned Nothing. Every call of this method
+            # that is known to build (the Help's "Insert Sheet Metal Base Flange" example, 2016 and later, and calls verified in the wild) has the
+            # opposite flags: UseDefaultRelief False with explicit relief values (type Tear, 0.0001 and 0.0001, ratio 0.5), Merge False,
+            # UseFeatScope True and UseAutoSelect True, DirToUse 1, ExtrudeDist1 0.02 and ExtrudeDist2 0.01. The Help example passes a real
+            # ICustomBendAllowance as PCBA, so a K-factor allowance goes in first (baseflange-insert-verified-form); then PCBA Nothing, the K-factor
+            # set on the Sheet-Metal feature afterwards (baseflange-insert-verified-form-no-allowance).
+            for name, with_allowance in (('baseflange-insert-verified-form', True), ('baseflange-insert-verified-form-no-allowance', False)):
+                record_mitigation(name, primary_failed=True, always=True)
+                call_inputs = (base + ' verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=%s UseDefaultRelief=False ReliefType=Tear '
+                               'ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True'
+                               % ('K-factor allowance' if with_allowance else 'Nothing'))
+                try:
+                    allowance = prepare(with_allowance)
+                    feature = fm.InsertSheetMetalBaseFlange2(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance,
+                        False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+                except Exception as exc:
+                    # A new rung must never end the ladder: the feature-data route below built the flange on 2021.
+                    self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) raised %s: %s (%s)' % (name, type(exc).__name__, exc, call_inputs) + self.profile_note(profile))
+                    continue
+                if feature is not None:
+                    mitigations[name]['fallback_ok'] += 1
+                    self.set_sheet_k_factor(k, name + ' base flange')  # reads the K-factor back; the K-factor rungs run only when it is wrong
+                    self.base_route = 'insert'
+                    return feature
+                self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (%s) returned no feature: ' % name + call_inputs + selection_summary(doc) + self.profile_note(profile))
+            # The older method: the first sixteen arguments of the 2 method. A public record of the SolidWorks API (CADapter, solidworks/docs/SHEET_METAL.md)
+            # says the 19-argument call did nothing there and this 16-argument one built the flange.
+            ways = 7
+            record_mitigation('baseflange-insert-v1', primary_failed=True, always=True)
+            call_inputs = (base + ' older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 '
+                           'PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True')
+            try:
+                allowance = prepare()
+                feature = fm.InsertSheetMetalBaseFlange(t, reverse, r, 0.01, 0.0, False, swEndCondBlind, swEndCondBlind, 1, allowance,
+                    False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+            except Exception as exc:
+                # Never run on real SolidWorks: a type mismatch, an argument count or a missing member must not end the ladder.
+                self.note_attempt(failures, 'InsertSheetMetalBaseFlange (baseflange-insert-v1) raised %s: %s (%s)' % (type(exc).__name__, exc, call_inputs) + self.profile_note(profile))
+                feature = None
+            if feature is not None:
+                mitigations['baseflange-insert-v1']['fallback_ok'] += 1
+                self.set_sheet_k_factor(k, 'baseflange-insert-v1 base flange')
+                self.base_route = 'insert'
+                return feature
+            if not failures[-1].startswith('InsertSheetMetalBaseFlange (baseflange-insert-v1) raised'):
+                self.note_attempt(failures, 'InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
         # Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
         # (default bend allowance, default relief, ratio 0.5, DirToUse 0). The
         # help pages were not retrievable while this was written (script-rendered);
@@ -3473,6 +3682,12 @@ class Builder:
                 on_data_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.SetCustomBendAllowance', lambda: data.SetCustomBendAllowance(allowance))
                 self.guarded(on_data, 'IBaseFlangeFeatureData.GetCustomBendAllowance',
                              lambda: (lambda a: 'nothing' if a is None else 'Type=%s KFactor=%.6g' % (a.Type, float(a.KFactor)))(data.GetCustomBendAllowance()))
+                # Round 23: before 2022 the K-factor is a member of the base flange data itself (Help, 2017 member list: OverrideKFactor, KFactor);
+                # SetCustomBendAllowance is not in its member list at all (Err 438 is the Help's answer, not a binding fault).
+                if sw_major < BASEFLANGE_INITIALIZE_FROM:
+                    override_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.OverrideKFactor', lambda: setattr(data, 'OverrideKFactor', True))
+                    factor_ok, _ = self.guarded(on_data, 'IBaseFlangeFeatureData.KFactor', lambda: setattr(data, 'KFactor', k))
+                    on_data_ok = on_data_ok or (override_ok and factor_ok)
             call_inputs += ' %s=%s (read back: ReverseThickness=%s ReverseDirection=%s)' % (member, reverse, data.ReverseThickness, data.ReverseDirection)
             feature = fm.CreateFeature(data)
         except Exception as exc:
@@ -3513,7 +3728,7 @@ class Builder:
             return feature
         if not failures[-1].startswith('SelectByID2 route failed'):
             self.note_attempt(failures, 'InsertSheetMetalBaseFlange2 (profile selected with SelectByID2) returned no feature: ' + call_inputs + selection_summary(doc) + self.profile_note(profile))
-        raise RuntimeError('base flange failed four ways: ' + '; '.join(failures))
+        raise RuntimeError('base flange failed %s ways: ' % {4: 'four', 7: 'seven'}[ways] + '; '.join(failures))
 
     def flip_built_base_flange(self, member, tried):
         """Toggle ReverseThickness or ReverseDirection on the built base flange: IFeature.GetDefinition,
@@ -3571,20 +3786,24 @@ class Builder:
             verdict, near, far = judge()
             if verdict == 'ok':
                 mitigations['baseflange-thicken-reverse']['fallback_ok'] += 1
-            elif verdict == 'other' or self.base_route != 'featuredata':
+            elif verdict == 'other' or (self.base_route != 'featuredata' and sw_major >= BASEFLANGE_INITIALIZE_FROM):
                 refuse(near, far)
             else:
-                # Round 7 field defect: on the feature-data route the flag set before CreateFeature had no effect.
-                # Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
-                record_mitigation('baseflange-reverse-direction', primary_failed=True, always=True)
-                undo()
-                feature = self.base_flange_feature(profile, t, r, k, True, 'ReverseDirection')
-                verdict, near, far = judge()
-                if verdict == 'ok':
-                    mitigations['baseflange-reverse-direction']['fallback_ok'] += 1
-                elif verdict == 'other':
-                    refuse(near, far)
-                else:
+                if self.base_route == 'featuredata':
+                    # Round 7 field defect: on the feature-data route the flag set before CreateFeature had no effect.
+                    # Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
+                    record_mitigation('baseflange-reverse-direction', primary_failed=True, always=True)
+                    undo()
+                    feature = self.base_flange_feature(profile, t, r, k, True, 'ReverseDirection')
+                    verdict, near, far = judge()
+                    if verdict == 'ok':
+                        mitigations['baseflange-reverse-direction']['fallback_ok'] += 1
+                    elif verdict == 'other':
+                        refuse(near, far)
+                # Round 23, revisions before 30 only (a revision of 30 or more refuses as before): the insert route has no ReverseDirection step (it
+                # is a feature-data member), but a flange built by the insert call is an IBaseFlangeFeatureData too (a public API record: ThickenDir
+                # changes nothing for a closed profile; ReverseDirection through ModifyDefinition moves the plate), so it goes straight to step 3.
+                if verdict == 'wrong':
                     # Step 3: build it as the recipe says, then flip the BUILT feature: GetDefinition,
                     # AccessSelections, toggle the reverse member, ModifyDefinition, measure again.
                     record_mitigation('baseflange-modify-reverse', primary_failed=True, always=True)
@@ -6223,10 +6442,15 @@ def property_manager(doc, config):
 
 
 def privacy(doc):
-    # swSummInfoField_e: author=2, keywords=4, comment=5.
-    # Indexed COM property puts are not Python item assignments on late binding.
-    for field in (2, 4, 5):
-        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, '')
+    # swSummInfoField_e: title=0, subject=1, author=2, keywords=3, comment=4, savedby=5. The neutral name "Fixture Builder" goes into author
+    # and (when SolidWorks lets it be written) saved-by; keywords and comment are blank. SolidWorks stamps the saving user again at SaveAs
+    # (summary_readback after the save logs what it left). Indexed COM property puts are not Python item assignments on late binding.
+    for field, value in ((2, NEUTRAL_VALUE), (3, ''), (4, '')):
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, field, value)
+    try:
+        doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 4, 0, 5, NEUTRAL_VALUE)
+    except Exception:
+        pass            # saved-by is documented as read-only in the SolidWorks API examples; a refusal is not an error
     for config in [''] + list(doc.GetConfigurationNames() or ()):
         manager = property_manager(doc, config)
         for name in ('Author', 'Company', 'DrawnBy', 'CheckedBy'):
@@ -6246,25 +6470,57 @@ def save(doc, path):
     if errors.value:
         raise RuntimeError('SolidWorks SaveAs error %s' % errors.value)
     check(success, 'SaveAs returned false')
+    export_guard(path)
+    summary_readback(doc)
+
+
+def export_guard(path):
+    """Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names
+    (never rewritten). A PDF with a name in it, or either file that cannot be read, is deleted and the row fails. The .sld* files are
+    compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard."""
+    path = pathlib.Path(path)
+    suffix = path.suffix.lower()
+    if suffix not in ('.dxf', '.pdf') or not path.is_file():
+        return
+    problem = ''
+    try:
+        if suffix == '.dxf':
+            text, encoding = sweep_read(path)
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned, encoding)
+        elif sweep_scan(path):
+            problem = 'carried a personal name'
+    except SweepTooLarge:
+        problem = TOO_LARGE
+    except Exception:
+        problem = 'could not be checked'
+    if problem:
+        if not sweep_try(sweep_delete, path):
+            sweep_try(sweep_truncate, path)
+        raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
 
 
 def safe_error(exc):
     # Template diagnostics intentionally include the paths the operator must fix.
     if isinstance(exc, TemplateError):
-        return str(exc)
+        return scrub_text(str(exc))
     # Other COM errors can contain unrelated personal paths.
-    text = str(exc)
-    # A drive path, a UNC path, or a "/" that begins a word ("mid/pair/block", an instance path in a placement report, is not one).
-    text = re.sub(r'[A-Za-z]:[\\/][^\s\"\']*', '<path>', text)
+    # The privacy scrub runs FIRST: it knows where a personal path ends (a folder name can hold spaces: "Jane Smith\\OneDrive - Acme"), the generic
+    # strip below only stops at a space.
+    text = scrub_text(str(exc))
+    # A drive path (to the end of the line or a quote, over the scrub's <user> and <path> marks too), a UNC path, or a "/" that begins a word ("mid/pair/block", an
+    # instance path in a placement report, is not one).
+    text = re.sub(r'[A-Za-z]:[\\/][^"\'\r\n]*', '<path>', text)
     text = re.sub(r'\\\\[^\s\"\']+', '<path>', text)
     text = re.sub(r'(^|[\s\"\'(\[=,;:])/[^\s\"\']+', r'\1<path>', text)
-    return text
+    return scrub_text(text)
 
 
 def write_results(folder, results):
     # Replace only after the complete new JSON has been written.
     pending = folder / 'results.json.tmp'
-    pending.write_text(json.dumps(results, indent=2), encoding='utf-8')
+    pending.write_text(dump_json(results, indent=2), encoding='utf-8')
     pending.replace(folder / 'results.json')
 
 
@@ -6277,9 +6533,9 @@ def log_error(folder, exc):
         trace = trace.tb_next
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe=current_identity,
                  step=step, Erl=frames[-1] if frames else 0,
-                 **{'Err.Number': number, 'Err.Description': safe_error(exc)})
+                 **{'Err.Number': number, 'Err.Description': scrub_text(safe_error(exc))})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 
 def release_documents(app, folder, row, results, doc, old_feature_errors, early, builder):
@@ -6304,7 +6560,585 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
             failed(exc)
 
 
-def run(app, output, run_mode='left', previous=None):
+class UserCancelled(RuntimeError):
+    """Cancel at the up-front notice: nothing is built."""
+
+
+notices = []
+
+
+class PersonalPathError(RuntimeError):
+    """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
+
+
+USERS_EXEMPT = ('public', 'default', 'all users', 'shared')      # exactly these folders under Users; 'Public.x' is not one of them
+COMMON_NAMES = ('admin', 'user', 'users', 'owner', 'public', 'default', 'test', 'cad', 'work', 'data', 'home', 'the', 'and', 'pro', 'dev', 'lab', 'app',
+                'sys', 'doc', 'docs', 'temp', 'office', 'pc', 'laptop', 'desktop')
+NEUTRAL_VALUE = 'Fixture Builder'
+USER_NAME_NOTICE = ('SolidWorks writes your Windows user name into each file it saves. These files stay private unless you choose CC0; '
+                    'to avoid this, run SolidWorks under a neutral Windows account.')
+
+
+def environment_value(name):
+    """The one place the twin reads the environment (the VBA reads it with WScript.Shell); tests replace it. MYDOCUMENTS is the (possibly
+    redirected) Documents folder, which has no environment variable."""
+    value = os.environ.get(name, '').strip()
+    if name == 'MYDOCUMENTS' and not value and sys.platform == 'win32':
+        try:
+            import ctypes
+            buffer = ctypes.create_unicode_buffer(1024)
+            ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer)
+            value = buffer.value.strip()
+        except Exception:
+            value = ''
+    return value
+
+
+def _backslashes(text):
+    return str(text).strip().replace('/', '\\').lower().rstrip('\\')
+
+
+def name_inside_components(user):
+    """A word-matched name: 3 or more characters and not a common word. It is matched wherever the characters on both sides are not ASCII
+    letters or digits (the start of the text, a tab, a quote, a length byte, "-", "_" ...); any other name (and a shorter one) only as a whole
+    path segment. This holds for the user name, the profile folder's own name and the computer, domain and logon-server names."""
+    return len(user) >= 3 and user not in COMMON_NAMES
+
+
+_NOT_ALNUM_BEFORE = r'(?<![A-Za-z0-9])'
+_NOT_ALNUM_AFTER = r'(?![A-Za-z0-9])'
+
+
+def word_in(text, needle):
+    return re.search(_NOT_ALNUM_BEFORE + re.escape(needle) + _NOT_ALNUM_AFTER, text, flags=re.IGNORECASE) is not None
+
+
+def segment_matches(part, needle):
+    """A path segment is the needle, or (a word-matched needle) holds it with no letter or digit next to it."""
+    return bool(needle) and (part == needle or (name_inside_components(needle) and word_in(part, needle)))
+
+
+def leaf_of(normal):
+    return normal.rsplit('\\', 1)[-1]
+
+
+def identity_names():
+    """The Windows user name and the profile folder's own name (jsmith.ACME is often not the user name)."""
+    return [n for n in (environment_value('USERNAME'), leaf_of(_backslashes(environment_value('USERPROFILE')))) if n]
+
+
+def identity_machines():
+    return [m for m in (environment_value('COMPUTERNAME'), environment_value('USERDOMAIN'), environment_value('LOGONSERVER').replace('\\', '')) if m]
+
+
+def identity_roots():
+    return [environment_value(n) for n in ('OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'MYDOCUMENTS') if environment_value(n)]
+
+
+def default_output_root():
+    public = environment_value('PUBLIC').replace('/', '\\').rstrip('\\')
+    return public + '\\Documents\\FixtureBuilder' if public else 'C:\\FixtureBuilder'
+
+
+def personal_path_refusal(what, why):
+    return ('The ' + what + ' was refused because ' + why + '. '
+            "SolidWorks stores this path inside every assembly and drawing it saves, so the files you send would show it. "
+            'Choose a neutral one instead, for example ' + default_output_root() + ' for the output folder. Nothing was built.')
+
+
+def under_root(p, root):
+    return bool(root) and (p == root or p.startswith(root + '\\'))
+
+
+def personal_why(path, identity=True):
+    """Why a path is personal, or ''. Same rules and order as PersonalWhy in the VBA. With identity False (the default output root, the one folder
+    the builder names itself) only the UNC and the Users\\<name> rules apply: a user called Documents, Public or FixtureBuilder is not locked out
+    of the folder the builder chose."""
+    p = _backslashes(path)
+    profile = _backslashes(environment_value('USERPROFILE'))
+    parts = p.split('\\')
+    if not identity:
+        return personal_why_folder(p, parts) or personal_why_drive(path)
+    if under_root(p, profile):
+        return 'it is inside your user profile folder'
+    if any(under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE')):
+        return 'it is inside your OneDrive or redirected Documents folder'
+    for name in (environment_value('USERNAME').lower(), leaf_of(profile)):
+        if name and any(segment_matches(part, name) for part in parts):
+            return 'a folder in its path contains your Windows user name'
+    for machine in identity_machines():
+        machine = machine.lower()
+        if any(segment_matches(part, machine) for part in parts):
+            return 'a folder in its path is named after this computer, its domain or its logon server'
+    if any('onedrive' in part for part in parts):
+        return 'a folder in its path is a OneDrive folder'
+    return personal_why_folder(p, parts) or personal_why_drive(path)
+
+
+def personal_why_folder(p, parts):
+    """The folder rules that name nobody: a UNC share, a Users\\<name> folder that is not Public."""
+    if p.startswith('\\\\'):
+        return 'it is on a network share (a \\\\server\\share path)'
+    if any(part == 'users' and following and following not in USERS_EXEMPT for part, following in zip(parts, parts[1:])):
+        return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return ''
+
+
+def drive_path_required():
+    """The twin runs on Windows, where every folder is a drive path; the tests on another system force this on to check the rule."""
+    return os.name == 'nt'
+
+
+def personal_why_drive(path):
+    """The last rule, for every folder: it must be a full path with a drive letter. "FixtureOut", "..\\x" and "%USERPROFILE%\\x" (which is not
+    expanded) resolve against SolidWorks' own current folder, which may be under the profile."""
+    if drive_path_required() and not re.match(r'[A-Za-z]:[\\/]', str(path).strip()):
+        return 'the folder must be a full path starting with a drive letter'
+    return ''
+
+
+def personal_path_reason(path):
+    """'' when the output folder is neutral, else the refusal text (which never repeats the folder). The default root is checked by the folder
+    rules only (see personal_why)."""
+    why = personal_why(path, _backslashes(path) != _backslashes(default_output_root()))
+    return personal_path_refusal('output folder', why) if why else ''
+
+
+def personal_template_reason(kind, path):
+    why = personal_why(path)
+    if not why:
+        return ''
+    return ('The ' + kind + ' template SolidWorks would use was refused because ' + why + '. '
+            'A SolidWorks drawing stores the path of its sheet format and template, so the files you send would show it. '
+            'In SolidWorks, under Tools > Options > Default Templates, choose a ' + kind + ' template in a neutral folder '
+            '(for example the SolidWorks install folder or C:\\ProgramData). Nothing was built.')
+
+
+_TAIL_END = r'(?=[.,;)]*(?:["\'\r\n<>|]|$))'
+_USERS_HEAD = (r'(?i)([\\/]Users[\\/]+)(?!(?:public|default|all users|shared)(?:[\\/"\'\r\n<>|]|$))'
+               r'[^\\/"\'\r\n<>|:*?]+?')
+_TAIL = r'(?:[^"\'\r\n<>|\\]|\\\\|\\(?!["\']))*'      # to the end of the line or a quote; a backslash-escaped quote (JSON) ends it too
+_SEP = r'(?:\\\\|[\\/](?!["\']))+'      # a run of separators; a backslash that escapes a quote (JSON) is not one, a doubled one is a pair
+_USERS_TAIL = re.compile(_USERS_HEAD + '(' + _SEP + ')' + _TAIL)
+_USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
+_UNC_SHARE = re.compile(r'(^|[^\\/\w:])(?:\\\\|//){1,2}[^\\/\s"\'<>|:*?]+' + _SEP + _TAIL)
+
+
+def root_pattern(root):
+    """A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms."""
+    return re.escape(root).replace('\\\\', r'[\\/]+')
+
+
+def scrub_needle(result, needle, replacement):
+    if name_inside_components(needle.lower()):
+        return re.sub(r'(?i)(^|[^A-Za-z0-9])' + re.escape(needle) + r'(?=[^A-Za-z0-9]|$)', r'\1' + replacement, result)
+    return re.sub(r'(?i)([\\/])' + re.escape(needle) + r'(?=[.,;)]*(?:[\\/\s"\'<>|:*?]|$))', r'\1' + replacement, result)
+
+
+def scrub_text(text):
+    """Same as PrivacyScrub in the VBA. In order: after a \\Users\\<x> head (Public, Default, All Users and Shared exactly are exempt) everything
+    to the end of the line, a quote or one of < > | becomes <user>\\<path> (spaces and parentheses included); so do the profile, OneDrive and
+    Documents folders; the Windows user name and the profile folder's own name become <user> (longest first), the computer, domain and
+    logon-server names <host>, each as a word (3+ characters, not a common word: no letter or digit next to it) or else as a whole folder
+    name; a \\\\server\\share head and everything after it on the line becomes <share>."""
+    result = str(text)
+    result = _USERS_TAIL.sub(r'\1<user>\2<path>', result)
+    result = _USERS_FOLDER.sub(r'\1<user>', result)
+    for root in identity_roots() + ([environment_value('USERPROFILE')] if environment_value('USERPROFILE') else []):
+        pattern = root_pattern(root)
+        result = re.sub(pattern + '(' + _SEP + ')' + _TAIL, r'<user>\1<path>', result, flags=re.IGNORECASE)
+        result = re.sub(pattern, '<user>', result, flags=re.IGNORECASE)
+    for user in sorted(identity_names(), key=len, reverse=True):          # the longer first: jsmith.ACME before jsmith
+        result = scrub_needle(result, user, '<user>')
+    for machine in identity_machines():
+        result = scrub_needle(result, machine, '<host>')
+    return _UNC_SHARE.sub(r'\1<share>', result)
+
+
+def scrub_value(value):
+    """Every string in a value (dict, list or text) through scrub_text: scrubbed BEFORE it is JSON, never after (the scrub then cannot eat a
+    JSON escape and leave a file that does not parse)."""
+    if isinstance(value, str):
+        return scrub_text(value)
+    if isinstance(value, dict):
+        return {key: scrub_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [scrub_value(item) for item in value]
+    return value
+
+
+def dump_json(value, **options):
+    """JSON text with every string scrubbed first, and non-ASCII kept as it is (a non-Latin user name stays matchable by the sweep)."""
+    return json.dumps(scrub_value(value), ensure_ascii=False, **options)
+
+
+def scrubbed_traceback(exc):
+    import traceback
+    return scrub_text(''.join(traceback.format_exception(type(exc), exc, exc.__traceback__)))
+
+
+TEXT_SUFFIXES = ('.log', '.json', '.txt', '.csv', '.tsv', '.xml', '.html', '.htm', '.md', '.ini', '.cfg', '.yaml', '.yml', '.dxf')   # a DXF is text
+BUILDER_SUFFIXES = ('.sldprt', '.sldasm', '.slddrw', '.step', '.pdf', '.dxf', '.zip')
+TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
+
+
+SWEEP_CAP = 4 * 1024 * 1024
+
+
+class SweepTooLarge(ValueError):
+    """A file over the 4 MB cap: it cannot be checked, which is not the same as a name being in it."""
+
+
+TOO_LARGE = 'too large to check (over 4 MB)'
+sweep_failed = []                # a folder the sweep could not list: nothing is zipped
+ansi_skipped = []                # names with characters the ANSI codepage cannot hold: only their UTF-8 and UTF-16 forms are searched
+
+
+def ansi_codepage():
+    return 'mbcs' if sys.platform == 'win32' else 'cp1252'
+
+
+def sweep_decode(data):
+    """(text, encoding) from a file's bytes: UTF-16 or UTF-8 with a byte-order mark, UTF-8 without one, else the ANSI codepage (the VBA log
+    is written in it). A file over the cap, NUL bytes without a UTF-16 mark, or a decode error raises: the sweep counts that as a hit."""
+    if len(data) > SWEEP_CAP:
+        raise SweepTooLarge('over the sweep size cap')
+    if data[:2] == b'\xff\xfe':
+        return data[2:].decode('utf-16-le'), 'utf-16-le-bom'
+    if data[:2] == b'\xfe\xff':
+        return data[2:].decode('utf-16-be'), 'utf-16-be-bom'
+    if data[:3] == b'\xef\xbb\xbf':
+        return data[3:].decode('utf-8'), 'utf-8-bom'
+    if b'\x00' in data:
+        raise ValueError('NUL bytes without a UTF-16 byte-order mark')
+    try:
+        return data.decode('utf-8'), 'utf-8'
+    except UnicodeDecodeError:
+        return data.decode(ansi_codepage()), 'ansi'
+
+
+def sweep_encode(text, encoding):
+    """The text back in the encoding it was read in."""
+    return {'utf-16-le-bom': lambda: b'\xff\xfe' + text.encode('utf-16-le'), 'utf-16-be-bom': lambda: b'\xfe\xff' + text.encode('utf-16-be'),
+            'utf-8-bom': lambda: b'\xef\xbb\xbf' + text.encode('utf-8'), 'utf-8': lambda: text.encode('utf-8'),
+            'ansi': lambda: text.encode(ansi_codepage())}[encoding]()
+
+
+def sweep_read(path):
+    return sweep_decode(pathlib.Path(path).read_bytes())
+
+
+def sweep_write(path, text, encoding):
+    pathlib.Path(path).write_bytes(sweep_encode(text, encoding))
+
+
+def sweep_truncate(path):
+    pathlib.Path(path).write_bytes(b'')
+
+
+def sweep_delete(path):
+    pathlib.Path(path).unlink()
+
+
+def sweep_try(action, *args, tries=3):
+    """True when the action worked within a few tries."""
+    for _ in range(tries):
+        try:
+            action(*args)
+            return True
+        except Exception:
+            continue
+    return False
+
+
+def needle_words():
+    return [w for w in identity_names() + identity_machines() if w]
+
+
+def needle_patterns(word):
+    """Byte patterns for a needle in UTF-8, UTF-16-LE and the ANSI codepage. A word-matched needle (3+ characters, not a common word) needs no
+    ASCII letter or digit next to it; any other needs a path separator on both sides."""
+    patterns = []
+    # The word as written, lower-cased and upper-cased (a non-Latin name in another case; re.IGNORECASE on bytes folds ASCII only). The length
+    # and common-word rule is applied to the decoded name, never to its encoded bytes.
+    decoded_word = name_inside_components(word.lower())
+    for form, encoding in ((f, e) for f in dict.fromkeys((word, word.lower(), word.upper())) for e in ('utf-8', 'utf-16-le', ansi_codepage())):
+        try:
+            raw = form.encode(encoding)
+        except (UnicodeEncodeError, LookupError):
+            if encoding == ansi_codepage() and word not in ansi_skipped:
+                ansi_skipped.append(word)        # the codepage cannot hold it: privacy_sweep says so, UTF-8 and UTF-16 still search
+            continue
+        wide = encoding == 'utf-16-le'
+        if decoded_word:
+            before = rb'(?<![A-Za-z0-9]\x00)' if wide else rb'(?<![A-Za-z0-9])'
+            after = rb'(?![A-Za-z0-9]\x00)' if wide else rb'(?![A-Za-z0-9])'
+        else:
+            separator = rb'(?:\\\x00|/\x00)' if wide else rb'[\\/]'
+            before, after = separator, b'(?=' + separator + b')'
+        patterns.append(re.compile(before + re.escape(raw) + after, re.IGNORECASE))
+    return patterns
+
+
+def sweep_scan(path):
+    """True when a needle is in the file's bytes (UTF-8, UTF-16-LE or ANSI). A file over the cap or one that cannot be read raises."""
+    data = pathlib.Path(path).read_bytes()
+    if len(data) > SWEEP_CAP:
+        raise SweepTooLarge('over the sweep size cap')
+    return any(pattern.search(data) for word in needle_words() for pattern in needle_patterns(word))
+
+
+def sweep_file(path, expected=None):
+    """Scrub one file. Returns the note to log (a file that had to be truncated or removed), else ''. Never raises. A text-like file is
+    scrubbed in its own encoding; a file that is not text and is not one of the builder's own outputs (named in results.json, or, when no
+    list is given, with a builder extension) is scanned for the needles in its bytes and deleted on a hit, a cap or an error."""
+    name = pathlib.Path(path).name
+    suffix = pathlib.Path(path).suffix.lower()
+    try:
+        if name.startswith('~$') or suffix in TEMPORARY_SUFFIXES:
+            if sweep_try(sweep_delete, path) or not pathlib.Path(path).exists():
+                return ''
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (could not be removed)' % name
+            return 'privacy sweep: %s could not be removed' % name
+        if suffix not in TEXT_SUFFIXES:
+            # The builder's own file, by name without regard to case (SolidWorks writes .SLDPRT where the row says .sldprt). A PDF of its own is
+            # still scanned (never rewritten); the .sld* files are compressed and are not.
+            own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
+            if own and suffix != '.pdf':
+                return ''
+            try:
+                hit = sweep_scan(path)
+                why = 'stray file, name found'
+            except SweepTooLarge:
+                hit, why = True, 'stray file, ' + TOO_LARGE
+            except Exception:
+                hit, why = True, 'stray file, unreadable'
+            if not hit:
+                return ''
+            if sweep_try(sweep_delete, path):
+                return 'privacy sweep: %s removed (%s)' % (name, why)
+            if sweep_try(sweep_truncate, path):
+                return 'privacy sweep: %s truncated (%s)' % (name, why)
+            return 'privacy sweep: %s could not be cleaned or removed' % name
+        reasons = []
+        def clean():
+            try:
+                text, encoding = sweep_read(path)
+            except SweepTooLarge:
+                reasons.append(TOO_LARGE)
+                raise
+            cleaned = scrub_text(text)
+            if cleaned != text:
+                sweep_write(path, cleaned, encoding)
+        if sweep_try(clean):
+            return ''
+        reason = TOO_LARGE if reasons else 'unreadable'
+        emptied_files.append(name)           # the zip will not hold what this file held: the finish message says so
+        if sweep_try(sweep_truncate, path):
+            return 'privacy sweep: %s truncated (%s)' % (name, reason)
+        if sweep_try(sweep_delete, path):
+            return 'privacy sweep: %s removed (%s)' % (name, reason)
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+    except Exception:
+        return 'privacy sweep: %s could not be cleaned or removed' % name
+
+
+run_folder = []
+swept = []
+run_results = []
+emptied_files = []
+
+
+def sweep_expected(results):
+    """The files the builder itself made in this run: results.json, the log, and every file a row lists."""
+    return {'results.json', 'FixtureBuilder.log'} | {name for row in results for name in row.get('files', [])}
+
+
+def final_sweep():
+    """On every exit of a run (done, an error, a crash part way): the output folder is swept once. The sweep before the zip counts as that
+    once; a run that stopped before it is swept here, so a crash leaves no unswept text file. Never raises."""
+    try:
+        if run_folder and not swept:
+            swept.append(True)
+            for note in privacy_sweep(run_folder[0], sweep_expected(run_results[0]) if run_results else None):
+                log_line(run_folder[0], 'summary', note)
+    except Exception:
+        pass
+
+
+def privacy_sweep(folder, expected=None):
+    """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
+    truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
+    notes = []
+    failures = []
+    try:
+        paths = sweep_list(folder, failures)
+    except Exception as exc:
+        paths = []
+        failures.append(exc)
+    for failure in failures:
+        # ANY error listing a folder: noted, the rest is still swept, and no zip is made (fail closed).
+        sweep_failed.append(True)
+        notes.append('privacy sweep: could not list ' + scrub_text(pathlib.Path(str(getattr(failure, 'filename', None) or folder)).name))
+    for path in paths:
+        note = sweep_file(path, expected)
+        if note:
+            notes.append(note)
+    if ansi_skipped:
+        notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
+        ansi_skipped.clear()
+    return notes
+
+
+def sweep_list(folder, failures):
+    """Every file under the folder. A folder that cannot be listed (access denied, a path too long) goes into failures; the rest is listed."""
+    found = []
+    for root, _, names in os.walk(folder, onerror=failures.append):
+        found.extend(pathlib.Path(root) / name for name in names)
+    if not pathlib.Path(folder).is_dir():
+        failures.append(FileNotFoundError(2, 'not a folder', str(folder)))
+    return sorted(found)
+
+
+def ask_ok_cancel(text):
+    """The up-front notice: OK or Cancel. No window for an unattended run (FIXTURE_UNATTENDED=1 or no console)."""
+    if unattended():
+        return None
+    import ctypes
+    return ctypes.windll.user32.MessageBoxW(0, text, 'SolidWorks fixtures', 0x41) == 1
+
+
+def confirm_user_name_notice():
+    """Once per run. Returns (go, note): note says whether it was shown and the answer; Cancel means nothing is built."""
+    answer = ask_ok_cancel(USER_NAME_NOTICE)
+    if answer is None:
+        return True, 'user name notice: not shown (unattended run)'
+    return bool(answer), 'user name notice: shown, answer ' + ('OK' if answer else 'Cancel')
+
+
+def check_templates(app):
+    """A template under a personal path is refused before anything is built (a drawing keeps its template path)."""
+    for kind in ('part', 'assembly', 'drawing'):
+        try:
+            path = resolve_template(app, kind)
+        except Exception:
+            continue                # a template that cannot be found is reported by the recipe that needs it, as before
+        reason = personal_template_reason(kind, path)
+        if reason:
+            raise PersonalPathError(reason)
+
+
+STEP_ENTITY = re.compile(r'FILE_NAME\s*\((.*?)\)\s*;', re.S)
+STEP_STRING = re.compile(r"'((?:[^']|'')*)'")
+STEP_CAP = 50 * 1024 * 1024
+
+
+def step_args(body):
+    """The top-level arguments of a STEP entity (commas inside quotes or parentheses do not split)."""
+    args, current, depth, quoted, i = [], [], 0, False, 0
+    while i < len(body):
+        ch = body[i]
+        if quoted:
+            current.append(ch)
+            if ch == "'":
+                if body[i + 1:i + 2] == "'":
+                    current.append("'")
+                    i += 1
+                else:
+                    quoted = False
+        elif ch == "'":
+            quoted = True
+            current.append(ch)
+        elif ch == ',' and depth == 0:
+            args.append(''.join(current))
+            current = []
+        else:
+            depth += (ch == '(') - (ch == ')')
+            current.append(ch)
+        i += 1
+    args.append(''.join(current))
+    return args
+
+
+def step_header_problem(args):
+    """True when FILE_NAME is not a bare name or the author or organisation field holds anything but nothing or the neutral name."""
+    if len(args) < 4:
+        return True
+    name = STEP_STRING.search(args[0])
+    if name is None or '\\' in name.group(1) or '/' in name.group(1):
+        return True
+    return any(value not in ('', NEUTRAL_VALUE) for field in (args[2], args[3]) for value in STEP_STRING.findall(field))
+
+
+def step_header_guard(path):
+    """After every STEP export: the first 4 KB must hold FILE_NAME as a bare file name with an empty (or neutral) author and organisation.
+    Otherwise those fields are rewritten in the file (the bytes are kept as they are: latin-1 maps one byte to one character). Returns True
+    when it rewrote the header; raises when it cannot read or rewrite it, so the row fails."""
+    data = pathlib.Path(path).read_bytes()
+    if len(data) > STEP_CAP:
+        raise RuntimeError('step header: the file is too large to check')
+    text = data.decode('latin-1')
+    found = STEP_ENTITY.search(text[:4096])
+    if found is None:
+        raise RuntimeError('step header: no FILE_NAME in the first 4 KB')
+    args = step_args(found.group(1))
+    if not step_header_problem(args):
+        return False
+    first = STEP_STRING.search(args[0]).group(1) if STEP_STRING.search(args[0]) else ''
+    args[0] = "'" + re.split(r'[\\/]', first)[-1] + "'"
+    for index in (2, 3):
+        if len(args) > index and any(v not in ('', NEUTRAL_VALUE) for v in STEP_STRING.findall(args[index])):
+            args[index] = "('')"
+    rebuilt = 'FILE_NAME(' + ','.join(args) + ');'
+    fixed = text[:found.start()] + rebuilt + text[found.end():]
+    pathlib.Path(path).write_bytes(fixed.encode('latin-1'))
+    again = STEP_ENTITY.search(pathlib.Path(path).read_bytes().decode('latin-1')[:4096])
+    if again is None or step_header_problem(step_args(again.group(1))):
+        raise RuntimeError('step header: the rewrite did not take')
+    return True
+
+
+SUMMARY_FIELDS = ((2, 'author'), (3, 'keywords'), (4, 'comment'), (5, 'savedby'))
+READBACK_RANK = {'blank': 1, NEUTRAL_VALUE: 2, 'set by SolidWorks (redacted)': 3}
+readback_state = {}
+
+
+def summary_readback(doc):
+    """After a save: each summary field is ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours."""
+    for field, label in SUMMARY_FIELDS:
+        try:
+            value = doc._oleobj_.Invoke(doc._oleobj_.GetIDsOfNames('SummaryInfo'), 0, 2, 1, field)
+        except Exception:
+            continue
+        status = 'blank' if not str(value or '').strip() else NEUTRAL_VALUE if str(value) == NEUTRAL_VALUE else 'set by SolidWorks (redacted)'
+        if READBACK_RANK[status] > READBACK_RANK.get(readback_state.get(label), 0):
+            readback_state[label] = status
+
+
+def readback_text():
+    if not readback_state:
+        return 'summary info read-back: no file was saved'
+    return 'summary info read-back after save: ' + ' '.join('%s=%s' % (label, readback_state.get(label, 'not read')) for _, label in SUMMARY_FIELDS)
+
+
+def run(app, output=None, run_mode='left', previous=None):
+    # An empty output is the default root; the folder is checked before a preference is touched or anything is built.
+    run_folder.clear()
+    swept.clear()
+    run_results.clear()
+    emptied_files.clear()
+    sweep_failed.clear()
+    ansi_skipped.clear()
+    output = output or default_output_root()
+    reason = personal_path_reason(output)
+    if reason:
+        raise PersonalPathError(reason)
+    go, notice_note = confirm_user_name_notice()
+    if not go:
+        raise UserCancelled('Cancelled at the user name notice; nothing was built.')
+    readback_state.clear()
+    notices[:] = [notice_note]
     old_input = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     try:
         app.SetUserPreferenceToggle(swInputDimValOnCreate, False)
@@ -6317,7 +7151,10 @@ def run(app, output, run_mode='left', previous=None):
                 old_action = app.GetUserPreferenceIntegerValue(swRebuildErrorAction)
                 try:
                     check(app.SetUserPreferenceIntegerValue(swRebuildErrorAction, swContinueResponse_Stop), 'cannot disable rebuild prompt')
-                    return run_quiet(app, output, run_mode, previous)
+                    try:
+                        return run_quiet(app, output, run_mode, previous)
+                    finally:
+                        final_sweep()
                 finally:
                     app.SetUserPreferenceIntegerValue(swRebuildErrorAction, old_action)
             finally:
@@ -6346,9 +7183,9 @@ def new_output_folder(parent):
 def log_setup(folder, revision):
     entry = dict(time=time.strftime('%Y-%m-%dT%H:%M:%S%z'), builder=BUILDER_VERSION, recipe='setup',
                  step='setup', Erl=0, **{'Err.Number': 0, 'Err.Description':
-                 'SolidWorks revision %s; output folder %s' % (revision, folder)})
+                 'SolidWorks revision %s; output folder %s; personal-path check: passed' % (revision, folder)})
     with (folder / 'FixtureBuilder.log').open('a', encoding='utf-8') as stream:
-        stream.write(json.dumps(entry) + '\n')
+        stream.write(dump_json(entry) + '\n')
 
 
 OUTPUT_PREFIX = 'FixtureBuilder-SolidWorks-'
@@ -6485,9 +7322,16 @@ def run_quiet(app, output, run_mode='left', previous=None):
     sw_major = major
     version = str(major + 1992)
     build = '-'.join(re.sub(r'[^0-9A-Za-z_-]', '_', p) for p in parts[1:]) or '0'
+    check_templates(app)
     folder = new_output_folder(output)
+    run_folder[:] = [folder]
+    swept.clear()
     log_setup(folder, revision)
+    log_line(folder, 'setup', 'template path: neutral')
+    for note in notices:
+        log_line(folder, 'setup', note)
     results = []
+    run_results[:] = [results]
     write_results(folder, results)
     # Crash guard: an attempt that crashed SolidWorks in an earlier run left inprogress.txt; it is skipped from here on.
     current_identity = 'setup'
@@ -6598,9 +7442,24 @@ def run_quiet(app, output, run_mode='left', previous=None):
                         builder.wanted_mates = {o['mate'] for o in design['ops'] if o['kind'] == 'assembly' and 'mate' in o}
                         builder.expected, builder.final_mates = expected_poses(design), final_mates(design['ops'])
                         for op in design['ops']:
-                            builder.apply(op)
-                        if not is_drawing:
-                            check(doc.EditRebuild3(), 'rebuild failed')
+                            try:
+                                builder.apply(op)
+                            except Exception as exc:
+                                # The K-factor failure comes first even when the later outcome is NotScripted (a several-edge flange before 2022).
+                                if builder.k_failure is None:
+                                    raise
+                                # Round 23, kfactor-continue-diagnostic: the K-factor error first, then what the later feature did.
+                                log_error(folder, exc)
+                                raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                        try:
+                            if not is_drawing:
+                                check(doc.EditRebuild3(), 'rebuild failed')
+                        except Exception as exc:
+                            if builder.k_failure is None:
+                                raise
+                            raise KFactorFailed(builder.k_failure + '; ' + diagnostic_error(exc))
+                        if builder.k_failure is not None:
+                            raise KFactorFailed(builder.k_failure + '; the later features then built without error; nothing was saved')
                         builder.verify_equations()
                         if design.get('placements'):
                             set_step('placement check')
@@ -6624,6 +7483,9 @@ def run_quiet(app, output, run_mode='left', previous=None):
                             else:
                                 privacy(doc)
                                 save(doc, folder / step_file)
+                                set_step('step header')
+                                if step_header_guard(folder / step_file):
+                                    log_line(folder, 'step header', 'step header: rewritten')
                             if builder.state_checks:
                                 # Close the assembly, reopen the saved file and read its states back.
                                 set_step('saved-file check')
@@ -6709,14 +7571,23 @@ def run_quiet(app, output, run_mode='left', previous=None):
         if checked:
             log_line(folder, 'summary', 'placement checks (A11 and up, read back from SolidWorks): pass=%d fail=%d' % (
                 sum(p.startswith('pass') for p in checked), sum(p.startswith('fail') for p in checked)))
+        log_line(folder, 'summary', readback_text())
+        log_line(folder, 'summary', 'SolidWorks stamps the saving user in each file: not removable by the API')
+        swept[:] = [True]
+        for note in privacy_sweep(folder, sweep_expected(results)):
+            log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
-        zip_made = make_zip(app, folder, results, archive)
+        zip_made = False if sweep_failed else make_zip(app, folder, results, archive)       # a folder that could not be checked is never zipped
+        zip_error = folder.parent / (folder.name + '-zip-error.txt')
+        if zip_error.exists():
+            sweep_file(zip_error)
         # The VBA builder records this path in the registry (SaveSetting LastZip) for the launcher; nothing to do in Python.
         LAST_ZIP[:] = [archive] if zip_made else []
         LAST_FOLDER[:] = [folder]
         LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
         log_line(folder, 'summary', LAST_FINISH[0])
     except Exception as exc:
+        swept.clear()            # an error after the sweep (in the zip step): the folder is swept again on the way out
         log_error(folder, exc)
         raise
     finally:
@@ -6728,7 +7599,11 @@ if __name__ == '__main__':
     import win32com.client
     application = win32com.client.Dispatch('SldWorks.Application')
     application.Visible = True
-    outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else '.')
+    try:
+        outcome = run(application, sys.argv[1] if len(sys.argv) > 1 else None)
+    except Exception as exc:
+        print(scrubbed_traceback(exc), file=sys.stderr)       # a volunteer may screenshot this: no user name in it
+        raise SystemExit(1)
     if LAST_FINISH:
         print(LAST_FINISH[0])
         if not unattended():
@@ -6741,26 +7616,38 @@ Option Explicit
 ' SolidWorks 2018+. Tools > Macro > New, import this .bas, run main.
 ' Fixture Builder version @@BUILDER_VERSION@@ (sheet metal, expect.json checks, round 5).
 Private Const BUILDER_VERSION As String = "@@BUILDER_VERSION@@"
+' The neutral value written into the summary fields SolidWorks lets a macro set (author, saved-by) before each save.
+Private Const NEUTRAL_VALUE As String = "Fixture Builder"
 ' Requires Windows PowerShell for zip.
 ' Full template paths; empty means automatic discovery.
 Private Const TEMPLATE_PART As String = ""
 Private Const TEMPLATE_ASSEMBLY As String = ""
 Private Const TEMPLATE_DRAWING As String = ""
-' Output parent folder; empty uses Documents\\FixtureBuilder (created if missing). No prompts during a run.
+' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder), a folder without a user name in it
+' (created if missing). A folder inside a user profile or a OneDrive folder is refused: see PersonalPathReason. No prompts during a run.
 Private Const OUTPUT_FOLDER As String = ""
 ' Metres: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
 ' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
 Private Const PROBE_SECONDS As Long = 120
+' Round 23: IBaseFlangeFeatureData.Initialize, GetCustomBendAllowance and the D1/D2 end conditions are in the Help from SOLIDWORKS 2022 FCS (revision 30).
+Private Const BASEFLANGE_INITIALIZE_FROM As Long = 30
 SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
+Private rbStatus(2 To 5) As String
+Private sweepEncoding As String
+Private sweepListFailed As Boolean
+Private sweepAnsiSkipped As Boolean
+Private sweepEmptied As String
+Private sweepEmptiedCount As Long
 Private refs As Object
 Private lastFeature As Object
 Private root As String
 Private currentFolder As String
 Private components As Object
 Private baseRoute As String
+Private kFailure As String
 Private stateChecks As Collection
 Private loadedDocs As Collection
 Private poses As Object
@@ -6869,11 +7756,33 @@ Public Sub main()
     Dim finalMessage As String, fatalDescription As String, fatalStep As String
     Dim fatalNumber As Long, fatalLine As Long
     Dim finishText As String, launched As Boolean, zipMade As Boolean
+    Dim noticeNote As String, sweepNotes As String, zipError As String, swept As Boolean
     On Error GoTo Fatal
     currentIdentity = "setup"
+    ' First of all, before a preference is touched or a folder made: an output folder that carries a personal path is refused.
+    target = OUTPUT_FOLDER
+    If Len(target) = 0 Then target = DefaultOutputRoot()
+    finalMessage = PersonalPathReason(target)
+    If Len(finalMessage) > 0 Then GoTo Cleanup
     Set app = Application.SldWorks
     ' The launcher sets LaunchedBy first and shows the finish text itself, so the builder stays quiet then.
     launched = (GetSetting("DutchmanFixtures", "SolidWorksBuilder", "LaunchedBy", "") = "launcher")
+    ' A template under a personal path is refused before anything is built (a drawing keeps the path of its template).
+    finalMessage = TemplateRefusal()
+    If Len(finalMessage) > 0 Then GoTo Cleanup
+    ' The up-front notice, once per run (the launcher shows it itself): Cancel builds nothing.
+    noticeNote = NoticeStep(launched)
+    If Len(noticeNote) = 0 Then
+        finalMessage = "Cancelled at the user name notice. Nothing was built."
+        GoTo Cleanup
+    End If
+    For i = 2 To 5
+        rbStatus(i) = ""
+    Next i
+    sweepEmptied = ""
+    sweepEmptiedCount = 0
+    sweepListFailed = False
+    sweepAnsiSkipped = False
     ' Ask once (a launcher macro normally sets RunMode first); the answer is remembered.
     If Len(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "")) = 0 Then
         If MsgBox("Build only the recipes that haven't built yet on this SolidWorks version? (No = build everything)", vbYesNo + vbQuestion + vbDefaultButton1) = vbYes Then
@@ -6905,13 +7814,9 @@ Public Sub main()
             build = build & "-" & pieces(i)
         Next i
     End If
-    target = OUTPUT_FOLDER
     Set fs = CreateObject("Scripting.FileSystemObject")
-    If Len(target) = 0 Then
-        ' SolidWorks' working directory is often its install folder, which is not writable.
-        target = fs.BuildPath(CreateObject("WScript.Shell").SpecialFolders("MyDocuments"), "FixtureBuilder")
-        If Not fs.FolderExists(target) Then fs.CreateFolder target
-    End If
+    ' SolidWorks' working directory is often its install folder, which is not writable; the default root is made when missing.
+    EnsureFolder fs, target
     ' Always a NEW folder: FixtureBuilder-SolidWorks-<version>, then -2, -3 ... Never deleted or reused.
     root = "FixtureBuilder-SolidWorks-" & BUILDER_VERSION
     folder = fs.BuildPath(target, root)
@@ -6927,7 +7832,9 @@ Public Sub main()
     If Not app.SetUserPreferenceIntegerValue(78, 214) Then Err.Raise 5, , "Cannot set AP214"
     resultRows = ""
     WriteUtf8 fs.BuildPath(folder, "results.json"), "[]"
-    AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder
+    AppendLog folder, "setup", "Fixture Builder " & BUILDER_VERSION, 0, 0, "SolidWorks revision " & revision & "; output folder " & folder & "; personal-path check: passed"
+    AppendLog folder, "setup", "template path", 0, 0, "template path: neutral"
+    AppendLog folder, "setup", "user name notice", 0, 0, noticeNote
     Set skipBuilt = CreateObject("Scripting.Dictionary")
     runBuild = build
     runVersion = version
@@ -6947,7 +7854,16 @@ Public Sub main()
     Next i
     AppendLog folder, "setup", "summary", 0, 0, "summary: ok=" & CStr(CountStatus("ok")) & " failed=" & CStr(CountStatus("failed")) & _
         " not_scripted=" & CStr(CountStatus("not_scripted")) & " skipped_built=" & CStr(CountStatus("skipped_built"))
-    zipMade = MakeZip(folder)
+    AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()
+    AppendLog folder, "setup", "summary info", 0, 0, "SolidWorks stamps the saving user in each file: not removable by the API"
+    ' Before the zip: every file in the output folder, listed or not, is scrubbed (see PrivacySweep).
+    swept = True
+    sweepNotes = PrivacySweep(folder)
+    If Len(sweepNotes) > 0 Then AppendLog folder, "setup", "privacy sweep", 0, 0, sweepNotes
+    zipMade = False
+    If Not sweepListFailed Then zipMade = MakeZip(folder)        ' a folder that could not be checked is never zipped
+    zipError = folder & "-zip-error.txt"
+    If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes
     If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
     finishText = FinishMessage(CountStatus("ok") + CountStatus("failed") + CountStatus("not_scripted") + CountStatus("skipped_built"), _
         CountStatus("ok"), CountStatus("failed"), CountStatus("not_scripted"), CountStatus("skipped_built"), folder & ".zip", zipMade, folder)
@@ -6958,10 +7874,19 @@ Fatal:
     fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = step
     finalMessage = fatalStep & " (line " & CStr(fatalLine) & "): " & fatalDescription
     On Error Resume Next
+    swept = False        ' an error after the sweep (in the zip step) is swept again on the way out
     If Len(folder) > 0 Then AppendLog folder, currentIdentity, fatalStep, fatalLine, fatalNumber, fatalDescription
     Resume Cleanup
 Cleanup:
     On Error Resume Next
+    Err.Clear
+    ' Every way out of main passes here (done, the error handler, an early exit): the folder is swept once, so an error part way leaves
+    ' no unswept text file. The sweep before the zip counts as that once.
+    If Len(folder) > 0 And Not swept Then
+        swept = True
+        sweepNotes = PrivacySweep(folder)
+        If Len(sweepNotes) > 0 Then AppendLog folder, "setup", "privacy sweep", 0, 0, sweepNotes
+    End If
     Err.Clear
     If preferenceSet Then app.SetUserPreferenceIntegerValue 78, oldStep
     If Err.Number <> 0 Then ReportCleanupError folder, finalMessage
@@ -6981,7 +7906,7 @@ Cleanup:
     Err.Clear
     ' FIXTURE_UNATTENDED=1: no Explorer window and no message box, only the log line written above.
     If Len(finalMessage) > 0 Then
-        If Not IsUnattended() Then MsgBox finalMessage
+        If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage)
     ElseIf Len(finishText) > 0 And Not launched And Not IsUnattended() Then
         ' A person is at the screen: show the zip in Explorer (never waits, errors ignored), then the message.
         If zipMade Then
@@ -6990,12 +7915,27 @@ Cleanup:
             CreateObject("WScript.Shell").Run "explorer.exe """ & folder & """", 1, False
         End If
         Err.Clear
-        MsgBox finishText, vbInformation, "SolidWorks fixtures"
+        MsgBox PrivacyScrub(finishText), vbInformation, "SolidWorks fixtures"
     End If
 End Sub
 
 Private Function IsUnattended() As Boolean
     IsUnattended = (Trim$(Environ$("FIXTURE_UNATTENDED")) = "1")
+End Function
+
+Private Sub EnsureFolder(ByVal fs As Object, ByVal path As String)
+    Dim parent As String
+    If fs.FolderExists(path) Then Exit Sub
+    parent = fs.GetParentFolderName(path)
+    If Len(parent) > 0 Then EnsureFolder fs, parent
+    fs.CreateFolder path
+End Sub
+
+PERSONAL_PATH_FUNCTIONS
+
+Private Function EmptiedLine() As String
+    ' "" unless the sweep had to empty or delete a text file it could not clean: then the volunteer is told the zip is incomplete.
+    If sweepEmptiedCount > 0 Then EmptiedLine = vbLf & CStr(sweepEmptiedCount) & " file(s) could not be cleaned and were emptied: " & sweepEmptied
 End Function
 
 Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal failed As Long, ByVal notScripted As Long, ByVal alreadyBuilt As Long, ByVal zipPath As String, ByVal zipMade As Boolean, ByVal folder As String) As String
@@ -7004,8 +7944,10 @@ Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal f
     If total = 1 Then noun = "recipe"
     If alreadyBuilt > 0 Then earlier = ", " & CStr(alreadyBuilt) & " already built in an earlier run"
     counts = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
-        " not scripted" & earlier & " (details in FixtureBuilder.log)."
-    If zipMade Then
+        " not scripted" & earlier & " (details in FixtureBuilder.log)." & EmptiedLine()
+    If sweepListFailed Then
+        FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
+    ElseIf zipMade Then
         FinishMessage = counts & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
     Else
         FinishMessage = counts & vbLf & "The zip could not be made (the reason is in FixtureBuilder.log and " & folder & "-zip-error.txt)." & vbLf & _
@@ -7037,7 +7979,7 @@ Private Function ZipErrorHead(ByVal errorFile As String) As String
     text = Trim$(Replace(Replace(text, vbCr, " "), vbLf, " "))
     If Len(text) > 300 Then text = Left$(text, 300)
     If Len(text) = 0 Then text = "no error text"
-    ZipErrorHead = text
+    ZipErrorHead = PrivacyScrub(text)
     Err.Clear
 End Function
 
@@ -7182,7 +8124,7 @@ Private Sub RunDesign(ByVal index As Long, ByVal folder As String, ByVal version
     matrixLogged = False
     drivenCount = 0
     Set widthDimension = Nothing
-    apiInputs = "": callInputs = ""
+    apiInputs = "": callInputs = "": kFailure = ""
     step = identity & ": preflight"
     status = "failed"
     files = "[]"
@@ -7220,6 +8162,7 @@ Failed:
     ClearMarker folder
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
     message = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    If Len(kFailure) > 0 Then message = kFailure & "; " & message
     status = "failed"
     files = "[]"
     keepFiles = False
@@ -7551,10 +8494,14 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
     attemptOldErrors = doc.ShowFeatureErrorDialog
     attemptErrorsSaved = True
     doc.ShowFeatureErrorDialog = False
+    kFailure = ""
     BuildDesign index
     If Not IsDrawing(index) Then
         If Not doc.EditRebuild3() Then Err.Raise 5, , "Rebuild failed"
     End If
+    ' Round 23, kfactor-continue-diagnostic: the K-factor could not be set, the recipe was carried on to here and builds without a further error.
+    ' Nothing is saved; the error starts with the K-factor failure (the handlers put it in front).
+    If Len(kFailure) > 0 Then Err.Raise 5, , "the later features then built without error; nothing was saved"
     VerifyEquations
     If IsAssembly(index) Then PlacementChecks index
     If Not IsAssembly(index) And Not IsDrawing(index) Then VerifyDesign index
@@ -7571,6 +8518,8 @@ Private Sub AttemptDesign(ByVal index As Long, ByVal folder As String, ByVal sav
     Else
         BlankProperties
         SaveFile fs.BuildPath(folder, stepFile)
+        step = identity & ": step header"
+        If StepHeaderGuard(fs.BuildPath(folder, stepFile)) Then AppendLog folder, identity, "step header", 0, 0, "step header: rewritten"
     End If
     If stateChecks.Count > 0 Then
         ' Close the assembly, reopen the saved file and read its states back.
@@ -7594,6 +8543,7 @@ Failed:
     failureLine = Erl: failureNumber = Err.Number: failureDescription = Err.Description: failureStep = step
     AppendLog folder, currentIdentity, failureStep, failureLine, failureNumber, failureDescription
     TryAttempt = failureStep & " (line " & CStr(failureLine) & "): " & failureDescription
+    If Len(kFailure) > 0 Then TryAttempt = kFailure & "; " & TryAttempt
 End Function
 
 Private Sub ReleaseAttempt(ByVal folder As String)
@@ -7632,8 +8582,8 @@ End Sub
 
 Private Function ProbeEntry(ByVal itemLabel As String, ByVal passed As Boolean, ByVal errorText As String, ByVal noteText As String) As String
     ' One results.json probes entry inside the portal's limits: name 60, error 300 characters (note 300 too).
-    ProbeEntry = "{""name"":" & Quote(Left$(itemLabel, 60)) & ",""ok"":" & IIf(passed, "true", "false") & ",""error"":" & Quote(Left$(errorText, 300))
-    If Len(noteText) > 0 Then ProbeEntry = ProbeEntry & ",""note"":" & Quote(Left$(noteText, 300))
+    ProbeEntry = "{""name"":" & Quote(Left$(itemLabel, 60)) & ",""ok"":" & IIf(passed, "true", "false") & ",""error"":" & Quote(Left$(CleanError(errorText), 300))
+    If Len(noteText) > 0 Then ProbeEntry = ProbeEntry & ",""note"":" & Quote(Left$(CleanError(noteText), 300))
     ProbeEntry = ProbeEntry & "}"
 End Function
 
@@ -7764,8 +8714,8 @@ Private Sub AppendLog(ByVal folder As String, ByVal identity As String, ByVal fa
     Dim channel As Integer
     channel = FreeFile
     Open folder & "\FixtureBuilder.log" For Append As #channel
-    Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " builder=" & BUILDER_VERSION & " recipe=" & identity & _
-        " step=" & failedStep & " Erl=" & CStr(lineNumber) & " Err.Number=" & CStr(errorNumber) & _
+    Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " builder=" & BUILDER_VERSION & " recipe=" & PrivacyScrub(identity) & _
+        " step=" & PrivacyScrub(failedStep) & " Erl=" & CStr(lineNumber) & " Err.Number=" & CStr(errorNumber) & _
         " Err.Description=" & Replace(Replace(CleanError(description), vbCr, "\r"), vbLf, "\n")
     Close #channel
 End Sub
@@ -7835,13 +8785,638 @@ Private Sub SaveFile(ByVal path As String)
     Dim errors As Long, warnings As Long, success As Boolean
     success = doc.Extension.SaveAs(path, 0, 1, Nothing, errors, warnings)
     If Not success Or errors <> 0 Then Err.Raise 5, , "SolidWorks SaveAs error " & CStr(errors)
+    ExportGuard path
+    RecordReadback
 End Sub
+
+
+Private Sub ExportGuard(ByVal path As String)
+    ' Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names (not
+    ' rewritten). A PDF with a name in it, a file over 4 MB (too large to check) or one that cannot be read is deleted and the row fails. The
+    ' .sld* files are compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard.
+    Dim fs As Object, ext As String, text As String, cleaned As String, problem As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    ext = LCase$(fs.GetExtensionName(path))
+    If ext <> "dxf" And ext <> "pdf" Then Exit Sub
+    If Not fs.FileExists(path) Then Exit Sub
+    On Error Resume Next
+    If ext = "dxf" Then
+        text = SweepRead(path)
+        If Err.Number = 0 Then
+            cleaned = PrivacyScrub(text)
+            If cleaned <> text Then SweepWrite path, cleaned
+        End If
+    ElseIf StrayHasNeedle(path) Then
+        problem = "carried a personal name"
+    End If
+    If Err.Number <> 0 Then
+        problem = "could not be checked"
+        If InStr(Err.Description, "size cap") > 0 Then problem = "too large to check (over 4 MB)"
+    End If
+    Err.Clear
+    On Error GoTo 0
+    If Len(problem) > 0 Then
+        If Not SweepDelete(fs, path) Then SweepTruncate fs, path
+        Err.Raise 5, , "privacy: " & ext & " " & problem
+    End If
+End Sub
+
+Private Function SummaryStatus(ByVal field As Long) As String
+    ' Ours (Fixture Builder), blank, or written by SolidWorks. Never a value that is not ours.
+    Dim value As String, result As String
+    On Error Resume Next
+    value = CStr(doc.SummaryInfo(field))
+    If Err.Number <> 0 Then
+        Err.Clear
+        result = "not read"
+    ElseIf Len(Trim$(value)) = 0 Then
+        result = "blank"
+    ElseIf value = NEUTRAL_VALUE Then
+        result = NEUTRAL_VALUE
+    Else
+        result = "set by SolidWorks (redacted)"
+    End If
+    SummaryStatus = result
+End Function
+
+Private Function StatusRank(ByVal status As String) As Long
+    Dim rank As Long
+    Select Case status
+        Case "blank": rank = 1
+        Case NEUTRAL_VALUE: rank = 2
+        Case "set by SolidWorks (redacted)": rank = 3
+        Case Else: rank = 0
+    End Select
+    StatusRank = rank
+End Function
+
+Private Sub RecordReadback()
+    Dim field As Long, status As String
+    For field = 2 To 5
+        status = SummaryStatus(field)
+        If StatusRank(status) > StatusRank(rbStatus(field)) Then rbStatus(field) = status
+    Next field
+End Sub
+
+Private Function ReadbackText() As String
+    Dim field As Long, labels As Variant, text As String, status As String
+    labels = Array("author", "keywords", "comment", "savedby")
+    For field = 2 To 5
+        status = rbStatus(field)
+        If Len(status) = 0 Then status = "not read"
+        text = text & " " & CStr(labels(field - 2)) & "=" & status
+    Next field
+    ReadbackText = "summary info read-back after save:" & text
+End Function
+
+Private Function TemplateRefusal() As String
+    Dim kind As Variant, path As String, result As String
+    For Each kind In Array("part", "assembly", "drawing")
+        If Len(result) = 0 Then
+            path = ""
+            On Error Resume Next
+            path = ResolveTemplate(CStr(kind))
+            Err.Clear
+            On Error GoTo 0
+            If Len(path) > 0 Then result = PersonalTemplateReason(CStr(kind), path)
+        End If
+    Next kind
+    TemplateRefusal = result
+End Function
+
+Private Function NoticeStep(ByVal launched As Boolean) As String
+    ' "" means Cancel: nothing is built. Otherwise the line for the log: whether the notice was shown, and the answer.
+    Dim note As String
+    If launched Then
+        note = "user name notice: shown by the launcher, answer " & GetSetting("DutchmanFixtures", "SolidWorksBuilder", "NoticeAnswer", "OK")
+    ElseIf IsUnattended() Then
+        note = "user name notice: not shown (unattended run)"
+    ElseIf MsgBox(UserNameNotice(), vbOKCancel + vbInformation, "SolidWorks fixtures") = vbOK Then
+        note = "user name notice: shown, answer OK"
+    End If
+    NoticeStep = note
+End Function
+
+Private Function SweepText(ByVal path As String, ByVal charset As String) As String
+    Dim stream As Object, text As String
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = charset
+    stream.Open
+    stream.LoadFromFile path
+    text = stream.ReadText
+    stream.Close
+    SweepText = text
+End Function
+
+Private Function SweepReencodes(ByVal text As String, ByRef bytes As Variant) As Boolean
+    ' True when the text, encoded as UTF-8, is byte for byte the file: the file really was UTF-8.
+    Dim stream As Object, again As Variant, i As Long, same As Boolean
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "utf-8"
+    stream.Open
+    stream.WriteText text
+    stream.Position = 0
+    stream.Type = 1
+    stream.Position = 3
+    again = stream.Read
+    stream.Close
+    same = (UBound(again) = UBound(bytes))
+    If same Then
+        For i = 0 To UBound(bytes)
+            If again(i) <> bytes(i) Then same = False: Exit For
+        Next i
+    End If
+    SweepReencodes = same
+End Function
+
+Private Function SweepRead(ByVal path As String) As String
+    ' The file as text, in the encoding it was written in (left in sweepEncoding): UTF-16 or UTF-8 with a byte-order mark, UTF-8 without
+    ' one, else the ANSI codepage the builder's own log is written in. A file over 4 MB, NUL bytes without a UTF-16 mark, or any decode
+    ' error raises: the caller counts that as a hit (truncate or delete), never as clean.
+    Dim stream As Object, bytes As Variant, size As Long, text As String, i As Long, channel As Integer
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 1
+    stream.Open
+    stream.LoadFromFile path
+    size = stream.Size
+    If size > 4194304 Then Err.Raise 5, , "over the sweep size cap"
+    If size = 0 Then
+        stream.Close
+        sweepEncoding = "utf-8"
+        SweepRead = ""
+        Exit Function
+    End If
+    bytes = stream.Read
+    stream.Close
+    If size >= 2 And bytes(0) = 255 And bytes(1) = 254 Then
+        sweepEncoding = "utf-16-le-bom"
+        SweepRead = SweepText(path, "unicode")
+        Exit Function
+    End If
+    If size >= 2 And bytes(0) = 254 And bytes(1) = 255 Then
+        sweepEncoding = "utf-16-be-bom"
+        SweepRead = SweepText(path, "unicodeFFFE")
+        Exit Function
+    End If
+    If size >= 3 Then
+        If bytes(0) = 239 And bytes(1) = 187 And bytes(2) = 191 Then
+            sweepEncoding = "utf-8-bom"
+            SweepRead = SweepText(path, "utf-8")
+            Exit Function
+        End If
+    End If
+    For i = 0 To UBound(bytes)
+        If bytes(i) = 0 Then Err.Raise 5, , "NUL bytes without a UTF-16 byte-order mark"
+    Next i
+    text = SweepText(path, "utf-8")
+    If SweepReencodes(text, bytes) Then
+        sweepEncoding = "utf-8"
+        SweepRead = text
+        Exit Function
+    End If
+    sweepEncoding = "ansi"
+    channel = FreeFile
+    Open path For Binary Access Read As #channel
+    text = Space$(LOF(channel))
+    Get #channel, , text
+    Close #channel
+    SweepRead = text
+End Function
+
+Private Sub SweepWrite(ByVal path As String, ByVal text As String)
+    ' Back in the encoding SweepRead found (never a different one).
+    Dim stream As Object, channel As Integer, fs As Object
+    Select Case sweepEncoding
+        Case "utf-8"
+            WriteUtf8 path, text
+        Case "utf-8-bom", "utf-16-le-bom", "utf-16-be-bom"
+            Set stream = CreateObject("ADODB.Stream")
+            stream.Type = 2
+            If sweepEncoding = "utf-16-le-bom" Then
+                stream.Charset = "unicode"
+            ElseIf sweepEncoding = "utf-16-be-bom" Then
+                stream.Charset = "unicodeFFFE"
+            Else
+                stream.Charset = "utf-8"
+            End If
+            stream.Open
+            stream.WriteText text
+            stream.SaveToFile path, 2
+            stream.Close
+        Case Else
+            Set fs = CreateObject("Scripting.FileSystemObject")
+            If fs.FileExists(path) Then fs.DeleteFile path, True
+            channel = FreeFile
+            Open path For Binary Access Write As #channel
+            Put #channel, , text
+            Close #channel
+    End Select
+End Sub
+
+Private Function StepStrings(ByVal text As String) As Object
+    Dim regex As Object
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Global = True
+    regex.Pattern = "'((?:[^']|'')*)'"
+    Set StepStrings = regex.Execute(text)
+End Function
+
+Private Function StepArgs(ByVal body As String) As Variant
+    ' The top-level arguments of a STEP entity (a comma inside quotes or parentheses does not split), as an array.
+    Dim i As Long, ch As String, depth As Long, quoted As Boolean, current As String, joined As String
+    i = 1
+    Do While i <= Len(body)
+        ch = Mid$(body, i, 1)
+        If quoted Then
+            current = current & ch
+            If ch = "'" Then
+                If Mid$(body, i + 1, 1) = "'" Then
+                    current = current & "'"
+                    i = i + 1
+                Else
+                    quoted = False
+                End If
+            End If
+        ElseIf ch = "'" Then
+            quoted = True
+            current = current & ch
+        ElseIf ch = "," And depth = 0 Then
+            joined = joined & current & Chr$(1)
+            current = ""
+        Else
+            If ch = "(" Then depth = depth + 1
+            If ch = ")" Then depth = depth - 1
+            current = current & ch
+        End If
+        i = i + 1
+    Loop
+    StepArgs = Split(joined & current, Chr$(1))
+End Function
+
+Private Function StepFieldBad(ByVal field As String) As Boolean
+    ' True when an author or organisation field holds anything but nothing or the neutral name.
+    Dim found As Object, i As Long, bad As Boolean
+    Set found = StepStrings(field)
+    For i = 0 To found.Count - 1
+        If Len(found(i).SubMatches(0)) > 0 And found(i).SubMatches(0) <> NEUTRAL_VALUE Then bad = True
+    Next i
+    StepFieldBad = bad
+End Function
+
+Private Function StepHeaderProblem(ByRef args As Variant) As Boolean
+    Dim name As Object, problem As Boolean
+    If UBound(args) < 3 Then
+        problem = True
+    Else
+        Set name = StepStrings(CStr(args(0)))
+        If name.Count = 0 Then
+            problem = True
+        ElseIf InStr(name(0).SubMatches(0), "\") > 0 Or InStr(name(0).SubMatches(0), "/") > 0 Then
+            problem = True
+        ElseIf StepFieldBad(CStr(args(2))) Or StepFieldBad(CStr(args(3))) Then
+            problem = True
+        End If
+    End If
+    StepHeaderProblem = problem
+End Function
+
+Private Function ReadLatin1(ByVal path As String, ByVal cap As Long) As String
+    ' Latin-1 maps one byte to one character: the text is the file's bytes (searched, or rewritten byte for byte). Over the cap raises.
+    Dim stream As Object, text As String
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "iso-8859-1"
+    stream.Open
+    stream.LoadFromFile path
+    If stream.Size > cap Then Err.Raise 5, , "over the size cap"
+    text = stream.ReadText
+    stream.Close
+    ReadLatin1 = text
+End Function
+
+Private Function StepReadLatin1(ByVal path As String) As String
+    StepReadLatin1 = ReadLatin1(path, 50000000)
+End Function
+
+Private Function StepHeaderGuard(ByVal path As String) As Boolean
+    ' After every STEP export: in the first 4 KB FILE_NAME must be a bare file name and the author and organisation empty (or neutral).
+    ' Otherwise those fields are rewritten in the file. True when it rewrote; raises when it cannot read or rewrite, so the row fails.
+    Dim text As String, regex As Object, found As Object, args As Variant, first As Object, bare As String, i As Long, rebuilt As String
+    Dim stream As Object, entity As String, again As Variant
+    text = StepReadLatin1(path)
+    Set regex = CreateObject("VBScript.RegExp")
+    regex.Pattern = "FILE_NAME\s*\(([\s\S]*?)\)\s*;"
+    Set found = regex.Execute(Left$(text, 4096))
+    If found.Count = 0 Then Err.Raise 5, , "step header: no FILE_NAME in the first 4 KB"
+    entity = found(0).Value
+    args = StepArgs(found(0).SubMatches(0))
+    If Not StepHeaderProblem(args) Then Exit Function
+    Set first = StepStrings(CStr(args(0)))
+    If first.Count > 0 Then bare = first(0).SubMatches(0)
+    If InStrRev(bare, "\") > 0 Then bare = Mid$(bare, InStrRev(bare, "\") + 1)
+    If InStrRev(bare, "/") > 0 Then bare = Mid$(bare, InStrRev(bare, "/") + 1)
+    args(0) = "'" & bare & "'"
+    For i = 2 To 3
+        If UBound(args) >= i Then
+            If StepFieldBad(CStr(args(i))) Then args(i) = "('')"
+        End If
+    Next i
+    rebuilt = "FILE_NAME(" & Join(args, ",") & ");"
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = "iso-8859-1"
+    stream.Open
+    stream.WriteText Replace(text, entity, rebuilt, 1, 1)
+    stream.SaveToFile path, 2
+    stream.Close
+    text = StepReadLatin1(path)
+    Set found = regex.Execute(Left$(text, 4096))
+    If found.Count = 0 Then Err.Raise 5, , "step header: the rewrite did not take"
+    again = StepArgs(found(0).SubMatches(0))
+    If StepHeaderProblem(again) Then Err.Raise 5, , "step header: the rewrite did not take"
+    StepHeaderGuard = True
+End Function
+
+Private Function BytesAsLatin1(ByVal text As String, ByVal charset As String) As String
+    ' The text encoded in the charset (utf-8 or unicode = UTF-16-LE), one character per byte; any byte-order mark dropped.
+    Dim stream As Object, bytes As Variant, i As Long, skip As Long, result As String
+    Set stream = CreateObject("ADODB.Stream")
+    stream.Type = 2
+    stream.Charset = charset
+    stream.Open
+    stream.WriteText text
+    stream.Position = 0
+    stream.Type = 1
+    If charset = "utf-8" Then skip = 3
+    If charset = "unicode" Then skip = 2
+    stream.Position = skip
+    If stream.Size > skip Then
+        bytes = stream.Read
+        For i = 0 To UBound(bytes)
+            result = result & ChrW(bytes(i))
+        Next i
+    End If
+    stream.Close
+    BytesAsLatin1 = result
+End Function
+
+Private Function AnsiAsLatin1(ByVal text As String) As String
+    ' The single-byte ANSI form (empty when a character does not fit in one byte).
+    Dim i As Long, result As String, ok As Boolean
+    ok = True
+    For i = 1 To Len(text)
+        If AscW(Mid$(text, i, 1)) < 0 Or AscW(Mid$(text, i, 1)) > 255 Then ok = False
+    Next i
+    If ok Then
+        For i = 1 To Len(text)
+            result = result & ChrW(Asc(Mid$(text, i, 1)) And 255)
+        Next i
+    End If
+    AnsiAsLatin1 = result
+End Function
+
+Private Function AsciiLower(ByVal text As String) As String
+    ' Only A-Z become a-z (LCase$ on the bytes of a file would also change the bytes C0 to DE, which are parts of other characters).
+    Dim code As Long
+    For code = 65 To 90
+        text = Replace(text, Chr$(code), Chr$(code + 32), 1, -1, vbBinaryCompare)
+    Next code
+    AsciiLower = text
+End Function
+
+Private Function NeedleInBytes(ByVal data As String, ByVal needle As String, ByVal wide As Boolean, ByVal word As Boolean) As Boolean
+    ' The needle's bytes (one character each) in the file's bytes (the data and the needle with A-Z folded): a word-matched needle (word, decided
+    ' on the DECODED name, never on its encoded bytes) with no ASCII letter or digit next to it, any other with a path separator on both sides.
+    ' A UTF-16 character is two bytes, so "next to" is two bytes there.
+    Dim pos As Long, unit As Long, before As String, after As String, found As Boolean
+    unit = 1
+    If wide Then unit = 2
+    If Len(needle) > 0 Then
+        pos = InStr(1, data, needle, vbBinaryCompare)
+        Do While pos > 0 And Not found
+            before = ""
+            after = ""
+            If pos > unit Then before = Mid$(data, pos - unit, 1)
+            If pos + Len(needle) <= Len(data) Then after = Mid$(data, pos + Len(needle), 1)
+            If word Then
+                If (Len(before) = 0 Or Not IsAsciiAlnum(before)) And (Len(after) = 0 Or Not IsAsciiAlnum(after)) Then found = True
+            Else
+                If (before = "\" Or before = "/") And (after = "\" Or after = "/") Then found = True
+            End If
+            pos = InStr(pos + 1, data, needle, vbBinaryCompare)
+        Loop
+    End If
+    NeedleInBytes = found
+End Function
+
+Private Function StrayHasNeedle(ByVal path As String) As Boolean
+    ' True when a needle (the user name, the profile folder's name, the computer, domain or logon-server name) is in the file's bytes as
+    ' UTF-8, UTF-16-LE or ANSI. A file over 4 MB or one that cannot be read raises.
+    ' Each name is tried as written, lower-cased and upper-cased (Unicode-aware), so a Cyrillic name in another case is found too.
+    Dim data As String, words(0 To 4) As String, k As Long, hit As Boolean, word As String, forms(0 To 2) As String, f As Long, isWord As Boolean
+    data = AsciiLower(ReadLatin1(path, 4194304))
+    words(0) = EnvText("USERNAME")
+    words(1) = LeafOf(Replace(EnvText("USERPROFILE"), "/", "\"))
+    words(2) = EnvText("COMPUTERNAME")
+    words(3) = EnvText("USERDOMAIN")
+    words(4) = Replace(EnvText("LOGONSERVER"), "\", "")
+    For k = 0 To 4
+        word = words(k)
+        If Len(word) > 0 Then
+            isWord = NameInsideComponents(LCase$(word))
+            forms(0) = word
+            forms(1) = LCase$(word)
+            forms(2) = UCase$(word)
+            For f = 0 To 2
+                If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "utf-8")), False, isWord) Then hit = True
+                If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "unicode")), True, isWord) Then hit = True
+                If Len(AnsiAsLatin1(forms(f))) > 0 Then
+                    If NeedleInBytes(data, AsciiLower(AnsiAsLatin1(forms(f))), False, isWord) Then hit = True
+                Else
+                    sweepAnsiSkipped = True        ' the codepage cannot hold it: never read as "matches nothing" in silence (PrivacySweep notes it)
+                End If
+            Next f
+        End If
+    Next k
+    StrayHasNeedle = hit
+End Function
+
+Private Function SweepDelete(ByVal fs As Object, ByVal path As String) As Boolean
+    Dim attempt As Long, done As Boolean
+    For attempt = 1 To 3
+        If Not done Then
+            On Error Resume Next
+            Err.Clear
+            If fs.FileExists(path) Then fs.DeleteFile path, True
+            done = (Err.Number = 0 And Not fs.FileExists(path))
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next attempt
+    SweepDelete = done
+End Function
+
+Private Function SweepTruncate(ByVal fs As Object, ByVal path As String) As Boolean
+    Dim attempt As Long, done As Boolean
+    For attempt = 1 To 3
+        If Not done Then
+            On Error Resume Next
+            Err.Clear
+            fs.CreateTextFile(path, True).Close
+            done = (Err.Number = 0)
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next attempt
+    SweepTruncate = done
+End Function
+
+Private Sub SweepNote(ByRef notes As String, ByVal note As String)
+    If Len(notes) > 0 Then notes = notes & " | "
+    notes = notes & note
+End Sub
+
+Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName As String, ByVal ext As String, ByRef notes As String)
+    ' A file that is not text and not one the builder made (named in results.json, or the log): its bytes are searched for the needles and
+    ' it is deleted on a hit, a cap or an error.
+    Dim hit As Boolean, why As String
+    ' Case-insensitive: SolidWorks writes .SLDPRT where the row says .sldprt, and that is still the builder's own file. Its own PDF is still
+    ' scanned (never rewritten); the .sld* files are compressed and are not.
+    If InStr(1, resultRows, Chr$(34) & fileName & Chr$(34), vbTextCompare) > 0 And ext <> "pdf" Then Exit Sub
+    If InStr("|sldprt|sldasm|slddrw|step|dxf|zip|", "|" & ext & "|") > 0 And Len(resultRows) = 0 Then Exit Sub
+    why = "stray file, name found"
+    On Error Resume Next
+    hit = StrayHasNeedle(path)
+    If Err.Number <> 0 Then
+        hit = True
+        why = "stray file, unreadable"
+        If InStr(Err.Description, "size cap") > 0 Then why = "stray file, too large to check (over 4 MB)"
+    End If
+    Err.Clear
+    On Error GoTo 0
+    If Not hit Then Exit Sub
+    If SweepDelete(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " removed (" & why & ")"
+    ElseIf SweepTruncate(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " truncated (" & why & ")"
+    Else
+        SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+    End If
+End Sub
+
+Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As String)
+    ' Scrub one file. A text file that cannot be read or written (a lock, no permission) is retried, then truncated to zero bytes, then
+    ' deleted; the note says which. Lock files (~$*) and temporary files are deleted. Never raises, so the whole list is always finished.
+    Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean, reason As String, capped As Boolean
+    fileName = fs.GetFileName(path)
+    ext = LCase$(fs.GetExtensionName(path))
+    If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
+        If Not SweepDelete(fs, path) Then
+            If SweepTruncate(fs, path) Then
+                SweepNote notes, "privacy sweep: " & fileName & " truncated (could not be removed)"
+            Else
+                SweepNote notes, "privacy sweep: " & fileName & " could not be removed"
+            End If
+        End If
+        Exit Sub
+    End If
+    If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|dxf|", "|" & ext & "|") = 0 Then
+        SweepStray fs, path, fileName, ext, notes
+        Exit Sub
+    End If
+    For attempt = 1 To 3
+        If Not done Then
+            On Error Resume Next
+            Err.Clear
+            text = SweepRead(path)
+            If Err.Number = 0 Then
+                cleaned = PrivacyScrub(text)
+                If cleaned <> text Then SweepWrite path, cleaned
+            End If
+            done = (Err.Number = 0)
+            If InStr(Err.Description, "over the sweep size cap") > 0 Then capped = True
+            Err.Clear
+            On Error GoTo 0
+        End If
+    Next attempt
+    If done Then Exit Sub
+    reason = "unreadable"
+    If capped Then reason = "too large to check (over 4 MB)"
+    sweepEmptiedCount = sweepEmptiedCount + 1
+    If Len(sweepEmptied) > 0 Then sweepEmptied = sweepEmptied & ", "
+    sweepEmptied = sweepEmptied & fileName
+    If SweepTruncate(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " truncated (" & reason & ")"
+    ElseIf SweepDelete(fs, path) Then
+        SweepNote notes, "privacy sweep: " & fileName & " removed (" & reason & ")"
+    Else
+        SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
+    End If
+End Sub
+
+Private Sub SweepListFailure(ByVal dirPath As String, ByRef notes As String)
+    ' Any error listing a folder (access denied, a path too long): noted with the scrubbed folder name, and no zip is made (fail closed).
+    sweepListFailed = True
+    SweepNote notes, "privacy sweep: could not list " & PrivacyScrub(Mid$(dirPath, InStrRev(dirPath, "\") + 1))
+    Err.Clear
+End Sub
+
+Private Sub SweepFolder(ByVal fs As Object, ByVal dirPath As String, ByRef notes As String)
+    Dim item As Object, list As String, entries As Variant, i As Long, here As Object, children As Object
+    On Error Resume Next
+    Err.Clear
+    Set here = fs.GetFolder(dirPath)
+    If Err.Number = 0 Then Set children = here.Files
+    If Err.Number = 0 Then
+        For Each item In children
+            list = list & item.Path & vbLf
+        Next item
+    End If
+    If Err.Number <> 0 Then SweepListFailure dirPath, notes
+    entries = Split(list, vbLf)
+    For i = 0 To UBound(entries)
+        If Len(entries(i)) > 0 Then SweepFile fs, CStr(entries(i)), notes
+    Next i
+    list = ""
+    If Not here Is Nothing Then Set children = here.SubFolders
+    If Err.Number = 0 And Not here Is Nothing Then
+        For Each item In children
+            list = list & item.Path & vbLf
+        Next item
+    End If
+    If Err.Number <> 0 Then SweepListFailure dirPath, notes
+    entries = Split(list, vbLf)
+    For i = 0 To UBound(entries)
+        If Len(entries(i)) > 0 Then SweepFolder fs, CStr(entries(i)), notes
+    Next i
+End Sub
+
+Private Function PrivacySweep(ByVal folder As String) As String
+    ' Before the zip: EVERY file in the output folder, listed in results.json or not. Returns the notes (files truncated or removed).
+    Dim fs As Object, notes As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    SweepFolder fs, folder, notes
+    If Not fs.FolderExists(folder) Then SweepListFailure folder, notes
+    If sweepAnsiSkipped Then
+        SweepNote notes, "privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched"
+        sweepAnsiSkipped = False
+    End If
+    PrivacySweep = notes
+End Function
 
 Private Sub BlankProperties()
     Dim configs As Variant, config As Variant, manager As Object, name As Variant
-    doc.SummaryInfo(2) = ""
+    ' swSummInfoField_e: author 2, keywords 3, comment 4, saved-by 5. The neutral name goes into author and (if SolidWorks lets a macro
+    ' write it) saved-by; keywords and comment are blank. SolidWorks stamps the saving user again at SaveAs: see RecordReadback.
+    doc.SummaryInfo(2) = NEUTRAL_VALUE
+    doc.SummaryInfo(3) = ""
     doc.SummaryInfo(4) = ""
-    doc.SummaryInfo(5) = ""
+    On Error Resume Next
+    doc.SummaryInfo(5) = NEUTRAL_VALUE
+    Err.Clear
+    On Error GoTo 0
     Set manager = doc.Extension.CustomPropertyManager("")
     For Each name In Array("Author", "Company", "DrawnBy", "CheckedBy")
         manager.Delete2 CStr(name)
@@ -7874,16 +9449,19 @@ End Function
 
 Private Function CleanError(ByVal text As String) As String
     Dim regex As Object
-    If InStr(text, "Paths tried: ") > 0 Then CleanError = text: Exit Function
+    If InStr(text, "Paths tried: ") > 0 Then CleanError = PrivacyScrub(text): Exit Function
     Set regex = CreateObject("VBScript.RegExp")
     regex.Global = True
     ' A drive path, a UNC path, or a "/" that begins a word ("mid/pair/block", an instance path in a placement report, is not one).
-    regex.Pattern = "[A-Za-z]:[\\/][^\s""']*"
+    ' The privacy scrub runs FIRST (it knows where a personal path ends, spaces and all); the generic strip then takes a drive path to the end of
+    ' the line or a quote, like the privacy tail.
+    text = PrivacyScrub(text)
+    regex.Pattern = "[A-Za-z]:[\\/][^""'\r\n]*"
     text = regex.Replace(text, "<path>")
     regex.Pattern = "\\\\[^\s""']+"
     text = regex.Replace(text, "<path>")
     regex.Pattern = "(^|[\s""'(\[=,;:])/[^\s""']+"
-    CleanError = regex.Replace(text, "$1<path>")
+    CleanError = PrivacyScrub(regex.Replace(text, "$1<path>"))
 End Function
 
 Private Sub WriteUtf8(ByVal path As String, ByVal text As String)
@@ -11577,6 +13155,147 @@ Failed:
     ModifyFlangeK = False
 End Function
 
+Private Function GaugeState(ByVal sheetData As Object) As String
+    ' Round 23: the gauge table and the sheet-metal parameters in force on the Sheet-Metal feature, each read under its own guard and logged.
+    ' ISheetMetalFeatureData.GetUseGaugeTable(ByRef UseGaugeTable, ByRef GaugeTableFile) is a method pair (Help), not a property.
+    Dim useGauge As Boolean, gaugeFile As String, answer As Long, text As String, memberValue As Variant
+    On Error Resume Next
+    answer = sheetData.GetUseGaugeTable(useGauge, gaugeFile)
+    If Err.Number <> 0 Then
+        text = "GetUseGaugeTable raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = "UseGaugeTable=" & CStr(useGauge) & " GaugeTableFile=" & IIf(Len(gaugeFile) = 0, "none", gaugeFile) & " (GetUseGaugeTable returned " & CStr(answer) & ")"
+    End If
+    Err.Clear
+    memberValue = sheetData.UseMaterialSheetMetalParameters
+    If Err.Number <> 0 Then
+        text = text & " UseMaterialSheetMetalParameters raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = text & " UseMaterialSheetMetalParameters=" & CStr(memberValue)
+    End If
+    Err.Clear
+    memberValue = sheetData.BendRadius
+    If Err.Number <> 0 Then
+        text = text & " BendRadius raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = text & " BendRadius=" & NumberList(Array(memberValue))
+    End If
+    Err.Clear
+    memberValue = sheetData.Thickness
+    If Err.Number <> 0 Then
+        text = text & " Thickness raised Err " & CStr(Err.Number) & " " & Err.Description
+    Else
+        text = text & " Thickness=" & NumberList(Array(memberValue))
+    End If
+    Err.Clear
+    On Error GoTo 0
+    GaugeState = text
+End Function
+
+Private Function ModifySheetGaugeOff(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
+    ' Round 23 (sheetmetal-kfactor-gauge-off): a gauge table, or the material's sheet-metal parameters, in force on the Sheet-Metal feature would keep the
+    ' K-factor the table gives (0.5 read back on SolidWorks 2021 after every ModifyDefinition). The state is read and logged, then in ONE ModifyDefinition:
+    ' SetUseGaugeTable(False), UseMaterialSheetMetalParameters False and the K-factor allowance object put back (the Help's
+    ' ISheetMetalFeatureData.GetCustomBendAllowance / SetCustomBendAllowance; the KFactor and BendAllowanceType members are obsolete).
+    Dim sheet As Object, sheetData As Object, allowance As Object, modified As Boolean, accessed As Boolean, text As String, answer As Long
+    On Error GoTo Failed
+    Set sheet = FindFeature("SheetMetal")
+    Require sheet, "No Sheet-Metal feature"
+    Set sheetData = sheet.GetDefinition()
+    Require sheetData, "Sheet-Metal feature data unavailable"
+    accessed = sheetData.AccessSelections(doc, Nothing)
+    KNote label & ": AccessSelections returned " & CStr(accessed)
+    If Not accessed Then Err.Raise 5, , "ISheetMetalFeatureData.AccessSelections failed"
+    KNote "Sheet-Metal feature state: " & GaugeState(sheetData)
+    On Error Resume Next
+    answer = sheetData.SetUseGaugeTable(False, "")
+    If Err.Number <> 0 Then
+        text = label & ": SetUseGaugeTable(False) raised Err " & CStr(Err.Number) & " " & Err.Description
+        NoteK tried, text
+    Else
+        text = label & ": SetUseGaugeTable(False) returned " & CStr(answer)
+    End If
+    KNote text
+    Err.Clear
+    sheetData.UseMaterialSheetMetalParameters = False
+    If Err.Number <> 0 Then
+        text = label & ": UseMaterialSheetMetalParameters=False raised Err " & CStr(Err.Number) & " " & Err.Description
+        NoteK tried, text
+    Else
+        text = label & ": UseMaterialSheetMetalParameters=False returned"
+    End If
+    KNote text
+    Err.Clear
+    On Error GoTo Failed
+    Set allowance = sheetData.GetCustomBendAllowance()
+    Require allowance, "GetCustomBendAllowance returned nothing"
+    allowance.Type = swBendAllowanceKFactor
+    allowance.KFactor = kFactor
+    KNote label & ": allowance object set to Type=" & CStr(allowance.Type) & " KFactor=" & NumberList(Array(allowance.KFactor))
+    sheetData.SetCustomBendAllowance allowance
+    modified = sheet.ModifyDefinition(sheetData, doc, Nothing)
+    sheetData.ReleaseSelectionAccess
+    KNote label & ": ModifyDefinition returned " & CStr(modified)
+    ModifySheetGaugeOff = ReadSheetK(kFactor, text)
+    KNote label & ": read back " & text
+    NoteK tried, label & ": ModifyDefinition returned " & CStr(modified) & ", read back " & text
+    Exit Function
+Failed:
+    text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error Resume Next
+    sheetData.ReleaseSelectionAccess
+    Err.Clear
+    On Error GoTo 0
+    NoteK tried, text
+    KNote text
+    ModifySheetGaugeOff = False
+End Function
+
+Private Function ModifyFlangeMembers(ByRef tried As String, ByVal label As String, ByVal kFactor As Double) As Boolean
+    ' Round 23 (baseflange-kfactor-members-modify): the base flange's own K-factor members of the releases before 2022 (IBaseFlangeFeatureData
+    ' OverrideKFactor and KFactor, with its UseGaugeTable off), set on the built flange and put back with IFeature.ModifyDefinition.
+    Dim flange As Object, baseFlangeData As Object, modified As Boolean, accessed As Boolean, text As String, putText As String
+    On Error GoTo Failed
+    Set flange = FindFeature("SMBaseFlange")
+    Require flange, "No base flange feature"
+    Set baseFlangeData = flange.GetDefinition()
+    Require baseFlangeData, "Base flange feature data unavailable"
+    accessed = baseFlangeData.AccessSelections(doc, Nothing)
+    KNote label & ": AccessSelections returned " & CStr(accessed)
+    If Not accessed Then Err.Raise 5, , "IBaseFlangeFeatureData.AccessSelections failed"
+    On Error Resume Next
+    baseFlangeData.UseGaugeTable = False
+    If Err.Number <> 0 Then putText = putText & " UseGaugeTable refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    baseFlangeData.OverrideKFactor = True
+    If Err.Number <> 0 Then putText = putText & " OverrideKFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    baseFlangeData.KFactor = kFactor
+    If Err.Number <> 0 Then putText = putText & " KFactor refused (Err " & CStr(Err.Number) & " " & Err.Description & ")"
+    Err.Clear
+    On Error GoTo Failed
+    If Len(putText) = 0 Then putText = "accepted"
+    KNote label & ": members " & Trim$(putText)
+    modified = flange.ModifyDefinition(baseFlangeData, doc, Nothing)
+    baseFlangeData.ReleaseSelectionAccess
+    KNote label & ": ModifyDefinition returned " & CStr(modified)
+    ModifyFlangeMembers = ReadSheetK(kFactor, text)
+    KNote label & ": read back " & text
+    NoteK tried, label & ": members " & Trim$(putText) & ", ModifyDefinition returned " & CStr(modified) & ", read back " & text
+    Exit Function
+Failed:
+    text = label & " raised Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error Resume Next
+    baseFlangeData.ReleaseSelectionAccess
+    Err.Clear
+    On Error GoTo 0
+    NoteK tried, text
+    KNote text
+    ModifyFlangeMembers = False
+End Function
+
 Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
     ' The base flange was built without a K-factor of its own (no allowance object passed, or no Initialize on SolidWorks 2021), so the Sheet-Metal
     ' feature holds the default 0.5. Revision 29 (field 2026.11.24.4): ModifyDefinition with BendAllowanceType and KFactor set on the Sheet-Metal
@@ -11601,13 +13320,31 @@ Private Sub SetSheetKFactor(ByVal kFactor As Double, ByVal what As String)
         fallbackSuccesses("baseflange-kfactor-modify") = fallbackSuccesses("baseflange-kfactor-modify") + 1
         Exit Sub
     End If
-    Err.Raise 5, , "The K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
+    ' Round 23: the two steps for a revision before 30 (a revision of 30 or more runs the steps it ran before).
+    If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+        RecordMitigation "sheetmetal-kfactor-gauge-off", True, True
+        If ModifySheetGaugeOff(tried, "sheetmetal-kfactor-gauge-off", kFactor) Then
+            fallbackSuccesses("sheetmetal-kfactor-gauge-off") = fallbackSuccesses("sheetmetal-kfactor-gauge-off") + 1
+            KNote "sheetmetal-kfactor-gauge-off: the K-factor " & NumberList(Array(kFactor)) & " took with the gauge table off and UseMaterialSheetMetalParameters False; the part is saved with the gauge table off"
+            Exit Sub
+        End If
+        RecordMitigation "baseflange-kfactor-members-modify", True, True
+        If ModifyFlangeMembers(tried, "baseflange-kfactor-members-modify", kFactor) Then
+            fallbackSuccesses("baseflange-kfactor-members-modify") = fallbackSuccesses("baseflange-kfactor-members-modify") + 1
+            Exit Sub
+        End If
+    End If
+    ' Round 23, kfactor-continue-diagnostic: the recipe is carried on so that one field run reports the next problem too (edge flanges, hems). The part
+    ' is never saved and the row stays failed: AttemptDesign raises after the later features, and the handlers put this text in front of that outcome.
+    RecordMitigation "kfactor-continue-diagnostic", True, True
+    kFailure = "the K-factor " & NumberList(Array(kFactor)) & " did not take on the Sheet-Metal feature after the " & what & ": " & tried & " (" & callInputs & ")"
+    KNote "kfactor-continue-diagnostic: " & kFailure & "; the recipe goes on to its later features and is not saved"
 End Sub
 
-Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Object) As Boolean
+Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Object, ByVal kFactor As Double) As Boolean
     ' Rung (a), baseflange-kfactor-on-data: without Initialize the allowance has no way in, so it is put on the feature data itself if the object has a
     ' custom bend allowance member (each call under its own guard; both answers are logged).
-    Dim readBack As Object
+    Dim readBack As Object, overrideOk As Boolean
     On Error Resume Next
     baseData.SetCustomBendAllowance allowance
     If Err.Number <> 0 Then
@@ -11624,6 +13361,27 @@ Private Function KFactorOnData(ByVal baseData As Object, ByVal allowance As Obje
         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned nothing"
     Else
         KNote "IBaseFlangeFeatureData.GetCustomBendAllowance returned Type=" & CStr(readBack.Type) & " KFactor=" & NumberList(Array(readBack.KFactor))
+    End If
+    Err.Clear
+    ' Round 23: before 2022 the K-factor is a member of the base flange data itself (Help, 2017 member list: OverrideKFactor, KFactor);
+    ' SetCustomBendAllowance is not in its member list at all (Err 438 is the Help's answer, not a binding fault).
+    If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+        baseData.OverrideKFactor = True
+        If Err.Number <> 0 Then
+            KNote "IBaseFlangeFeatureData.OverrideKFactor raised Err " & CStr(Err.Number) & " " & Err.Description
+            overrideOk = False
+        Else
+            KNote "IBaseFlangeFeatureData.OverrideKFactor returned"
+            overrideOk = True
+        End If
+        Err.Clear
+        baseData.KFactor = kFactor
+        If Err.Number <> 0 Then
+            KNote "IBaseFlangeFeatureData.KFactor raised Err " & CStr(Err.Number) & " " & Err.Description
+        Else
+            KNote "IBaseFlangeFeatureData.KFactor returned"
+            If overrideOk Then KFactorOnData = True
+        End If
     End If
     Err.Clear
     On Error GoTo 0
@@ -11664,7 +13422,7 @@ Private Function BaseFlangeByData(ByVal profileFeature As Object, ByVal thicknes
     baseData.UseGaugeTable = False
     If noInitialize Then
         RecordMitigation "baseflange-kfactor-on-data", True, True
-        onDataOk = KFactorOnData(baseData, allowance)
+        onDataOk = KFactorOnData(baseData, allowance, kFactor)
     End If
     callInputs = callInputs & " " & reverseMember & "=" & CStr(reverseSide) & " (read back: ReverseThickness=" & CStr(baseData.ReverseThickness) & " ReverseDirection=" & CStr(baseData.ReverseDirection) & ")"
     Set BaseFlangeByData = doc.FeatureManager.CreateFeature(baseData)
@@ -11675,6 +13433,64 @@ Failed:
     Err.Clear
     NoteBaseFlangeAttempt failures, "IBaseFlangeFeatureData route failed with " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
     Set BaseFlangeByData = Nothing
+End Function
+
+Private Function BaseFlangeVerifiedForm(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String, ByVal withAllowance As Boolean) As Object
+    ' Round 23 (SolidWorks 2021): the form of the Help example and of the calls verified in the wild; see BaseFlangeFeature. The K-factor is read back at
+    ' once and the K-factor rungs run only when it is wrong. An error in the call is noted and the ladder goes on (the feature-data route built the flange).
+    Dim allowance As Object, rungName As String, errText As String, feature As Object
+    rungName = IIf(withAllowance, "baseflange-insert-verified-form", "baseflange-insert-verified-form-no-allowance")
+    RecordMitigation rungName, True, True
+    callInputs = baseInputs & " verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=" & IIf(withAllowance, "K-factor allowance", "Nothing") & " UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True Merge=False UseFeatScope=True UseAutoSelect=True"
+    On Error GoTo Failed
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, withAllowance)
+    If withAllowance Then
+        Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+    Else
+        Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange2(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, Nothing, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True, False, True, True)
+    End If
+    On Error GoTo 0
+    If feature Is Nothing Then
+        NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Else
+        fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1
+        Set BaseFlangeVerifiedForm = feature
+        SetSheetKFactor kFactor, rungName & " base flange"
+    End If
+    Exit Function
+Failed:
+    errText = "Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error GoTo 0
+    NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (" & rungName & ") raised " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+    Set BaseFlangeVerifiedForm = Nothing
+End Function
+
+Private Function BaseFlangeOlderMethod(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
+    ' Round 23 (SolidWorks 2021): the older InsertSheetMetalBaseFlange, the first sixteen arguments of the 2 method. A public record of the SolidWorks API
+    ' (CADapter, solidworks/docs/SHEET_METAL.md) says the 19-argument call did nothing there and this 16-argument one built the flange. It has never run
+    ' on real SolidWorks here: an error in the call is noted and the ladder goes on.
+    Dim allowance As Object, errText As String, feature As Object
+    RecordMitigation "baseflange-insert-v1", True, True
+    callInputs = baseInputs & " older method InsertSheetMetalBaseFlange (16 arguments), verified form: ExtrudeDist1=0.01 ExtrudeDist2=0 DirToUse=1 PCBA=K-factor allowance UseDefaultRelief=False ReliefType=Tear ReliefWidth=0.0001 ReliefDepth=0.0001 ReliefRatio=0.5 UseReliefRatio=True"
+    On Error GoTo Failed
+    Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
+    Set feature = doc.FeatureManager.InsertSheetMetalBaseFlange(thickness, reverseSide, radius, 0.01, 0#, False, swEndCondBlind, swEndCondBlind, 1, allowance, False, swSheetMetalReliefTear, 0.0001, 0.0001, 0.5, True)
+    On Error GoTo 0
+    If feature Is Nothing Then
+        NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange (baseflange-insert-v1) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    Else
+        fallbackSuccesses("baseflange-insert-v1") = fallbackSuccesses("baseflange-insert-v1") + 1
+        Set BaseFlangeOlderMethod = feature
+        SetSheetKFactor kFactor, "baseflange-insert-v1 base flange"
+    End If
+    Exit Function
+Failed:
+    errText = "Err " & CStr(Err.Number) & " " & Err.Description
+    Err.Clear
+    On Error GoTo 0
+    NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange (baseflange-insert-v1) raised " & errText & " (" & callInputs & ")" & ProfileNote(profileFeature)
+    Set BaseFlangeOlderMethod = Nothing
 End Function
 
 Private Function BaseFlangeBySelectId(ByVal profileFeature As Object, ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal reverseSide As Boolean, ByVal baseInputs As String, ByRef failures As String) As Object
@@ -11698,8 +13514,9 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
     ' (SolidWorks 2021, field 2026.11.24.3, where IBaseFlangeFeatureData also has no Initialize: Err 438). Four attempts, each failure kept and
     ' logged as it happens: the corrected call, the API Help example's argument shape, the IBaseFlangeFeatureData route
     ' (CreateDefinition(swFmBaseFlange), without Initialize if that raises), and the corrected call with the profile selected by SelectByID2.
-    ' InsertSheetMetalBaseFlange (the older, non-2 method) is not tried: its argument list is not documented in this repository.
-    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String
+    ' InsertSheetMetalBaseFlange (the older, non-2 method; round 23: its sixteen arguments are the first sixteen of the 2 method, from the Help) is tried
+    ' on revisions before 30 only.
+    Dim allowance As Object, feature As Object, failures As String, baseInputs As String, noInitialize As Boolean, onDataOk As Boolean, kText As String, ways As String
     baseRoute = ""
     baseInputs = "Thickness(m)=" & NumberList(Array(thickness)) & " ThickenDir=" & CStr(reverseSide) & " Radius(m)=" & NumberList(Array(radius)) & " KFactor=" & NumberList(Array(kFactor))
     Set allowance = PrepareBaseFlange(profileFeature, kFactor, True)
@@ -11711,6 +13528,24 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
         Exit Function
     End If
     NoteBaseFlangeAttempt failures, "InsertSheetMetalBaseFlange2 (corrected call) returned no feature: " & callInputs & SelectionSummary() & ProfileNote(profileFeature)
+    ways = "four"
+    If swMajor < BASEFLANGE_INITIALIZE_FROM Then
+        ways = "seven"
+        ' Round 23. SolidWorks 2021 (revision 29): the corrected call and the doc-example shape both returned Nothing. Every call of this method that is
+        ' known to build (the Help's "Insert Sheet Metal Base Flange" example, 2016 and later, and calls verified in the wild) has the opposite flags:
+        ' UseDefaultRelief False with explicit relief values (type Tear, 0.0001 and 0.0001, ratio 0.5), Merge False, UseFeatScope True and UseAutoSelect
+        ' True, DirToUse 1, ExtrudeDist1 0.02 and ExtrudeDist2 0.01. The Help example passes a real ICustomBendAllowance as PCBA, so a K-factor allowance
+        ' goes in first (baseflange-insert-verified-form); then PCBA Nothing, the K-factor set on the Sheet-Metal feature afterwards
+        ' (baseflange-insert-verified-form-no-allowance).
+        Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, True)
+        If feature Is Nothing Then Set feature = BaseFlangeVerifiedForm(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures, False)
+        If feature Is Nothing Then Set feature = BaseFlangeOlderMethod(profileFeature, thickness, radius, kFactor, reverseSide, baseInputs, failures)
+        If Not feature Is Nothing Then
+            baseRoute = "insert"
+            Set BaseFlangeFeature = feature
+            Exit Function
+        End If
+    End If
     ' Attempt 2: the API Help "Create Sheet Metal Base Flange" example's shape
     ' (default bend allowance, default relief, ratio 0.5, DirToUse 0). The Help
     ' pages were script-rendered and not retrievable; this shape is reconstructed.
@@ -11760,7 +13595,7 @@ Private Function BaseFlangeFeature(ByVal profileFeature As Object, ByVal thickne
         Set BaseFlangeFeature = feature
         Exit Function
     End If
-    Err.Raise 5, , "Base flange failed four ways: " & failures
+    Err.Raise 5, , "Base flange failed " & ways & " ways: " & failures
 End Function
 
 Private Sub FlipBuiltBaseFlange(ByVal member As String, ByRef tried As String)
@@ -11828,19 +13663,24 @@ Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, B
         verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
         If verdict = "ok" Then
             fallbackSuccesses("baseflange-thicken-reverse") = fallbackSuccesses("baseflange-thicken-reverse") + 1
-        ElseIf verdict = "other" Or baseRoute <> "featuredata" Then
+        ElseIf verdict = "other" Or (baseRoute <> "featuredata" And swMajor >= BASEFLANGE_INITIALIZE_FROM) Then
             BaseFlangeRefuse near, far, origin
         Else
-            ' Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
-            RecordMitigation "baseflange-reverse-direction", True, True
-            BaseFlangeUndo
-            Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
-            verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
-            If verdict = "ok" Then
-                fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
-            ElseIf verdict = "other" Then
-                BaseFlangeRefuse near, far, origin
-            Else
+            If baseRoute = "featuredata" Then
+                ' Step 2: the other reverse member, IBaseFlangeFeatureData.ReverseDirection.
+                RecordMitigation "baseflange-reverse-direction", True, True
+                BaseFlangeUndo
+                Set feature = BaseFlangeFeature(profileFeature, thickness, radius, kFactor, True, "ReverseDirection")
+                verdict = BaseFlangeSide(axisIndex, side, origin, depth, near, far)
+                If verdict = "ok" Then
+                    fallbackSuccesses("baseflange-reverse-direction") = fallbackSuccesses("baseflange-reverse-direction") + 1
+                ElseIf verdict = "other" Then
+                    BaseFlangeRefuse near, far, origin
+                End If
+            End If
+            ' Round 23, revisions before 30 only (a revision of 30 or more refuses as before): the insert route has no ReverseDirection step (it is
+            ' a feature-data member), but a flange built by the insert call is an IBaseFlangeFeatureData too, so it goes straight to step 3.
+            If verdict = "wrong" Then
                 ' Step 3: build it as the recipe says, then flip the BUILT feature with ModifyDefinition.
                 RecordMitigation "baseflange-modify-reverse", True, True
                 BaseFlangeUndo
@@ -12396,6 +14236,18 @@ Private Function ViewToModel(ByVal matrix As Variant, ByVal point As Variant) As
     ViewToModel = Array(result(0), result(1), result(2))
 End Function
 
+Private Function RotateToModel(ByVal matrix As Variant, ByVal axis As Variant) As Variant
+    ' A direction from view space to model space: the rotation of ViewToModel only, no scale and no translation.
+    Dim first As Long, i As Long, j As Long, result(2) As Double
+    first = LBound(matrix)
+    For i = 0 To 2
+        For j = 0 To 2
+            result(i) = result(i) + CDbl(axis(j)) * CDbl(matrix(first + 3 * i + j))
+        Next j
+    Next i
+    RotateToModel = Array(result(0), result(1), result(2))
+End Function
+
 Private Function FlatPoint(ByVal point As Variant, ByVal drop As Long) As Variant
     Select Case drop
         Case 0: FlatPoint = Array(CDbl(point(1)), CDbl(point(2)))
@@ -12432,7 +14284,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
     ' are tried as view coordinates, and if that fails too the recipe fails.
     Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
-    Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String
+    Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
     viewName = view.GetName2()
     matrix = view.ModelToViewTransform.ArrayData
     drop = ViewDrop(view)
@@ -12455,6 +14307,10 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
                 record("kind") = "circle"
                 Set record("entity") = entity
                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
+                ' ICurve.CircleParams: centre x, y, z, axis x, y, z, radius.
+                record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
+                record("radius") = CDbl(parameters(6))
+                record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
                 found.Add record
             End If
         End If
@@ -12479,6 +14335,24 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
     For Each record In found
         record("a") = FlatPoint(RecordPoint(record, "p0", chosen, matrix), drop)
         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
+        If record("kind") = "circle" Then
+            ' The circle's axis in model space (a view-space axis is only rotated), and whether the view looks straight down it: then it shows as a
+            ' circle; otherwise (edge-on) as a straight line through its centre, 2 x radius long.
+            axis = record("axis")
+            If chosen = 1 Then axis = RotateToModel(matrix, axis)
+            ' faceOn: 1 the view looks down the axis, 0 the axis lies across the view, -1 unknown (a zero or non-unit axis, or one at an angle).
+            size = Sqr(CDbl(axis(0)) * CDbl(axis(0)) + CDbl(axis(1)) * CDbl(axis(1)) + CDbl(axis(2)) * CDbl(axis(2)))
+            If Abs(size - 1#) > 0.000001 Then
+                record("faceOn") = -1
+            ElseIf Abs(Abs(CDbl(axis(drop))) - 1#) <= 0.000001 Then
+                record("faceOn") = 1
+            ElseIf Abs(CDbl(axis(drop))) <= 0.000001 Then
+                record("faceOn") = 0
+            Else
+                record("faceOn") = -1
+            End If
+            record("flatAxis") = FlatPoint(axis, drop)
+        End If
     Next record
     Set DrawingEdges = found
 End Function
@@ -12496,17 +14370,41 @@ Private Function PlanSingle(ByVal records As Collection, ByVal first As Variant,
     Next record
 End Function
 
-Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
-    ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction.
-    Dim record As Object, a As Variant, b As Variant, runX As Double, runY As Double, size As Double, along As Double, off As Double
+Private Function CloneRecord(ByVal record As Object, ByVal rung As String) As Object
+    ' A copy of an edge record marked with the mitigation name of the plan form that uses it (the cached record itself stays unmarked).
+    Dim copy As Object, key As Variant
+    Set copy = CreateObject("Scripting.Dictionary")
+    For Each key In record.Keys
+        If IsObject(record(key)) Then
+            Set copy(key) = record(key)
+        Else
+            copy(key) = record(key)
+        End If
+    Next key
+    copy("rung") = rung
+    Set CloneRecord = copy
+End Function
+
+Private Function PlanDiameter(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant, ByVal length As Double) As Object
+    ' A circle seen face-on whose diameter the two points are the ends of: selecting it alone makes IModelDoc2.AddDimension2 add a diameter dimension.
+    Dim record As Object, centre As Variant
     For Each record In records
         If record("kind") = "circle" Then
-            If NearFlat(record("a"), point) Then
-                Set PlanReference = record
-                Exit Function
+            If record("faceOn") = 1 Then
+                centre = record("a")
+                If Abs(2# * CDbl(record("radius")) - length) <= 0.000001 And Abs(CDbl(centre(0)) - (first(0) + second(0)) / 2#) <= 0.000001 _
+                   And Abs(CDbl(centre(1)) - (first(1) + second(1)) / 2#) <= 0.000001 Then
+                    Set PlanDiameter = CloneRecord(record, "drawing-dimension-circle-diameter")
+                    Exit Function
+                End If
             End If
         End If
     Next record
+End Function
+
+Private Function PlanLine(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
+    ' A line through the point that is perpendicular to the measuring direction.
+    Dim record As Object, a As Variant, b As Variant, runX As Double, runY As Double, size As Double, along As Double, off As Double
     For Each record In records
         If record("kind") = "line" Then
             a = record("a")
@@ -12519,7 +14417,7 @@ Private Function PlanReference(ByVal records As Collection, ByVal point As Varia
                     along = ((point(0) - a(0)) * runX + (point(1) - a(1)) * runY) / (size * size)
                     off = Abs((point(0) - a(0)) * runY - (point(1) - a(1)) * runX) / size
                     If along >= -0.000000001 And along <= 1.000000001 And off <= 0.000001 Then
-                        Set PlanReference = record
+                        Set PlanLine = record
                         Exit Function
                     End If
                 End If
@@ -12528,9 +14426,44 @@ Private Function PlanReference(ByVal records As Collection, ByVal point As Varia
     Next record
 End Function
 
+Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
+    ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction (D05a's own choice, tried first).
+    Dim record As Object
+    For Each record In records
+        If record("kind") = "circle" Then
+            If NearFlat(record("a"), point) Then
+                Set PlanReference = record
+                Exit Function
+            End If
+        End If
+    Next record
+    Set PlanReference = PlanLine(records, point, ux, uy)
+End Function
+
+Private Function PlanRim(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
+    ' A circle seen edge-on (its axis known to lie across the view) is the straight line through its centre, 2 x radius long, perpendicular to its axis: it
+    ' is a reference when the point is on that line and the measuring direction is the axis's own.
+    Dim record As Object, axisFlat As Variant, centre As Variant, runX As Double, runY As Double
+    For Each record In records
+        If record("kind") = "circle" Then
+            If record("faceOn") = 0 Then
+                centre = record("a")
+                axisFlat = record("flatAxis")
+                runX = point(0) - centre(0)
+                runY = point(1) - centre(1)
+                If Abs(-axisFlat(1) * ux + axisFlat(0) * uy) <= 0.000001 And Abs(runX * axisFlat(0) + runY * axisFlat(1)) <= 0.000001 _
+                   And Abs(-runX * axisFlat(1) + runY * axisFlat(0)) <= CDbl(record("radius")) + 0.000000001 Then
+                    Set PlanRim = CloneRecord(record, "drawing-dimension-edge-on-circles")
+                    Exit Function
+                End If
+            End If
+        End If
+    Next record
+End Function
+
 Private Function DimensionPlan(ByVal records As Collection, ByVal first As Variant, ByVal second As Variant) As Collection
-    ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened
-    ' points, or Nothing when the view cannot show it.
+    ' The one or two edges whose selection makes SolidWorks measure the distance between two flattened points, or Nothing when the view cannot show
+    ' it. D05a's own plan (a line, or two references) is tried first; the diameter and edge-on forms only when it finds nothing.
     Dim lineRecord As Object, one As Object, two As Object, dx As Double, dy As Double, length As Double
     dx = second(0) - first(0)
     dy = second(1) - first(1)
@@ -12544,8 +14477,27 @@ Private Function DimensionPlan(ByVal records As Collection, ByVal first As Varia
     End If
     Set one = PlanReference(records, first, dx / length, dy / length)
     Set two = PlanReference(records, second, dx / length, dy / length)
+    If Not one Is Nothing And Not two Is Nothing Then
+        If Not one Is two Then
+            Set DimensionPlan = New Collection
+            DimensionPlan.Add one
+            DimensionPlan.Add two
+            Exit Function
+        End If
+    End If
+    Set lineRecord = PlanDiameter(records, first, second, length)
+    If Not lineRecord Is Nothing Then
+        Set DimensionPlan = New Collection
+        DimensionPlan.Add lineRecord
+        Exit Function
+    End If
+    Set one = PlanRim(records, first, dx / length, dy / length)
+    Set two = PlanRim(records, second, dx / length, dy / length)
+    If one Is Nothing And two Is Nothing Then Exit Function
+    If one Is Nothing Then Set one = PlanReference(records, first, dx / length, dy / length)
+    If two Is Nothing Then Set two = PlanReference(records, second, dx / length, dy / length)
     If one Is Nothing Or two Is Nothing Then Exit Function
-    If one Is two Then Exit Function
+    If one("entity") Is two("entity") Then Exit Function
     Set DimensionPlan = New Collection
     DimensionPlan.Add one
     DimensionPlan.Add two
@@ -14481,6 +16433,10 @@ def emit(spec):
         from .solidworks_diagnostics import instrument_python, instrument_vba
     except ImportError:
         from solidworks_diagnostics import instrument_python, instrument_vba
+    try:
+        from .solidworks_privacy import PERSONAL_PATH_VBA
+    except ImportError:
+        from solidworks_privacy import PERSONAL_PATH_VBA
     check_version_date()
     python_runtime = instrument_python(PY_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION))
     exec(python_runtime, scope)
@@ -14503,6 +16459,7 @@ def emit(spec):
         bodies.append('        Case %d: Build%d' % (i, i))
     ids = '\n'.join('        Case %d: DesignId = %s' % (i,_vb(d['id'])) for i,d in enumerate(designs))
     vb = VB_RUNTIME.replace('@@BUILDER_VERSION@@', BUILDER_VERSION).replace('DESIGN_COUNT', str(len(designs)))
+    vb = vb.replace('PERSONAL_PATH_FUNCTIONS', PERSONAL_PATH_VBA)
     vb = vb.replace('SW_CONSTANT_DECLARATIONS', '\n'.join('Private Const %s As Long = %d' % pair for pair in SW_CONSTANTS.items()))
     vb += '\nPrivate Function DesignId(ByVal index As Long) As String\n    Select Case index\n' + ids + '\n    End Select\nEnd Function\n'
     vb += '\nPrivate Function Unsupported(ByVal index As Long) As String\n    Select Case index\n' + '\n'.join(reasons) + '\n    End Select\nEnd Function\n'

@@ -75,8 +75,8 @@ class FinishMessageVba(unittest.TestCase):
         tail = self.main[self.main.index('Cleanup:'):]
         self.assertIn('Not launched And Not IsUnattended()', tail)
         self.assertIn('explorer.exe /select,""" & folder & ".zip"""', tail)
-        self.assertLess(tail.index('explorer.exe'), tail.index('MsgBox finishText'))
-        self.assertIn('If Not IsUnattended() Then MsgBox finalMessage', tail)  # the error box is suppressed only when unattended
+        self.assertLess(tail.index('explorer.exe'), tail.index('MsgBox PrivacyScrub(finishText)'))   # the text goes through the privacy scrub (2026.11.25.3)
+        self.assertIn('If Not IsUnattended() Then MsgBox PrivacyScrub(finalMessage)', tail)  # the error box is suppressed only when unattended
 
     def test_launched_by_is_read_and_cleared(self):
         self.assertIn('GetSetting("DutchmanFixtures", "SolidWorksBuilder", "LaunchedBy", "") = "launcher"', self.main)

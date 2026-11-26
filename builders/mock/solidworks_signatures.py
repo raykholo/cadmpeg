@@ -6,7 +6,7 @@ SolidWorks.Interop.sldworks~SolidWorks.Interop.sldworks.<interface>~<member>.htm
 The audit and version decisions are in builders/solidworks-api-audit.md.
 Types: B=Boolean, I=Long/Integer/Short, D=Double, S=String, O=COM object/
 VARIANT (including Nothing/Empty), A=SAFEARRAY(double), L=ByRef Long,
-R=ByRef Double.
+R=ByRef Double, Y=ByRef Boolean, T=ByRef String.
 Round 4 (sheet metal) entries were also checked against the member lists of the
 SolidWorks.Interop.sldworks 25.5.0 (SolidWorks 2017) and 32.1.0 (2024)
 assemblies; every round-4 member exists in both.
@@ -104,22 +104,32 @@ METHODS = {
     # Round 7. IDrawingDoc.GetCurrentSheet() -> ISheet; CreateDrawViewFromModelView3(ModelName, ViewName, LocX,
     # LocY, LocZ) -> IView; CreateUnfoldedViewAt3(X, Y, Z, NotAligned) -> IView (the projected view of the
     # selected view); ActivateView(ViewName) -> Boolean; GetFirstView() -> IView (the sheet's own view first).
+    # The drawings package (interop dumps 25.5.0 and 32.1.0: every member below exists in both; doc pages SolidWorks.Interop.sldworks~<interface>~<member>):
+    # IDrawingDoc.CreateSectionViewAt5(X, Y, Z, SectionLabel, Options (swCreateSectionViewAtOptions_e flags), ExcludedComponents, SectionDepth) -> IView;
+    # the view made from the line that is selected in the active view. ISheet.GetProperties2() -> double[8] (PaperSz, Templ, Scale1, Scale2, FirstAngle,
+    # Width, Height, SameCustomPropAsSheetInDocProp); ISheet.SetProperties2 takes those 8 (PaperSz and Templ Integer, FirstAngle and Same Boolean).
+    # ISheet.TitleBlock (a property) -> ITitleBlock; ITitleBlock.GetNotes() -> INote[]; INote.GetText() -> String. IView.GetSection() -> IDrSection;
+    # IDrSection.GetLabel() -> String. IModelDocExtension.GetUserPreferenceInteger(UserPref, UserPrefOption) -> Integer, SetUserPreferenceInteger(UserPref,
+    # UserPrefOption, Value) -> Boolean. ICustomPropertyManager.Get5(FieldName, UseCached, ByRef ValOut As String, ByRef ResolvedValOut As String,
+    # ByRef WasResolved As Boolean) -> Integer (swCustomInfoGetResult_e: cached 0, not present 1, resolved 2); the three by-reference arguments are 'O' here.
     'IDrawingDoc': {'GetCurrentSheet': '', 'CreateDrawViewFromModelView3': 'SSDDD', 'CreateUnfoldedViewAt3': 'DDDB',
-                    'ActivateView': 'S', 'GetFirstView': ''},
+                    'ActivateView': 'S', 'GetFirstView': '', 'CreateSectionViewAt5': 'DDDSIOD'},
     # ISheet.SetScale(Numerator, Denominator, ScaleAnnoPosition, ScaleAnnoTextHeight) -> Boolean.
-    'ISheet': {'SetScale': 'DDBB'},
+    'ISheet': {'SetScale': 'DDBB', 'GetProperties2': '', 'SetProperties2': 'IIDDBDDB'},
+    'IDrSection': {'GetLabel': ''}, 'ITitleBlock': {'GetNotes': ''}, 'INote': {'GetText': ''},
     # IView.GetName2() -> String; GetVisibleEntities2(Component2, swViewEntityType_e) -> array of IEntity (IEdge for
     # swViewEntityType_Edge = 1); GetOutline() -> double[4] (sheet metres); SelectEntity(Entity, Append) -> Boolean;
     # GetFirstDisplayDimension5() -> IDisplayDimension; GetNextView() -> IView.
     'IView': {'GetName2': '', 'GetVisibleEntities2': 'OI', 'GetOutline': '', 'SelectEntity': 'OB',
-              'GetFirstDisplayDimension5': '', 'GetNextView': ''},
+              'GetFirstDisplayDimension5': '', 'GetNextView': '', 'GetSection': ''},
     'IModelDocExtension': {'SelectByRay': 'DDDDDDDIBII', 'MultiSelect2': 'OBO', 'SaveAs': 'SIIOLL',
                            'DeleteSelection2': 'I',
                            # Round 15: CreateMassProperty2() -> IMassProperty2 (interop 32.1.0: IModelDocExtension.CreateMassProperty2).
                            'CreateMassProperty2': '',
                            # Round 7: SelectByID2(Name, Type, X, Y, Z, Append, Mark, Callout, SelectOption) -> Boolean;
                            # a drawing view is selected with Type "DRAWINGVIEW" and its name.
-                           'SelectByID2': 'SSDDDBIOI'},
+                           'SelectByID2': 'SSDDDBIOI',
+                           'GetUserPreferenceInteger': 'II', 'SetUserPreferenceInteger': 'III'},
     'ISketchManager': {'InsertSketch': 'B', 'Insert3DSketch': 'B',
         'CreateCornerRectangle': 'DDDDDD', 'CreateCircleByRadius': 'DDDD',
         'CreateLine': 'DDDDDD', 'CreateCenterLine': 'DDDDDD', 'CreatePoint': 'DDD',
@@ -151,6 +161,8 @@ METHODS = {
         # UseDefaultRelief, ReliefType, ReliefWidth, ReliefDepth, ReliefRatio,
         # UseReliefRatio, Merge, UseFeatScope, UseAutoSelect (19).
         'InsertSheetMetalBaseFlange2': 'DBDDDBIIIOBIDDDBBBB',
+        # Round 23: the older InsertSheetMetalBaseFlange (obsolete, superseded by the 2 method) is the same list without Merge, UseFeatScope and UseAutoSelect (16).
+        'InsertSheetMetalBaseFlange': 'DBDDDBIIIOBIDDDB',
         'CreateCustomBendAllowance': '', 'CreateDefinition': 'I', 'CreateFeature': 'O',
         # InsertSheetMetalHem2: Type, Position, Reverse, DLength, DGap, DAngle, DRad,
         # DMiterGap, PCBA, UseDefaultRelief, ReliefType, ReliefTearTypes,
@@ -181,11 +193,11 @@ METHODS = {
     'IMathUtility': {'CreatePoint': 'A', 'CreateTransform': 'A'},
     'IMathPoint': {'MultiplyTransform': 'O'},
     # Round 7: IDisplayDimension.GetNext3() -> the next display dimension of the view (Nothing at the end).
-    'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': ''},
+    'IDisplayDimension': {'GetDimension2': 'I', 'GetNext3': '', 'GetType': ''},
     # Round 19b: IDimension.SetSystemValue3(NewValue, WhichConfigurations, Config_names) -> Int32 (swSetValueReturnStatus_e).
     # Round 20: IDimension.GetSystemValue3(WhichConfigurations, Config_names) -> Variant (one value per configuration name).
     'IDimension': {'SetSystemValue3': 'DIO', 'GetSystemValue3': 'IO'},
-    'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI'},
+    'ICustomPropertyManager': {'Delete2': 'S', 'Add3': 'SISI', 'Get5': 'SBOOO'},
     # Round 6: GetBox(IncludeRefPlanes, IncludeSketches) -> double[6] (assembly coordinates, metres);
     # IsSuppressed() -> Boolean; SetVisibility(State, Config_opt, Config_names) is a Sub.
     # Round 19 (A11 and up; interop 25.5.0 and 32.1.0): IComponent2.GetTotalTransform(IncludePresentationXform) -> IMathTransform in
@@ -205,8 +217,12 @@ METHODS = {
     # SetCustomBendAllowance(CustomBendAllowance) -> Void exist in both interop assemblies (25.5.0 and 32.1.0).
     'IEdgeFlangeFeatureData': {'AddEdges': 'OO', 'SetCustomBendAllowance': 'O', 'GetCustomBendAllowance': ''},
     # Round 21: ISheetMetalFeatureData.SetCustomBendAllowance(CustomBendAllowance) -> Void puts the allowance back after GetCustomBendAllowance;
-    # IBaseFlangeFeatureData has the same two (tried under a guard on SolidWorks 2021, where the Sheet-Metal members did not take the K-factor).
-    'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'SetCustomBendAllowance': 'O', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
+    # IBaseFlangeFeatureData.SetCustomBendAllowance is NOT in the Help's member list (only GetCustomBendAllowance, since 2022 FCS); the builder tries it
+    # under a guard, and Err 438 on SolidWorks 2021 is what the Help predicts (round 23).
+    # Round 23: GetUseGaugeTable(ByRef UseGaugeTable As Boolean, ByRef GaugeTableFile As String) and SetUseGaugeTable(UseGaugeTable, GaugeTableFile) ->
+    # swSheetMetalModifierError_e (Help: ISheetMetalFeatureData members; the gauge table is a method pair there, not a property).
+    'ISheetMetalFeatureData': {'GetCustomBendAllowance': '', 'SetCustomBendAllowance': 'O', 'AccessSelections': 'OO', 'ReleaseSelectionAccess': '',
+                               'GetUseGaugeTable': 'YT', 'SetUseGaugeTable': 'BS'},
     # Round 5. IBaseFlangeFeatureData.Initialize(UseMaterialSheetMetalParameters,
     # OverrideDefaultBendAllowance, CustomBendAllowance, OverrideDefaultBendRelief,
     # ReliefType, UseReliefRatio, ReliefRatio, ReliefWidth, ReliefDepth) (9), Void.
@@ -245,6 +261,7 @@ PROPERTIES = {
     'ISketch': {'ModelToSketchTransform': ('', None)},
     'ISketchSegment': {'ConstructionGeometry': ('', 'B')},
     'IModelDocExtension': {'CustomPropertyManager': ('S', None)},
+    'ISheet': {'TitleBlock': ('', None)},
     # Round 7: ISelectData.View is the drawing view an edge is selected in.
     'ISelectData': {'Mark': ('', 'I'), 'View': ('', 'O')}, 'IFeature': {'Name': ('', None)},
     'IMathPoint': {'ArrayData': ('', 'A')}, 'IMathTransform': {'ArrayData': ('', 'A')},
@@ -284,9 +301,12 @@ PROPERTIES = {
                        'Volume': ('', None)},
     'ICustomBendAllowance': {'Type': ('', 'I'), 'KFactor': ('', 'D')},
     'ISheetMetalFeatureData': {'Thickness': ('', 'D'), 'BendRadius': ('', 'D'), 'BendAllowanceType': ('', 'I'),
-                               'KFactor': ('', 'D')},
+                               'KFactor': ('', 'D'), 'UseMaterialSheetMetalParameters': ('', 'B')},
+    # Round 23: OverrideKFactor, KFactor, OverrideRadius and OverrideThickness are in the 2017 member list of IBaseFlangeFeatureData (the members
+    # before the 2022 Initialize); UseGaugeTable is read from the 2024 Help.
     'IBaseFlangeFeatureData': {'Thickness': ('', 'D'), 'ReverseThickness': ('', 'B'), 'BendRadius': ('', 'D'),
-                               'UseGaugeTable': ('', 'B'), 'ReverseDirection': ('', 'B')},
+                               'UseGaugeTable': ('', 'B'), 'ReverseDirection': ('', 'B'), 'OverrideKFactor': ('', 'B'), 'KFactor': ('', 'D'),
+                               'OverrideRadius': ('', 'B'), 'OverrideThickness': ('', 'B')},
     # Variable-radius fillet through ISimpleFilletFeatureData2 (Type is read-only; Initialize sets it).
     'ISimpleFilletFeatureData2': {'Edges': ('', 'O'), 'DefaultRadius': ('', 'D'), 'FilletItemsCount': ('', None),
                                   'IsMultipleRadius': ('', 'B'), 'Type': ('', None)},
@@ -313,7 +333,9 @@ VOID_METHODS = {('ISldWorks', 'SetUserPreferenceToggle'), ('ISldWorks', 'CloseDo
     ('IModelDoc2', 'EditUndo2'), ('IModelDoc2', 'InsertSheetMetalBreakCorner'),
     ('ISheetMetalFeatureData', 'ReleaseSelectionAccess'), ('IBaseFlangeFeatureData', 'Initialize'), ('IBaseFlangeFeatureData', 'ReleaseSelectionAccess'),
     ('ISimpleFilletFeatureData2', 'SetRadius'), ('IVariableFilletFeatureData2', 'SetRadius'), ('ISimpleFilletFeatureData2', 'ReleaseSelectionAccess'), ('IComponent2', 'SetVisibility'), ('IEdgeFlangeFeatureData', 'SetCustomBendAllowance'),
-    ('ISheetMetalFeatureData', 'SetCustomBendAllowance'), ('IBaseFlangeFeatureData', 'SetCustomBendAllowance')}
+    ('ISheetMetalFeatureData', 'SetCustomBendAllowance'), ('IBaseFlangeFeatureData', 'SetCustomBendAllowance'),
+    # The drawings package: ISheet.SetProperties2 is a Sub (interop 25.5.0 and 32.1.0: return type void).
+    ('ISheet', 'SetProperties2')}
 
 
 def validate_call(interface, member, args, access='method'):
@@ -335,6 +357,8 @@ def validate_call(interface, member, args, access='method'):
         elif typ == 'S': valid = isinstance(value, str)
         elif typ == 'L': valid = hasattr(value, 'value') and type(value.value) is int
         elif typ == 'R': valid = hasattr(value, 'value') and type(value.value) is float
+        elif typ == 'Y': valid = hasattr(value, 'value') and type(value.value) is bool
+        elif typ == 'T': valid = hasattr(value, 'value') and isinstance(value.value, str)
         elif typ == 'A': valid = getattr(value, 'kind', None) == 8197
         if not valid:
             raise TypeError('%s.%s argument %d requires %s, got %r' %
