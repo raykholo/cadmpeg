@@ -14,23 +14,54 @@ $ErrorActionPreference = 'Stop'
 # Text files are UTF-8 without a byte-order mark (Windows PowerShell 5.1's Set-Content with UTF8 writes one, and JSON readers refuse it).
 $Utf8 = New-Object Text.UTF8Encoding $false
 $Log = $null
-# The user name is matched as a word only when it is long enough and not a common word (a user named "admin" would match everywhere).
+# Private words (user name, profile folder name, computer name, domain, logon server) are matched as words only when long enough
+# and not a common word (a user named "admin" or a computer named "pc" would match everywhere).
+$PrivCommon = @('admin', 'administrator', 'user', 'users', 'owner', 'public', 'shared', 'guest', 'test', 'home', 'default', 'work', 'data', 'temp', 'office',
+    'design', 'alibre', 'fixture', 'builder', 'step', 'part', 'workgroup', 'desktop', 'laptop', 'computer', 'server', 'domain', 'local', 'windows')
+function PrivWordOk([string]$w) { return ($w.Length -ge 3 -and $PrivCommon -notcontains $w.ToLowerInvariant()) }
 $PrivUser = [string]$env:USERNAME
-$PrivUserOk = ($PrivUser.Length -ge 3 -and @('admin', 'administrator', 'user', 'users', 'owner', 'public', 'shared', 'guest', 'test', 'home', 'default', 'work', 'data', 'temp', 'office', 'design', 'alibre', 'fixture', 'builder', 'step', 'part') -notcontains $PrivUser.ToLowerInvariant())
-$UsersDirPattern = '(?i)((?:\b[a-z]:)?(?:\\\\|\\|/)+users(?:\\\\|\\|/)+)([^\\/\s"''<>|:*?]+)'
-function Scrub([string]$t) {   # the profile, any user's folder (long or 8.3 name) and the user name as a word, in every slash and JSON spelling
+$PrivUserOk = PrivWordOk $PrivUser
+$PrivWords = @()
+$profLeaf = if ($env:USERPROFILE) { Split-Path -Leaf (([string]$env:USERPROFILE).TrimEnd('\')) } else { '' }
+foreach ($w in @($PrivUser, $profLeaf, $env:COMPUTERNAME, $env:USERDOMAIN, ([string]$env:LOGONSERVER).TrimStart('\'))) {
+    $w = [string]$w; if ((PrivWordOk $w) -and -not ($PrivWords | Where-Object { $_ -ieq $w })) { $PrivWords += $w }
+}
+# Private folders: the profile, Documents and Desktop (often redirected: \\fs01\home$\bob\Documents, D:\Docs) and every OneDrive
+$PrivRoots = @()
+foreach ($r in @($env:USERPROFILE, $env:OneDrive, $env:OneDriveCommercial, $env:OneDriveConsumer, [Environment]::GetFolderPath('MyDocuments'), [Environment]::GetFolderPath('Desktop'))) {
+    $r = ([string]$r).TrimEnd('\'); if ($r.Length -gt 3 -and -not ($PrivRoots | Where-Object { $_ -ieq $r })) { $PrivRoots += $r }
+}
+$PrivRoots = @($PrivRoots | Sort-Object Length -Descending)
+# A private path is replaced whole, to the end of the path (a quote, a bracket, a bar or the line end): the folders after a
+# user's folder can name a person or a company too (C:\Users\John Smith\Dropbox (Acme Corp)\x).
+$PathTail = '[^\r\n"''<>|]*'
+$UsersDirPattern = '(?i)(?:\b[a-z]:)?(?:\\\\|\\|/)+users(?:\\\\|\\|/)+(?!(?:public|shared|default|default user|all users)(?:\\\\|\\|/|[\r\n"''<>|]|$))' + $PathTail
+$OneDrivePattern = '(?i)(?:\b[a-z]:|(?<![\w%])[\\/])[^\r\n"''<>|]*?onedrive' + $PathTail
+$UncPattern = '(?<![:\\/\w])(?:\\\\\\\\|\\\\|//)[^\\/\s"''<>|%]+(?:\\\\|\\|/)[^\\/\s"''<>|]+'
+function Scrub([string]$t) {   # private folders and any user's folder (whole path), network shares, OneDrive, and the private words
     if (-not $t) { return $t }
-    $prof = ([string]$env:USERPROFILE).TrimEnd('\')
-    if ($prof.Length -gt 3) { foreach ($form in @($prof, $prof.Replace('\', '\\'), $prof.Replace('\', '/'))) { $t = [regex]::Replace($t, [regex]::Escape($form), '%USERPROFILE%', 'IgnoreCase') } }
-    $t = [regex]::Replace($t, $UsersDirPattern, [Text.RegularExpressions.MatchEvaluator] { param($m) if ($m.Groups[2].Value -match '^(?i)(public|shared|default|all)\.?$') { $m.Value } else { '%USERPROFILE%' } })
-    if ($PrivUserOk) { $t = [regex]::Replace($t, '(?i)(?<![a-z0-9])' + [regex]::Escape($PrivUser) + '(?![a-z0-9])', '%USERNAME%') }
+    foreach ($r in $PrivRoots) { foreach ($form in @($r, $r.Replace('\', '\\'), $r.Replace('\', '/'))) { $t = [regex]::Replace($t, [regex]::Escape($form) + $PathTail, '<private path>', 'IgnoreCase') } }
+    $t = [regex]::Replace($t, $UncPattern, '<network path>')
+    $t = [regex]::Replace($t, $UsersDirPattern, '<private path>')
+    $t = [regex]::Replace($t, $OneDrivePattern, '<private path>')
+    $t = [regex]::Replace($t, '(?i)onedrive', 'cloud drive')
+    foreach ($w in $PrivWords) { $t = [regex]::Replace($t, '(?i)(?<![a-z0-9])' + [regex]::Escape($w) + '(?![a-z0-9])', '<name>') }
     return $t
+}
+$script:RunFolder = $null; $script:Swept = $false
+function CrashSweep() {   # the run stopped early (an error or Ctrl+C): every file left in the run folder is checked, and no zip is made
+    if ($script:Swept -or -not $script:RunFolder -or -not (Test-Path -LiteralPath $script:RunFolder)) { return }
+    $script:Swept = $true
+    $r = SweepFolder $script:RunFolder @()
+    if ($r.stuck.Count) { Write-Host ('Privacy: ' + $r.stuck.Count + ' file(s) in the output folder hold a private path and could not be removed. Delete this folder, do not send it: ' + (Scrub $script:RunFolder)) -ForegroundColor Red }
+    else { Write-Host ('The run stopped before the end. Every file left in the output folder was checked (' + $r.removed.Count + ' removed); no zip was made.') -ForegroundColor Yellow }
 }
 trap {   # an uncaught error: printed and logged scrubbed, never as PowerShell's own (unscrubbed) error record
     $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
     $msg = Scrub ('The Alibre Fixture Builder stopped: ' + $e.Message + ' (script line ' + $_.InvocationInfo.ScriptLineNumber + ')')
     if ($Log) { try { [IO.File]::AppendAllText($Log, $msg + "`r`n", $Utf8) } catch { } }
     Write-Host $msg -ForegroundColor Red
+    CrashSweep
     exit 1
 }
 Add-Type -TypeDefinition @'
@@ -39,27 +70,37 @@ public static class FixturePrivacy {
   // Text is compared lower-case with CR/LF removed (STEP wraps lines mid-path) and every backslash run read as one '/'.
   static string Norm(string s) { return Regex.Replace(s.ToLowerInvariant().Replace("\r", "").Replace("\n", ""), @"[\\/]+", "/"); }
   static Regex[] pats; static string[] kinds;
-  public static void SetNeedles(string profile, string user) {
+  public static void SetNeedles(string[] roots, string[] words) {
     var p = new List<Regex>(); var k = new List<string>();
-    // Alibre also writes a saved folder as ":/Users/..." with the drive letter elsewhere, so the profile is matched without its drive
-    string np = string.IsNullOrEmpty(profile) ? "" : Norm(profile).TrimEnd('/'); if (np.Length > 2 && np[1] == ':') np = np.Substring(2);
-    if (np.Length > 3) { p.Add(new Regex(Regex.Escape(np) + "(?![a-z0-9])")); k.Add("your user profile path"); }
+    // the private folders (profile, Documents, Desktop, OneDrive), without the drive: Alibre also writes ":/Users/..."
+    foreach (string root in roots) {
+      string np = Norm(root ?? "").TrimEnd('/'); if (np.Length > 2 && np[1] == ':') np = np.Substring(2);
+      if (np.Length > 3) { p.Add(new Regex(Regex.Escape(np) + "(?![a-z0-9])")); k.Add("a private folder path (profile, Documents, Desktop or OneDrive)"); }
+    }
     // any user's folder (long or 8.3 name) but Public, Shared, Default, Default User and All Users
     p.Add(new Regex(@"/users/(?!(?:public|shared|default|default user|all users)(?![a-z0-9._~$ -]))[^/\s""'<>|:*?\x00-\x1f]")); k.Add("a user's folder path");
-    // the user name as a word inside a path component (D:/ray-work/), when the caller found it long and uncommon enough
-    if (!string.IsNullOrEmpty(user)) { p.Add(new Regex(@"/[^/\x00-\x1f""'<>|:*?]*?(?<![a-z0-9])" + Regex.Escape(user.ToLowerInvariant()) + "(?![a-z0-9])")); k.Add("your user name in a path"); }
+    // the user, profile-folder, computer and domain names: as a word anywhere when five or more characters long, else inside a path
+    foreach (string w in words) {
+      if (string.IsNullOrEmpty(w)) continue; string e = Regex.Escape(w.ToLowerInvariant());
+      p.Add(w.Length >= 5 ? new Regex("(?<![a-z0-9])" + e + "(?![a-z0-9])") : new Regex(@"[/:][^/\x00-\x1f""'<>|*?]*?(?<![a-z0-9])" + e + "(?![a-z0-9])"));
+      k.Add("your user or computer name");
+    }
     p.Add(new Regex("onedrive")); k.Add("a cloud-sync folder path");
     pats = p.ToArray(); kinds = k.ToArray();
   }
-  // 0: Latin-1 (any byte), 1 and 2: UTF-16LE at both byte alignments, 3: UTF-8 (a non-Latin user name is found in every form)
+  // a file or folder name (relative to the run folder) with a private word or path
+  public static string CheckName(string s) { string t = Norm("/" + s); for (int i = 0; i < pats.Length; i++) if (pats[i].IsMatch(t)) return kinds[i] + " (in its name)"; return null; }
+  // 0: Latin-1 (any byte), 1 and 2: UTF-16LE at both byte alignments, 3: UTF-8 (a non-Latin name is found in every form),
+  // 4 and 5: UTF-16BE at both alignments
   static string Text(byte[] b, int enc) {
     if (enc == 0) return Encoding.GetEncoding(28591).GetString(b);
     if (enc == 3) return Encoding.UTF8.GetString(b);
-    if (b.Length < 2 + enc - 1) return "";
-    return Encoding.Unicode.GetString(b, enc - 1, (b.Length - (enc - 1)) & ~1);
+    int a = (enc == 2 || enc == 5) ? 1 : 0;
+    if (b.Length < 2 + a) return "";
+    return (enc >= 4 ? Encoding.BigEndianUnicode : Encoding.Unicode).GetString(b, a, (b.Length - a) & ~1);
   }
   static string Check(byte[] b) {
-    for (int enc = 0; enc < 4; enc++) { string t = Norm(Text(b, enc)); for (int i = 0; i < pats.Length; i++) if (pats[i].IsMatch(t)) return kinds[i]; }
+    for (int enc = 0; enc < 6; enc++) { string t = Norm(Text(b, enc)); for (int i = 0; i < pats.Length; i++) if (pats[i].IsMatch(t)) return kinds[i]; }
     return null;
   }
   // A deflate start is tried only if its first block header and first symbols decode (zlib's puff, no exceptions):
@@ -132,7 +173,7 @@ public static class FixturePrivacy {
     try { using (var z = new DeflateStream(new MemoryStream(d, start, d.Length - start, false), CompressionMode.Decompress)) {
       int n; while ((n = z.Read(buf, 0, buf.Length)) > 0) { outp.Write(buf, 0, n); if (outp.Length > (8 << 20)) { capped = true; break; } } } }
     catch { }
-    return outp.Length >= 16 ? outp.ToArray() : null;
+    return outp.Length >= 4 ? outp.ToArray() : null;
   }
   // Every zlib header (CMF/FLG check) and every raw deflate start whose first block type is valid.
   static bool capped, broken;
@@ -212,7 +253,7 @@ public static class FixturePrivacy {
   }
 }
 '@
-[FixturePrivacy]::SetNeedles([string]$env:USERPROFILE, $(if ($PrivUserOk) { $PrivUser } else { '' }))
+[FixturePrivacy]::SetNeedles([string[]]$PrivRoots, [string[]]$PrivWords)
 function PrivatePathReason($p) {   # why a folder may not hold the output, or '' when it may
     $full = [IO.Path]::GetFullPath($p).TrimEnd('\')
     $prof = ([string]$env:USERPROFILE).TrimEnd('\')
@@ -255,11 +296,13 @@ function ScanHit($path) {   # what private path a file holds, '' when clean; a f
 }
 function SweepFolder($folder, $rows) {   # every file of the run folder, listed by a row or not: text scrubbed, then every file byte-scanned
     $res = @{ removed = New-Object System.Collections.ArrayList; stuck = New-Object System.Collections.ArrayList }
+    $rootLen = (Resolve-Path -LiteralPath $folder).Path.TrimEnd('\').Length
     foreach ($f in @(Get-ChildItem -LiteralPath $folder -File -Recurse -Force)) {
         if ($f.Extension -match '^\.(log|json|txt|csv|xml)$') {
             try { $tx = [IO.File]::ReadAllText($f.FullName, $Utf8); $sx = Scrub $tx; if ($sx -ne $tx) { [IO.File]::WriteAllText($f.FullName, $sx, $Utf8) } } catch { }
         }
-        $hit = ScanHit $f.FullName
+        $hit = [FixturePrivacy]::CheckName($f.FullName.Substring($rootLen))
+        if (-not $hit) { $hit = ScanHit $f.FullName }
         if (-not $hit) { continue }
         $base = [IO.Path]::GetFileNameWithoutExtension($f.Name)
         foreach ($r in @($rows | Where-Object { $_.status -eq 'ok' -and ($_.id -eq $base -or @($_.files) -contains $f.Name) })) {
@@ -278,14 +321,21 @@ if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: 
     Check 'refuses OneDrive' ((PrivatePathReason 'C:\Users\Public\FixtureOut\OneDrive - Org\x') -ne '')
     Check 'refuses a custom folder outside FixtureOut' ((PrivatePathReason 'D:\Fixtures\Acme Corp\x') -ne '')
     Check 'allows Public' ((PrivatePathReason 'C:\Users\Public\FixtureOut\x') -eq '')
-    Check 'scrubs the profile at a sentence end' ((Scrub ('saved to ' + $prof + '.')) -ceq 'saved to %USERPROFILE%.')
-    Check "scrubs any user's 8.3 folder" ((Scrub 'at C:\Users\JOSEPE~1\AppData\x') -ceq 'at %USERPROFILE%\AppData\x')
-    Check 'scrubs the JSON-escaped profile' ((Scrub ('"' + $prof.Replace('\', '\\') + '\\x"')) -ceq '"%USERPROFILE%\\x"')
+    Check 'scrubs the profile at a sentence end' ((Scrub ('saved to ' + $prof + '.')) -ceq 'saved to <private path>')
+    Check "scrubs any user's 8.3 folder" ((Scrub 'at C:\Users\JOSEPE~1\AppData\x') -ceq 'at <private path>')
+    Check 'scrubs the JSON-escaped profile' ((Scrub ('"' + $prof.Replace('\', '\\') + '\\x"')) -ceq '"<private path>"')
+    Check "scrubs a user's folder to the end of the path (spaces, company folders)" ((Scrub 'C:\Users\John Smith\Dropbox (Acme Corp)\x') -ceq '<private path>')
+    Check "scrubs a user folder that only starts like an exempt one" ((Scrub 'C:\Users\All Bob\x') -ceq '<private path>')
+    Check 'scrubs a network share and the user folder on it' ((Scrub '\\PC01\C$\Users\bob\x') -notmatch 'PC01|bob')
+    Check 'scrubs a relocated OneDrive folder' ((Scrub 'saved D:\OneDrive - Acme\x') -ceq 'saved <private path>')
+    if (PrivWordOk $env:COMPUTERNAME) { Check 'scrubs the computer name' ((Scrub ('host ' + $env:COMPUTERNAME + ' ok')) -ceq 'host <name> ok') }
+    $savedRoots = $PrivRoots; $PrivRoots = @('D:\Docs') + $PrivRoots; [FixturePrivacy]::SetNeedles([string[]]$PrivRoots, [string[]]$PrivWords)   # a redirected Documents folder
+    Check 'scrubs a redirected Documents folder' ((Scrub 'saved D:\Docs\x.AD_PRT') -ceq 'saved <private path>')
     Check 'keeps Public' ((Scrub 'C:\Users\Public\FixtureOut\a') -ceq 'C:\Users\Public\FixtureOut\a')
     Check 'keeps Default and All Users in text' (((Scrub 'C:\Users\Default\x') -ceq 'C:\Users\Default\x') -and ((Scrub 'C:\Users\All Users\x') -ceq 'C:\Users\All Users\x'))
     if ($PrivUserOk) {
         Check 'refuses the user name inside a component' ((PrivatePathReason ('C:\Users\Public\FixtureOut\' + $PrivUser + '-work\x')) -ne '')
-        Check 'scrubs the user name inside a component' ((Scrub ('D:\' + $PrivUser + '-work\a')) -ceq 'D:\%USERNAME%-work\a')
+        Check 'scrubs the user name inside a component' ((Scrub ('D:\' + $PrivUser + '-work\a')) -ceq 'D:\<name>-work\a')
     } else { Write-Host 'SKIP user-name cases: the user name is short or a common word, so it is not matched as a word' }
     $dir = Join-Path $(if ($env:PUBLIC) { $env:PUBLIC } else { 'C:\Users\Public' }) ('FixtureOut\privacy-selftest-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
     New-Item -ItemType Directory -Path $dir | Out-Null
@@ -295,6 +345,10 @@ if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: 
     if ($PrivUserOk) { Plant 'component.bin' ('D:/' + $PrivUser + '-work/x') }
     Plant 'notes.txt' ('saved to ' + $prof + '.')
     Plant 'clean.bin' 'C:/Users/Public/FixtureOut/a'
+    Plant 'redirected.bin' 'saved to D:/Docs/x.AD_PRT'
+    if (PrivWordOk $env:COMPUTERNAME) { Plant 'host.bin' ('\\' + $env:COMPUTERNAME + '\share\x') }
+    if ($PrivWords.Count) { Plant ('named-' + $PrivWords[0] + '.bin') 'nothing private inside' }
+    [IO.File]::WriteAllBytes((Join-Path $dir 'utf16be.bin'), [byte[]](@(3) + [Text.Encoding]::BigEndianUnicode.GetBytes('Q' + $prof + '\x')))
     $cy = -join [char[]](0x41F, 0x451, 0x442, 0x440)   # a Cyrillic user name, built from code points (the script itself stays ASCII)
     Plant 'cyrillic-utf8.bin' ('C:/Users/' + $cy + '/Documents/x')   # another user's non-Latin folder, UTF-8
     [IO.File]::WriteAllBytes((Join-Path $dir 'cyrillic-utf16odd.bin'), [byte[]](@(5) + [Text.Encoding]::Unicode.GetBytes('D:\Users\' + $cy + '\x')))
@@ -313,12 +367,17 @@ if ($PrivacySelfTest) {   # the privacy guard on planted files, without Alibre: 
     $rows = @([pscustomobject]@{ id = 'short83'; status = 'ok'; error = ''; files = @('short83.bin') })
     $sr = SweepFolder $dir $rows
     $hold.Dispose()
+    $PrivRoots = $savedRoots; [FixturePrivacy]::SetNeedles([string[]]$PrivRoots, [string[]]$PrivWords)
     $left = @(Get-ChildItem -LiteralPath $dir -File | ForEach-Object { $_.Name })
     Check 'removes an unlisted leftover file' ($left -notcontains 'leftover.tmp')
     Check "removes a file naming a user's 8.3 folder and fails its row" (($left -notcontains 'short83.bin') -and $rows[0].status -eq 'failed')
     if ($PrivUserOk) { Check 'removes a file with the user name inside a path component' ($left -notcontains 'component.bin') }
-    Check 'scrubs a text file and keeps it' (($left -contains 'notes.txt') -and ([IO.File]::ReadAllText((Join-Path $dir 'notes.txt'), $Utf8)) -ceq 'saved to %USERPROFILE%.')
+    Check 'scrubs a text file and keeps it' (($left -contains 'notes.txt') -and ([IO.File]::ReadAllText((Join-Path $dir 'notes.txt'), $Utf8)) -ceq 'saved to <private path>')
     Check 'keeps a clean file' ($left -contains 'clean.bin')
+    Check 'removes a file with a redirected Documents path' ($left -notcontains 'redirected.bin')
+    if (PrivWordOk $env:COMPUTERNAME) { Check 'removes a file with the computer name' ($left -notcontains 'host.bin') }
+    if ($PrivWords.Count) { Check 'removes a file whose name holds a private word' (-not ($left | Where-Object { $_ -like 'named-*' })) }
+    Check 'removes UTF-16BE text at an odd offset' ($left -notcontains 'utf16be.bin')
     Check "removes another user's non-Latin folder in UTF-8" ($left -notcontains 'cyrillic-utf8.bin')
     Check "removes another user's non-Latin folder in UTF-16 at an odd offset" ($left -notcontains 'cyrillic-utf16odd.bin')
     Check 'removes a file whose compressed stream is too large to check (a cap is a hit)' ($left -notcontains 'too-large.bin')
@@ -352,6 +411,8 @@ $why = PrivatePathReason $OutputFolder
 if ($why) { throw ('Output folder refused: ' + $why + '. Alibre writes the folder it saves to into every file, so the files would carry it. Use a folder such as C:\Users\Public\FixtureOut\run1 (the default when -OutputFolder is left out).') }
 if (Test-Path $OutputFolder) { if (Get-ChildItem $OutputFolder -Force | Select-Object -First 1) { throw 'Output folder is not empty: pick a new folder' } }
 else { New-Item -ItemType Directory -Path $OutputFolder | Out-Null }
+$script:RunFolder = $OutputFolder
+try {   # an error or Ctrl+C from here on still sweeps the run folder (finally, at the end of the script)
 $Log = Join-Path $OutputFolder 'FixtureBuilder.log'
 function Say($m) { $l = (Get-Date -Format 'HH:mm:ss') + ' builder=' + $BUILDER_VERSION + ' ' + (Scrub ([string]$m)); [IO.File]::AppendAllText($Log, $l + "`r`n", $Utf8); Write-Host $l }
 
@@ -782,7 +843,10 @@ function SaveDoc($s, $name, $step) {   # blank the personal properties, save as 
             [void]$s.ExportAP214((Join-Path $OutputFolder $name))   # Alibre appends .stp
             $stp = Join-Path $OutputFolder ($name + '.stp')
             if (Test-Path $stp) { Move-Item $stp (Join-Path $OutputFolder ($name + '.step')); NeutralStepHeader (Join-Path $OutputFolder ($name + '.step')) ($name + '.step') } else { Say ('  no STEP written for ' + $name) }
-        } catch { Say ('  STEP export of ' + $name + ' failed: ' + $_.Exception.Message) }
+        } catch {
+            Say ('  STEP export of ' + $name + ' failed: ' + $_.Exception.Message)
+            foreach ($x in @(($name + '.step'), ($name + '.stp'))) { $xp = Join-Path $OutputFolder $x; if (Test-Path $xp) { [void](Purge $xp) } }   # never an un-neutralised STEP
+        }
     }
 }
 $script:MadeC = $null
@@ -1331,6 +1395,7 @@ $pidsAfter = @(Get-Process -Name 'Alibre Design' -ErrorAction SilentlyContinue |
 Say ('done: ' + (@($results | Where-Object { $_.status -eq 'ok' }).Count) + ' ok, ' + (@($results | Where-Object { $_.status -eq 'failed' }).Count) + ' failed, ' + (@($results | Where-Object { $_.status -eq 'not_scripted' }).Count) + ' not scripted; Alibre windows before/after: ' + $pidsBefore.Count + '/' + $pidsAfter.Count)
 # and once more after the last log line, so the log and results.json are checked as they will be zipped
 $last = SweepFolder $OutputFolder $results
+$script:Swept = $true
 $stuck = @($sweep.stuck) + @($last.stuck | Where-Object { @($sweep.stuck) -notcontains $_ })
 if ($stuck.Count) {
     Write-Host ('Privacy: ' + $stuck.Count + ' file(s) in the output folder hold a private path and could not be removed (' + ($stuck -join ', ') + '). No zip was made; delete the output folder, do not send it.') -ForegroundColor Red
@@ -1362,3 +1427,4 @@ Write-Output $zip
 if ($env:FIXTURE_UNATTENDED -ne '1' -and [Environment]::UserInteractive -and -not [Console]::IsOutputRedirected -and -not [Console]::IsInputRedirected) {
     try { Start-Process -FilePath 'explorer.exe' -ArgumentList ('/select,"' + $zip + '"') } catch { }
 }
+} finally { CrashSweep }

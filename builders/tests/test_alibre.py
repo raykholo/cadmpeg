@@ -189,17 +189,11 @@ class AlibreBuilderTest(unittest.TestCase):
 
     def test_no_personal_data_is_written(self):
         self.assertIn("DesignProperties.Number = ''", SCRIPT)
-        self.assertNotIn('COMPUTERNAME', SCRIPT.upper())
-        # the profile path and user name are read only to refuse, find and hide them (the privacy guard), never written
-        uses = [l.strip() for l in SCRIPT.splitlines() if re.search(r'USERPROFILE|USERNAME', l.replace('%USERPROFILE%', '').replace('%USERNAME%', ''), re.I)]
-        allowed = ('[FixturePrivacy]::SetNeedles(', '$prof = ([string]$env:USERPROFILE)', '$PrivUser = [string]$env:USERNAME', '# ',
-                   'if ($prof.Length -gt 3) { foreach ($form in @($prof, $prof.Replace(', 'public static void SetNeedles(string profile, string user)',
-                   "$t = [regex]::Replace($t, $UsersDirPattern", "if ($PrivUserOk) { $t = [regex]::Replace(", 'function Scrub(', 'trap {',
-                   "Check 'scrubs the user name inside a component'", "if ($PrivUserOk) { Write-Host", "} else { Write-Host 'SKIP user-name cases",
-                   "Check 'removes a file with the user name inside a path component'", 'function ScanHit(')
-        self.assertTrue(uses)
-        for l in uses:
-            self.assertTrue(l.startswith(allowed), l)
+        # the profile path, user, computer and domain names are read only by the privacy guard (ahead of the run), never written
+        guard_end = SCRIPT.index('$script:RunFolder = $OutputFolder\ntry {')
+        reads = [m.start() for m in re.finditer(r'\$env:(USERPROFILE|USERNAME|COMPUTERNAME|USERDOMAIN|LOGONSERVER|OneDrive)', SCRIPT)]
+        self.assertTrue(reads)
+        self.assertTrue(all(i < guard_end for i in reads))
 
     def test_coverage_mock_runs_every_design_in_order(self):
         rows = alibre_com.run([dict(d, expect={}) for d in DESIGNS.values()], alibre_com.Application(), '.')
@@ -423,7 +417,7 @@ class AlibreBuilderTest(unittest.TestCase):
         # Alibre stores the folder it saves to inside every document: the default folder is public, a user's folder, the
         # profile, a OneDrive folder or a path with the user name as a word is refused before anything is written
         self.assertIn("$OutputFolder = Join-Path (Join-Path $pub 'FixtureOut')", SCRIPT)
-        self.assertNotIn("GetFolderPath('MyDocuments')", SCRIPT)
+        self.assertNotIn("'FixtureBuilder')", SCRIPT)
         self.assertLess(SCRIPT.index('$why = PrivatePathReason $OutputFolder'), SCRIPT.index('New-Item -ItemType Directory -Path $OutputFolder'))
         for reason in ('it is inside your user profile', "it is inside a user's folder", 'it is in a OneDrive folder', 'it contains your user name'):
             self.assertIn(reason, SCRIPT)
@@ -433,7 +427,7 @@ class AlibreBuilderTest(unittest.TestCase):
         self.assertLess(scan, SCRIPT.index("if ($row.status -eq 'failed') {", scan))
         self.assertIn("catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; return ('something that could not be read (", SCRIPT)
         self.assertIn('FileShare.ReadWrite | FileShare.Delete', SCRIPT)
-        for piece in ('CfbStreams(f)', 'Encoding.Unicode.GetString(b, enc - 1', '.Replace("\\r", "").Replace("\\n", "")', 'static bool Plausible(byte[] d, int s)'):
+        for piece in ('CfbStreams(f)', '(enc >= 4 ? Encoding.BigEndianUnicode : Encoding.Unicode).GetString(b, a, (b.Length - a) & ~1)', '.Replace("\\r", "").Replace("\\n", "")', 'static bool Plausible(byte[] d, int s)'):
             self.assertIn(piece, SCRIPT)
         # a failed design's files are purged (delete retried with read-only cleared, else emptied), never left readable
         self.assertNotIn('Remove-Item -ErrorAction SilentlyContinue', SCRIPT)
@@ -455,28 +449,48 @@ class AlibreBuilderTest(unittest.TestCase):
             self.assertIn(case, SCRIPT)
 
     def test_scrub_pattern_replaces_any_users_folder_but_public(self):
-        lit = re.search(r"^\$UsersDirPattern = '((?:[^']|'')*)'$", SCRIPT, re.M).group(1).replace("''", "'")
-        pat = re.compile(lit)
-        keep_rx = re.search(r"if \(\$m\.Groups\[2\]\.Value -match '\^\(\?i\)\(([a-z|]+)\)", SCRIPT).group(1)
-        self.assertEqual(keep_rx, 'public|shared|default|all')
-        keep_rx = r'(?i)(%s)\.?' % keep_rx
+        def lit(name):   # a PowerShell variable assigned from single-quoted literals and $PathTail
+            rhs = re.search(r"^\$%s = (.+)$" % name, SCRIPT, re.M).group(1)
+            parts = re.findall(r"'((?:[^']|'')*)'|\$(PathTail)", rhs)
+            return ''.join(q.replace("''", "'") if q or not v else tail for q, v in parts)
+        tail = re.search(r"^\$PathTail = '((?:[^']|'')*)'$", SCRIPT, re.M).group(1).replace("''", "'")
+        users, onedrive, unc = (re.compile(lit(n)) for n in ('UsersDirPattern', 'OneDrivePattern', 'UncPattern'))
 
-        def scrub(t):
-            return pat.sub(lambda m: m.group(0) if re.fullmatch(keep_rx, m.group(2)) else '%USERPROFILE%', t)
-        self.assertEqual(scrub(r'at C:\Users\JOSEPE~1\AppData\x'), r'at %USERPROFILE%\AppData\x')
-        self.assertEqual(scrub('saved to C:\\Users\\someone.'), 'saved to %USERPROFILE%')
-        self.assertEqual(scrub('"C:\\\\Users\\\\someone\\\\x"'), '"%USERPROFILE%\\\\x"')
-        self.assertEqual(scrub(':/Users/someone/Documents/a.AD_PRT'), ':%USERPROFILE%/Documents/a.AD_PRT')
-        self.assertEqual(scrub(r'C:\Users\Public\FixtureOut\a'), r'C:\Users\Public\FixtureOut\a')
-        for keep in (r'C:\Users\Default\AppData', r'C:\Users\All Users\x', '/Users/Shared/y'):
+        def scrub(t):   # the order of Scrub, without the machine's own folders and words
+            t = unc.sub('<network path>', t)
+            t = users.sub('<private path>', t)
+            return onedrive.sub('<private path>', t)
+        self.assertEqual(scrub(r'at C:\Users\JOSEPE~1\AppData\x'), 'at <private path>')
+        self.assertEqual(scrub('saved to C:\\Users\\someone.'), 'saved to <private path>')
+        self.assertEqual(scrub('"C:\\\\Users\\\\someone\\\\x"'), '"<private path>"')
+        self.assertEqual(scrub(':/Users/someone/Documents/a.AD_PRT'), ':<private path>')
+        # the whole tail goes: spaces and company folders after a user's folder name people too
+        self.assertEqual(scrub(r'C:\Users\John Smith\Dropbox (Acme Corp)\x'), '<private path>')
+        self.assertEqual(scrub(r'C:\Users\All Bob\x'), '<private path>')
+        self.assertEqual(scrub(r'C:\Users\Public.bob\x'), '<private path>')
+        self.assertNotRegex(scrub(r'\\PC01\C$\Users\bob\x'), 'PC01|bob')
+        self.assertEqual(scrub(r'saved D:\OneDrive - Acme\x'), 'saved <private path>')
+        self.assertEqual(scrub('see https://example.org/a'), 'see https://example.org/a')
+        for keep in (r'C:\Users\Public\FixtureOut\a', r'C:\Users\Default\AppData', r'C:\Users\All Users\x', '/Users/Shared/y', r'C:\Users\Public'):
             self.assertEqual(scrub(keep), keep)
+        # the machine's own private folders: profile, Documents, Desktop and every OneDrive; private words: user, profile
+        # folder, computer, domain and logon server names
+        for piece in ("$env:OneDrive, $env:OneDriveCommercial, $env:OneDriveConsumer, [Environment]::GetFolderPath('MyDocuments')",
+                      "@($PrivUser, $profLeaf, $env:COMPUTERNAME, $env:USERDOMAIN, ([string]$env:LOGONSERVER).TrimStart('\\'))",
+                      '[FixturePrivacy]::SetNeedles([string[]]$PrivRoots, [string[]]$PrivWords)', 'public static string CheckName(string s)'):
+            self.assertIn(piece, SCRIPT)
+        # a crash or Ctrl+C still sweeps: the trap and a finally around everything after the run folder is made
+        self.assertIn('    CrashSweep\n    exit 1\n}', SCRIPT)
+        self.assertTrue(SCRIPT.rstrip().endswith('} finally { CrashSweep }'))
+        self.assertIn('Delete this folder, do not send it', SCRIPT)
+        self.assertLess(SCRIPT.index('$script:RunFolder = $OutputFolder\ntry {'), SCRIPT.index('$Log = Join-Path $OutputFolder'))
         # the scan's user-folder needle exempts the same folders, and UTF-16 is read at both byte alignments everywhere
         self.assertIn('(?!(?:public|shared|default|default user|all users)(?![a-z0-9._~$ -]))', SCRIPT)
         for case in ('removes UTF-16 text at an odd byte offset', 'removes odd-aligned UTF-16 inside a deflate stream', 'keeps Default, All Users and Shared folders'):
             self.assertIn(case, SCRIPT)
         # UTF-8 is a fourth reading (non-Latin names), a scan cap or a partial compound-file read is a hit, and the STEP header
         # names only the file; the output folder must be inside the neutral FixtureOut folder; the script stays ASCII
-        self.assertIn('for (int enc = 0; enc < 4; enc++)', SCRIPT)
+        self.assertIn('for (int enc = 0; enc < 6; enc++)', SCRIPT)
         self.assertIn('if (enc == 3) return Encoding.UTF8.GetString(b);', SCRIPT)
         self.assertIn('if (capped) return "a compressed stream too large to check whole" + where;', SCRIPT)
         self.assertIn('if (broken) return "a compound file that could not be read whole";', SCRIPT)
@@ -487,10 +501,8 @@ class AlibreBuilderTest(unittest.TestCase):
                      'removes a file whose compressed stream is too large to check (a cap is a hit)', 'removes a compound file that cannot be read whole',
                      'rewrites the STEP FILE_NAME to the bare name, author and organisation empty', 'refuses a custom folder outside FixtureOut'):
             self.assertIn(case, SCRIPT)
-        # the user name is a word only when long and uncommon enough
-        common = re.search(r"-notcontains \$PrivUser.ToLowerInvariant\(\)", SCRIPT)
-        self.assertIsNotNone(common)
-        self.assertIn("$PrivUserOk = ($PrivUser.Length -ge 3 -and @('admin', 'administrator', 'user'", SCRIPT)
+        # a private word counts only when long and uncommon enough
+        self.assertIn("function PrivWordOk([string]$w) { return ($w.Length -ge 3 -and $PrivCommon -notcontains $w.ToLowerInvariant()) }", SCRIPT)
 
     def test_no_bare_identifier_is_used_as_an_index(self):
         # PowerShell would read $r[j] as a type-less command, not the variable: every index is a number, a $variable or an expression
