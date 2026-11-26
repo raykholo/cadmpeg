@@ -139,7 +139,7 @@ Public Sub main()
     ' The up-front notice, once per run: Cancel draws nothing.
 140     noticeNote = NoticeStep(False)
 141     If Len(noticeNote) = 0 Then
-142         finalMessage = "Cancelled at the user name notice. Nothing was drawn."
+142         finalMessage = "Canceled at the user name notice. Nothing was drawn."
 143         GoTo Cleanup
     End If
 145     For i = 2 To 5
@@ -866,13 +866,13 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
 866         If found > 0 Then stopAt = InStr(found, failure, " mm, not", vbTextCompare)
         ' " mm, not" absent (or before the number): a negative length would raise Err 5 here, so the failure goes out as it is.
 868         If rung = "drawing-dimension-edge-on-circles" And found > 0 And stopAt > found + 9 Then
-869             Err.Raise failureNumber, , "edge-on circles: SolidWorks measured " & Mid$(failure, found + 9, stopAt - found - 9) & " mm, not centre to centre (" & NumberList(Array(valueMm)) & " mm): " & failure
+869             Err.Raise failureNumber, , "edge-on circles: SolidWorks measured " & Mid$(failure, found + 9, stopAt - found - 9) & " mm, not center to center (" & NumberList(Array(valueMm)) & " mm): " & failure
         End If
 871         Err.Raise failureNumber, , failure
     End If
 873     If Len(rung) > 0 Then fallbackSuccesses(rung) = fallbackSuccesses(rung) + 1
 874     If rung = "drawing-dimension-edge-on-circles" Then
-        ' What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (centre, axis, radius), how many edges were
+        ' What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (center, axis, radius), how many edges were
         ' selected and the type of the dimension SolidWorks made.
     stepLabel = currentIdentity & ": PackageDimension Count"
 878         For k = 1 To plan.Count
@@ -911,7 +911,7 @@ Private Function PackageBoxFits(ByVal matrix As Variant, ByVal outline As Varian
 End Function
 
 Private Function PackageFitMatrix(ByVal matrix As Variant, ByVal outline As Variant, ByVal scaleFactor As Double) As Variant
-    ' The view's rotation, the given scale, and the translation that puts the model box centre at the centre of the view's outline.
+    ' The view's rotation, the given scale, and the translation that puts the model box center at the center of the view's outline.
     Dim first As Long, rotation As Variant, rotated As Variant
 916     first = LBound(matrix)
 917     rotation = Array(matrix(first), matrix(first + 1), matrix(first + 2), matrix(first + 3), matrix(first + 4), matrix(first + 5), matrix(first + 6), matrix(first + 7), matrix(first + 8), 0#, 0#, 0#, scaleFactor)
@@ -921,7 +921,7 @@ End Function
 
 Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal lineAxis As Long, ByVal vertical As Boolean, ByVal coordinate As Double, ByVal fractionX As Double, ByVal fractionY As Double)
     ' A section view from a line drawn in the base view, in sheet coordinates: the model points of the line go through the base view's
-    ' ModelToViewTransform (model metres to sheet metres, scale and position included) and the line is extended past the view's outline.
+    ' ModelToViewTransform (model meters to sheet meters, scale and position included) and the line is extended past the view's outline.
     Dim source As Object, created As Object, segment As Object, sectionData As Object, matrix As Variant, outline As Variant
     Dim middle(2) As Double, endPoint(1) As Variant, point(2) As Double
     Dim leftEdge As Double, rightEdge As Double, bottomEdge As Double, topEdge As Double
@@ -943,8 +943,8 @@ Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal 
 943     If PackageBoxFits(matrix, outline) Then
 944         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line mapped through the base view transform (the model box lands inside the outline " & NumberList(outline) & ")"
     Else
-        ' The transform does not map model metres to sheet metres (it may be view-local): the mapping is derived from the outline instead. Its rotation
-        ' is the transform's, its scale the view's own, and its translation puts the model box centre at the centre of the outline.
+        ' The transform does not map model meters to sheet meters (it may be view-local): the mapping is derived from the outline instead. Its rotation
+        ' is the transform's, its scale the view's own, and its translation puts the model box center at the center of the outline.
 948         RecordMitigation "drawing-section-outline-fit", True, True
     stepLabel = currentIdentity & ": PackageSection ScaleDecimal"
 950         fitted = PackageFitMatrix(matrix, outline, CDbl(source.ScaleDecimal))
@@ -2801,7 +2801,7 @@ Private Function InsideBox(ByVal point As Variant, ByVal low As Variant, ByVal h
 End Function
 
 Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal convert As Long, ByVal matrix As Variant) As Variant
-    ' A record's stored point as model metres: as reported (convert = 0) or with the view transform undone (1).
+    ' A record's stored point as model meters: as reported (convert = 0) or with the view transform undone (1).
     Dim stored As Variant
 2806     stored = record(key)
 2807     If convert = 0 Then
@@ -2812,7 +2812,7 @@ Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal 
 End Function
 
 Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String) As Collection
-    ' The view's visible line and circle edges, flattened along its axis, in model metres. Entity
+    ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
     ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
     ' are tried as view coordinates, and if that fails too the recipe fails.
     Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
@@ -2848,7 +2848,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
 2848                 record("kind") = "circle"
 2849                 Set record("entity") = entity
 2850                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
-                ' ICurve.CircleParams: centre x, y, z, axis x, y, z, radius.
+                ' ICurve.CircleParams: center x, y, z, axis x, y, z, radius.
 2852                 record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
 2853                 record("radius") = CDbl(parameters(6))
 2854                 record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
@@ -2880,7 +2880,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
 2880         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
 2881         If record("kind") = "circle" Then
             ' The circle's axis in model space (a view-space axis is only rotated), and whether the view looks straight down it: then it shows as a
-            ' circle; otherwise (edge-on) as a straight line through its centre, 2 x radius long.
+            ' circle; otherwise (edge-on) as a straight line through its center, 2 x radius long.
 2884             axis = record("axis")
 2885             If chosen = 1 Then axis = RotateToModel(matrix, axis)
             ' faceOn: 1 the view looks down the axis, 0 the axis lies across the view, -1 unknown (a zero or non-unit axis, or one at an angle).
@@ -2971,7 +2971,7 @@ Private Function PlanLine(ByVal records As Collection, ByVal point As Variant, B
 End Function
 
 Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
-    ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction (D05a's own choice, tried first).
+    ' A circle centered on the point, else a line through it that is perpendicular to the measuring direction (D05a's own choice, tried first).
     Dim record As Object
 2976     For Each record In records
 2977         If record("kind") = "circle" Then
@@ -2985,7 +2985,7 @@ Private Function PlanReference(ByVal records As Collection, ByVal point As Varia
 End Function
 
 Private Function PlanRim(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
-    ' A circle seen edge-on (its axis known to lie across the view) is the straight line through its centre, 2 x radius long, perpendicular to its axis: it
+    ' A circle seen edge-on (its axis known to lie across the view) is the straight line through its center, 2 x radius long, perpendicular to its axis: it
     ' is a reference when the point is on that line and the measuring direction is the axis's own.
     Dim record As Object, axisFlat As Variant, centre As Variant, runX As Double, runY As Double
 2991     For Each record In records

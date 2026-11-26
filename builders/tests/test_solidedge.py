@@ -656,7 +656,7 @@ class SolidEdgeTests(unittest.TestCase):
         self.assertNotIn('not an edge of the part',self.by_id['D19a']['why_not'])
         for rid in ('D10a','D12a','D13a','D14a','D15a','D16a','D17a','D18a'):
             d=self.by_id[rid];self.assertFalse(d['scripted'],rid)
-            self.assertRegex(d['why_not'],r'^the dimension [0-9.]+ between \[.*is not an edge of the part\'s bounding box');self.assertIn('hole centre or an inner edge',d['why_not'])
+            self.assertRegex(d['why_not'],r'^the dimension [0-9.]+ between \[.*is not an edge of the part\'s bounding box');self.assertIn('hole center or an inner edge',d['why_not'])
         # the views and the section are fine: only the dimensions are refused
         from builders.gen import solidedge_draft
         for rid in ('D10a','D13a','D17a'):

@@ -9,7 +9,7 @@ The mock now models both; the builder takes the newest RefPlane instead.
 A24 (a, b), the same run. The drag operator (rung 0) answered False from AddComponent for the pin found through the top assembly: "AddComponent
 returned False, CollisionDetectionEnabled = False, BeginDrag returned True, Drag returned False, EndDrag called", nothing moved. SetTransformAndSolve2
 (world, then local) and a Transform2 put + rebuild answered True and put EVERY handle of the pin (fresh from the top instance's GetChildren, from the
-component tree) at the pose it has in its own subassembly: Transform2 (0,0,10), GetTotalTransform (0,0,10), box centre (0,0,20); wanted (56,0,10). The
+component tree) at the pose it has in its own subassembly: Transform2 (0,0,10), GetTotalTransform (0,0,10), box center (0,0,20); wanted (56,0,10). The
 mock now models those (drag_operator_refuses_non_selected, flexible_stas2_resets_child) and the two things the builder does about them: rung 0 is given
 the component ISelectionMgr.GetSelectedObjectsComponent4 answers for the pin selected by its full path, and before SetTransformAndSolve2 the pin is moved by a
 TEMPORARY Concentric mate (AddMate5) to a reference axis through the wanted place (deleted afterwards, with the axis and its 3D sketch).
@@ -103,7 +103,7 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         self.assertEqual(len(lines), 4, lines)
         self.assertTrue(lines[0].startswith('move pair2/pin by [6, 0, 0] mm, IDragOperator: AddComponent returned False'), lines[0])
         for text in lines[1:]:
-            self.assertIn('Transform2 (0,0,10), GetTotalTransform (0,0,10), box centre (0,0,20), wanted (56,0,10); the box says not moved', text)
+            self.assertIn('Transform2 (0,0,10), GetTotalTransform (0,0,10), box center (0,0,20), wanted (56,0,10); the box says not moved', text)
         self.assertIn('SetTransformAndSolve2 with the world transform returned True', lines[1])
         self.assertIn('SetTransformAndSolve2 with the local transform returned True', lines[2])
         self.assertIn('Transform2 put and the assembly rebuilt', lines[3])
@@ -145,9 +145,9 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         self.assertIn('IDragOperator: AddComponent returned False, CollisionDetectionEnabled = False, BeginDrag returned False', lines[0])
         self.assertEqual(lines[1], 'move pair2/pin by [6, 0, 0] mm, temporary Concentric mate to the axis (axis through (56,0,10) mm along (0,0,1); '
                                    'AddMate5 Concentric: Align 2 answered error 1; mates 0 -> 1): Transform2 (56,0,10), GetTotalTransform (56,0,10), '
-                                   'box centre (56,0,20), wanted (56,0,10); the box says moved')
+                                   'box center (56,0,20), wanted (56,0,10); the box says moved')
         self.assertEqual(lines[2], 'move pair2/pin by [6, 0, 0] mm, temporary mate, axis and 3D sketch deleted and the assembly rebuilt: Transform2 (56,0,10), '
-                                   'GetTotalTransform (56,0,10), box centre (56,0,20), wanted (56,0,10); the box says moved')
+                                   'GetTotalTransform (56,0,10), box center (56,0,20), wanted (56,0,10); the box says moved')
         handle = [t for t in self.options(entries, 'A24a') if t.startswith('drag handle of ')]
         self.assertEqual(len(handle), 1, handle)
         self.assertIn('no selection gave a component (', handle[0])
@@ -163,7 +163,7 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         (text,) = self.moves(entries)
         self.assertEqual(text, 'move pair2/pin by [6, 0, 0] mm, IDragOperator: AddComponent returned True, CollisionDetectionEnabled = False, '
                                'BeginDrag returned True, Drag returned True, EndDrag called: Transform2 (56,0,10), GetTotalTransform (56,0,10), '
-                               'box centre (56,0,20), wanted (56,0,10); the box says moved')
+                               'box center (56,0,20), wanted (56,0,10); the box says moved')
         (note,) = [t for t in self.options(entries, 'A24a') if t.startswith('drag handle of ')]
         self.assertRegex(note, r'^drag handle of \S+: selected as \S+@\S+: SelectByID2 returned True, 1 selected, GetSelectedObjectsComponent4 gave a component$')
         self.assertEqual([c[0] for c in app.calls if c[0] in ('GetSelectedObjectsComponent4', 'DragOperatorAddComponent')][:2],
@@ -194,7 +194,7 @@ class FlexibleMoveTemporaryMate(Round19bBase):
         lines = self.moves(entries)[:3]      # (the other routes to the part are then tried, as for any failed ladder)
         self.assertTrue(lines[1].startswith('move pair2/pin by [6, 0, 0] mm, temporary Concentric mate to the axis'), lines[1])
         self.assertTrue(lines[2].startswith('move pair2/pin by [6, 0, 0] mm, temporary mate, axis and 3D sketch deleted'), lines[2])
-        self.assertTrue(lines[2].endswith('Transform2 (50,0,10), GetTotalTransform (50,0,10), box centre (50,0,20), wanted (56,0,10); the box says not moved'), lines[2])
+        self.assertTrue(lines[2].endswith('Transform2 (50,0,10), GetTotalTransform (50,0,10), box center (50,0,20), wanted (56,0,10); the box says not moved'), lines[2])
 
     def test_a_mate_that_does_not_move_the_pin_is_cleaned_up_and_the_next_rungs_run(self):
         # A Concentric mate that answers no mate (error 0 for every alignment): nothing is left, the transform rungs follow (and fail as in the field).

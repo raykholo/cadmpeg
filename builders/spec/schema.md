@@ -19,7 +19,7 @@ fillet_variable, chamfer, pattern_rect, pattern_circ, shell, loft, sweep, thread
 sheetmetal, assembly, drawing, app_specific. Hole subtype uses `hole_type` because `type` discriminates the operation.
 The remaining keys are the parameters
 in CONTRACT.md. `name` optionally gives a stable reference. Coordinates are world
-XYZ millimetres (including sketch entities); angles are degrees. Sketch plane is
+XYZ millimeters (including sketch entities); angles are degrees. Sketch plane is
 XY/XZ/YZ, or `{base: "XY", offset: 30}`, or `{normal: "X", origin: [0,0,0]}`;
 `on_face` instead selects a support face. Sketch `dims: true` requires dimensions
 and constraints. Entity `type` is rect_center, rect_2pt, circle, line, arc, point;
@@ -131,7 +131,7 @@ View `type`: `base`, `projected`, `section`, `detail` and `iso`.
 - `detail`: `center`, `diameter`, `scale`.
 
 Dimension `type`: `linear`, `aligned`, `radius`, `angle`. A linear dimension may carry `between: [[x, y, z], [x, y, z]]`
-(two model points, world mm, on a straight edge or between two vertices or circle centres shown by a view) and `value`, the
+(two model points, world mm, on a straight edge or between two vertices or circle centers shown by a view) and `value`, the
 reading the builder checks (mm). A companion dimension also repeats the value as `expect`; the two are equal (a test holds
 them to it) and `value` is the key the builders read.
 
@@ -150,7 +150,7 @@ A companion's drawing op has exactly:
 - `title_block: {title: "<X> drawing", designer: "Fixture Builder"}`;
 - views, all at scale 1:1 except the isometric (1:2; use 1:2 for every view of a part larger than about 120 mm, none of the
   first ten is): a Front `base`, two `projected` views (Right, Top), an `iso` view at 1:2 and, when the part has a hole or a
-  pocket, a `section` "A-A" with `line: {x: <the hole or pocket centre's x>, direction: "vertical"}`;
+  pocket, a `section` "A-A" with `line: {x: <the hole or pocket center's x>, direction: "vertical"}`;
 - `dimensions`: 4 to 6 `linear` dimensions, each with `between` points in model mm, `value` and `expect` in mm; the expected
   values are read from the part's recipe and `expect.json` (bounding box, hole position, wall thickness), never guessed;
 - `export: {format: "DXF", pdf: true, ...}`: a PDF and a DXF;

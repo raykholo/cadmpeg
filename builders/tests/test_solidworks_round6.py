@@ -71,7 +71,7 @@ class TangentMateTests(Round4Base):
         self.assertEqual(rows['A06a']['status'], 'ok', rows['A06a'])
         self.assertEqual(rows['A06b']['status'], 'ok', rows['A06b'])
         first, second = self.mates(app)
-        # swMateTANGENT 4; outside anti-aligned 1, inside aligned 0; no offset, ratio 1:1, no angle, centred width.
+        # swMateTANGENT 4; outside anti-aligned 1, inside aligned 0; no offset, ratio 1:1, no angle, centered width.
         self.assertEqual(first, ('AddMate5', 4, 1, False, 0.0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 0.0, False, False, 0))
         self.assertEqual(second[1:3], (4, 0))
         self.assertEqual(rows['A06a']['mitigations'], {})
@@ -125,7 +125,7 @@ class TangentMateTests(Round4Base):
         self.assertEqual(row['status'], 'failed')
         self.assertEqual(row['files'], [])
         for text in ('wrong side with both alignments', 'solution outside', 'P16a to P01a', 'alignment 1:', 'alignment 0:',
-                     '-2.9400..2.9400 mm from the plane', 'centre 0.0000 mm', 'cylinder radius 2.5000 mm', 'wanted outside: centre at +2.5000 mm'):
+                     '-2.9400..2.9400 mm from the plane', 'center 0.0000 mm', 'cylinder radius 2.5000 mm', 'wanted outside: center at +2.5000 mm'):
             self.assertIn(text, row['error'])
         self.assertEqual(len(self.mates(app)), 2)
         self.assertEqual(row['mitigations']['tangent-other-alignment'], {'count': 1, 'primary_failed': 1, 'fallback_ok': 0})
@@ -142,7 +142,7 @@ class TangentMateTests(Round4Base):
         ok_in = self.scope['tangent_side']((0, 0, .005, 0, 0, .01), (0, 0, 1), (0.0, 0.0, .01), False, .0025)[0]
         flipped_out = self.scope['tangent_side']((0, 0, .005, 0, 0, .01), (0, 0, -1), (0.0, 0.0, .01), True, .0025)[0]
         self.assertTrue(ok_out and ok_in and flipped_out)
-        # Half a millimetre off the plane is not touching.
+        # Half a millimeter off the plane is not touching.
         self.assertFalse(self.scope['tangent_side']((0, 0, .0105, 0, 0, .0155), (0, 0, 1), (0.0, 0.0, .01), True, .0025)[0])
 
     def test_addmate5_errors_name_the_alignment_and_components(self):

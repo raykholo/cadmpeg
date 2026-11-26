@@ -27,7 +27,7 @@ pub const MAX_TEXT: usize = 4096;
 pub const PER_HOUR: i64 = 20;
 /// Largest attachment: a screenshot or a CAD file, the same cap as uploads.
 pub const MAX_FILE: usize = web::MAX_CAD_BYTES;
-/// CAD files the intercom accepts as attachments (screenshots are recognised by their bytes).
+/// CAD files the intercom accepts as attachments (screenshots are recognized by their bytes).
 const CAD_EXTS: [&str; 22] = [
     "ipt",
     "iam",
@@ -356,7 +356,7 @@ async fn vol_send(State(st): St, Path(token): Path<String>, mp: Multipart) -> R 
     if let Some(why) = send_refusal(&*st.conn()?, &v, &text, file_len)? {
         return Err(AppError(StatusCode::BAD_REQUEST, why));
     }
-    // An attachment: a screenshot (recognised by its bytes) or a CAD file (by its name).
+    // An attachment: a screenshot (recognized by its bytes) or a CAD file (by its name).
     let mut stored: Option<(String, String)> = None;
     if let Some((name, bytes)) = &parts.file {
         let ext = web::ext_of(name);

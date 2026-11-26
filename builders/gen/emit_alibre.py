@@ -12,8 +12,8 @@ except ImportError:
 
 # Builder version YYYY.MM.DD.N (builders/gen/version_guard.py, shared by every builder). It is part of every run
 # folder name. When a version is published, set LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.25.1'
-LAST_PUBLISHED = '2026.11.24.1'
+BUILDER_VERSION = '2026.11.26.1'
+LAST_PUBLISHED = '2026.11.25.1'
 SCRIPT_NAME = 'build_alibre'
 RUNTIME = Path(__file__).with_name('alibre_runtime.ps1')
 MARKER = "\n$DESIGNS = '__DESIGNS__' | ConvertFrom-Json\n"
@@ -34,8 +34,8 @@ R_PATTERN = ('Alibre has linear and circular feature patterns in its user interf
              'features only, so a patterned hole would have to be drawn as separate holes, which is a different model tree.'
              + R_PUBLIC_ONLY)
 R_MIRROR = 'IADPartFeatures has no mirror-feature call (the mirror feature class exists but is not creatable through the API).' + R_PUBLIC_ONLY
-R_FACE_COLOR = ('IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPartFeature.FaceColor) can be coloured, '
-                'so a colour on one face of a feature cannot be set')
+R_FACE_COLOR = ('IADFace.Color is read-only in the AlibreX API: only the whole part (IADPartSession.Color) and a whole feature (IADPartFeature.FaceColor) can be colored, '
+                'so a color on one face of a feature cannot be set')
 R_SM = ('Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPartFeatures has no call that makes a base flange, '
         'edge flange, hem, corner relief or flat pattern (IADSMFlangeFeature, IADSMTabFeature and IADSMUnbendFeature only report their type), and AddExtrudedBoss in a sheet-metal '
         'part gives a plain AD_EXTRUSION_FEATURE (IsSheetMetalFeature false) with no thickness, bend radius or K-factor, so the recipe would not exercise sheet metal.' + R_PUBLIC_ONLY)
@@ -109,7 +109,7 @@ def reason(design):
                 if isinstance(target, dict) and 'face' in target:
                     return R_FACE_COLOR
                 if p.get('color') not in COLORS:
-                    return 'the colour %s is not one of red, green or blue, the three the builder defines' % json.dumps(p.get('color'))
+                    return 'the color %s is not one of red, green or blue, the three the builder defines' % json.dumps(p.get('color'))
                 if target != 'part' and not (isinstance(target, dict) and 'component' in target):
                     return 'an appearance target %s is not scripted for Alibre Design' % json.dumps(target)
                 continue

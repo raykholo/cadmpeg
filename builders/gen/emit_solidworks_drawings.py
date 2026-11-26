@@ -55,7 +55,7 @@ ROTATED_VIEWS = ('Right', 'Back', 'Bottom', 'Left')
 PROJECTED_VIEWS = {'Front': (1, -1), 'Back': (1, 1), 'Top': (2, 1), 'Bottom': (2, -1), 'Right': (0, 1), 'Left': (0, -1)}
 STANDARDS = {'ANSI': 1, 'ISO': 2, 'DIN': 3, 'JIS': 4, 'BS': 5, 'GOST': 6, 'GB': 7}      # swDetailingStandard_e
 UNITS = {'mm': 0, 'cm': 1, 'm': 2, 'in': 3}                                               # swLengthUnit_e
-# swDwgPaperSizes_e and the sheet's size in metres: (size, orientation) -> (enum, width, height). SolidWorks has no portrait A3 and up.
+# swDwgPaperSizes_e and the sheet's size in meters: (size, orientation) -> (enum, width, height). SolidWorks has no portrait A3 and up.
 PAPER = {('A4', 'landscape'): (6, 0.297, 0.210), ('A4', 'portrait'): (7, 0.210, 0.297), ('A3', 'landscape'): (8, 0.420, 0.297),
          ('A2', 'landscape'): (9, 0.594, 0.420), ('A1', 'landscape'): (10, 0.841, 0.594), ('A0', 'landscape'): (11, 1.189, 0.841),
          ('Letter', 'landscape'): (0, 0.2794, 0.2159), ('Letter', 'portrait'): (1, 0.2159, 0.2794), ('A', 'landscape'): (0, 0.2794, 0.2159),
@@ -163,7 +163,7 @@ def package_plan(part, op, box):
                 looks, sign = PROJECTED_VIEWS[view['orientation']]
                 direction = 'vertical' if looks == up else 'beside' if looks == across else None
             if direction not in ('vertical', 'beside'):
-                raise NotScripted('drawing views: a projected view needs the direction vertical or beside (or an orientation that is one of the base view\'s neighbours), got '
+                raise NotScripted('drawing views: a projected view needs the direction vertical or beside (or an orientation that is one of the base view\'s neighbors), got '
                                   + json.dumps(view, sort_keys=True))
             if direction in seen:
                 raise NotScripted('drawing views: two %s projected views are not scripted' % direction)
@@ -207,7 +207,7 @@ def package_plan(part, op, box):
         line = view.get('line') or {}
         keys = [k for k in 'xyz' if k in line]
         if len(keys) != 1 or not isinstance(line[keys[0]], (int, float)) or line.get('direction') not in ('vertical', 'horizontal'):
-            raise NotScripted('drawing section: the line needs one of x, y or z (model millimetres) and a direction vertical or horizontal, got ' + json.dumps(line, sort_keys=True))
+            raise NotScripted('drawing section: the line needs one of x, y or z (model millimeters) and a direction vertical or horizontal, got ' + json.dumps(line, sort_keys=True))
         cut_axis = 'xyz'.index(keys[0])
         vertical = line['direction'] == 'vertical'
         # The line is the cut plane (the model axis it names is its normal) seen in the base view: a vertical line sits at a place along the
@@ -376,7 +376,7 @@ def dimension_rung(plan):
     """The mitigation name of a dimension made by one of the two forms D05a's plan does not make ('' for a line, or two references): the
     plan's records carry it (dimension_plan tries D05a's own plan first and these forms only when it finds nothing, so the first way did fail
     when a name is here). One circle seen face-on is selected alone: IModelDoc2.AddDimension2 then adds a diameter dimension. Circles seen
-    edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centres."""
+    edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centers."""
     return next((r['rung'] for r in plan if r.get('rung')), '')
 
 
@@ -607,12 +607,12 @@ class PackageBuilder:
         except RuntimeError as exc:
             found = re.search(r'measured (-?[\d.]+) mm, not', str(exc))
             if rung == 'drawing-dimension-edge-on-circles' and found:
-                raise RuntimeError('edge-on circles: SolidWorks measured %s mm, not centre to centre (%g mm): %s' % (found.group(1), value, exc)) from exc
+                raise RuntimeError('edge-on circles: SolidWorks measured %s mm, not center to center (%g mm): %s' % (found.group(1), value, exc)) from exc
             raise
         if rung:
             mitigations[rung]['fallback_ok'] += 1
         if rung == 'drawing-dimension-edge-on-circles':
-            # What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (centre, axis, radius), how many
+            # What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (center, axis, radius), how many
             # edges were selected and the type of the dimension SolidWorks made.
             self.log('edge-on circles: %s; %d edges selected; dimension type (swDimensionType_e) %s' % (
                 '; '.join('circle %d CircleParams %s' % (i + 1, ', '.join('%.9g' % v for v in r['raw'])) for i, r in enumerate(plan) if r['kind'] == 'circle'),
@@ -643,8 +643,8 @@ class PackageBuilder:
         if fitted:
             self.log('drawing: section line mapped through the base view transform (the model box lands inside the outline %s)' % mm_list(outline))
         else:
-            # The transform does not map model metres to sheet metres (it may be view-local): the mapping is derived from the outline instead. Its rotation
-            # is the transform's, its scale the view's own, and its translation puts the model box centre at the centre of the outline.
+            # The transform does not map model meters to sheet meters (it may be view-local): the mapping is derived from the outline instead. Its rotation
+            # is the transform's, its scale the view's own, and its translation puts the model box center at the center of the outline.
             record_mitigation('drawing-section-outline-fit', primary_failed=True, always=True)
             scale = float(source.ScaleDecimal)
             rotated = matrix_point(tuple(matrix[0:9]) + (0.0, 0.0, 0.0, scale), middle)
@@ -779,7 +779,7 @@ def run(app, run_dir, output=None):
     check_drawing_template(app)
     go, notice_note = confirm_user_name_notice()
     if not go:
-        raise UserCancelled('Cancelled at the user name notice; nothing was drawn.')
+        raise UserCancelled('Canceled at the user name notice; nothing was drawn.')
     readback_state.clear()
     notices[:] = [notice_note]
     toggles = [(swInputDimValOnCreate, False), (swShowErrorsEveryRebuild, False), (swWarnSaveUpdateErrors, False)]
@@ -1088,7 +1088,7 @@ Public Sub main()
     ' The up-front notice, once per run: Cancel draws nothing.
     noticeNote = NoticeStep(False)
     If Len(noticeNote) = 0 Then
-        finalMessage = "Cancelled at the user name notice. Nothing was drawn."
+        finalMessage = "Canceled at the user name notice. Nothing was drawn."
         GoTo Cleanup
     End If
     For i = 2 To 5
@@ -1733,13 +1733,13 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
         If found > 0 Then stopAt = InStr(found, failure, " mm, not", vbTextCompare)
         ' " mm, not" absent (or before the number): a negative length would raise Err 5 here, so the failure goes out as it is.
         If rung = "drawing-dimension-edge-on-circles" And found > 0 And stopAt > found + 9 Then
-            Err.Raise failureNumber, , "edge-on circles: SolidWorks measured " & Mid$(failure, found + 9, stopAt - found - 9) & " mm, not centre to centre (" & NumberList(Array(valueMm)) & " mm): " & failure
+            Err.Raise failureNumber, , "edge-on circles: SolidWorks measured " & Mid$(failure, found + 9, stopAt - found - 9) & " mm, not center to center (" & NumberList(Array(valueMm)) & " mm): " & failure
         End If
         Err.Raise failureNumber, , failure
     End If
     If Len(rung) > 0 Then fallbackSuccesses(rung) = fallbackSuccesses(rung) + 1
     If rung = "drawing-dimension-edge-on-circles" Then
-        ' What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (centre, axis, radius), how many edges were
+        ' What SolidWorks reported, raw, so a first real run shows what happened: each circle's CircleParams (center, axis, radius), how many edges were
         ' selected and the type of the dimension SolidWorks made.
         For k = 1 To plan.Count
             If plan(k)("kind") = "circle" Then text = text & "; circle " & CStr(k) & " CircleParams " & NumberList(plan(k)("raw"))
@@ -1774,7 +1774,7 @@ Private Function PackageBoxFits(ByVal matrix As Variant, ByVal outline As Varian
 End Function
 
 Private Function PackageFitMatrix(ByVal matrix As Variant, ByVal outline As Variant, ByVal scaleFactor As Double) As Variant
-    ' The view's rotation, the given scale, and the translation that puts the model box centre at the centre of the view's outline.
+    ' The view's rotation, the given scale, and the translation that puts the model box center at the center of the view's outline.
     Dim first As Long, rotation As Variant, rotated As Variant
     first = LBound(matrix)
     rotation = Array(matrix(first), matrix(first + 1), matrix(first + 2), matrix(first + 3), matrix(first + 4), matrix(first + 5), matrix(first + 6), matrix(first + 7), matrix(first + 8), 0#, 0#, 0#, scaleFactor)
@@ -1784,7 +1784,7 @@ End Function
 
 Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal lineAxis As Long, ByVal vertical As Boolean, ByVal coordinate As Double, ByVal fractionX As Double, ByVal fractionY As Double)
     ' A section view from a line drawn in the base view, in sheet coordinates: the model points of the line go through the base view's
-    ' ModelToViewTransform (model metres to sheet metres, scale and position included) and the line is extended past the view's outline.
+    ' ModelToViewTransform (model meters to sheet meters, scale and position included) and the line is extended past the view's outline.
     Dim source As Object, created As Object, segment As Object, sectionData As Object, matrix As Variant, outline As Variant
     Dim middle(2) As Double, endPoint(1) As Variant, point(2) As Double
     Dim leftEdge As Double, rightEdge As Double, bottomEdge As Double, topEdge As Double
@@ -1804,8 +1804,8 @@ Private Sub PackageSection(ByVal letter As String, ByVal cutAxis As Long, ByVal 
     If PackageBoxFits(matrix, outline) Then
         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: section line mapped through the base view transform (the model box lands inside the outline " & NumberList(outline) & ")"
     Else
-        ' The transform does not map model metres to sheet metres (it may be view-local): the mapping is derived from the outline instead. Its rotation
-        ' is the transform's, its scale the view's own, and its translation puts the model box centre at the centre of the outline.
+        ' The transform does not map model meters to sheet meters (it may be view-local): the mapping is derived from the outline instead. Its rotation
+        ' is the transform's, its scale the view's own, and its translation puts the model box center at the center of the outline.
         RecordMitigation "drawing-section-outline-fit", True, True
         fitted = PackageFitMatrix(matrix, outline, CDbl(source.ScaleDecimal))
         AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: the base view transform puts the model box outside the outline " & NumberList(outline) & "; mapping from the outline instead: rotation of the transform, scale " & NumberList(Array(fitted(12))) & " (the view's), translation " & NumberList(Array(fitted(9), fitted(10))) & " m"

@@ -135,11 +135,24 @@ pub(super) async fn upload(State(st): St, Path(id): Path<i64>, mp: Upload) -> R 
         ));
     }
     let files: Vec<_> = parts.many.into_iter().map(|(_, f)| f).collect();
+    // Companion files added later are received content too: scanned before commit (one set of limits for all of
+    // them), and a hit keeps the pair private for good, even if it was sent as CC0.
+    let _permit = st
+        .checks
+        .acquire()
+        .await
+        .map_err(|_| bad("Try again later."))?;
+    let scan = crate::privacy_scan::scan_files_blocking(
+        files.iter().map(|f| f.path.clone()).collect(),
+        crate::privacy_scan::Limits::INTAKE,
+    )
+    .await;
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(sql)?;
     let p = row(&tx, id)?;
+    super::flag_pair(&tx, id, scan)?;
     let mut kept = store(&st, &tx, &p, &files)?;
     let result = metadata(&tx, id)?;
     tx.commit().map_err(sql)?;

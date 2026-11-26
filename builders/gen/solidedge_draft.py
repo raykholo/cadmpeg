@@ -66,7 +66,7 @@ def normalize(design, lookup):
             model['components'] = components_of(model)
         built.append(model)
     for sheet in sheets:
-        # A section line is placed from the left edge of the base view when the model is not centred on x = 0 (the view origin is not known there).
+        # A section line is placed from the left edge of the base view when the model is not centered on x = 0 (the view origin is not known there).
         bbox = next((m['bbox'] for m in built if m['name'] == sheet['model']), None)
         if bbox and any(v['type'] == 'section' for v in sheet['views']) and abs(bbox[0][0] + bbox[1][0]) > 1e-9:
             sheet['x_min'] = bbox[0][0]
@@ -101,7 +101,7 @@ def _on_bbox_edge(p, q, bbox):
 
 
 def dimension_why(spec, model_name, bbox):
-    """'' when a dimension between two model points can be made by picking a view edge (or the measured D04a hole centre), else the reason."""
+    """'' when a dimension between two model points can be made by picking a view edge (or the measured D04a hole center), else the reason."""
     if 'between' not in spec or model_name == 'D04a':
         return ''
     p, q = spec['between']
@@ -111,7 +111,7 @@ def dimension_why(spec, model_name, bbox):
     if _on_bbox_edge(p, q, bbox):
         return ''
     return ('the dimension ' + str(spec.get('value')) + ' between ' + str(p) + ' and ' + str(q) + ' is not an edge of the part\'s bounding box: this builder picks the '
-            'view edge of that length, and no way to pick a hole centre or an inner edge is measured on Solid Edge except the D04a hole centre')
+            'view edge of that length, and no way to pick a hole center or an inner edge is measured on Solid Edge except the D04a hole center')
 
 
 def supported(sheet, models=()):

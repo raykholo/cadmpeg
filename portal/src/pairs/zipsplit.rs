@@ -203,8 +203,8 @@ pub(super) fn add_children(
                 .then_some("assembly, format not verified")
         };
         c.execute(
-            "INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,consent,note,reason,created,updated,link_id,report_id,source_program,discord_username,discord_display_name,is_test,bundle_id,parent_pair_id)
-             SELECT volunteer_id,discord_user_id,source,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,consent,note,?11,?12,?12,link_id,report_id,source_program,discord_username,discord_display_name,is_test,bundle_id,id FROM pairs WHERE id=?13",
+            "INSERT INTO pairs(volunteer_id,discord_user_id,source,program,version,native_ext,native_sha256,native_size,step_sha256,step_size,step_schema,native_name,step_name,consent,note,reason,created,updated,link_id,report_id,source_program,discord_username,discord_display_name,is_test,bundle_id,parent_pair_id,privacy_hit,privacy_scan)
+             SELECT volunteer_id,discord_user_id,source,?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,consent,note,?11,?12,?12,link_id,report_id,source_program,discord_username,discord_display_name,is_test,bundle_id,id,privacy_hit,privacy_scan FROM pairs WHERE id=?13",
             params![
                 d.program,
                 d.version,

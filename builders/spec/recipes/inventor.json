@@ -35,7 +35,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Sketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, centre clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction."
+          "source_text": "Sketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, center clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction."
         },
         "b": {
           "from": "a",
@@ -53,8 +53,8 @@
       "id": "P01",
       "rev": 2,
       "app": "inventor",
-      "title": "Sketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
-      "source_text": "Sketch on XY: rectangle 20 (X) × 30 (Y) centred on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, centre clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
+      "title": "Sketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1",
+      "source_text": "Sketch on XY: rectangle 20 (X) × 30 (Y) centered on the origin, dimensioned. Extrude 10 upward (+Z). Fig. 1 Reference drawing (PNG)How: Start 2D Sketch on XY. Center Point Rectangle, center clicked on the origin point. Dimension 20 and 30. Finish Sketch. Extrude, distance 10, one direction.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -220,7 +220,7 @@
               "through_all": true
             }
           ],
-          "source_text": "Copy of P01a. Simple hole Ø5 through all, at the centre of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face centre (new sketch on that face, Point at the projected centre). Through All."
+          "source_text": "Copy of P01a. Simple hole Ø5 through all, at the center of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face center (new sketch on that face, Point at the projected center). Through All."
         },
         "b": {
           "from": "a",
@@ -240,8 +240,8 @@
       "id": "P03",
       "rev": 4,
       "app": "inventor",
-      "title": "Copy of P01a. Simple hole Ø5 through all, at the centre of the top face (0, 0, 10).",
-      "source_text": "Copy of P01a. Simple hole Ø5 through all, at the centre of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face centre (new sketch on that face, Point at the projected centre). Through All.",
+      "title": "Copy of P01a. Simple hole Ø5 through all, at the center of the top face (0, 0, 10).",
+      "source_text": "Copy of P01a. Simple hole Ø5 through all, at the center of the top face (0, 0, 10). Reference drawing (PNG)How: Hole command. Placement: On Point, using a sketch point at the top-face center (new sketch on that face, Point at the projected center). Through All.",
       "expect": {
         "a": {
           "volume": 5803.65,
@@ -1000,7 +1000,7 @@
               "angle": 360
             }
           ],
-          "source_text": "Disc Ø60 × 5 centred on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis."
+          "source_text": "Disc Ø60 × 5 centered on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis."
         },
         "b": {
           "from": "a",
@@ -1018,8 +1018,8 @@
       "id": "P08",
       "rev": 1,
       "app": "inventor",
-      "title": "Disc Ø60 × 5 centred on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z.",
-      "source_text": "Disc Ø60 × 5 centred on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
+      "title": "Disc Ø60 × 5 centered on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z.",
+      "source_text": "Disc Ø60 × 5 centered on the origin. One Ø6 hole at (20, 0). Circular pattern of 6 about Z. Reference drawing (PNG)How: Extrude the disc, Hole command for one hole, then Circular Pattern (Pattern Features) about the Z axis.",
       "expect": {
         "a": {
           "volume": 13288.94,
@@ -1109,7 +1109,7 @@
               }
             }
           ],
-          "source_text": "Copy of P01a. Boss 5×5×5 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane."
+          "source_text": "Copy of P01a. Boss 5×5×5 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane."
         },
         "b": {
           "from": "a",
@@ -1138,8 +1138,8 @@
       "id": "P09",
       "rev": 3,
       "app": "inventor",
-      "title": "Copy of P01a. Boss 5×5×5 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
-      "source_text": "Copy of P01a. Boss 5×5×5 centred on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
+      "title": "Copy of P01a. Boss 5×5×5 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0).",
+      "source_text": "Copy of P01a. Boss 5×5×5 centered on the +Y end face (y = +15), sticking out in +Y. Mirror it across the XZ plane (y = 0). Reference drawing (PNG)How: Sketch on the end face, Extrude Join for the boss, then Mirror (features) with the XZ plane.",
       "expect": {
         "a": {
           "volume": 6250,
@@ -1353,7 +1353,7 @@
               ]
             }
           ],
-          "source_text": "Square 20 × 20 centred on the origin on XY. Circle Ø10 centred on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles."
+          "source_text": "Square 20 × 20 centered on the origin on XY. Circle Ø10 centered on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles."
         },
         "b": {
           "from": "a",
@@ -1385,8 +1385,8 @@
       "id": "P11",
       "rev": 1,
       "app": "inventor",
-      "title": "Square 20 × 20 centred on the origin on XY. Circle Ø10 centred on the Z axis on a work plane offset +30. Loft.",
-      "source_text": "Square 20 × 20 centred on the origin on XY. Circle Ø10 centred on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
+      "title": "Square 20 × 20 centered on the origin on XY. Circle Ø10 centered on the Z axis on a work plane offset +30. Loft.",
+      "source_text": "Square 20 × 20 centered on the origin on XY. Circle Ø10 centered on the Z axis on a work plane offset +30. Loft. Reference drawing (PNG)How: Work Plane offset from XY. Two sketches. Loft between the two profiles.",
       "expect": {
         "a": {
           "bbox": [
@@ -1562,7 +1562,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Work plane offset +15 from XY. Circle Ø10 centred on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude."
+          "source_text": "Work plane offset +15 from XY. Circle Ø10 centered on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude."
         },
         "b": {
           "from": "a",
@@ -1594,8 +1594,8 @@
       "id": "P13",
       "rev": 1,
       "app": "inventor",
-      "title": "Work plane offset +15 from XY. Circle Ø10 centred on the Z axis, extrude 5 upward.",
-      "source_text": "Work plane offset +15 from XY. Circle Ø10 centred on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
+      "title": "Work plane offset +15 from XY. Circle Ø10 centered on the Z axis, extrude 5 upward.",
+      "source_text": "Work plane offset +15 from XY. Circle Ø10 centered on the Z axis, extrude 5 upward. Reference drawing (PNG)How: Work Plane, Offset from Plane. Sketch on it, Extrude.",
       "expect": {
         "a": {
           "volume": 392.7,
@@ -2105,7 +2105,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "High priorityRectangle 40 × 30 centred on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).How: Center Point Rectangle and Circle, both centred on the origin point, dimensioned. Extrude: click between the circle and the rectangle, distance 5. The disc stays empty: the part has a hole."
+          "source_text": "High priorityRectangle 40 × 30 centered on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).How: Center Point Rectangle and Circle, both centered on the origin point, dimensioned. Extrude: click between the circle and the rectangle, distance 5. The disc stays empty: the part has a hole."
         },
         "b": {
           "from": "a",
@@ -2156,8 +2156,8 @@
       "id": "X02",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityRectangle 40 × 30 centred on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).",
-      "source_text": "High priorityRectangle 40 × 30 centred on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).How: Center Point Rectangle and Circle, both centred on the origin point, dimensioned. Extrude: click between the circle and the rectangle, distance 5. The disc stays empty: the part has a hole.",
+      "title": "High priorityRectangle 40 × 30 centered on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).",
+      "source_text": "High priorityRectangle 40 × 30 centered on the origin with a circle Ø10 at the origin inside it. Extrude 5, taking only the ring (the rectangle with the hole).How: Center Point Rectangle and Circle, both centered on the origin point, dimensioned. Extrude: click between the circle and the rectangle, distance 5. The disc stays empty: the part has a hole.",
       "expect": {
         "a": {
           "volume": 5607.3,
@@ -2698,7 +2698,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.How: Line, then Three Point Arc: click (10, 0) first, then (−10, 0), then the top point; dimension it (radius 10, centre on the origin). Extrude 5."
+          "source_text": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.How: Line, then Three Point Arc: click (10, 0) first, then (−10, 0), then the top point; dimension it (radius 10, center on the origin). Extrude 5."
         },
         "b": {
           "from": "a",
@@ -2831,7 +2831,7 @@
       "rev": 1,
       "app": "inventor",
       "title": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.",
-      "source_text": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.How: Line, then Three Point Arc: click (10, 0) first, then (−10, 0), then the top point; dimension it (radius 10, centre on the origin). Extrude 5.",
+      "source_text": "High priorityA D shape: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0). Extrude 5.How: Line, then Three Point Arc: click (10, 0) first, then (−10, 0), then the top point; dimension it (radius 10, center on the origin). Extrude 5.",
       "expect": {
         "a": {
           "volume": 785.4,
@@ -2940,7 +2940,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "Rectangle 20 × 30 centred on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.How: Center Point Rectangle. Inventor adds both diagonals as construction lines by itself: keep them as they come and don't draw another. The one from (−10, −15) to (10, 15) is the line the twin uses. Extrude 10."
+          "source_text": "Rectangle 20 × 30 centered on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.How: Center Point Rectangle. Inventor adds both diagonals as construction lines by itself: keep them as they come and don't draw another. The one from (−10, −15) to (10, 15) is the line the twin uses. Extrude 10."
         },
         "b": {
           "from": "a",
@@ -3018,8 +3018,8 @@
       "id": "X07",
       "rev": 2,
       "app": "inventor",
-      "title": "Rectangle 20 × 30 centred on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.",
-      "source_text": "Rectangle 20 × 30 centred on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.How: Center Point Rectangle. Inventor adds both diagonals as construction lines by itself: keep them as they come and don't draw another. The one from (−10, −15) to (10, 15) is the line the twin uses. Extrude 10.",
+      "title": "Rectangle 20 × 30 centered on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.",
+      "source_text": "Rectangle 20 × 30 centered on the origin with a construction line from corner (−10, −15) to corner (10, 15). Extrude 10, taking the whole rectangle.How: Center Point Rectangle. Inventor adds both diagonals as construction lines by itself: keep them as they come and don't draw another. The one from (−10, −15) to (10, 15) is the line the twin uses. Extrude 10.",
       "expect": {
         "a": {
           "volume": 6000,
@@ -3267,7 +3267,7 @@
               }
             }
           ],
-          "source_text": "High priorityA coil around the Y axis: on XY, a circle Ø2 centred at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.How: Start 2D Sketch on XY. Circle, dimension Ø2 and its centre from the origin. Finish Sketch. Coil: click the circle as the Profile and the Y Axis under Origin in the browser as the Axis. Check that the preview climbs toward +Y; click the direction arrow beside Axis only if it doesn't, and tell us in the note if you had to. Leave Rotation as it comes. On Coil Size, Type Pitch and Revolution, Pitch 5, Revolution 4, Taper 0. Leave Coil Ends as they come. Each twin starts again from the sketch."
+          "source_text": "High priorityA coil around the Y axis: on XY, a circle Ø2 centered at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.How: Start 2D Sketch on XY. Circle, dimension Ø2 and its center from the origin. Finish Sketch. Coil: click the circle as the Profile and the Y Axis under Origin in the browser as the Axis. Check that the preview climbs toward +Y; click the direction arrow beside Axis only if it doesn't, and tell us in the note if you had to. Leave Rotation as it comes. On Coil Size, Type Pitch and Revolution, Pitch 5, Revolution 4, Taper 0. Leave Coil Ends as they come. Each twin starts again from the sketch."
         },
         "b": {
           "from": "a",
@@ -3438,14 +3438,14 @@
               }
             }
           ],
-          "source_text": "a tilted axis, direction (0.6, 0.8, 0). In the same sketch, a Line from (0, 0) to (30, 40), and the circle Ø2 centred at (8, −6) instead. Click the line as the Axis. Pitch 5, Revolution 4, climbing toward (30, 40)"
+          "source_text": "a tilted axis, direction (0.6, 0.8, 0). In the same sketch, a Line from (0, 0) to (30, 40), and the circle Ø2 centered at (8, −6) instead. Click the line as the Axis. Pitch 5, Revolution 4, climbing toward (30, 40)"
         }
       },
       "id": "X10",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityA coil around the Y axis: on XY, a circle Ø2 centred at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.",
-      "source_text": "High priorityA coil around the Y axis: on XY, a circle Ø2 centred at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.How: Start 2D Sketch on XY. Circle, dimension Ø2 and its centre from the origin. Finish Sketch. Coil: click the circle as the Profile and the Y Axis under Origin in the browser as the Axis. Check that the preview climbs toward +Y; click the direction arrow beside Axis only if it doesn't, and tell us in the note if you had to. Leave Rotation as it comes. On Coil Size, Type Pitch and Revolution, Pitch 5, Revolution 4, Taper 0. Leave Coil Ends as they come. Each twin starts again from the sketch.",
+      "title": "High priorityA coil around the Y axis: on XY, a circle Ø2 centered at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.",
+      "source_text": "High priorityA coil around the Y axis: on XY, a circle Ø2 centered at (10, 0). Coil with pitch 5 and 4 revolutions, climbing toward +Y.How: Start 2D Sketch on XY. Circle, dimension Ø2 and its center from the origin. Finish Sketch. Coil: click the circle as the Profile and the Y Axis under Origin in the browser as the Axis. Check that the preview climbs toward +Y; click the direction arrow beside Axis only if it doesn't, and tell us in the note if you had to. Leave Rotation as it comes. On Coil Size, Type Pitch and Revolution, Pitch 5, Revolution 4, Taper 0. Leave Coil Ends as they come. Each twin starts again from the sketch.",
       "expect": {},
       "scripted": true
     },
@@ -3542,7 +3542,7 @@
               }
             }
           ],
-          "source_text": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.How: Start 2D Sketch on XY. The D as in X06: Line, then Three Point Arc, radius 10 with its centre on the origin. Finish Sketch. Extrude 30 upward. Work Plane, Offset from Plane: click the XZ plane under Origin, offset 30. Check it sits at y = +30, on the curved side of the D; if it went to −30, type −30 instead and note it. Start 2D Sketch on that work plane. Two Point Rectangle, dimension its sides from the origin to x −3 and 3 and z 12 and 18. XZ: z up? Finish Sketch. Extrude, pick the square, Join, Extents To, then click the curved face of the D. Leave the other options as they come."
+          "source_text": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.How: Start 2D Sketch on XY. The D as in X06: Line, then Three Point Arc, radius 10 with its center on the origin. Finish Sketch. Extrude 30 upward. Work Plane, Offset from Plane: click the XZ plane under Origin, offset 30. Check it sits at y = +30, on the curved side of the D; if it went to −30, type −30 instead and note it. Start 2D Sketch on that work plane. Two Point Rectangle, dimension its sides from the origin to x −3 and 3 and z 12 and 18. XZ: z up? Finish Sketch. Extrude, pick the square, Join, Extents To, then click the curved face of the D. Leave the other options as they come."
         },
         "b": {
           "from": "a",
@@ -3570,7 +3570,7 @@
       "rev": 2,
       "app": "inventor",
       "title": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.",
-      "source_text": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.How: Start 2D Sketch on XY. The D as in X06: Line, then Three Point Arc, radius 10 with its centre on the origin. Finish Sketch. Extrude 30 upward. Work Plane, Offset from Plane: click the XZ plane under Origin, offset 30. Check it sits at y = +30, on the curved side of the D; if it went to −30, type −30 instead and note it. Start 2D Sketch on that work plane. Two Point Rectangle, dimension its sides from the origin to x −3 and 3 and z 12 and 18. XZ: z up? Finish Sketch. Extrude, pick the square, Join, Extents To, then click the curved face of the D. Leave the other options as they come.",
+      "source_text": "High priorityA D shape extruded 30, and a square post extruded To its curved face. The D: a line from (−10, 0) to (10, 0), closed by an arc from (10, 0) through (0, 10) to (−10, 0), Extrude 30 upward. The post: on a work plane at y = 30, a rectangle x −3…3, z 12…18, Extrude Join toward −Y, Extents To the D's curved face.How: Start 2D Sketch on XY. The D as in X06: Line, then Three Point Arc, radius 10 with its center on the origin. Finish Sketch. Extrude 30 upward. Work Plane, Offset from Plane: click the XZ plane under Origin, offset 30. Check it sits at y = +30, on the curved side of the D; if it went to −30, type −30 instead and note it. Start 2D Sketch on that work plane. Two Point Rectangle, dimension its sides from the origin to x −3 and 3 and z 12 and 18. XZ: z up? Finish Sketch. Extrude, pick the square, Join, Extents To, then click the curved face of the D. Leave the other options as they come.",
       "expect": {},
       "scripted": true
     },
@@ -3845,7 +3845,7 @@
               }
             }
           ],
-          "source_text": "High priorityCopy of P01a. A boss 5 × 5 × 5 centred on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).How: Sketch on the end face at y = +15, a 5 × 5 square centred on the face, dimensioned. Extrude Join 5 in +Y. Fillet, Constant, R1, click the four edges of the boss that run out from the end face along Y. Mirror: Features, click the boss's Extrusion and the Fillet in the browser, Mirror Plane the XZ Plane under Origin."
+          "source_text": "High priorityCopy of P01a. A boss 5 × 5 × 5 centered on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).How: Sketch on the end face at y = +15, a 5 × 5 square centered on the face, dimensioned. Extrude Join 5 in +Y. Fillet, Constant, R1, click the four edges of the boss that run out from the end face along Y. Mirror: Features, click the boss's Extrusion and the Fillet in the browser, Mirror Plane the XZ Plane under Origin."
         },
         "b": {
           "from": "a",
@@ -3868,8 +3868,8 @@
       "id": "X14",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityCopy of P01a. A boss 5 × 5 × 5 centred on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).",
-      "source_text": "High priorityCopy of P01a. A boss 5 × 5 × 5 centred on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).How: Sketch on the end face at y = +15, a 5 × 5 square centred on the face, dimensioned. Extrude Join 5 in +Y. Fillet, Constant, R1, click the four edges of the boss that run out from the end face along Y. Mirror: Features, click the boss's Extrusion and the Fillet in the browser, Mirror Plane the XZ Plane under Origin.",
+      "title": "High priorityCopy of P01a. A boss 5 × 5 × 5 centered on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).",
+      "source_text": "High priorityCopy of P01a. A boss 5 × 5 × 5 centered on the +Y end face (y = +15), sticking out in +Y, as in P09a. Fillet R1 on the boss's four edges that run along Y. Then one Mirror of both the boss's Extrusion and the Fillet across the XZ plane (y = 0).How: Sketch on the end face at y = +15, a 5 × 5 square centered on the face, dimensioned. Extrude Join 5 in +Y. Fillet, Constant, R1, click the four edges of the boss that run out from the end face along Y. Mirror: Features, click the boss's Extrusion and the Fillet in the browser, Mirror Plane the XZ Plane under Origin.",
       "expect": {},
       "scripted": true
     },
@@ -3981,7 +3981,7 @@
               "extent": "distance"
             }
           ],
-          "source_text": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centred on the origin on XY, Extrude distance 10 upward.How: Work Plane, Offset from Plane: XY, 12. Again: XY, −3. Then the sketch and the extrude as in P01. Each twin changes only the extents of Extrusion1 (right-click, Edit Feature)."
+          "source_text": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centered on the origin on XY, Extrude distance 10 upward.How: Work Plane, Offset from Plane: XY, 12. Again: XY, −3. Then the sketch and the extrude as in P01. Each twin changes only the extents of Extrusion1 (right-click, Edit Feature)."
         },
         "b": {
           "from": "a",
@@ -4062,8 +4062,8 @@
       "id": "E01",
       "rev": 1,
       "app": "inventor",
-      "title": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centred on the origin on XY, Extrude distance 10 upward.",
-      "source_text": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centred on the origin on XY, Extrude distance 10 upward.How: Work Plane, Offset from Plane: XY, 12. Again: XY, −3. Then the sketch and the extrude as in P01. Each twin changes only the extents of Extrusion1 (right-click, Edit Feature).",
+      "title": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centered on the origin on XY, Extrude distance 10 upward.",
+      "source_text": "High priorityTwo work planes, offset +12 and −3 from XY. Then a rectangle 20 × 30 centered on the origin on XY, Extrude distance 10 upward.How: Work Plane, Offset from Plane: XY, 12. Again: XY, −3. Then the sketch and the extrude as in P01. Each twin changes only the extents of Extrusion1 (right-click, Edit Feature).",
       "expect": {
         "a": {
           "volume": 6000,
@@ -7861,7 +7861,7 @@
               }
             }
           ],
-          "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown."
+          "source_text": "A01a + color override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown."
         },
         "b": {
           "from": "a",
@@ -7884,8 +7884,8 @@
       "id": "A10",
       "rev": 1,
       "app": "inventor",
-      "title": "A01a + colour override in the assembly: P01a blue.",
-      "source_text": "A01a + colour override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
+      "title": "A01a + color override in the assembly: P01a blue.",
+      "source_text": "A01a + color override in the assembly: P01a blue. Reference drawing (PNG)How: Select P01a in the assembly and set its appearance override from the Appearance dropdown.",
       "expect": {},
       "scripted": true
     },
@@ -8401,7 +8401,7 @@
       "base": null,
       "variants": {
         "a": {
-          "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to −45° … +90°. Save at 0°. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits −45° and +90° where the program can; else say \"no limit\" on the card.",
+          "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's center and nothing else, limited to −45° … +90°. Save at 0°. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits −45° and +90° where the program can; else say \"no limit\" on the card.",
           "ops": [
             {
               "type": "assembly",
@@ -8567,7 +8567,7 @@
       "rev": 1,
       "app": "inventor",
       "title": "A turning motion with rotation limits.",
-      "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's centre and nothing else, limited to −45° … +90°. Save at 0°. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits −45° and +90° where the program can; else say \"no limit\" on the card.",
+      "source_text": "High priorityA turning motion with rotation limits. P02a \"ring\" at (0, 0, 0), grounded + P01a \"block\" inside it, same origin (0, 0, 0), free to rotate about the Z axis through the ring's center and nothing else, limited to −45° … +90°. Save at 0°. Free motion: block: rotation about Z; no translation.How: block's bottom face stays at z = 0 and its Z axis stays on the ring's Z axis; only the turn about Z is left. Use your program's own tools for that (see the tool table), and store the limits −45° and +90° where the program can; else say \"no limit\" on the card.",
       "expect": {},
       "scripted": true
     },
@@ -9075,7 +9075,7 @@
       "base": null,
       "variants": {
         "a": {
-          "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, −10) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 … 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference.",
+          "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, −10) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle center held on the assembly origin (0, 0, 0), standing up (z 0 … 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference.",
           "ops": [
             {
               "type": "assembly",
@@ -9228,7 +9228,7 @@
       "rev": 1,
       "app": "inventor",
       "title": "A turning motion about a point (any direction, no slide).",
-      "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, −10) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle centre held on the assembly origin (0, 0, 0), standing up (z 0 … 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
+      "source_text": "A turning motion about a point (any direction, no slide). P01a \"block\" placed at (0, 0, −10) (so its top face is z = 0), grounded + P16 \"pin\" with its bottom-circle center held on the assembly origin (0, 0, 0), standing up (z 0 … 20), free to turn about X, Y and Z through that point. Free motion: pin: rotation about X, Y and Z; no translation.How: hold the pin's origin point on the assembly origin point and leave all three turns free (see the tool table). The pin overlaps the block a little when tilted: ignore the interference. Inventor and FreeCAD store no cone limit on a ball joint: make A19c at its pose and say \"no cone limit stored\" on the card (not a skip).",
       "expect": {},
       "scripted": true
     },
@@ -9569,7 +9569,7 @@
       "base": null,
       "variants": {
         "a": {
-          "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbours (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+          "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbors (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
           "ops": [
             {
               "type": "assembly",
@@ -9701,7 +9701,7 @@
       "rev": 1,
       "app": "inventor",
       "title": "A circular pattern of a subassembly.",
-      "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbours (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
+      "source_text": "A circular pattern of a subassembly. A21-pair (same file as A21) placed at (40, 0, 0), grounded, pattern of the subassembly around the world Z axis through the origin, 3 instances, 120° between neighbors (the whole turn is 360°). Every instance turns with the pattern (the blocks are not kept parallel). Free motion: none (the pattern instances are placed by the pattern).How: Circular Pattern, axis: the Z origin axis, count 3, angle 360 (equal spacing), orientation turns with the pattern (\"rotate\", not \"fixed\").",
       "expect": {},
       "scripted": true
     },
@@ -9793,7 +9793,7 @@
       "base": null,
       "variants": {
         "a": {
-          "source_text": "Inventor, SolidWorks, Solid Edge, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. NX, CATIA, Alibre: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
+          "source_text": "Inventor, SolidWorks, Solid Edge, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its center is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. NX, CATIA, Alibre: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
           "ops": [
             {
               "type": "assembly",
@@ -9907,7 +9907,7 @@
           ]
         },
         "b": {
-          "source_text": "both instances flexible: pair1's pin moved 6 along −X (centre (−6, 0, 10)), pair2's pin at (56, 0, 10)",
+          "source_text": "both instances flexible: pair1's pin moved 6 along −X (center (−6, 0, 10)), pair2's pin at (56, 0, 10)",
           "from": "a",
           "ops": [
             {
@@ -9936,7 +9936,7 @@
       "rev": 1,
       "app": "inventor",
       "title": "A flexible subassembly.",
-      "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its centre is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: no API call moves a Mated child inside a flexible instance, so A24 is not scripted there (skipped). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
+      "source_text": "Inventor, SolidWorks, Solid Edge, Alibre Design, Onshape and Creo onlyA flexible subassembly. A24-pair = P01a \"block\" at (0, 0, 0), grounded + P16 \"pin\" at (0, 0, 10), pin bottom Mated to the block's top face (3 degrees of freedom left: slide in X and Y, turn). Top: \"pair1\" at (0, 0, 0), rigid, and \"pair2\" at (50, 0, 0), flexible, both grounded; in pair2 only, move the pin 6 along +X, so its center is at (56, 0, 10). Free motion: pair2/pin (flexible, moved 6 along +X): translation along X and Y, rotation about Z; the rigid pair1 has none. b: pair1/pin and pair2/pin each the same.How: Inventor: right-click the subassembly, Flexible. SolidWorks: Component Properties, Solve as Flexible. Solid Edge: Flexible subassembly. Onshape: subassembly instance, Flexible (the default there). Creo: Flexible component. Alibre: no API call moves a Mated child inside a flexible instance, so A24 is not scripted there (skipped). NX, CATIA: say \"n/a\" unless your version has it. Then drag the pin in the flexible instance.",
       "expect": {},
       "scripted": true
     },
@@ -10062,7 +10062,7 @@
       "base": null,
       "variants": {
         "a": {
-          "source_text": "programs with part configurations onlyA part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. Add the Mate for the pin; check the pin rides up when the configuration changes.",
+          "source_text": "programs with part configurations onlyA part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centered (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. Add the Mate for the pin; check the pin rides up when the configuration changes.",
           "ops": [
             {
               "type": "assembly",
@@ -10226,7 +10226,7 @@
       "rev": 1,
       "app": "inventor",
       "title": "A part configuration switched in the assembly.",
-      "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centred (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
+      "source_text": "A part configuration switched in the assembly. A part with two configurations: \"Default\" = P01a (10 high) and \"Tall\" = P01b (12 high). Assembly: the part \"block\" at (0, 0, 0), grounded, with Tall active; P16 \"pin\" Mated bottom to the block's top face, centered (0, 0, 12). Save with Tall active. Free motion: pin: turns about Z and moves along X and Y.How: SolidWorks Configurations, Inventor iPart / Design Variants, Onshape Configurations, Creo Family Table, CATIA Design Table, NX Part Family, Solid Edge Family of Parts, Fusion Configurations. If your program has no part configurations, say \"n/a\". Add the Mate for the pin; check the pin rides up when the configuration changes.",
       "expect": {},
       "scripted": true
     },
@@ -10481,14 +10481,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded."
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole center from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded."
         }
       },
       "id": "D05",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).",
-      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole centre from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded.",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole center from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyA drawing of D04a on one sheet, scale 1:1, with the default template and title block: a base view showing the L, two views projected from it (one above or below, one beside), and four linear dimensions: 40 (the base length), 30 (the height), 5 (the base thickness), and 25 (the hole center from the back face at x = 0). Saved beside D04a, with its sheet exported as a DXF (and a PDF, if you like).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw), unchanged. Base View of D04a, the orientation that shows the L, scale 1:1, then Projected View for the other two. Dimension the four values. Save as D05a.idw in the folder with D04a.ipt. Save Copy As, type DXF, as D05a.dxf: in its Options, AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded.",
       "expect": {},
       "scripted": true
     },
@@ -10735,14 +10735,14 @@
               }
             }
           ],
-          "source_text": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's centre on its sheet in mm."
+          "source_text": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's center on its sheet in mm."
         }
       },
       "id": "D07",
       "rev": 1,
       "app": "inventor",
       "title": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).",
-      "source_text": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's centre on its sheet in mm.",
+      "source_text": "High priorityInventor and FreeCAD onlyA drawing of D06a on two sheets, with the default title block on each. Sheet 1: A4, portrait. Sheet 2: Letter, landscape. On each sheet: a base view of D06a at scale 1:1, a projected view above or below it at 1:2, and a projected view beside it at 2:1, with every view label shown. On sheet 1's base view, four dimensions: linear 60 (the bottom edge), aligned 28.28 (the sloped edge), radial R5 (the hole), and angular (between the top edge and the sloped edge).How: New, the metric drawing template your install offers (ISO.idw or Standard.idw). Right-click the sheet in the browser, Edit Sheet: Size A4, Portrait. Base View of D06a, the orientation that shows the sloped corner and the hole (Front in a new part), Scale 1:1, Show Label on. Projected View: one above or below and one beside. Edit each projected view: untick Style from Base, set its Scale (1:2 for the one above or below, 2:1 for the one beside), and Show Label on. Dimension on the base view: Dimension on the bottom edge (60), Dimension on the sloped edge choosing Aligned (28.28), Dimension on the hole's circle choosing Radius (R5), and Dimension clicking the top edge and then the sloped edge (an angle). New Sheet: Edit Sheet, Size A (Letter), Landscape, and place the same three views at the same scales, labels on. Save as D07a.idw in the folder with D06a.ipt. Save Copy As, type DXF, as D07a.dxf, all sheets (Inventor writes one DXF per sheet, so zip them as D07a.zip): Options AutoCAD 2018 (or 2000) DXF, scale 1:1, text not exploded. In the upload note, write the four dimension values as Inventor shows them and, if your Inventor shows them, each view's center on its sheet in mm.",
       "expect": {},
       "scripted": true
     },
@@ -10872,14 +10872,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.How: Open D04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 25 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D04a drawing\", designer \"Fixture Builder\". Save the drawing as D11a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole center from the back face at x = 0). Saved with a PDF and a DXF of the sheet.How: Open D04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 25 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D04a drawing\", designer \"Fixture Builder\". Save the drawing as D11a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D11",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole centre from the back face at x = 0). Saved with a PDF and a DXF of the sheet.How: Open D04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 25 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D04a drawing\", designer \"Fixture Builder\". Save the drawing as D11a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole center from the back face at x = 0). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD and Solid Edge onlyThe companion drawing of D04a (the L-shaped bracket) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"D04a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 25), and 4 linear dimensions: 40 (base length), 30 (height), 5 (base thickness), 25 (hole center from the back face at x = 0). Saved with a PDF and a DXF of the sheet.How: Open D04a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 25 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D04a drawing\", designer \"Fixture Builder\". Save the drawing as D11a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     },
@@ -11026,14 +11026,14 @@
               }
             }
           ],
-          "source_text": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole centre from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.How: Open D06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D06a drawing\", designer \"Fixture Builder\". Save the drawing as D12a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole center from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.How: Open D06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D06a drawing\", designer \"Fixture Builder\". Save the drawing as D12a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D12",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole centre from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole centre from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.How: Open D06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D06a drawing\", designer \"Fixture Builder\". Save the drawing as D12a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole center from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, FreeCAD and Solid Edge onlyThe companion drawing of D06a (the plate with a sloped corner) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"D06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 20), and 5 linear dimensions: 60 (length), 40 (width), 10 (thickness), 20 (hole center from the left face), 20 (length of the straight right edge along Y). Saved with a PDF and a DXF of the sheet.How: Open D06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"D06a drawing\", designer \"Fixture Builder\". Save the drawing as D12a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     },
@@ -11180,14 +11180,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"P03a drawing\", designer \"Fixture Builder\". Save the drawing as D13a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"P03a drawing\", designer \"Fixture Builder\". Save the drawing as D13a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D13",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"P03a drawing\", designer \"Fixture Builder\". Save the drawing as D13a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03a (the block with a plain hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P03a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the hole, and keep the label A-A. Dimension the values above. Title block: title \"P03a drawing\", designer \"Fixture Builder\". Save the drawing as D13a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     },
@@ -11334,14 +11334,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the counterbored hole, and keep the label A-A. Dimension the values above. Title block: title \"P03b drawing\", designer \"Fixture Builder\". Save the drawing as D14a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the counterbored hole, and keep the label A-A. Dimension the values above. Title block: title \"P03b drawing\", designer \"Fixture Builder\". Save the drawing as D14a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D14",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole centre from the left face), 15 (hole centre from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the counterbored hole, and keep the label A-A. Dimension the values above. Title block: title \"P03b drawing\", designer \"Fixture Builder\". Save the drawing as D14a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P03b (the block with a counterbored hole) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P03b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the counterbored hole (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 10 (hole center from the left face), 15 (hole center from the front face). Saved with a PDF and a DXF of the sheet.How: Open P03b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the counterbored hole, and keep the label A-A. Dimension the values above. Title block: title \"P03b drawing\", designer \"Fixture Builder\". Save the drawing as D14a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     },
@@ -11505,14 +11505,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.How: Open P07a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 5 through the first column of holes, and keep the label A-A. Dimension the values above. Title block: title \"P07a drawing\", designer \"Fixture Builder\". Save the drawing as D15a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.How: Open P07a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 5 through the first column of holes, and keep the label A-A. Dimension the values above. Title block: title \"P07a drawing\", designer \"Fixture Builder\". Save the drawing as D15a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D15",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.How: Open P07a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 5 through the first column of holes, and keep the label A-A. Dimension the values above. Title block: title \"P07a drawing\", designer \"Fixture Builder\". Save the drawing as D15a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P07a (the plate with six holes) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P07a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the first column of holes (a vertical cut line at x = 5), and 6 linear dimensions: 60 (length), 40 (width), 5 (thickness), 5 (first hole from the left face), 10 (hole pitch along x), 10 (hole pitch along y). Saved with a PDF and a DXF of the sheet.How: Open P07a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 5 through the first column of holes, and keep the label A-A. Dimension the values above. Title block: title \"P07a drawing\", designer \"Fixture Builder\". Save the drawing as D15a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     },
@@ -11642,14 +11642,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.How: Open P08a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole on the x axis, and keep the label A-A. Dimension the values above. Title block: title \"P08a drawing\", designer \"Fixture Builder\". Save the drawing as D16a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.How: Open P08a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole on the x axis, and keep the label A-A. Dimension the values above. Title block: title \"P08a drawing\", designer \"Fixture Builder\". Save the drawing as D16a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D16",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.How: Open P08a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole on the x axis, and keep the label A-A. Dimension the values above. Title block: title \"P08a drawing\", designer \"Fixture Builder\". Save the drawing as D16a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P08a (the disc with six holes) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P08a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the hole on the x axis (a vertical cut line at x = 20), and 4 linear dimensions: 60 (disc diameter), 5 (thickness), 20 (hole circle radius), 40 (distance between opposite holes). Saved with a PDF and a DXF of the sheet.How: Open P08a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 20 through the hole on the x axis, and keep the label A-A. Dimension the values above. Title block: title \"P08a drawing\", designer \"Fixture Builder\". Save the drawing as D16a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     },
@@ -11796,14 +11796,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06a drawing\", designer \"Fixture Builder\". Save the drawing as D17a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06a drawing\", designer \"Fixture Builder\". Save the drawing as D17a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D17",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06a drawing\", designer \"Fixture Builder\". Save the drawing as D17a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06a (the open box with 1.5 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 1.5 (wall thickness, left and right), 1.5 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06a drawing\", designer \"Fixture Builder\". Save the drawing as D17a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     },
@@ -11950,14 +11950,14 @@
               }
             }
           ],
-          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06b drawing\", designer \"Fixture Builder\". Save the drawing as D18a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+          "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06b drawing\", designer \"Fixture Builder\". Save the drawing as D18a, and export a PDF and a DXF (scale 1:1, text not exploded)."
         }
       },
       "id": "D18",
       "rev": 1,
       "app": "inventor",
-      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.",
-      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimetres, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06b drawing\", designer \"Fixture Builder\". Save the drawing as D18a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06b drawing\", designer \"Fixture Builder\". Save the drawing as D18a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true
     }

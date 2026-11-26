@@ -99,7 +99,7 @@ class ScopeTests(Round9Base):
 
 
 class HelixCallTests(Round9Base):
-    # (Reversed, Clockwised, Tapered, Outward, Helixdef, Height, Pitch, Revolution, TaperAngle, Startangle): metres, radians.
+    # (Reversed, Clockwised, Tapered, Outward, Helixdef, Height, Pitch, Revolution, TaperAngle, Startangle): meters, radians.
     EXPECTED = {
         'W01a': (False, True, False, False, 0, 0.02, 0.005, 4.0, 0.0, 0.0),
         'W01b': (True, True, False, False, 0, 0.02, 0.005, 4.0, 0.0, 0.0),
@@ -197,8 +197,8 @@ class PlaneAndSweepTests(Round9Base):
         matrix = [float(v) for v in re.search(r'matrix=([-0-9.e,]+)', text).group(1).split(',')]
         self.assertAlmostEqual(math.degrees(math.atan2(matrix[5], matrix[4])), 4.55, places=2)
         self.assertEqual(len(self.log(entries, 'profile circle')), 1)
-        self.assertIn('centre in the profile plane sketch (m) = 0, 0, 0', self.log(entries, 'profile circle')[0])
-        self.assertEqual(self.log(entries, 'pierce'), ['Pierce relation added between the circle centre and the helix'])
+        self.assertIn('center in the profile plane sketch (m) = 0, 0, 0', self.log(entries, 'profile circle')[0])
+        self.assertEqual(self.log(entries, 'pierce'), ['Pierce relation added between the circle center and the helix'])
         self.assertIn(('SketchAddConstraints', 'sgATPIERCE'), app.calls)
         self.assertIs(app.pierced, True)
 

@@ -2953,7 +2953,7 @@ class Document:
         rotations = {0: (-1, 1, -1), 1: (1, 1, 1), 2: (-1, -1, 1), 3: (1, -1, -1)}
         centre = (0.0, 0.0, 0.005)
         works, kind = self.app.mirror_orientation_works_with, getattr(orientations, 'kind', None)
-        honoured = works == 'any' or (works == 'int_array' and kind == 8192 | 2) or (works == 'variant_array' and kind == 8192 | 12) \
+        honored = works == 'any' or (works == 'int_array' and kind == 8192 | 2) or (works == 'variant_array' and kind == 8192 | 12) \
             or (works == 'center_of_mass_off' and not about_com)
 
         def pose(orientation):
@@ -2963,7 +2963,7 @@ class Document:
             return matrix_array(rows, origin)
         for index, source in enumerate(tuple(raw(instances) or ())):
             asked = tuple(raw(orientations))[index]
-            component = self.copy_component(source, pose(asked if honoured else self.app.mirror_ignored_orientation))
+            component = self.copy_component(source, pose(asked if honored else self.app.mirror_ignored_orientation))
             component.pattern_instance = False
             made.append(component)
         if made and not tuple(raw(to_mirror) or ()):

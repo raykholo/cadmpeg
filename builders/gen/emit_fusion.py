@@ -22,8 +22,8 @@ except ImportError:
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.11.25.2'
-LAST_PUBLISHED = '2026.11.21.1'
+BUILDER_VERSION = '2026.11.26.1'
+LAST_PUBLISHED = '2026.11.25.2'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -82,7 +82,7 @@ COMMON = {
              "45 degree cone), and it accepts only the (pitch Z, yaw X) pairing from a point anchor, so it cannot tilt the pin "
              "45 degrees about Y"),
     'A23': ("A linked part needs Insert into Current Design from a cloud DataFile, and this builder account is a Personal-use "
-            "licence at its editable-file limit (10 of 10), so a cloud upload is refused or unprovable; not tested"),
+            "license at its editable-file limit (10 of 10), so a cloud upload is refused or unprovable; not tested"),
     'A24': ("Fusion has no flexible subassembly: every component moves as its own body, so a subassembly cannot be made "
             "flexible and then have one of its parts moved inside one instance only"),
     'A25': None,
@@ -101,7 +101,7 @@ COMMON['S02i'] = BEND_TRANSITION
 COMMON['S03f'] = ("Measured on Fusion 2706.1.17: a full-width round bend relief on two meeting flanges leaves the part "
                   "identical to the same flanges with the default relief (S03f and S03a both 17300.05 mm3); Fusion cuts a "
                   "bend relief only at the free end of a bend, and the corner has its own relief")
-# Fusion's own Appearance Library names for the plain colours the recipes ask for. Looked up by exact name at run time.
+# Fusion's own Appearance Library names for the plain colors the recipes ask for. Looked up by exact name at run time.
 APPEARANCES = {'red': 'Paint - Enamel Glossy (Red)', 'blue': 'Paint - Enamel Glossy (Blue)',
                'green': 'Paint - Enamel Glossy (Green)'}
 
@@ -1248,7 +1248,7 @@ def build(design, recipe, adsk, component=None):
                         raise RuntimeError('Arc ends are opposite each other; the arc is ambiguous')
                     start, end = (a, b) if cross > 0 else (b, a)
                     arc = obj.sketchCurves.sketchArcs.addByCenterStartEnd(centre, start, end)
-                    # Both ends sit on dimensioned points of the neighbouring curves (or get their own origin
+                    # Both ends sit on dimensioned points of the neighboring curves (or get their own origin
                     # dimensions); the radius is the one remaining freedom.
                     locate(arc.startSketchPoint, start)
                     locate(arc.endSketchPoint, end)
@@ -2060,7 +2060,7 @@ def build_cam(doc, design, cam_features, selectors, adsk, out, recipe_id):
                 cam_set(setup.parameters, 'wcs_origin_mode', "'stockPoint'", record, label)
                 cam_set(setup.parameters, 'wcs_origin_boxPoint', "'" + CAM_ORIGINS[wcs['origin']['point']] + "'", record, label)
                 m = setup.workCoordinateSystem.asArray()
-                # Fusion reports the WCS matrix in millimetres; the Z axis is the third column.
+                # Fusion reports the WCS matrix in millimeters; the Z axis is the third column.
                 origin = [m[3], m[7], m[11]]
                 z_axis = [m[2], m[6], m[10]]
                 record.append({'wcs_origin_mm': origin, 'wcs_z_axis': z_axis})
@@ -2479,7 +2479,7 @@ def translate(ops):
                     e['c'] = xyz(e['c'])
                 elif t == 'arc' and 'c' in e:
                     if 'through' in e or 'r' not in e:
-                        reject('A centre arc needs a, b, c and r')
+                        reject('A center arc needs a, b, c and r')
                     start, end, centre = xyz(e['a']), xyz(e['b']), xyz(e['c'])
                     e = dict(type='arc_center', a=start, b=end, c=centre, r=e['r'])
                 elif t == 'arc' and op.get('dims', False):
@@ -2947,7 +2947,7 @@ def translate(ops):
                 color = params.get('color')
                 target = params.get('target')
                 if set(params) != {'target', 'color'} or color not in APPEARANCES:
-                    reject('Appearance needs a target and a colour with a known Fusion library appearance')
+                    reject('Appearance needs a target and a color with a known Fusion library appearance')
                 if isinstance(target, dict) and set(target) == {'component'} and isinstance(target['component'], str):
                     pass
                 elif target != 'part':

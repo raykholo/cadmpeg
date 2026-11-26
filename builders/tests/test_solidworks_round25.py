@@ -186,7 +186,7 @@ class MirrorLadderCleanup(Round19bBase):
         return leftovers, wrapped
 
     def test_a_modify_that_took_adds_an_undo_entry_and_the_next_try_still_starts_from_the_snapshot(self):
-        # The definition is accepted on every orientation but does not turn the component (works_with centre of mass off), so each definition try is
+        # The definition is accepted on every orientation but does not turn the component (works_with center of mass off), so each definition try is
         # modify-then-fail: two undo entries per try. One EditUndo2 would leave the mirror and the next call would make a second.
         leftovers, wrapped = self.spy_restore()
         with patch.object(self.scope['Builder'], 'mirror_restore', wrapped):
