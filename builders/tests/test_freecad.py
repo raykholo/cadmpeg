@@ -1284,11 +1284,11 @@ class PrivacyTests(unittest.TestCase):
 
     def test_text_scrub_names_the_home_folder_by_platform(self):
         scrub = self.rt['privacy_scrub_text']
-        self.assertEqual(scrub('in C:\\Users\\alice\\x\\a.log', WIN), 'in %USERPROFILE%\\x\\a.log')
-        self.assertEqual(scrub('in c:/users/ALICE/x', WIN), 'in %USERPROFILE%/x')
-        self.assertEqual(scrub('{"p": "C:\\\\Users\\\\alice\\\\x"}', WIN), '{"p": "%USERPROFILE%\\\\x"}')
-        self.assertEqual(scrub('at /home/alice/x/y', POSIX), 'at ~/x/y')
-        self.assertEqual(scrub('at /Users/bob/x', POSIX), 'at ~/x')
+        self.assertEqual(scrub('in C:\\Users\\alice\\x\\a.log', WIN), 'in %USERPROFILE%\\<path>')
+        self.assertEqual(scrub('in c:/users/ALICE/x', WIN), 'in %USERPROFILE%/<path>')
+        self.assertEqual(scrub('{"p": "C:\\\\Users\\\\alice\\\\x"}', WIN), '{"p": "%USERPROFILE%\\<path>"}')
+        self.assertEqual(scrub('at /home/alice/x/y', POSIX), 'at ~/<path>')
+        self.assertEqual(scrub('at /Users/bob/x', POSIX), 'at ~/<path>')
         self.assertEqual(scrub('C:\\Users\\Public\\FixtureOut\\a', WIN), 'C:\\Users\\Public\\FixtureOut\\a')
         self.assertEqual(scrub('/Users/Shared/a', POSIX), '/Users/Shared/a')
 
@@ -1305,7 +1305,7 @@ class PrivacyTests(unittest.TestCase):
         raw = 'C:\\Users\\alice\\a'.encode('utf-16')
         out = scrub(raw, WIN)
         self.assertEqual(out[:2], raw[:2])
-        self.assertEqual(out[2:].decode('utf-16-le'), '%USERPROFILE%\\a')
+        self.assertEqual(out[2:].decode('utf-16-le'), '%USERPROFILE%\\<path>')
         clean = b'\xff\x00 nothing here \xc3\xa9'
         self.assertIs(scrub(clean, WIN), clean)
 
@@ -1401,7 +1401,7 @@ class PrivacyTests(unittest.TestCase):
         self.assertEqual(results[1]['files'], [])
         self.assertEqual(sorted(p.name for p in d.iterdir() if p.name.startswith(('P02a', 'D01a'))), [])
         self.assertTrue((d / 'P01a.FCStd').exists() and (d / 'P01a.step').exists())
-        self.assertEqual((d / 'notes.log').read_text(), 'start %USERPROFILE%\\x\n')       # a stray log is scrubbed, not dropped
+        self.assertEqual((d / 'notes.log').read_text(), 'start %USERPROFILE%\\<path>\n')       # a stray log is scrubbed, not dropped
         self.assertNotIn('alice', (d / 'P01a.FCStd').read_bytes().decode('latin-1'))
 
     def test_finish_scrubs_the_text_files_it_keeps(self):
@@ -1410,7 +1410,7 @@ class PrivacyTests(unittest.TestCase):
         (d / 'results.json').write_text('[]\n')
         self.rt['privacy_finish'](d, results, POSIX)
         text = (d / 'results.json').read_text()
-        self.assertIn('bad at ~/x/f.py', text)
+        self.assertIn('bad at ~/<path>', text)
         self.assertNotIn('alice', text)
 
     def test_output_folder_with_the_user_name_or_onedrive_is_refused(self):
@@ -1525,7 +1525,7 @@ class PrivacyTests(unittest.TestCase):
         self.assertFalse((d / 'P01a.FCBak').exists())
         self.assertFalse((d / 'sub' / 'half.tmp').exists())
         self.assertTrue((d / 'sub' / 'fine.txt').exists())
-        self.assertEqual((d / 'other.json').read_text(), '{"a": "~/x"}')
+        self.assertEqual((d / 'other.json').read_text(), '{"a": "~/<path>"}')
         self.assertEqual(results[0]['status'], 'ok')
         self.assertTrue((d / 'run.log').exists())
 
@@ -1559,12 +1559,12 @@ class PrivacyTests(unittest.TestCase):
 
     def test_any_users_folder_is_scrubbed_including_8_3_short_names_and_a_sentence_end(self):
         scrub = self.rt['privacy_scrub_text']
-        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x', WIN), 'see %USERPROFILE%\\AppData\\x')
+        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x', WIN), 'see %USERPROFILE%\\<path>')
         self.assertEqual(scrub('saved to C:\\Users\\bob.', WIN), 'saved to %USERPROFILE%.')
         self.assertEqual(scrub('saved to C:\\Users\\bob, then', WIN), 'saved to %USERPROFILE%, then')
-        self.assertEqual(scrub('"C:\\Users\\Carol Smith"', WIN), '"%USERPROFILE% Smith"')   # a space ends a name: the rest is not a path
+        self.assertEqual(scrub('"C:\\Users\\Carol Smith"', WIN), '"%USERPROFILE%\\<path>"')   # a quoted path is taken whole
         self.assertEqual(scrub('in /Users/bob.', POSIX), 'in ~.')
-        self.assertEqual(scrub('D:\\Users\\dave\\x', POSIX), 'D:\\Users\\dave\\x'.replace('D:\\Users\\dave', '~'))
+        self.assertEqual(scrub('D:\\Users\\dave\\x', POSIX), '~\\<path>')
 
     def test_public_and_shared_are_exempt_in_scan_and_refusal(self):
         d = self.tmp()
@@ -1651,7 +1651,7 @@ class PrivacyTests(unittest.TestCase):
         for text in ('\\Users\\Public\\x', '/Users/Shared/x', 'C:\\Users\\Default\\x', 'C:\\Users\\All Users\\x', 'C:\\Users\\Shared\\x'):
             (d / 't.txt').write_text(text)
             self.assertEqual(scan(d / 't.txt', WIN)[0], set(), text)
-        self.assertEqual(self.rt['privacy_scrub_text']('see \\Users\\bob\\x', WIN), 'see %USERPROFILE%\\x')
+        self.assertEqual(self.rt['privacy_scrub_text']('see \\Users\\bob\\x', WIN), 'see %USERPROFILE%\\<path>')
 
     # ---- third review round: STEP header, non-latin names, caps are hits
     def test_step_header_keeps_only_the_bare_file_name_and_neutral_author_and_organisation(self):
@@ -1676,8 +1676,8 @@ class PrivacyTests(unittest.TestCase):
             (d / (name + '.z')).write_bytes(b'xx' + zlib.compress(blob))
             for suffix in ('.bin', '.z'):
                 self.assertTrue(self.rt['privacy_scan_file'](d / (name + suffix), ident)[0], name + suffix)
-        self.assertEqual(self.rt['privacy_scrub_text'](needle, ident), '~/проект/a')
-        self.assertEqual(self.rt['privacy_scrub_bytes'](needle.encode('utf-8'), ident), '~/проект/a'.encode('utf-8'))
+        self.assertEqual(self.rt['privacy_scrub_text'](needle, ident), '~/<path>')
+        self.assertEqual(self.rt['privacy_scrub_bytes'](needle.encode('utf-8'), ident), '~/<path>'.encode('utf-8'))
         (d / 'clean.bin').write_bytes(junk + 'Юра'.encode('utf-8'))
         self.assertEqual(self.rt['privacy_scan_file'](d / 'clean.bin', ident)[0], set())
 
