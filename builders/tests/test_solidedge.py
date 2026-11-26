@@ -1044,6 +1044,11 @@ class SolidEdgeTests(unittest.TestCase):
             probe.write_bytes(b'\x01'+text.encode(encoding))
             user='José' if 'José' in text else 'jdoe'
             self.assertTrue(mock.user_path_in(probe,'C:\\Users\\'+user,user),(text,encoding))
+        # UTF-16 at an odd byte offset (the gap the fixtures reference scanner had), with or without a drive letter
+        for prefix in (b'\x07',b'\x07\x07\x07'):
+            for path in ('\\Users\\someone\\x.par','C:\\Users\\someone\\x.par'):
+                probe.write_bytes(prefix+path.encode('utf-16-le'))
+                self.assertEqual(mock.user_path_in(probe,'C:\\Users\\jdoe','jdoe'),'as UTF-16 text',(prefix,path))
         probe.write_bytes('C:\\Users\\Public\\x.par C:\\Users\\All Users\\y C:\\Program Files\\z'.encode())
         self.assertEqual(mock.user_path_in(probe,'C:\\Users\\jdoe','jdoe'),'')   # Public, All Users and program folders name no one
         probe.write_bytes('D:\\Profiles\\jdoe\\x.par'.encode('utf-16-le'))
@@ -1074,9 +1079,11 @@ class SolidEdgeTests(unittest.TestCase):
         # the pattern: any user folder but Public and All Users, 8.3 names, one to four slashes, a path ending a sentence
         import builders.mock.solidedge_com as m
         pattern=m.private_pattern('C:\\Users\\jdoe')
-        for text in ('C:\\Users\\jdoe\\x','C:\\\\Users\\\\jdoe','C:/Users/jdoe/x','c:\\users\\JOSEPE~1\\x','D:\\Users\\other','see C:\\Users\\ray.','C:\\Users\\Publicity'):
+        for text in ('C:\\Users\\jdoe\\x','C:\\\\Users\\\\jdoe','C:/Users/jdoe/x','c:\\users\\JOSEPE~1\\x','D:\\Users\\other','see C:\\Users\\ray.','C:\\Users\\Publicity',
+                     '\\Users\\bob\\x','/Users/bob/x','\\\\srv\\Users\\bob','C:\\Users\\Defaults\\x'):
             self.assertTrue(pattern.search(text),text)
-        for text in ('C:\\Users\\Public\\FixtureOut','C:\\\\Users\\\\Public\\\\x','C:\\Users\\All Users\\x','C:\\Program Files\\Siemens'):
+        for text in ('C:\\Users\\Public\\FixtureOut','C:\\\\Users\\\\Public\\\\x','C:\\Users\\All Users\\x','C:\\Program Files\\Siemens',
+                     'C:\\Users\\Default\\x','/Users/Shared/x','D:\\MyUsers\\x'):
             self.assertFalse(pattern.search(text),text)
         self.assertIn('privacy: removed',ps)
 

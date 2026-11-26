@@ -1289,7 +1289,7 @@ function Get-PrivatePattern {
     # <drive>:\Users\<anyone but Public> with single, doubled (STEP, JSON) or forward slashes: the profile, an 8.3 name such
     # as JOSEPE~1, another account. Plus the profile folder itself when it is not under C:\Users.
     $sep = '[\\/]{1,4}'   # one to four slashes: plain, STEP or JSON escaped, both
-    $parts = @('[a-z]:' + $sep + 'users' + $sep + '(?!public(?:\\|/|$))(?!all users(?:\\|/|$))[^\\/:*?"<>|\r\n\x00]{1,80}')
+    $parts = @('(?:[a-z]:)?' + $sep + 'users' + $sep + '(?!(?:public|default|all users|shared)(?:\\|/|$))[^\\/:*?"<>|\r\n\x00]{1,80}')
     $profileDir = [Environment]::GetFolderPath('UserProfile').TrimEnd('\')
     if ($profileDir.Length -gt 3 -and $profileDir -notmatch ('(?i)^[a-z]:' + $sep + 'users' + $sep)) {
         foreach ($form in @($profileDir, $profileDir.Replace('\', '\\'), $profileDir.Replace('\', '/'))) { $parts += [Regex]::Escape($form) }
@@ -3620,7 +3620,7 @@ Public Module SolidEdgeFixtureBuilder
         If cachedPrivatePattern Is Nothing Then
             Dim sep As String = "[\\/]{1,4}"
             Dim parts As New List(Of String)()
-            parts.Add("[a-z]:" & sep & "users" & sep & "(?!public(?:\\|/|$))(?!all users(?:\\|/|$))[^\\/:*?""<>|\r\n\x00]{1,80}")
+            parts.Add("(?:[a-z]:)?" & sep & "users" & sep & "(?!(?:public|default|all users|shared)(?:\\|/|$))[^\\/:*?""<>|\r\n\x00]{1,80}")
             Dim profile As String = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile).TrimEnd("\"c)
             If profile.Length > 3 AndAlso Not System.Text.RegularExpressions.Regex.IsMatch(profile, "(?i)^[a-z]:" & sep & "users" & sep) Then
                 For Each form As String In New String() {profile, profile.Replace("\", "\\"), profile.Replace("\", "/")}

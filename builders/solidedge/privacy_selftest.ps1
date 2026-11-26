@@ -24,6 +24,8 @@ Check 'refuse an 8.3 user folder' ([bool](Test-PrivateOutputFolder 'C:\Users\JOS
 Check 'refuse a name inside a folder name' ([bool](Test-PrivateOutputFolder 'D:\jdoezz-work\out'))
 Check 'accept C:\Users\Public\FixtureOut' (-not (Test-PrivateOutputFolder 'C:\Users\Public\FixtureOut'))
 Check 'accept D:\FixtureOut' (-not (Test-PrivateOutputFolder 'D:\FixtureOut'))
+Check 'refuse a user folder without a drive letter' ([bool](Test-PrivateOutputFolder '\\server\Users\someone\out'))
+Check 'accept C:\Users\Shared and C:\Users\Default' ((-not (Test-PrivateOutputFolder 'C:\Users\Shared\out')) -and (-not (Test-PrivateOutputFolder 'C:\Users\Default\out')))
 $env:USERNAME = 'admin'
 Check 'a common account name is not searched' (-not (Test-PrivateOutputFolder 'D:\admin-tools\out'))
 $env:USERNAME = 'jdoezz'
@@ -44,6 +46,7 @@ $latin = [Text.Encoding]::GetEncoding(28591)
 [IO.File]::WriteAllBytes((Join-Path $run 'sub\A12-sub.asm'), $latin.GetBytes('link C:/Users/someone/x.par'))
 [IO.File]::WriteAllBytes((Join-Path $run 'P01a.step'), $latin.GetBytes('FILE_NAME(''C:\\Users\\JOSEPE~1\\P01a.step'')'))
 [IO.File]::WriteAllBytes((Join-Path $run 'P02a.par'), $latin.GetBytes('clean C:\Users\Public\FixtureOut\P02a.par'))
+[IO.File]::WriteAllBytes((Join-Path $run 'F01a.par'), [byte[]](@(7) + [Text.Encoding]::Unicode.GetBytes('\Users\someone\x.par')))   # UTF-16 at an odd offset, no drive
 [IO.File]::WriteAllBytes((Join-Path $run 'A01a.log'), $latin.GetBytes("Source File: C:\Users\someone\Documents\A01a.step`r`nUser: jdoezz`r`n"))
 [IO.File]::WriteAllBytes((Join-Path $run 'P01a.log'), [byte[]]([Text.Encoding]::Unicode.GetPreamble() + [Text.Encoding]::Unicode.GetBytes('Source File: C:\Users\someone\P01a.step')))
 [IO.File]::WriteAllBytes((Join-Path $run 'P03a.par'), $latin.GetBytes('locked C:\Users\someone\x'))
@@ -58,6 +61,7 @@ Update-PrivacyResults $run
 Check 'linked file with the path (UTF-16) removed' (-not (Test-Path (Join-Path $run 'A01a.asm')))
 Check 'unlisted file in a subfolder removed' (-not (Test-Path (Join-Path $run 'sub\A12-sub.asm')))
 Check 'STEP with a doubled-slash 8.3 path removed' (-not (Test-Path (Join-Path $run 'P01a.step')))
+Check 'UTF-16 path at an odd offset, no drive letter, removed' (-not (Test-Path (Join-Path $run 'F01a.par')))
 Check 'file with only a Public path kept' ((Test-Path (Join-Path $run 'P02a.par')) -and -not $script:PrivacyDropped.ContainsKey((Join-Path $run 'P02a.par')))
 $log = $latin.GetString([IO.File]::ReadAllBytes((Join-Path $run 'A01a.log')))
 Check 'ANSI log kept and scrubbed' ($log -match 'Source File: %USERPROFILE%' -and $log -notmatch '(?i)someone|jdoezz')

@@ -1168,7 +1168,7 @@ def private_pattern(profile):
     r"""Get-PrivatePattern / PrivatePattern in the host: <drive>:\Users\<anyone but Public> with single, doubled or forward
     slashes, plus the profile folder itself when it is not under \Users."""
     sep=r'[\\/]{1,4}'
-    parts=['[a-z]:'+sep+'users'+sep+r'(?!public(?:\\|/|$))(?!all users(?:\\|/|$))[^\\/:*?"<>|\r\n\x00]{1,80}']
+    parts=['(?:[a-z]:)?'+sep+'users'+sep+r'(?!(?:public|default|all users|shared)(?:\\|/|$))[^\\/:*?"<>|\r\n\x00]{1,80}']
     profile=(profile or '').rstrip('\\')
     if len(profile)>3 and not re.match('(?i)^[a-z]:'+sep+'users'+sep,profile):
         parts+=[re.escape(f) for f in (profile,profile.replace('\\','\\\\'),profile.replace('\\','/'))]
