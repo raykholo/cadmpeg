@@ -107,7 +107,7 @@ class Inventor2016Tests(unittest.TestCase):
             with tempfile.TemporaryDirectory(dir=LANE_TMP) as directory:
                 rows = module.run(app, directory, designs)
             self.assertTrue(all(r['status'] == 'not_scripted' and '2022+' in r['error'] for r in rows))
-            self.assertEqual([c for c in app.calls if c[0] != 'Application.SilentOperation'], [])
+            self.assertEqual([c for c in app.calls if c[0] not in ('Application.SilentOperation', 'GeneralOptions.UserName')], [])   # Inventor's user name is neutral for the run
 
     def real(self, did, major):
         import json

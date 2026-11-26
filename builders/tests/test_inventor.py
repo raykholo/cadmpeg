@@ -153,7 +153,7 @@ class InventorContractTests(unittest.TestCase):
             self.assertLess(names.index('STEP.SaveCopyAs'), names.index('Document.Close'))
             blanks = [call for call in app.calls if call[0] == 'Property.Value']
             self.assertEqual({call[1] for call in blanks}, set(module.PRIVACY))
-            self.assertTrue(all(call[2] == '' for call in blanks))
+            self.assertTrue(all(call[2] == ('Fixture Builder' if call[1] in ('Author', 'Last Saved By') else '') for call in blanks))
             self.assertLess(max(i for i,c in enumerate(names) if c == 'Property.Value'), names.index('Document.SaveAs'))
             actual = [c[0] for c in app.calls if c[0] in set(FINAL_METHODS.values()) or (c[0].startswith(('HoleFeatures.Add','ChamferFeatures.Add','AssemblyConstraints.Add','Occurrences.Add','OccurrencePatterns.Add','FaceFeatures.Add','FlangeFeatures.Add','SheetMetal.Unfold','UserParameters.AddByExpression','MirrorFeatures.Add','CornerRoundFeatures.Add','ContourFlangeFeatures.Add','CoilFeatures.Add','SplitFeatures.Split','SplitFeatures.Trim','BendFeatures.Add','UnfoldFeatures.Add','RefoldFeatures.Add','CutFeatures.Add','HemFeatures.Add','Sketches3D.Add','SketchSplines.Add','DesignViewRepresentations.Add','RectangularPatternFeatures.Add','CircularPatternFeatures.Add')))]
             if configure:  # a retried feature appears twice
@@ -339,8 +339,9 @@ class InventorContractTests(unittest.TestCase):
         self.assertOnlyPrivacyDeletes(vb)
 
     def assertOnlyPrivacyDeletes(self, vb):
-        # the only file the rule ever deletes is one of a row whose kept file carried the profile path or user name (PrivacyCheckRow)
-        body = vb.split('Sub PrivacyCheckRow(', 1)[1].split('End Sub', 1)[0]
+        # the only file the rule ever deletes goes through RemoveFile (delete, then truncate): a row whose kept file carried the profile path or
+        # user name, or a file the final sweep found it in
+        body = vb.split('Sub RemoveFile(', 1)[1].split('End Sub', 1)[0]
         self.assertEqual(vb.count('File.Delete'), body.count('File.Delete'))
         self.assertEqual(body.count('File.Delete'), 1)
         self.assertNotIn('Directory.Delete', vb)
