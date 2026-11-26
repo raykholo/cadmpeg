@@ -37,11 +37,11 @@
  },
  "A04a": {
   "scripted": false,
-  "why_not": "constraint angle: an Onshape mate holds its two connectors in a fixed relation by type (fastened, revolute, slider, cylindrical, planar, ball, parallel); an angle between two faces is only the limit of a Revolute mate, never a constraint on a free part"
+  "why_not": "constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and a Revolute mate can only limit an angle, not hold one on a free part"
  },
  "A04b": {
   "scripted": false,
-  "why_not": "constraint angle: an Onshape mate holds its two connectors in a fixed relation by type (fastened, revolute, slider, cylindrical, planar, ball, parallel); an angle between two faces is only the limit of a Revolute mate, never a constraint on a free part"
+  "why_not": "constraint angle: an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and a Revolute mate can only limit an angle, not hold one on a free part"
  },
  "A05a": {
   "scripted": true,
@@ -53,11 +53,11 @@
  },
  "A06a": {
   "scripted": false,
-  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types the builder posts (fastened, revolute, slider, cylindrical, planar, ball), and the solution cannot be read back"
+  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this builder does not post, and the solution cannot be read back"
  },
  "A06b": {
   "scripted": false,
-  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types the builder posts (fastened, revolute, slider, cylindrical, planar, ball), and the solution cannot be read back"
+  "why_not": "constraint tangent: a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this builder does not post, and the solution cannot be read back"
  },
  "A07a": {
   "scripted": false,
@@ -69,19 +69,19 @@
  },
  "A08a": {
   "scripted": false,
-  "why_not": "model_state: an Onshape assembly has no model states (named suppression sets saved with the document)"
+  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
  },
  "A08b": {
   "scripted": false,
-  "why_not": "model_state: an Onshape assembly has no model states (named suppression sets saved with the document)"
+  "why_not": "model_state: this builder scripts no counterpart of model states (named suppression sets saved with the document); Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives"
  },
  "A09a": {
   "scripted": false,
-  "why_not": "view_representation: an Onshape assembly has no view representations; its display states are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
+  "why_not": "view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
  },
  "A09b": {
   "scripted": false,
-  "why_not": "view_representation: an Onshape assembly has no view representations; its display states are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
+  "why_not": "view_representation: this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a feature set of their own, outside the instance, transform and mate vocabulary this builder drives"
  },
  "A10a": {
   "scripted": false,
@@ -149,15 +149,15 @@
  },
  "A16a": {
   "scripted": false,
-  "why_not": "the slider joint runs along the X axis: a connector put on a part origin has its Z along the part's Z, so another axis needs connectors whose primary axis is re-oriented, which moves their in-plane axes and the offset between the two part origins by a choice the feature specs do not fix"
+  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
  },
  "A16b": {
   "scripted": false,
-  "why_not": "the slider joint runs along the X axis: a connector put on a part origin has its Z along the part's Z, so another axis needs connectors whose primary axis is re-oriented, which moves their in-plane axes and the offset between the two part origins by a choice the feature specs do not fix"
+  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
  },
  "A16c": {
   "scripted": false,
-  "why_not": "the slider joint runs along the X axis: a connector put on a part origin has its Z along the part's Z, so another axis needs connectors whose primary axis is re-oriented, which moves their in-plane axes and the offset between the two part origins by a choice the feature specs do not fix"
+  "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
  },
  "A17a": {
   "scripted": true,
@@ -225,15 +225,15 @@
  },
  "A23a": {
   "scripted": false,
-  "why_not": "the recipe places linked part files (external); an Onshape instance refers to an element of a document, so there is no linked-file state"
+  "why_not": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so it scripts no linked-file state"
  },
  "A23b": {
   "scripted": false,
-  "why_not": "Onshape has no virtual component: an instance always refers to an element of a document"
+  "why_not": "this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking that link is not a step it posts"
  },
  "A23c": {
   "scripted": false,
-  "why_not": "an Onshape instance always follows its Part Studio, so there is no step that updates references after the source is edited"
+  "why_not": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scripts no step that updates references after the source is edited"
  },
  "A24a": {
   "scripted": false,

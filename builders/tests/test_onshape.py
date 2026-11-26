@@ -234,7 +234,8 @@ class GroundingTest(unittest.TestCase):
     def test_every_posted_feature_matches_the_featurespecs(self):
         checked, errors = set(), []
         for d in designs(SPEC):
-            # featurespecs lists Part Studio features; the assembly rows post assembly features (test_onshape_assemblies)
+            # featurespecs lists Part Studio features. The A designs post assembly features (mateConnector, mate), which have no
+            # entry there; test_onshape_assemblies is where those features and their fields are checked.
             if d.get('not_scripted') or d['id'][0] == 'A':
                 continue
             row, client = build(d['id'])

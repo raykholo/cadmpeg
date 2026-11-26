@@ -8458,7 +8458,7 @@
       "expect": {},
       "scripted": false,
       "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "the slider joint runs along the X axis: a connector put on a part origin has its Z along the part's Z, so another axis needs connectors whose primary axis is re-oriented, which moves their in-plane axes and the offset between the two part origins by a choice the feature specs do not fix"
+      "why_not": "the slider joint runs along the X axis: this builder puts a connector on a part origin, whose frame has its Z along the part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented primary axis, and this builder does not choose that connector frame"
     },
     {
       "base": null,
@@ -9264,7 +9264,7 @@
             }
           ],
           "scripted": false,
-          "why_not": "Onshape has no virtual component: an instance always refers to an element of a document"
+          "why_not": "this builder scripts no virtual component: every instance it inserts refers to an element of a document, and breaking that link is not a step it posts"
         },
         "c": {
           "from": "a",
@@ -9281,7 +9281,7 @@
             }
           ],
           "scripted": false,
-          "why_not": "an Onshape instance always follows its Part Studio, so there is no step that updates references after the source is edited"
+          "why_not": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it scripts no step that updates references after the source is edited"
         }
       },
       "id": "A23",
@@ -9292,7 +9292,7 @@
       "expect": {},
       "scripted": false,
       "app_notes": "Onshape REST API with the user's own keys; native Part Studio features in one new private document. See builders/docs/onshape.md.",
-      "why_not": "the recipe places linked part files (external); an Onshape instance refers to an element of a document, so there is no linked-file state"
+      "why_not": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so it scripts no linked-file state"
     },
     {
       "base": null,

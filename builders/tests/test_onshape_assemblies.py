@@ -2,14 +2,19 @@
 
 The mock keeps the placements that were posted and does not solve mates, so these tests certify the dispatch, the call order, the
 fields sent and the checks; the field names themselves are confirmed by the first assembly sitting (docs/onshape.md)."""
+import contextlib
 import importlib.util
+import io
 import json
 import math
 import shutil
+import stat
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'gen'))
@@ -118,6 +123,19 @@ class SpecTest(unittest.TestCase):
         for design_id, phrase in NOT_SCRIPTED.items():
             self.assertIn(phrase, ROWS[design_id]['not_scripted'], design_id)
 
+    def test_a_reason_names_a_builder_limit_and_not_an_onshape_one(self):
+        angle = ROWS['A04a']['not_scripted']
+        self.assertIn('mate types this builder posts', angle)
+        self.assertIn('Pin slot', angle)
+        self.assertNotIn('only the limit', angle)
+        slider = ROWS['A16a']['not_scripted']
+        self.assertIn('a limit of this builder, not of Onshape', slider)
+        self.assertIn('connector', slider)
+        for design_id in NOT_SCRIPTED:
+            why = ROWS[design_id]['not_scripted']
+            for claim in ('Onshape has no', 'an Onshape assembly has no', 'always follows', 'a fixed relation by type'):
+                self.assertNotIn(claim, why, design_id)
+
     def test_a_row_that_is_not_scripted_builds_nothing_and_says_why(self):
         for design_id, phrase in NOT_SCRIPTED.items():
             row, client, _ = build(design_id)
@@ -204,12 +222,12 @@ class PlacementTest(unittest.TestCase):
         inserts = bodies(client, 'instances')
         self.assertEqual([b.get('isAssembly', False) for b in inserts], [False, False, False, True])
         self.assertEqual(inserts[-1]['elementId'], client.made[0])  # the subassembly is the first element made
-        self.assertEqual(row['placements'], 'pass (3 instances read back, 0 suppressed not compared)')
+        self.assertEqual(row['placements'], 'pass (3 read back, 0 not compared)')
 
     def test_two_levels_of_subassembly_and_a_turned_second_instance_of_one(self):
         row, client, _ = build('A13b')
         self.assertEqual(kinds(client).count('create_assembly'), 3)
-        self.assertEqual(row['placements'], 'pass (6 instances read back, 0 suppressed not compared)')
+        self.assertEqual(row['placements'], 'pass (6 read back, 0 not compared)')
         top = top_instances(client)
         self.assertEqual([i['type'] for i in top], ['Assembly', 'Assembly'])
 
@@ -265,6 +283,76 @@ class PlacementTest(unittest.TestCase):
         self.assertEqual(runtime.placement_problems({'instances': [item]}, {'a': ['I1']}, got, {}), [])
         got = {('I1',): {'transform': runtime.transform_16(runtime.IDENTITY, [1 + runtime.BBOX_ABS * 2, 2, 3])}}
         self.assertEqual(len(runtime.placement_problems({'instances': [item]}, {'a': ['I1']}, got, {})), 1)
+
+
+class DefaultOccurrenceTest(unittest.TestCase):
+    """Onshape may leave an instance at its default (identity, not fixed, not hidden) out of the read-back."""
+
+    def omitting(self, design_id, base=Recorder):
+        client = base(ROWS[design_id])
+        client.omit_default_occurrences = True
+        return client
+
+    def test_rows_with_an_instance_at_its_default_pass_when_the_read_back_omits_it(self):
+        for design_id in ('A01b', 'A15a'):
+            client = self.omitting(design_id)
+            row, client, _ = build(design_id, client)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            self.assertIn('at the default (no occurrence entry)', row['placements'], design_id)
+            self.assertEqual(client.deleted, [], design_id)
+        # without the switch the same rows read back every occurrence and say nothing of defaults
+        row, _, _ = build('A01b')
+        self.assertNotIn('default', row['placements'])
+
+    def test_an_instance_the_key_expects_moved_but_the_read_back_omits_fails(self):
+        class DropsMoves(Recorder):
+            def call(self, method, path, query=None, body=None):
+                if path.endswith('/occurrencetransforms'):
+                    return 200, {}  # the move is lost: block2 stays at its default
+                return super().call(method, path, query, body)
+        row, client, _ = build('A11a', self.omitting('A11a', DropsMoves))
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('placement check failed', row['error'])
+        self.assertIn('block2: t = [0.0, 0.0, 0.0] mm, expected [40.0, 0.0, 0.0] [default (no occurrence entry)]', row['error'])
+
+    def test_the_default_is_not_fixed_so_a_grounded_instance_without_an_entry_fails(self):
+        key = {'instances': [{'path': 'a', 't': [0, 0, 0], 'R': runtime.IDENTITY, 'grounded': True}]}
+        problems = runtime.placement_problems(key, {'a': ['I1']}, {}, {})
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn('fixed is False, expected True', problems[0])
+        self.assertIn('default (no occurrence entry)', problems[0])
+        key['instances'][0]['grounded'] = False
+        self.assertEqual(runtime.placement_problems(key, {'a': ['I1']}, {}, {}), [])
+
+    def test_a_nested_default_is_its_parents_pose(self):
+        moved = runtime.transform_16(runtime.IDENTITY, [10.0, 0.0, 0.0])
+        key = {'instances': [{'path': 'sub/a', 't': [10, 0, 0], 'R': runtime.IDENTITY}]}
+        self.assertEqual(runtime.placement_problems(key, {'sub/a': ['S', 'I1']}, {('S',): {'transform': moved}}, {}), [])
+        key['instances'][0]['t'] = [0, 0, 0]
+        self.assertEqual(len(runtime.placement_problems(key, {'sub/a': ['S', 'I1']}, {('S',): {'transform': moved}}, {})), 1)
+
+
+class PlacementReportTest(unittest.TestCase):
+    def test_a_row_with_no_answer_key_says_what_it_did_not_compare(self):
+        for design_id in ('A02a', 'A03a', 'A05a'):
+            self.assertNotIn('assembly_key', ROWS[design_id], design_id)
+            row, _, log = build(design_id)
+            self.assertEqual(row['status'], 'ok', (design_id, row['error']))
+            counts = row['placement']
+            self.assertEqual(counts['read_back'], len(top_instances(build(design_id)[1])), design_id)
+            self.assertGreaterEqual(counts['not_compared'], 1, design_id)  # the mate moves a part: its place is not compared
+            self.assertEqual(row['placements'], 'pass (%d read back, %d not compared)' % (counts['read_back'], counts['not_compared']))
+            self.assertIn('%s placements: %s' % (design_id, row['placements']), log)
+            self.assertNotEqual(row['placements'], 'pass')
+
+    def test_a_suppressed_instance_counts_as_not_compared(self):
+        row, _, _ = build('A01e')
+        self.assertEqual(row['placement']['not_compared'], 1)
+        self.assertEqual(row['placements'], 'pass (%d read back, 1 not compared)' % row['placement']['read_back'])
+
+    def test_a_fully_compared_row_reports_zero(self):
+        row, _, _ = build('A11a')
+        self.assertEqual(row['placement'], {'read_back': 2, 'not_compared': 0})
 
 
 class MateTest(unittest.TestCase):
@@ -403,10 +491,36 @@ class JointTest(unittest.TestCase):
         a, b = connectors(client)
         self.assertEqual([len(params(c)['originQuery']['queries'][0]['deterministicIds']) for c in (a, b)], [1, 1])
 
+    def test_a_slider_along_z_travels_along_the_axis_and_its_limits_start_at_zero(self):
+        fixed = {'kind': 'part', 'grounded': True, 'name': 'base', 'R': runtime.IDENTITY, 't': [0.0, 0.0, 0.0]}
+        moving = {'kind': 'part', 'grounded': False, 'name': 'slide', 'R': runtime.IDENTITY, 't': [3.0, 4.0, 25.0]}
+        joint = {'kind': 'slider', 'axis': 'Z', 'pose': {'travel_mm': 15}, 'limits': {'travel_mm': [-20, 20]}}
+        solved = runtime.solve_joint(joint, fixed, moving)
+        self.assertEqual(solved['mate_type'], 'SLIDER')
+        # home: the pose less the travel along Z only; the posed part stays where the recipe put it
+        self.assertEqual(solved['home'][1], [3.0, 4.0, 10.0])
+        self.assertEqual(solved['posed'][1], [3.0, 4.0, 25.0])
+        self.assertEqual(solved['home'][0], runtime.IDENTITY)
+        self.assertEqual(solved['offset'], [3.0, 4.0, 10.0])
+        self.assertAlmostEqual(solved['turn_deg'], 0.0)
+        # the limits are the recipe's, measured from the home pose (travel zero), not shifted by the travel
+        self.assertEqual(solved['limits'], {'travel_mm': [-20, 20]})
+        mate = runtime.mate_feature('s', 'SLIDER', ['a', 'b'], False, solved['limits'], 'slider')
+        p = params(mate)
+        self.assertEqual((p['minimumOffset']['expression'], p['maximumOffset']['expression']), ('-20.0 mm', '20.0 mm'))
+        # a travel of zero is its own home pose
+        at_home = runtime.solve_joint(dict(joint, pose={'travel_mm': 0}), fixed, dict(moving, t=[3.0, 4.0, 10.0]))
+        self.assertEqual(at_home['home'], at_home['posed'])
+        # the travel is not a turn: a slider never changes the rotation
+        turned = runtime.solve_joint(dict(joint, pose={'travel_mm': -5}), fixed, dict(moving, t=[0.0, 0.0, 0.0]))
+        self.assertEqual(turned['home'][1], [0.0, 0.0, 5.0])
+        self.assertEqual(turned['home'][0], runtime.IDENTITY)
+
     def test_a_slider_along_x_is_refused_before_any_call(self):
         row, client, _ = build('A16b')
         self.assertEqual(row['status'], 'not_scripted')
         self.assertIn('slider joint runs along the X axis', row['error'])
+        self.assertIn('a limit of this builder, not of Onshape', row['error'])
         self.assertEqual(client.asm_log, [])
 
     def test_a_joint_whose_moving_part_is_grounded_is_refused(self):
@@ -507,7 +621,10 @@ class StopTest(unittest.TestCase):
         rows, second, _ = run_designs(['A11a'], second, folder)
         self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
         deletes = [p for m, p in second.log[:4] if m == 'DELETE']
-        self.assertEqual(deletes, ['/elements/d/%s/w/%s/e/%s' % (e['document'], e['workspace'], e['element']) for e in pending])
+        # the sweep deletes the Assembly first, then the Part Studios newest first (not in the order of the file)
+        ordered = sorted(reversed(pending), key=lambda e: e['kind'] == 'Part Studio')
+        self.assertEqual([e['kind'] for e in ordered], ['Assembly', 'Part Studio', 'Part Studio', 'Part Studio'])
+        self.assertEqual(deletes, ['/elements/d/%s/w/%s/e/%s' % (e['document'], e['workspace'], e['element']) for e in ordered])
         self.assertEqual([m for m, _ in second.log[:4]], ['DELETE'] * 4)
         self.assertEqual(second.leftovers, [])
 
@@ -555,10 +672,88 @@ class StopTest(unittest.TestCase):
         self.assertEqual(client.deleted, [client.made[2]])  # only what A11b made; P01a stays for the later designs
         self.assertEqual(client.leftovers, [])
 
+    def test_raw_onshape_error_text_in_results_is_scrubbed_of_ids_and_cut(self):
+        ident = 'a1b2c3d4e5f6a7b8c9d0e1f2'
+        self.assertEqual(runtime.scrub_ids('doc %s and short abc123' % ident), 'doc <id> and short abc123')
+
+        class Refuses(Recorder):
+            def call(self, method, path, query=None, body=None):
+                if method == 'POST' and path.endswith('/instances'):
+                    return 400, {'message': 'element %s in document %s is not here %s' % (ident, ident[::-1], 'x' * 400)}
+                return super().call(method, path, query, body)
+        row, _, _ = build('A11a', Refuses(ROWS['A11a']))
+        self.assertEqual(row['status'], 'failed')
+        self.assertIn('<id>', row['error'])
+        self.assertNotIn(ident, row['error'])
+        self.assertNotIn(ident[::-1], row['error'])
+        self.assertNotIn('x' * 300, row['error'])  # truncated to 300 characters after the scrub
+        self.assertIn('sent fields', row['error'])
+
+    def test_the_sweep_deletes_assembly_and_drawing_elements_before_part_studios_newest_first(self):
+        folder = tempfile.mkdtemp(prefix='onshape-sweep-')
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = Path(folder) / 'leftovers.json'
+        rows = [{'document': 'D', 'workspace': 'W', 'element': e, 'design': 'x', 'kind': k}
+                for e, k in (('ps1', 'Part Studio'), ('asm1', 'Assembly'), ('ps2', 'Part Studio'), ('dr1', 'drawing'), ('asm2', 'Assembly'))]
+        rows.insert(2, {'document': 'D', 'workspace': 'W', 'element': 'old', 'design': 'x'})  # written before the kind was recorded: last
+        path.write_text(json.dumps(rows))
+
+        class Deleting:
+            def __init__(self):
+                self.paths = []
+
+            def call(self, method, url, query=None, body=None):
+                self.paths.append(url.rsplit('/', 1)[1])
+                return 200, {}
+        client = Deleting()
+        runtime.sweep_leftovers(client, path, None, lambda text: None)
+        self.assertEqual(client.paths, ['asm2', 'dr1', 'asm1', 'ps2', 'ps1', 'old'])
+        self.assertEqual(json.loads(path.read_text()), [])
+
+    def test_a_row_records_the_kind_of_its_element(self):
+        folder = tempfile.mkdtemp(prefix='onshape-kinds-')
+        self.addCleanup(shutil.rmtree, folder, True)
+        path = Path(folder) / 'leftovers.json'
+        elements = runtime.Elements(path, 'D', 'W', 'A11a')
+        elements.add('ps', 'Part Studio')
+        elements.add('asm', 'Assembly')
+        self.assertEqual([r['kind'] for r in json.loads(path.read_text())], ['Part Studio', 'Assembly'])
+        elements.done('asm')
+        self.assertEqual([r['element'] for r in json.loads(path.read_text())], ['ps'])
+
     def test_the_real_client_raises_throttled_on_429(self):
         self.assertTrue(issubclass(runtime.Throttled, Exception))
         self.assertFalse(hasattr(runtime, 'RateLimited'))
         self.assertFalse(hasattr(runtime, 'stop_if_limited'))
+
+
+class PrivacyTest(unittest.TestCase):
+    def test_a_home_path_in_a_deflated_member_of_the_bundle_fails_the_row_and_removes_the_file(self):
+        step = b"ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n"
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('model/export.step', step)
+            z.writestr('model/log.txt', b'saved to /home/alex/Documents/x\n' * 3)
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = Path(tmp) / 'fake-bundle.bin'
+            payload.write_bytes(out.getvalue())
+            fake = Path(tmp) / 'fake-dutchman'
+            fake.write_text('#!%s\nimport sys, shutil\nshutil.copyfile(%r, sys.argv[sys.argv.index("--out") + 1])\n'
+                            'print("{\\"calls\\": 1}")\n' % (sys.executable, str(payload)), encoding='utf-8')
+            fake.chmod(fake.stat().st_mode | stat.S_IXUSR)
+            client = mock_for(['A01a'])
+            output = Path(tmp) / 'out'
+            with mock.patch.object(runtime, 'home_dir', lambda: '/home/alex'), \
+                    mock.patch.object(runtime.getpass, 'getuser', return_value='alex'), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                [row] = runtime.run(client, output, designs=[ROWS['A01a']], dutchman=str(fake))
+            kept = [p.name for p in (output / row['output']).iterdir()]
+        self.assertEqual(row['status'], 'failed')
+        self.assertRegex(row['error'], r'^privacy: bundle holds a user path \(.*posix-home-path.*\)$')
+        self.assertNotIn('alex', row['error'])
+        self.assertEqual(row['files'], [])
+        self.assertNotIn('A01a.onshape-bundle', kept)
+        self.assertNotIn('A01a.step', kept)
 
 
 class StaticTest(unittest.TestCase):

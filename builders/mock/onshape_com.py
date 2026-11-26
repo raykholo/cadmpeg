@@ -353,6 +353,7 @@ class Application:
         self.made = []  # element ids of every Part Studio of a component and every Assembly, in creation order
         self.failures = {}  # endpoint name -> [status, times left]
         self.asm_log = []  # (endpoint name, posted body) of every assembly call
+        self.omit_default_occurrences = False  # True: a GET leaves out an instance still at its default (identity, not fixed, not hidden)
 
     def fail(self, name, status=500, times=1):
         self.failures[name] = [status, times]
@@ -518,6 +519,11 @@ class Application:
         def walk(element, prefix, parent):
             for iid, inst in self.assemblies[element]["instances"].items():
                 world = compose(parent, inst["transform"])
+                if (self.omit_default_occurrences and list(inst["transform"]) == list(IDENTITY_16) and not inst["fixed"]
+                        and not inst["hidden"]):
+                    if inst["type"] == "Assembly":
+                        walk(inst["elementId"], prefix + [iid], world)
+                    continue
                 occurrences.append({"path": prefix + [iid], "transform": world, "fixed": inst["fixed"], "hidden": inst["hidden"]})
                 if inst["type"] == "Assembly":
                     walk(inst["elementId"], prefix + [iid], world)

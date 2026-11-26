@@ -118,9 +118,13 @@ class Skipped(Exception):
     pass
 
 
+def scrub_ids(text):
+    """results.json leaves the machine: a document, element or request id (a run of 20 or more letters and digits) is written as <id>."""
+    return re.sub(r"[0-9A-Za-z]{20,}", "<id>", text)
+
+
 def throttle_error(method, path, status, retry_after):
-    # results.json leaves the machine: the document, element and request ids in the path are written as <id>
-    path = re.sub(r"[0-9A-Za-z]{20,}", "<id>", path.split("?", 1)[0])
+    path = scrub_ids(path.split("?", 1)[0])
     return Throttled("Onshape throttled %s %s (status %s, Retry-After %s); stopping this run" % (method, path, status, retry_after))
 
 
@@ -1999,7 +2003,7 @@ def update_leftovers(path, change):
 def delete_element(client, did, wid, eid):
     status, out = client.call("DELETE", "/elements/d/%s/w/%s/e/%s" % (did, wid, eid))
     if status not in (200, 204, 404):  # 404: already gone
-        raise RuntimeError("deleting the element failed (%s): %s" % (status, str(out)[:100]))
+        raise RuntimeError("deleting the element failed (%s): %s" % (status, scrub_ids(str(out))[:100]))
 
 
 class Elements:
@@ -2010,17 +2014,17 @@ class Elements:
         self.path, self.did, self.wid, self.design_id = path, did, wid, design_id
         self.made = []  # (element id, kind)
 
-    def row(self, eid):
-        return {"document": self.did, "workspace": self.wid, "element": eid, "design": self.design_id}
+    def row(self, eid, kind):
+        return {"document": self.did, "workspace": self.wid, "element": eid, "design": self.design_id, "kind": kind}
 
     def add(self, eid, kind):
         self.made.append((eid, kind))
-        update_leftovers(self.path, lambda rows: rows + [self.row(eid)])
+        update_leftovers(self.path, lambda rows: rows + [self.row(eid, kind)])
 
     def done(self, eid):
+        gone = [self.row(e, k) for e, k in self.made if e == eid]
         self.made = [m for m in self.made if m[0] != eid]
-        gone = self.row(eid)
-        update_leftovers(self.path, lambda rows: [r for r in rows if r != gone])
+        update_leftovers(self.path, lambda rows: [r for r in rows if r not in gone])
 
     def release(self):
         for eid, _kind in list(self.made):
@@ -2035,7 +2039,7 @@ class Elements:
         one is still tried; a throttle or the call budget stops it, and the rest stays in leftovers.json."""
         errors = []
         newest = list(reversed(self.made))
-        for eid, kind in [m for m in newest if m[1] != "Part Studio"] + [m for m in newest if m[1] == "Part Studio"]:
+        for eid, kind in sorted(newest, key=lambda m: m[1] == "Part Studio"):  # a stable sort: newest first inside each group
             try:
                 delete_element(client, self.did, self.wid, eid)
             except (Throttled, BudgetExceeded) as exc:
@@ -2049,8 +2053,12 @@ class Elements:
 
 def sweep_leftovers(client, path, document, log):
     """Delete the elements an earlier run left behind: those of `document`, or every one when this run makes a new document.
-    The ids come from the file only. A throttle or the budget stops the run; the rest stays in the file."""
-    for row in read_leftovers(path):
+    The ids come from the file only. Assembly and drawing elements go first, newest first, then the Part Studios newest first, as
+    Elements.cleanup does; a row written before the kind was recorded goes last, in file order. A throttle or the budget stops the
+    run; the rest stays in the file."""
+    rows = read_leftovers(path)
+    kinded = sorted(reversed([r for r in rows if r.get("kind")]), key=lambda r: r["kind"] == "Part Studio")
+    for row in kinded + [r for r in rows if not r.get("kind")]:
         if document is not None and row.get("document") != document:
             continue
         ids = [row.get(key) for key in ("document", "workspace", "element")]
@@ -2697,7 +2705,7 @@ OFF_TO_SIDE = (70.0, 0.0, 0.0)  # mm: where every program puts a part placed "of
 TOL_ROT = 1e-4  # entries of a rotation matrix: the answer key rounds them to six decimals
 EPS_ENTRY = 1e-9  # a matrix entry that is zero
 MATE_TYPES = {"rigid": "FASTENED", "revolute": "REVOLUTE", "slider": "SLIDER", "cylindrical": "CYLINDRICAL", "planar": "PLANAR",
-              "ball": "BALL"}  # BTMMate-64 mateType (PARALLEL is the seventh type; no recipe asks for it)
+              "ball": "BALL"}  # BTMMate-64 mateType (Onshape also has PARALLEL, PIN_SLOT and TANGENT mates; this builder posts none of them)
 CONSTRAINT_MATES = {"mate": ("PLANAR", False), "flush": ("PLANAR", True), "insert": ("REVOLUTE", False)}  # (mate type, flip one connector)
 INFERENCE = {"face": "CENTROID", "edge": "CENTROID", "origin": "POINT"}  # sitting: BTMInferenceQueryWithOccurrence-1083 inferenceType
 CONNECTOR_ORIGIN = "ON_ENTITY"  # sitting: the originType value of a connector put on an entity
@@ -2718,30 +2726,36 @@ NO_ASM_OP = {
     "move": "dragging a part of a flexible subassembly needs the flexible state of the subassembly instance and a mate inside it, "
             "neither of which is in the instance, transform and mate vocabulary this builder drives",
     "flexible": "the flexible state of a subassembly instance is a property whose endpoint and field name are not grounded",
-    "make_virtual": "Onshape has no virtual component: an instance always refers to an element of a document",
-    "source_edit": "an Onshape instance always follows its Part Studio, so there is no step that updates references after the source is edited",
+    "make_virtual": "this builder scripts no virtual component: every instance it inserts refers to an element of a document, "
+                    "and breaking that link is not a step it posts",
+    "source_edit": "this builder inserts every instance from the current workspace of its Part Studio and never from a version, so it "
+                   "scripts no step that updates references after the source is edited",
     "part_configuration": "a part configuration is a configuration table on the Part Studio (a configuration input and a feature that reads it) "
                           "with an instance that names the configuration, outside the vocabulary this builder drives",
 }
 NO_ASM_APP = {
-    "model_state": "an Onshape assembly has no model states (named suppression sets saved with the document)",
-    "view_representation": "an Onshape assembly has no view representations; its display states are a feature set of their own, "
-                           "outside the instance, transform and mate vocabulary this builder drives",
+    "model_state": "this builder scripts no counterpart of model states (named suppression sets saved with the document); "
+                   "Onshape's nearest are configurations and display states, outside the instance, transform and mate vocabulary it drives",
+    "view_representation": "this builder scripts no counterpart of view representations; Onshape's nearest, display states, are a "
+                           "feature set of their own, outside the instance, transform and mate vocabulary this builder drives",
     "appearance": NO_APP_OP["appearance"],
 }
 NO_ASM_INSERT = {
-    "external": "the recipe places linked part files (external); an Onshape instance refers to an element of a document, so there is no linked-file state",
+    "external": "the recipe places linked part files (external); this builder inserts only elements of the document it builds in, so "
+                "it scripts no linked-file state",
     "config": "an instance of a named part configuration needs the configuration table of the Part Studio, which this builder does not drive",
 }
 NO_ASM_CONSTRAINT = {
-    "angle": "an Onshape mate holds its two connectors in a fixed relation by type (fastened, revolute, slider, cylindrical, planar, ball, "
-             "parallel); an angle between two faces is only the limit of a Revolute mate, never a constraint on a free part",
-    "tangent": "a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types the "
-               "builder posts (fastened, revolute, slider, cylindrical, planar, ball), and the solution cannot be read back",
+    "angle": "an angle between two faces is not held by any of the mate types this builder posts (fastened, revolute, slider, "
+             "cylindrical, planar, ball); Onshape also has Parallel, Pin slot and Tangent mates, which this builder does not post, and "
+             "a Revolute mate can only limit an angle, not hold one on a free part",
+    "tangent": "a tangent constraint (a cylinder face against a plane, with an outside or inside solution) is not one of the mate types "
+               "this builder posts (fastened, revolute, slider, cylindrical, planar, ball); Onshape has a Tangent mate, which this "
+               "builder does not post, and the solution cannot be read back",
 }
-NO_AXIS = ("the %s joint runs along the %s axis: a connector put on a part origin has its Z along the part's Z, so another axis needs "
-           "connectors whose primary axis is re-oriented, which moves their in-plane axes and the offset between the two part origins by "
-           "a choice the feature specs do not fix")
+NO_AXIS = ("the %s joint runs along the %s axis: this builder puts a connector on a part origin, whose frame has its Z along the "
+           "part's Z. That is a limit of this builder, not of Onshape: a joint along another axis needs connectors with a re-oriented "
+           "primary axis, and this builder does not choose that connector frame")
 IDENTITY = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
 
 
@@ -2825,6 +2839,9 @@ def solve_joint(j, fixed, moving):
             home_t = [a + b for a, b in zip(p, mat_vec(axis_turn("Z", -angle), [t[i] - p[i] for i in range(3)]))]
             if math.hypot(home_t[0] - p[0], home_t[1] - p[1]) > TOL_MM:
                 raise NotScripted("the moving part's origin is off the joint axis, so a connector on its origin is not on the axis")
+    elif kind == "slider":
+        # the travel moves the part along the joint axis (Z here); the limits are measured from the home pose, where the travel is zero
+        home_t = [t[0], t[1], t[2] - travel]
     elif kind == "cylindrical":
         home_rot, home_t = mat_mul(axis_turn("Z", -angle), rot), [t[0], t[1], t[2] - travel]
     elif kind == "planar":
@@ -2975,8 +2992,26 @@ def derive_key(plan):
     return {"instances": items}
 
 
+DEFAULT_OCCURRENCE = "default (no occurrence entry)"
+
+
+def default_occurrence(ids, occurrences):
+    """What an instance with no occurrences entry is at: its parent's pose (identity at the top), not fixed, not hidden."""
+    parent = occurrences.get(tuple(ids[:-1])) if len(ids) > 1 else None
+    transform = (parent or {}).get("transform") if len((parent or {}).get("transform") or []) == 16 else transform_16(IDENTITY, [0.0] * 3)
+    return {"transform": transform, "fixed": False, "hidden": False}
+
+
+def not_compared(key):
+    """How many instances of an answer key the read-back holds to no pose: suppressed, or neither position nor rotation scored."""
+    return sum(1 for item in key["instances"]
+               if item.get("suppressed") or not ((item.get("t_scored", True) and key.get("score_t", True))
+                                                 or (item.get("R_scored", True) and key.get("score_R", True))))
+
+
 def placement_problems(key, paths, occurrences, instances):
-    """Compare the occurrences read back with the answer key (mm, within BBOX_ABS; rotation entries within TOL_ROT)."""
+    """Compare the occurrences read back with the answer key (mm, within BBOX_ABS; rotation entries within TOL_ROT). An instance with
+    no occurrences entry is at its default (identity, not fixed, not hidden): that is compared with the key like any other pose."""
     problems = []
     for item in key["instances"]:
         ids = paths.get(item["path"])
@@ -2987,20 +3022,22 @@ def placement_problems(key, paths, occurrences, instances):
             if len(ids) == 1 and not (instances.get(ids[0]) or {}).get("suppressed"):
                 problems.append("%s: should be suppressed" % item["path"])
             continue
-        occ = occurrences.get(tuple(ids))
-        if occ is None or len(occ.get("transform") or []) != 16:
+        occ, note = occurrences.get(tuple(ids)), ""
+        if occ is None:
+            occ, note = default_occurrence(ids, occurrences), " [%s]" % DEFAULT_OCCURRENCE
+        if len(occ.get("transform") or []) != 16:
             problems.append("%s: no occurrence transform was read back" % item["path"])
             continue
         rot, t = transform_parts(occ["transform"])
         if item.get("t_scored", True) and key.get("score_t", True) and max(abs(a - b) for a, b in zip(t, item["t"])) > BBOX_ABS:
-            problems.append("%s: t = %s mm, expected %s" % (item["path"], [round(c, 4) for c in t], [round(c, 4) for c in item["t"]]))
+            problems.append("%s: t = %s mm, expected %s%s" % (item["path"], [round(c, 4) for c in t], [round(c, 4) for c in item["t"]], note))
         if item.get("R_scored", True) and key.get("score_R", True) and max(abs(rot[i][j] - item["R"][i][j]) for i in range(3) for j in range(3)) > TOL_ROT:
-            problems.append("%s: R = %s, expected %s" % (item["path"], [round(c, 4) for row in rot for c in row],
-                                                         [round(c, 4) for row in item["R"] for c in row]))
+            problems.append("%s: R = %s, expected %s%s" % (item["path"], [round(c, 4) for row in rot for c in row],
+                                                           [round(c, 4) for row in item["R"] for c in row], note))
         if len(ids) == 1 and "grounded" in item and bool(occ.get("fixed")) != bool(item["grounded"]):
-            problems.append("%s: fixed is %s, expected %s" % (item["path"], bool(occ.get("fixed")), bool(item["grounded"])))
+            problems.append("%s: fixed is %s, expected %s%s" % (item["path"], bool(occ.get("fixed")), bool(item["grounded"]), note))
         if item.get("hidden") and not occ.get("hidden"):
-            problems.append("%s: should be hidden" % item["path"])
+            problems.append("%s: should be hidden%s" % (item["path"], note))
     return problems
 
 
@@ -3062,7 +3099,7 @@ class AssemblyRun:
         path = (ASM_NEW if kind == "Assembly" else "/partstudios/d/%s/w/%s") % (self.did, self.wid)
         status, out = self.call("POST", path, {"name": name})
         if status != 200 or not isinstance(out, dict) or not out.get("id"):
-            raise RuntimeError("creating the %s %s failed (%s): %s; sent fields ['name']" % (kind, name, status, str(out)[:300]))
+            raise RuntimeError("creating the %s %s failed (%s): %s; sent fields ['name']" % (kind, name, status, scrub_ids(str(out))[:300]))
         self.elements.add(out["id"], kind)
         return out["id"]
 
@@ -3090,7 +3127,7 @@ class AssemblyRun:
         if status != 200 or not isinstance(out, dict):
             feat = body.get("feature")
             sent = sorted(feat) + ["parameters=" + ",".join(p["parameterId"] for p in feat.get("parameters") or [])] if feat else sorted(body)
-            raise RuntimeError("%s failed (%s): %s; sent fields %s" % (what, status, str(out)[:300], sent))
+            raise RuntimeError("%s failed (%s): %s; sent fields %s" % (what, status, scrub_ids(str(out))[:300], sent))
         return out
 
     def feature(self, info, feat):
@@ -3170,22 +3207,26 @@ class AssemblyRun:
         status, out = self.call("GET", ASM_BASE % (self.did, self.wid, info.eid))
         root = out.get("rootAssembly") if isinstance(out, dict) else None
         if status != 200 or not isinstance(root, dict):
-            raise RuntimeError("reading the assembly back failed (%s): %s" % (status, str(out)[:300]))
+            raise RuntimeError("reading the assembly back failed (%s): %s" % (status, scrub_ids(str(out))[:300]))
         occurrences = {tuple(o.get("path") or []): o for o in root.get("occurrences") or []}
         instances = {i.get("id"): i for i in root.get("instances") or []}
         problems = placement_problems(key, info.leaves, occurrences, instances)
         if problems:
             raise RuntimeError("placement check failed (%d of %d): %s" % (len(problems), len(key["instances"]), "; ".join(problems[:6])))
-        skipped = sum(1 for i in key["instances"] if i.get("suppressed"))
-        return "pass (%d instances read back, %d suppressed not compared)" % (len(key["instances"]) - skipped, skipped)
+        read_back, skipped = len(key["instances"]), not_compared(key)
+        defaults = sum(1 for i in key["instances"] if not i.get("suppressed") and tuple(info.leaves.get(i["path"]) or ()) not in occurrences)
+        text = "pass (%d read back, %d not compared)" % (read_back, skipped)
+        if defaults:
+            text += "; %d at the %s" % (defaults, DEFAULT_OCCURRENCE)
+        return text, {"read_back": read_back, "not_compared": skipped}
 
     def build(self):
-        """(element id of the top Assembly, FeatureScript library version, placement report)."""
+        """(element id of the top Assembly, FeatureScript library version, placement report text, {read_back, not_compared})."""
         plan = analyse_assembly(self.design["ops"], self.components)
         info = self.build_assembly(plan, self.design["id"], {})
-        report = self.verify(info, self.design.get("assembly_key") or derive_key(plan))
+        report, counts = self.verify(info, self.design.get("assembly_key") or derive_key(plan))
         library = next(iter(self.studios.values()))[1] if self.studios else ""
-        return info.eid, library, report
+        return info.eid, library, report, counts
 
 
 def is_assembly(design):
@@ -3330,8 +3371,9 @@ def run_designs(client, output, root, log, designs, dutchman, document_name, doc
             if is_assembly(design):
                 # Part Studios and Assembly elements, each recorded in leftovers.json the moment it exists
                 elements = Elements(leftovers, did, wid, design["id"])
-                eid, library, report = AssemblyRun(client, did, wid, design, shared, trace, elements).build()
-                row.update(version="FeatureScript " + library, build=library, element=eid, placements=report)
+                eid, library, report, counts = AssemblyRun(client, did, wid, design, shared, trace, elements).build()
+                row.update(version="FeatureScript " + library, build=library, element=eid, placements=report, placement=counts)
+                log("%s placements: %s" % (design["id"], report))
                 elements.release()  # they stay in the document; a later design may reuse the Part Studios
                 if dutchman:
                     files, fetch_calls = fetch_bundle(dutchman, "https://cad.onshape.com/documents/%s/w/%s/e/%s" % (did, wid, eid),

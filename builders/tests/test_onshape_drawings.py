@@ -445,8 +445,10 @@ class ThrottleTest(unittest.TestCase):
         second = Recorder(design('D14a'))
         rows, _ = run_many(second, [design('D14a')], folder)
         self.assertEqual(rows[0]['status'], 'ok', rows[0]['error'])
+        # the drawing goes before its Part Studio (as Elements.cleanup orders them), not in the order of the file
+        self.assertEqual([e['kind'] for e in pending], ['Part Studio', 'drawing'])
         self.assertEqual([(m, p) for m, p, b in second.sent[:2]],
-                         [('DELETE', '/elements/d/%s/w/%s/e/%s' % (e['document'], e['workspace'], e['element'])) for e in pending])
+                         [('DELETE', '/elements/d/%s/w/%s/e/%s' % (e['document'], e['workspace'], e['element'])) for e in reversed(pending)])
         self.assertEqual([m for m, p, b in second.sent if m == 'DELETE'], ['DELETE', 'DELETE'])
         self.assertEqual(leftovers(folder), [])
 
