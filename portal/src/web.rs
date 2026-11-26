@@ -18118,12 +18118,14 @@ esac
         assert_eq!(states[0], ("private".to_string(), true, Some(1), 1));
         assert_eq!(states[1], ("cc0".to_string(), false, Some(1), 0));
         // The release command refuses a flagged upload, and the database refuses it under any other path.
-        let hit = db::uploads_for(&st.conn().unwrap(), db::volunteer_by_handle(&st.conn().unwrap(), "priv-hit").unwrap().unwrap().id).unwrap();
+        let hit_vid = db::volunteer_by_handle(&st.conn().unwrap(), "priv-hit").unwrap().unwrap().id;
+        let hit = db::uploads_for(&st.conn().unwrap(), hit_vid).unwrap();
         st.conn()
             .unwrap()
             .execute("UPDATE uploads SET consent='cc0' WHERE id=?1", [hit[0].id])
             .unwrap();
-        assert_eq!(db::upload(&st.conn().unwrap(), hit[0].id).unwrap().unwrap().consent, "private");
+        let after = db::upload(&st.conn().unwrap(), hit[0].id).unwrap().unwrap();
+        assert_eq!(after.consent, "private");
         // The uploader's page says so, neutrally.
         assert_eq!(
             privacy_note(hit[0].privacy_scan),

@@ -694,7 +694,8 @@ fn migrate_privacy(c: &Connection) -> Res<()> {
         }
         let release = match table {
             "uploads" => "consent='private',consent_note=NULL,consent_at=NULL",
-            "pairs" => "consent='private',status=CASE WHEN status='public' THEN 'new' ELSE status END,checked_on=CASE WHEN status='public' THEN NULL ELSE checked_on END,large_claimed_until=NULL,large_claims=NULL",
+            // Only columns every pairs table has, so an older table can still have columns dropped or rebuilt.
+            "pairs" => "consent='private',status=CASE WHEN status='public' THEN 'new' ELSE status END",
             _ => "consent='private'",
         };
         let or_public = if table == "pairs" { " OR NEW.status='public'" } else { "" };

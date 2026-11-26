@@ -43,6 +43,8 @@ pub(crate) struct Limits {
     pub members: usize,
     /// How deep zips inside zips are opened.
     pub depth: u8,
+    /// Candidate stream starts tried (an inflate attempt each) in one file.
+    pub attempts: u64,
 }
 
 impl Limits {
@@ -54,10 +56,12 @@ impl Limits {
         input: 512 << 20,
         members: 20_000,
         depth: 3,
+        attempts: 60_000_000,
     };
     /// The backfill runs offline, one file at a time, so it may take longer.
     pub(crate) const BACKFILL: Limits = Limits {
         time: Duration::from_secs(90),
+        attempts: 240_000_000,
         ..Limits::INTAKE
     };
 }
@@ -84,38 +88,82 @@ impl Scan {
     }
 }
 
-fn patterns() -> &'static [Regex] {
-    static P: OnceLock<Vec<Regex>> = OnceLock::new();
+/// A pattern, and the folder names (compared without case when `fold`) that are not a person.
+struct Pattern {
+    re: Regex,
+    not_a_person: &'static [&'static str],
+    fold: bool,
+}
+
+fn patterns() -> &'static [Pattern] {
+    static P: OnceLock<Vec<Pattern>> = OnceLock::new();
     P.get_or_init(|| {
-        // Constant patterns; a test checks that all four compile and match.
-        [
-            r"(?-u)(?i:[A-Za-z]:\\+Users\\+)",
-            r"(?-u)/(?:home|Users)/[^/\x00]{1,64}/",
-            r"(?-u)(?i:OneDrive)",
-            r"(?-u)\\\\[A-Za-z0-9._-]{2,}\\",
-        ]
-        .into_iter()
-        .filter_map(|p| Regex::new(p).ok())
-        .collect()
+        // Constant patterns; a test checks that all four compile and match. The first two capture the folder name
+        // after /Users/ or /home/ so the names that are not a person can be skipped (the regex crate has no
+        // look-ahead).
+        let defs: [(&str, &[&str], bool); 4] = [
+            // \Users\<name>\ with or without a drive letter, either slash.
+            (
+                r#"(?-u)(?i:(?:[A-Za-z]:)?[\\/]+Users[\\/]+([^\\/\x00"<>|:*?\r\n]{2,255})[\\/])"#,
+                &["public", "default", "all users", "shared"],
+                true,
+            ),
+            (r"(?-u)/(?:home|Users)/([^/\x00]{1,255})/", &["Shared", "Public"], false),
+            (r"(?-u)(?i:OneDrive)", &[], false),
+            (r"(?-u)\\\\[A-Za-z0-9._-]{2,}\\", &[], false),
+        ];
+        defs.into_iter()
+            .filter_map(|(p, not_a_person, fold)| {
+                Some(Pattern {
+                    re: Regex::new(p).ok()?,
+                    not_a_person,
+                    fold,
+                })
+            })
+            .collect()
     })
 }
 
-/// Whether `buf` holds a path, as ascii and as utf-16-le at either alignment.
+impl Pattern {
+    fn found(&self, buf: &[u8]) -> bool {
+        if self.not_a_person.is_empty() {
+            return self.re.is_match(buf);
+        }
+        // The cheap automaton finds the candidates; the slow capture machinery runs only on each small match.
+        self.re.find_iter(buf).any(|m| {
+            let Some(c) = self.re.captures(m.as_bytes()) else {
+                return true;
+            };
+            let Some(name) = c.get(1).map(|g| g.as_bytes()) else {
+                return true;
+            };
+            !self.not_a_person.iter().any(|n| {
+                if self.fold {
+                    name.eq_ignore_ascii_case(n.as_bytes())
+                } else {
+                    name == n.as_bytes()
+                }
+            })
+        })
+    }
+}
+
+/// Whether `buf` holds a path, as ascii and as utf-16-le at either byte alignment (a stream, a member or a
+/// string table may start on an odd byte).
 fn text_hit(buf: &[u8]) -> bool {
     let p = patterns();
-    if p.iter().any(|r| r.is_match(buf)) {
+    if p.iter().any(|r| r.found(buf)) {
         return true;
     }
-    // utf-16-le with the high byte zero, at both alignments (a stream may start on an odd byte).
+    // utf-16-le at both byte alignments, decoded to UTF-8 so a name in any script (Cyrillic, CJK, ...) matches the
+    // same patterns as it does in UTF-8 bytes. A broken pair becomes U+FFFD, which a name may hold.
     for start in 0..2 {
-        let narrow: Vec<u8> = buf
-            .get(start..)
-            .unwrap_or_default()
-            .chunks_exact(2)
-            .filter(|c| c[1] == 0)
-            .map(|c| c[0])
+        let rest = buf.get(start..).unwrap_or_default();
+        let units = (0..rest.len() / 2).map(|k| u16::from_le_bytes([rest[2 * k], rest[2 * k + 1]]));
+        let text: String = char::decode_utf16(units)
+            .map(|r| r.unwrap_or('\u{FFFD}'))
             .collect();
-        if narrow.len() >= 4 && p.iter().any(|r| r.is_match(&narrow)) {
+        if text.len() >= 4 && p.iter().any(|r| r.found(text.as_bytes())) {
             return true;
         }
     }
@@ -129,6 +177,7 @@ struct State {
     started: Instant,
     limits: Limits,
     output: u64,
+    attempts: u64,
     hit: bool,
     complete: bool,
     out_buf: Vec<u8>,
@@ -142,7 +191,7 @@ impl State {
         self.complete = false;
     }
     fn spent(&self) -> bool {
-        self.hit || self.output >= self.limits.output || self.expired()
+        self.hit || self.output >= self.limits.output || self.attempts >= self.limits.attempts || self.expired()
     }
 }
 
@@ -177,18 +226,145 @@ fn zlib_header(b: &[u8]) -> bool {
     }
 }
 
-/// Could a raw deflate block start at `b[0]`? Rules out the reserved block type and a stored block whose
-/// length does not match its complement.
+/// Up to 16 bytes of `b` from byte `at`, little-endian, zero-padded.
+fn load(b: &[u8], at: usize) -> u128 {
+    let mut raw = [0u8; 16];
+    let part = b.get(at..).unwrap_or_default();
+    let n = part.len().min(16);
+    raw[..n].copy_from_slice(&part[..n]);
+    u128::from_le_bytes(raw)
+}
+
+/// Reads `n` (at most 16) bits starting at bit `pos`, first bit read first (deflate packs bits from the low end
+/// of each byte). None when the slice is too short.
+fn bits_lsb(b: &[u8], pos: usize, n: usize) -> Option<u32> {
+    if (pos + n).div_ceil(8) > b.len() {
+        return None;
+    }
+    let v = load(b, pos / 8) >> (pos % 8);
+    Some((v & ((1u128 << n) - 1)) as u32)
+}
+
+/// The same bits as a Huffman code is read: the first bit read is the most significant.
+fn bits_msb(b: &[u8], pos: usize, n: usize) -> Option<u32> {
+    let v = bits_lsb(b, pos, n)?;
+    Some(v.reverse_bits() >> (32 - n))
+}
+
+/// Could a raw deflate stream start at `b[0]`? Only offsets whose first block header is valid are tried, which
+/// is most of the speed: a random offset passes about one time in thirty, not three in four.
+/// - type 3 is reserved;
+/// - a stored block's length must match its complement;
+/// - a fixed-Huffman block cannot begin with a match (nothing to copy yet), the unused codes 286 and 287, or an
+///   end of block (the stream must give at least 16 bytes);
+/// - a dynamic block needs at most 286 literal codes and 30 distance codes, and a code-length code that is
+///   complete (zlib's rule), which random bytes seldom form.
 fn raw_header(b: &[u8]) -> bool {
     let Some(first) = b.first() else { return false };
     match (first >> 1) & 3 {
-        3 => false,
         0 => match b {
             [_, l0, l1, n0, n1, ..] => *l0 == !*n0 && *l1 == !*n1,
             _ => false,
         },
-        _ => true,
+        1 => fixed_header(b),
+        2 => dynamic_header(b),
+        _ => false,
     }
+}
+
+const LEN_BASE: [u32; 29] = [
+    3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+];
+const LEN_EXTRA: [usize; 29] = [
+    0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+];
+const DIST_BASE: [u32; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145,
+    8193, 12289, 16385, 24577,
+];
+const DIST_EXTRA: [usize; 30] = [
+    0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+];
+
+/// Decodes the first symbols of a fixed-Huffman block and checks they can be real: no end of block before 16 bytes
+/// of output, no unused code (286, 287, distance 30, 31), and no copy from before the start. Random bytes fail
+/// within a few symbols, real streams pass. When the bits run out the candidate is kept.
+fn fixed_header(b: &[u8]) -> bool {
+    let mut pos = 3usize;
+    let mut out = 0u32;
+    for _ in 0..14 {
+        let Some(v7) = bits_msb(b, pos, 7) else { return true };
+        let sym = if v7 <= 0b001_0111 {
+            pos += 7;
+            256 + v7
+        } else {
+            let Some(v8) = bits_msb(b, pos, 8) else { return true };
+            if (0x30..=0xBF).contains(&v8) {
+                pos += 8;
+                out += 1;
+                continue;
+            } else if (0xC0..=0xC7).contains(&v8) {
+                pos += 8;
+                280 + (v8 - 0xC0)
+            } else {
+                let Some(v9) = bits_msb(b, pos, 9) else { return true };
+                if v9 < 0x190 {
+                    return false;
+                }
+                pos += 9;
+                out += 1;
+                continue;
+            }
+        };
+        match sym {
+            256 => {
+                if out < 16 {
+                    return false;
+                }
+                return true;
+            }
+            286 | 287 => return false,
+            _ => {}
+        }
+        let li = (sym - 257) as usize;
+        let Some(extra) = bits_lsb(b, pos, LEN_EXTRA[li]) else { return true };
+        pos += LEN_EXTRA[li];
+        let len = LEN_BASE[li] + extra;
+        let Some(d) = bits_msb(b, pos, 5) else { return true };
+        if d > 29 {
+            return false;
+        }
+        pos += 5;
+        let di = d as usize;
+        let Some(dextra) = bits_lsb(b, pos, DIST_EXTRA[di]) else { return true };
+        pos += DIST_EXTRA[di];
+        if DIST_BASE[di] + dextra > out {
+            return false;
+        }
+        out += len;
+    }
+    true
+}
+
+fn dynamic_header(b: &[u8]) -> bool {
+    let v = load(b, 0);
+    let (hlit, hdist, hclen) = ((v >> 3) & 31, (v >> 8) & 31, ((v >> 13) & 15) as usize);
+    if hlit > 29 || hdist > 29 || (17 + 3 * (hclen + 4)).div_ceil(8) > b.len() {
+        return false;
+    }
+    let mut count = [0i32; 8];
+    for k in 0..hclen + 4 {
+        count[((v >> (17 + 3 * k)) & 7) as usize] += 1;
+    }
+    // The code-length code must be complete (zlib's rule), which random bytes seldom form.
+    let mut left: i32 = 1;
+    for c in &count[1..] {
+        left = (left << 1) - c;
+        if left < 0 {
+            return false;
+        }
+    }
+    count[1..].iter().any(|c| *c > 0) && left == 0
 }
 
 fn scan_streams(s: &mut State, data: &[u8]) {
@@ -213,6 +389,11 @@ fn scan_streams(s: &mut State, data: &[u8]) {
                 continue;
             }
             let d = if zlib { &mut zl } else { &mut raw };
+            s.attempts += 1;
+            if s.attempts > s.limits.attempts {
+                s.stop();
+                return;
+            }
             d.reset(zlib);
             if let Some(used) = inflate_scan(s, d, window) {
                 advance = used.max(1);
@@ -238,14 +419,23 @@ fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8]) -> Option<usize
     let result = loop {
         buf.clear();
         buf.reserve(CHUNK);
+        let before = d.total_in();
         let status = d.decompress_vec(input.get(consumed..).unwrap_or_default(), &mut buf, FlushDecompress::None);
         consumed = usize::try_from(d.total_in()).unwrap_or(input.len()).min(input.len());
         total_out += buf.len() as u64;
         s.output = s.output.saturating_add(buf.len() as u64);
         let end = matches!(status, Ok(Status::StreamEnd));
+        let progressed = !buf.is_empty() || d.total_in() > before;
         if !accepted {
             // As the reference scanner: the stream must end with 16 bytes or more, or give more than 256.
-            if status.is_err() || total_out < 16 || !(end || total_out > 256) {
+            if status.is_err() || (end && total_out < 16) {
+                break None;
+            }
+            if total_out <= 256 && !end {
+                if progressed {
+                    tail.extend_from_slice(&buf);
+                    continue;
+                }
                 break None;
             }
             accepted = true;
@@ -258,7 +448,9 @@ fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8]) -> Option<usize
         }
         let keep = joined.len().saturating_sub(OVERLAP);
         tail = joined.split_off(keep);
-        let more_output_waits = buf.len() == buf.capacity() && !end && status.is_ok();
+        // Keep going while the decoder makes progress (it may return before its buffer is full); stop at the end of
+        // the stream, on an error, or when it can go no further (a truncated stream).
+        let more_output_waits = !end && status.is_ok() && progressed;
         if !more_output_waits {
             break Some(consumed);
         }
@@ -268,7 +460,9 @@ fn inflate_scan(s: &mut State, d: &mut Decompress, input: &[u8]) -> Option<usize
         }
     };
     s.out_buf = buf;
-    result
+    // A tiny "stream" is easily chance (a handful of random bytes can form a valid block), and skipping past it
+    // could skip the start of a real stream that begins inside it. Only a stream with real output is skipped.
+    result.map(|used| if total_out < 1024 { 1 } else { used })
 }
 
 fn scan_zip(s: &mut State, data: &[u8], depth: u8) {
@@ -291,7 +485,11 @@ fn scan_zip(s: &mut State, data: &[u8], depth: u8) {
             }
             return;
         }
+        // A member that cannot be opened (a method or encryption this build cannot decode, a corrupt entry) is
+        // unscanned content: the scan did not finish and the file is held private. Methods decoded: stored,
+        // deflate, and zstd (method 93, which Fusion .f3d members use).
         let Ok(member) = zip.by_index(index) else {
+            s.stop();
             continue;
         };
         if member.is_dir() {
@@ -304,8 +502,9 @@ fn scan_zip(s: &mut State, data: &[u8], depth: u8) {
         }
         let allowed = s.limits.stream.min(s.limits.output.saturating_sub(s.output));
         let mut body = Vec::new();
-        if member.take(allowed + 1).read_to_end(&mut body).is_err() && body.is_empty() {
-            continue;
+        if member.take(allowed + 1).read_to_end(&mut body).is_err() {
+            // Decoding failed part way: what was read is scanned below, and the rest is unscanned.
+            s.stop();
         }
         if body.len() as u64 > allowed {
             body.truncate(allowed as usize);
@@ -325,6 +524,7 @@ pub(crate) fn scan_bytes(data: &[u8], limits: Limits) -> Scan {
         started: Instant::now(),
         limits,
         output: 0,
+        attempts: 0,
         hit: false,
         complete: true,
         out_buf: Vec::new(),
@@ -365,23 +565,6 @@ pub(crate) fn scan_files<'a>(paths: impl IntoIterator<Item = &'a Path>, limits: 
     };
     for p in paths {
         let one = scan_file(p, limits);
-        all.hit |= one.hit;
-        all.complete &= one.complete;
-        if all.hit {
-            break;
-        }
-    }
-    all
-}
-
-/// Scans several in-memory files the same way.
-pub(crate) fn scan_all<'a>(parts: impl IntoIterator<Item = &'a [u8]>, limits: Limits) -> Scan {
-    let mut all = Scan {
-        hit: false,
-        complete: true,
-    };
-    for b in parts {
-        let one = scan_bytes(b, limits);
         all.hit |= one.hit;
         all.complete &= one.complete;
         if all.hit {
@@ -440,12 +623,19 @@ pub(crate) mod fixtures {
 
     /// A zip with the given (name, bytes) members, deflated or stored.
     pub(crate) fn zip_of(members: &[(&str, Vec<u8>)], stored: bool) -> Vec<u8> {
+        zip_with(
+            members,
+            if stored {
+                zip::CompressionMethod::Stored
+            } else {
+                zip::CompressionMethod::Deflated
+            },
+        )
+    }
+
+    /// A zip whose members all use `method` (Zstd is method 93, as Fusion .f3d members).
+    pub(crate) fn zip_with(members: &[(&str, Vec<u8>)], method: zip::CompressionMethod) -> Vec<u8> {
         let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        let method = if stored {
-            zip::CompressionMethod::Stored
-        } else {
-            zip::CompressionMethod::Deflated
-        };
         let options = zip::write::SimpleFileOptions::default().compression_method(method);
         for (name, body) in members {
             w.start_file(*name, options).expect("start file");
@@ -479,6 +669,22 @@ mod tests {
             assert!(text_hit(sample), "{}", String::from_utf8_lossy(sample));
         }
         assert!(!text_hit(b"nothing to see: /usr/lib/x and C:\\Program Files"));
+        // A driveless path, either slash, and the folders that are not a person.
+        assert!(text_hit(b"\\Users\\bob\\Desktop\\x"));
+        assert!(text_hit(b"/Users/bob/Desktop"));
+        assert!(text_hit(b"D:/Users/bob/x"));
+        for not_a_person in [
+            &b"C:\\Users\\Public\\Documents\\x"[..],
+            b"\\Users\\Default\\x",
+            b"C:\\Users\\All Users\\x",
+            b"c:/users/shared/x",
+            b"/Users/Shared/x",
+            b"/home/Public/x",
+        ] {
+            assert!(!text_hit(not_a_person), "{}", String::from_utf8_lossy(not_a_person));
+        }
+        // Public first, a person after it.
+        assert!(text_hit(b"C:\\Users\\Public\\x C:\\Users\\bob\\y"));
     }
 
     #[test]
@@ -505,6 +711,120 @@ mod tests {
         let mut text = document("");
         text.extend(&wide);
         assert!(scan(&wrapped(&raw_deflate(&text))).hit);
+    }
+
+    #[test]
+    fn an_odd_offset_utf16_path_inside_a_deflate_stream_is_found() {
+        let wide: Vec<u8> = WIN.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        // One byte of padding puts every unit on an odd offset, inside the inflated stream.
+        let mut text = document("");
+        text.push(b'x');
+        text.extend(&wide);
+        let file = wrapped(&raw_deflate(&text));
+        assert!(!text_hit(&file));
+        assert!(scan(&file).hit);
+        // The same in a zip member and in a driveless form.
+        let member = zip_of(&[("m.bin", text.clone())], false);
+        assert!(scan(&member).hit);
+        let driveless: Vec<u8> = "\\Users\\alice\\x\\".encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let mut t2 = document("");
+        t2.push(b'x');
+        t2.extend(&driveless);
+        assert!(scan(&wrapped(&raw_deflate(&t2))).hit);
+    }
+
+    #[test]
+    fn a_non_latin_name_is_found_in_utf8_and_in_utf16_at_both_alignments() {
+        let path = "C:\\Users\\\u{418}\u{432}\u{430}\u{43d}\\Documents\\a.ipt";
+        let utf8 = wrapped(path.as_bytes());
+        assert!(scan(&utf8).hit);
+        let wide: Vec<u8> = path.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        assert!(scan(&wrapped(&wide)).hit);
+        let mut odd = vec![1u8];
+        odd.extend(&wide);
+        assert!(scan(&odd).hit);
+        // Driveless, CJK, and inside deflate streams in each form.
+        let cjk = "/home/\u{5f20}\u{4f1f}/x";
+        assert!(scan(&wrapped(cjk.as_bytes())).hit);
+        for bytes in [path.as_bytes().to_vec(), wide.clone(), [vec![1u8], wide.clone()].concat()] {
+            let mut text = document("");
+            text.extend(&bytes);
+            assert!(scan(&wrapped(&raw_deflate(&text))).hit);
+        }
+        let driveless: Vec<u8> = "\\Users\\\u{418}\u{432}\u{430}\u{43d}\\"
+            .encode_utf16()
+            .flat_map(|u| u.to_le_bytes())
+            .collect();
+        assert!(scan(&wrapped(&driveless)).hit);
+        // Not a person, in a non-latin spelling of nothing: the exempt names stay exempt.
+        assert!(!scan(&wrapped("C:\\Users\\Public\\x".as_bytes())).hold());
+    }
+
+    #[test]
+    fn every_cap_holds_the_file_including_the_candidate_count() {
+        // Many places that look like the start of a zlib stream: each is a candidate.
+        let mut data = Vec::new();
+        for i in 0..400u64 {
+            data.extend_from_slice(&[0x78, 0x9c]);
+            data.extend(noise(30, i));
+        }
+        assert!(scan(&data).complete, "within the default caps");
+        let few = Limits {
+            attempts: 10,
+            ..Limits::INTAKE
+        };
+        let r = scan_bytes(&data, few);
+        assert!(!r.hit && !r.complete && r.hold(), "the candidate cap holds the file private");
+        // The same for each other cap: time, output, stream, input, members, depth.
+        let big = zip_of(&[("a", vec![7u8; 4096])], false);
+        for capped in [
+            Limits { time: Duration::ZERO, ..Limits::INTAKE },
+            Limits { output: 1, ..Limits::INTAKE },
+            Limits { stream: 100, ..Limits::INTAKE },
+            Limits { input: 10, ..Limits::INTAKE },
+            Limits { members: 0, ..Limits::INTAKE },
+            Limits { depth: 0, ..Limits::INTAKE },
+        ] {
+            let r = scan_bytes(&big, capped);
+            assert!(r.hold(), "{capped:?}");
+        }
+    }
+
+    #[test]
+    fn zstd_zip_members_are_decoded_and_scanned() {
+        let zstd = zip::CompressionMethod::Zstd;
+        let hit = zip_with(&[("a.txt", b"clean".to_vec()), ("b.bin", document(WIN))], zstd);
+        // The members are compressed, so the path is in no plain byte of the file.
+        assert!(!text_hit(&hit));
+        let r = scan(&hit);
+        assert!(r.hit, "a path inside a zstd member is found");
+        // A UTF-16 path at an odd offset in a zstd member, and a non-latin name.
+        let wide: Vec<u8> = WIN.encode_utf16().flat_map(|u| u.to_le_bytes()).collect();
+        let mut odd = document("");
+        odd.push(b'x');
+        odd.extend(&wide);
+        assert!(scan(&zip_with(&[("w.bin", odd)], zstd)).hit);
+        assert!(scan(&zip_with(&[("n.bin", document("C:\\Users\\\u{418}\u{432}\u{430}\u{43d}\\x"))], zstd)).hit);
+        // A clean zstd zip is complete and clean; a zstd bomb hits the cap and is held.
+        let clean = zip_with(&[("c.bin", document("a bracket"))], zstd);
+        let r = scan(&clean);
+        assert_eq!((r.hit, r.complete), (false, true));
+        let bomb = zip_with(&[("z.bin", vec![0u8; 64 << 20])], zstd);
+        let tight = Limits {
+            stream: 2 << 20,
+            output: 8 << 20,
+            ..Limits::INTAKE
+        };
+        let r = scan_bytes(&bomb, tight);
+        assert!(!r.hit && !r.complete && r.hold());
+        // A member that cannot be decoded is held: corrupt the zstd frame of a clean member.
+        let mut broken = zip_with(&[("c.bin", document("a bracket"))], zstd);
+        let at = broken.windows(4).position(|w| w == [0x28, 0xb5, 0x2f, 0xfd]).expect("zstd frame");
+        for b in &mut broken[at + 4..at + 12] {
+            *b = 0xff;
+        }
+        let r = scan(&broken);
+        assert!(!r.hit && !r.complete && r.hold(), "an undecodable member is held, never clean");
     }
 
     #[test]
@@ -635,5 +955,47 @@ mod tests {
         let missing = scan_file(&dir.join("none"), Limits::INTAKE);
         assert!(!missing.complete && missing.hold());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Prints how long the scan takes on files of real size. Run by hand:
+    /// `cargo test --release -- --ignored --nocapture measure_scan_time`
+    #[test]
+    #[ignore]
+    fn measure_scan_time() {
+        use std::io::Write;
+        let uniform = |len: usize, seed: u64| -> Vec<u8> {
+            let mut x = seed;
+            (0..len)
+                .map(|_| {
+                    x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    (x >> 40) as u8
+                })
+                .collect()
+        };
+        for mb in [50usize, 200] {
+            let n = mb << 20;
+            // Uniform random bytes: the worst case, every offset is a candidate and nothing inflates.
+            let random = uniform(n, 11);
+            let t = Instant::now();
+            let r = scan_bytes(&random, Limits::INTAKE);
+            println!("{mb} MB uniform random: {:.1}s hit={} complete={}", t.elapsed().as_secs_f64(), r.hit, r.complete);
+            // A container of 64 KiB deflated text blocks, like a CAD archive.
+            let mut cad = Vec::with_capacity(n);
+            let mut k = 0u64;
+            while cad.len() < n {
+                let mut text = String::new();
+                for i in 0..2000 {
+                    text.push_str(&format!("node {} attr {} = {}\n", i, k, (i as u64 * 7919 + k * 31) % 100003));
+                }
+                let mut e = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::fast());
+                e.write_all(text.as_bytes()).expect("write");
+                cad.extend(e.finish().expect("finish"));
+                cad.extend(uniform(2000, k));
+                k += 1;
+            }
+            let t = Instant::now();
+            let r = scan_bytes(&cad, Limits::INTAKE);
+            println!("{mb} MB deflated CAD-like: {:.1}s hit={} complete={}", t.elapsed().as_secs_f64(), r.hit, r.complete);
+        }
     }
 }
