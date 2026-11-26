@@ -2295,9 +2295,9 @@ Public Module SolidEdgeFixtureBuilder
     ' or the profile folder wherever it is, with single, doubled (STEP, JSON) or forward slashes, read as Latin-1, UTF-16
     ' (both alignments) and, for a non-ASCII profile, UTF-8 and ANSI. The same pattern as Get-PrivatePattern in the host.
     ' Returns which reading matched ("" when none), never the path. A file that cannot be read throws: the caller fails closed.
-    Private privatePattern As System.Text.RegularExpressions.Regex = Nothing
+    Private cachedPrivatePattern As System.Text.RegularExpressions.Regex = Nothing
     Private Function PrivatePattern() As System.Text.RegularExpressions.Regex
-2179: If privatePattern Is Nothing Then
+2179: If cachedPrivatePattern Is Nothing Then
 2180: Dim sep As String = "[\\/]{1,4}"
 2181: Dim parts As New List(Of String)()
             parts.Add("[a-z]:" & sep & "users" & sep & "(?!public(?:\\|/|$))(?!all users(?:\\|/|$))[^\\/:*?""<>|\r\n\x00]{1,80}")
@@ -2307,9 +2307,9 @@ Public Module SolidEdgeFixtureBuilder
                     parts.Add(System.Text.RegularExpressions.Regex.Escape(form))
                 Next
             End If
-            privatePattern = New System.Text.RegularExpressions.Regex("(?:" & String.Join("|", parts.ToArray()) & ")", System.Text.RegularExpressions.RegexOptions.IgnoreCase Or System.Text.RegularExpressions.RegexOptions.Compiled)
+            cachedPrivatePattern = New System.Text.RegularExpressions.Regex("(?:" & String.Join("|", parts.ToArray()) & ")", System.Text.RegularExpressions.RegexOptions.IgnoreCase Or System.Text.RegularExpressions.RegexOptions.Compiled)
         End If
-2191: Return privatePattern
+2191: Return cachedPrivatePattern
     End Function
     Public Function UserPathIn(ByVal file As String) As String
 2194: If Not System.IO.File.Exists(file) Then Return ""
