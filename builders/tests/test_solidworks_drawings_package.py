@@ -99,6 +99,8 @@ class PackageBase(unittest.TestCase):
         text = self.emitted(steps)[TWIN]
         scope = {'__name__': 'drawings_twin'}
         exec(compile(text, '<generated SolidWorks drawings Python>', 'exec'), scope)
+        # The privacy check reads the user's names and folders: a fixed neutral identity, so the temp folders of this machine are neutral.
+        scope['environment_value'] = sw.Environment(USERPROFILE='C:\\Users\\jdoe', USERNAME='jdoe', PUBLIC='C:\\Users\\Public')
         return scope
 
     def run_package(self, steps=None, parts=('D04a',), revision='26.5.0', before=None, patches=(), **flags):
@@ -125,7 +127,7 @@ class PackageBase(unittest.TestCase):
         with contextlib.ExitStack() as stack:
             for target, name, value in patches:
                 stack.enter_context(patch.object(target, name, value))
-            rows = scope['run'](app, run)
+            rows = scope['run'](app, run, output=base)       # the output root is the folder the fixture's run sits in
         self.scope, self.finish = scope, scope['LAST_FINISH'][0]
         out = base / OUT_NAME
         entries = [json.loads(line) for line in (out / 'FixtureDrawings.log').read_text().splitlines()]
@@ -386,7 +388,7 @@ class HappyPathTests(PackageBase):
 
     def test_the_log_the_zip_and_the_finish_message(self):
         rows, app, out, entries, run = self.run_package()
-        self.assertEqual(entries[0]['Err.Description'], 'SolidWorks revision 26.5.0; run folder %s; output folder %s' % (RUN_NAME, OUT_NAME))
+        self.assertEqual(entries[0]['Err.Description'], 'SolidWorks revision 26.5.0; run folder %s; output folder %s; personal-path check: passed (output folder and run folder)' % (RUN_NAME, OUT_NAME))
         archive = out.parent / (OUT_NAME + '.zip')
         self.assertTrue(archive.is_file())
         with zipfile.ZipFile(archive) as bundle:
@@ -412,7 +414,7 @@ class HappyPathTests(PackageBase):
         app2 = sw.Application('26.5.0')
         app2.sheet_space_views = True
         sw.prepare_drawing_models(app2, ALL_DESIGNS, ['D04a'])
-        scope['run'](app2, run)
+        scope['run'](app2, run, output=run.parent)
         self.assertTrue((run.parent / (OUT_NAME + '-2')).is_dir())
         self.assertTrue((run.parent / (OUT_NAME + '-2.zip')).is_file())
         self.assertTrue((run.parent / OUT_NAME).is_dir())
@@ -422,7 +424,7 @@ class HappyPathTests(PackageBase):
         app3 = sw.Application('26.5.0')
         app3.sheet_space_views = True
         sw.prepare_drawing_models(app3, ALL_DESIGNS, ['D04a'])
-        scope['run'](app3, run)
+        scope['run'](app3, run, output=run.parent)
         self.assertTrue((run.parent / (OUT_NAME + '-4')).is_dir())
 
     def test_the_run_is_quiet_about_licences(self):
@@ -835,12 +837,13 @@ class MacroLintTests(PackageBase):
         for line in vb.splitlines():
             if 'packageFolder' in line:
                 self.assertTrue(any(re.search(pattern, line.strip()) for pattern in allowed), line)
-        self.assertIn('parentFolder = fs.GetParentFolderName(runFolder)', vb)
+        self.assertIn('folder = fs.BuildPath(target, outName)', vb)        # the new folder is in the output root, not beside the run
 
     def test_the_macro_asks_for_the_folder_and_defaults_to_the_newest_run_under_the_builders_output_root(self):
         vb = re.sub(r'^\d+ ', '', self.macro(), flags=re.M)
         self.assertIn('InputBox("Folder of an earlier Fixture Builder run', vb)
-        self.assertIn('PackageNewestRun(PackageOutputRoot())', vb)
+        self.assertIn('target = PackageOutputRoot()', vb)
+        self.assertIn('runFolder = PackageNewestRun(target)', vb)
         self.assertIn('GetSetting("DutchmanFixtures", "SolidWorksBuilder", "OutputRoot", "")', vb)
         self.assertIn('"FixtureBuilder-SolidWorks-"', vb)
         self.assertIn('"FixtureDrawings-SolidWorks-" & BUILDER_VERSION', vb)
