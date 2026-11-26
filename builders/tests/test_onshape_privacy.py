@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import random
 import stat
 import sys
 import tempfile
@@ -27,6 +28,16 @@ _spec.loader.exec_module(runtime)
 SPEC = json.loads((ROOT / 'spec' / 'recipes' / 'onshape.json').read_text(encoding='utf-8'))
 STEP = b'ISO-10303-21;\nHEADER;\nFILE_NAME(\'part.step\',\'\',(\'\'),(\'\'),\'\',\'\',\'\');\nENDSEC;\nEND-ISO-10303-21;\n'
 PAD = b' neutral padding text for the stream ' * 4
+
+
+def neutral_tmp():
+    """A temp folder whose path holds no home folder, whatever TMPDIR says: the mocked user is /home/alex, and a real path
+    under /home/<x> or /Users/<x> would be scrubbed or flagged like a leak."""
+    for base in ('/tmp', '/var/tmp', tempfile.gettempdir()):
+        parts = {part.casefold() for part in Path(base).parts}
+        if os.path.isdir(base) and not parts & {'home', 'users'}:
+            return tempfile.TemporaryDirectory(dir=base)
+    return tempfile.TemporaryDirectory()
 
 
 def design(design_id='P01a'):
@@ -76,7 +87,7 @@ def fake_dutchman(folder, bundle=None, stderr='', partial=False):
 def run_with(bundle=None, stderr='', output_in=None, around=None, client=None, partial=False):
     d = design()
     client = client or Application(d)
-    with tempfile.TemporaryDirectory() as tmp:
+    with neutral_tmp() as tmp:
         out = Path(tmp) / 'out'
         dutchman = fake_dutchman(tmp, bundle, stderr, partial)
         console = io.StringIO()
@@ -140,7 +151,7 @@ class RefusalTest(unittest.TestCase):
         class Boom(Application):
             def call(self, *a, **k):
                 raise AssertionError('API call made')
-        with tempfile.TemporaryDirectory() as tmp:
+        with neutral_tmp() as tmp:
             with self.assertRaises(ValueError) as caught:
                 runtime.run(Boom(design()), '/home/alex/fx', designs=[design()])
             self.assertNotIn('alex', str(caught.exception))
@@ -406,7 +417,7 @@ class ScannerTest(unittest.TestCase):
         ticks = iter(range(0, 10 ** 7, 1000))
         with mock.patch.object(runtime.time, 'monotonic', lambda: next(ticks)):
             self.assertEqual(runtime.privacy_kinds(b'a' * 100), {'scan-limit'})
-        with tempfile.TemporaryDirectory() as tmp:
+        with neutral_tmp() as tmp:
             (Path(tmp) / 'a.bin').write_bytes(b'clean')
             ticks = iter(range(0, 10 ** 7, 1000))
             with mock.patch.object(runtime.time, 'monotonic', lambda: next(ticks)):
@@ -455,7 +466,7 @@ class RemovalTest(unittest.TestCase):
             if mode == 'wb':
                 raise PermissionError('no truncate')
             return real(file, mode, *a, **k)
-        with tempfile.TemporaryDirectory() as tmp:
+        with neutral_tmp() as tmp:
             path = Path(tmp) / 'f.bin'
             path.write_bytes(b'/home/alex/secret' * 10)
             with mock.patch.object(runtime.os, 'unlink', side_effect=PermissionError), \
@@ -465,7 +476,7 @@ class RemovalTest(unittest.TestCase):
 
     @as_alex
     def test_every_file_is_handled_whatever_happens_to_one(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with neutral_tmp() as tmp:
             for name in ('a.bin', 'b.bin', 'c.bin'):
                 (Path(tmp) / name).write_bytes(b'/home/alex/x')
             real = os.unlink
@@ -492,7 +503,7 @@ class RemovalTest(unittest.TestCase):
 
     @as_alex
     def test_sweep_folder(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with neutral_tmp() as tmp:
             root = Path(tmp)
             (root / 'sub').mkdir()
             (root / 'sub' / 'stray.bin').write_bytes(b'x /home/alex/y')
@@ -510,7 +521,7 @@ class DrawingScanTest(unittest.TestCase):
     def dirty_run(self, patch_target, patch_value):
         d = next(x for x in designs(SPEC) if x['id'] == 'D13a')
         client = Application(d)
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(runtime.Drawing, patch_target, patch_value):
+        with neutral_tmp() as tmp, mock.patch.object(runtime.Drawing, patch_target, patch_value):
             with contextlib.redirect_stdout(io.StringIO()):
                 [row] = runtime.run(client, Path(tmp) / 'out', designs=[d])
             folder = Path(tmp) / 'out' / row['output']
@@ -553,7 +564,7 @@ class ConsoleTest(unittest.TestCase):
 
     @as_alex
     def test_uncaught_exception_prints_a_scrubbed_traceback_and_writes_results(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with neutral_tmp() as tmp:
             code, err = self.main_with(Boom, Path(tmp) / 'out')
             self.assertEqual(code, 1)
             self.assertTrue(err.startswith('error: '))
@@ -567,7 +578,7 @@ class ConsoleTest(unittest.TestCase):
 
     @as_alex
     def test_output_folder_permission_error_names_no_path(self):
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(Path, 'mkdir', side_effect=PermissionError(13, 'denied', tmp)):
+        with neutral_tmp() as tmp, mock.patch.object(Path, 'mkdir', side_effect=PermissionError(13, 'denied', tmp)):
             code, err = self.main_with(Application, Path(tmp) / 'out')
         self.assertEqual(code, 1)
         self.assertIn('permission denied', err)
@@ -590,7 +601,7 @@ class TextOutputScanTest(unittest.TestCase):
 
     @as_alex
     def test_trace_with_a_leak_is_replaced(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with neutral_tmp() as tmp:
             path = Path(tmp) / 'trace.json'
             path.write_text('[{"x": "C:\\\\Users\\\\bob\\\\x"}]')
             kinds = runtime.scan_text_output(path)
@@ -655,8 +666,19 @@ class StepAuthorTest(unittest.TestCase):
         self.assertFalse(runtime.step_author_problem(b'no header here'))
 
     @as_alex
-    def test_bundle_with_a_step_author_fails(self):
-        row, files, _, _ = run_with(bundle_with_step(step_bytes("'Dana Roe'")))
+    def test_bundle_with_a_step_author_is_rewritten(self):
+        row, files, _, _ = run_with(bundle_with_step(step_bytes("'Dana Roe'", "'Roe Works'")))
+        self.assertEqual(row['status'], 'ok', row['error'])
+        self.assertFalse(runtime.step_author_problem(files['P01a.step']))
+        self.assertNotIn(b'Dana', files['P01a.step'] + files['P01a.onshape-bundle'])
+        self.assertNotIn(b'Roe', files['P01a.step'] + files['P01a.onshape-bundle'])
+        with zipfile.ZipFile(io.BytesIO(files['P01a.onshape-bundle'])) as z:
+            self.assertEqual(z.read('model/export.step'), files['P01a.step'])
+
+    @as_alex
+    def test_bundle_with_an_unrewritable_step_fails(self):
+        bad = b"ISO-10303-21;\nHEADER;\nFILE_NAME('p','',('Dana'"
+        row, files, _, _ = run_with(bundle_with_step(bad))
         self.assertEqual(row['status'], 'failed')
         self.assertRegex(row['error'], r'^privacy: bundle holds a user path \(step-author\)$')
         self.assertNotIn('Dana', row['error'])
@@ -668,12 +690,261 @@ class StepAuthorTest(unittest.TestCase):
         row, files, _, _ = run_with(bundle_with_step(step_bytes("'Fixture Builder'", "'Fixture Builder'")))
         self.assertEqual(row['status'], 'ok', row['error'])
         self.assertIn('P01a.step', files)
-        with tempfile.TemporaryDirectory() as tmp:
-            (Path(tmp) / 'x.step').write_bytes(step_bytes("'Dana Roe'"))
+        with neutral_tmp() as tmp:
+            (Path(tmp) / 'x.step').write_bytes(b"ISO-10303-21;\nHEADER;\nFILE_NAME('p','',('Dana'")
             with self.assertRaises(runtime.PrivacyError) as caught:
                 runtime.privacy_check_files(tmp, ['x.step'])
             self.assertIn('STEP holds a user path (step-author)', str(caught.exception))
             self.assertFalse((Path(tmp) / 'x.step').exists())
+
+    def test_every_step_extension_is_checked(self):
+        for name in ('a.step', 'a.stp', 'a.STEP', 'a.STP', 'a.Step'):
+            self.assertEqual(runtime.step_kinds(name, step_bytes("'Dana Roe'")), {'step-author'}, name)
+            self.assertEqual(runtime.step_kinds(name, step_bytes()), set(), name)
+
+    def test_the_whole_header_is_read(self):
+        filler = b"/* " + b'x' * (300 * 1024) + b" */\n"
+        late = b"ISO-10303-21;\nHEADER;\n" + filler + b"FILE_NAME('p','',('Dana Roe'),(''),'','','');\nENDSEC;\nDATA;\n"
+        self.assertTrue(runtime.step_author_problem(late))
+        clean = b"ISO-10303-21;\nHEADER;\n" + filler + b"FILE_NAME('p','',(''),(''),'','','');\nENDSEC;\nDATA;\n"
+        self.assertFalse(runtime.step_author_problem(clean))
+
+    def test_an_unterminated_header_fails_closed(self):
+        head = b"ISO-10303-21;\nHEADER;\nFILE_NAME('p','',(''),(''),'','','');\n"
+        self.assertTrue(runtime.step_author_problem(head + b'x' * 100))
+        with mock.patch.object(runtime, 'STEP_HEADER_MAX', 1024):
+            far = head + b'/*' + b'x' * 4000 + b'*/ENDSEC;'
+            self.assertTrue(runtime.step_author_problem(far))
+            self.assertFalse(runtime.step_author_problem(head + b'ENDSEC;'))
+        self.assertIsNone(runtime.step_rewrite_header(head))
+
+    def test_file_name_path_is_cut_to_the_basename(self):
+        for given in ('C:\\\\Users\\\\alex\\\\out\\\\X.step', 'C:\\Users\\alex\\out\\X.step', '/home/alex/out/X.step'):
+            data = ("ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('%s','2024-01-01T00:00:00',('Dana'),('Roe Works'),"
+                    "'pp','sys','');\nENDSEC;\nDATA;\n#1=X;\nENDSEC;\nEND-ISO-10303-21;\n" % given).encode('latin-1')
+            self.assertTrue(runtime.step_author_problem(data), given)
+            with neutral_tmp() as tmp:
+                path = Path(tmp) / 'x.step'
+                path.write_bytes(data)
+                self.assertEqual(runtime.privacy_check_files(tmp, ['x.step']), ['x.step'])
+                out = path.read_bytes()
+            self.assertIn(b"FILE_NAME('X.step','2024-01-01T00:00:00',(''),(''),'pp','sys','');", out, given)
+            self.assertNotIn(b'alex', out)
+            self.assertTrue(out.endswith(b"DATA;\n#1=X;\nENDSEC;\nEND-ISO-10303-21;\n"))
+            self.assertIn(b"FILE_DESCRIPTION((''),'2;1');", out)
+            self.assertEqual(runtime.privacy_kinds(out) | runtime.step_kinds('x.step', out), set())
+
+    def test_step_escapes_are_not_separators_and_odd_names_fail_closed(self):
+        data = "HEADER;\nFILE_NAME('d\\\\\\X2\\00E9\\X0\\.step','',(''),(''),'','','');\nENDSEC;\n".encode()
+        out = runtime.step_rewrite_header(data)
+        self.assertIn(b"FILE_NAME('\\X2\\00E9\\X0\\.step'", out)
+        for bad in ("FILE_NAME('C:\\\\dir\\\\','',(''),(''),'','','');", "FILE_NAME($,'',('Dana'),(''),'','','');"):
+            self.assertIsNone(runtime.step_rewrite_header(("HEADER;\n" + bad + "\nENDSEC;\n").encode()), bad)
+
+
+class ScanBudgetTest(unittest.TestCase):
+    """Garbage that looks like a deflate header does not use up the scan budget."""
+
+    @staticmethod
+    def noise(size=6 * 1024 * 1024):
+        return random.Random(7).randbytes(size)
+
+    @as_alex
+    def test_random_zip_member_is_scanned_to_the_end(self):
+        with mock.patch.object(runtime, 'SCAN_MAX_TOTAL', 64 * 1024 * 1024):
+            self.assertEqual(runtime.privacy_kinds(bundle_bytes([('model/noise.bin', self.noise())])), set())
+
+    @as_alex
+    def test_real_path_in_random_file_is_found(self):
+        data = bytearray(self.noise())
+        data[3000000:3000000] = b'/home/alex/secret.cfg'
+        with mock.patch.object(runtime, 'SCAN_MAX_TOTAL', 64 * 1024 * 1024):
+            kinds = runtime.privacy_kinds(bytes(data))
+        self.assertIn('home-path', kinds)
+        self.assertNotIn('scan-limit', kinds)
+
+    @as_alex
+    def test_bad_candidates_are_not_counted(self):
+        scan = runtime.PrivacyScan()
+        data = self.noise(1024 * 1024)
+        self.assertEqual(scan.scan(data), set())
+        self.assertLess(scan.total, 2 * len(data))
+
+
+class ForwardSlashUsersTest(unittest.TestCase):
+    @as_alex
+    def test_shared_profiles_with_forward_slashes_are_not_a_person(self):
+        for folder in ('Public', 'Default', 'All Users', 'Shared'):
+            for text in ('C:/Users/%s/Documents/x' % folder, 'c:/users/%s' % folder, '/Users/%s/x' % folder):
+                self.assertEqual(runtime.privacy_kinds(text.encode()), set(), text)
+                self.assertEqual(runtime.privacy_kinds(text.encode('utf-16-le')), set(), text)
+
+    @as_alex
+    def test_a_person_with_forward_slashes_is_flagged(self):
+        kinds = runtime.privacy_kinds(b'x C:/Users/bob/Documents y')
+        self.assertIn('windows-users-path', kinds)
+        self.assertIn('windows-users-path', runtime.privacy_kinds('C:/Users/bob/x'.encode('utf-16-le')))
+        self.assertIn('windows-users-path', runtime.privacy_kinds(b'C:/Users/Publicity/x'))
+
+
+class InterruptTest(unittest.TestCase):
+    def main_with(self, run_patch, out):
+        err = io.StringIO()
+        with mock.patch.object(runtime, 'OnshapeClient', lambda a, s, m: Application(design())), \
+                mock.patch.dict(os.environ, {'ONSHAPE_ACCESS_KEY': 'a', 'ONSHAPE_SECRET_KEY': 'b'}), \
+                contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()), run_patch:
+            code = runtime.main([str(out), '--only', 'P01a'])
+        return code, err.getvalue()
+
+    @as_alex
+    def test_interrupt_in_run_is_one_scrubbed_line_and_130(self):
+        with neutral_tmp() as tmp, mock.patch.object(runtime, 'run', side_effect=KeyboardInterrupt('/home/alex/x')):
+            err = io.StringIO()
+            with mock.patch.object(runtime, 'OnshapeClient', lambda a, s, m: Application(design())), \
+                    mock.patch.dict(os.environ, {'ONSHAPE_ACCESS_KEY': 'a', 'ONSHAPE_SECRET_KEY': 'b'}), \
+                    contextlib.redirect_stderr(err):
+                code = runtime.main([str(Path(tmp) / 'out'), '--only', 'P01a'])
+        self.assertEqual(code, 130)
+        self.assertEqual(err.getvalue().strip(), 'interrupted')
+
+    @as_alex
+    def test_interrupt_during_a_call_still_writes_results(self):
+        class Stop(Application):
+            def call(self, method, path, *a, **k):
+                if path == '/users/sessioninfo':
+                    raise KeyboardInterrupt()
+                return super().call(method, path, *a, **k)
+        with neutral_tmp() as tmp:
+            err = io.StringIO()
+            with mock.patch.object(runtime, 'OnshapeClient', lambda a, s, m: Stop(design())), \
+                    mock.patch.dict(os.environ, {'ONSHAPE_ACCESS_KEY': 'a', 'ONSHAPE_SECRET_KEY': 'b'}), \
+                    contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                code = runtime.main([str(Path(tmp) / 'out'), '--only', 'P01a'])
+            self.assertEqual(code, 130)
+            [folder] = list((Path(tmp) / 'out').iterdir())
+            rows = json.loads((folder / 'results.json').read_text())
+            self.assertEqual(rows[0]['status'], 'failed')
+            self.assertIn('KeyboardInterrupt', rows[0]['error'])
+
+    @as_alex
+    def test_other_base_exception_prints_a_scrubbed_traceback(self):
+        with neutral_tmp() as tmp, mock.patch.object(runtime, 'run', side_effect=GeneratorExit('/home/alex/x')):
+            err = io.StringIO()
+            with mock.patch.object(runtime, 'OnshapeClient', lambda a, s, m: Application(design())), \
+                    mock.patch.dict(os.environ, {'ONSHAPE_ACCESS_KEY': 'a', 'ONSHAPE_SECRET_KEY': 'b'}), \
+                    contextlib.redirect_stderr(err):
+                code = runtime.main([str(Path(tmp) / 'out'), '--only', 'P01a'])
+        self.assertEqual(code, 1)
+        self.assertTrue(err.getvalue().startswith('error: '))
+        self.assertNotIn('alex', err.getvalue())
+
+
+def as_person(home, user, account=()):
+    """A made-up non-Latin user: user name, home folder and account strings."""
+    def decorate(test):
+        def wrapped(self):
+            with mock.patch.object(runtime, 'home_dir', lambda: home), mock.patch.object(runtime.getpass, 'getuser', return_value=user), \
+                    mock.patch.object(runtime, 'ACCOUNT_STRINGS', tuple(account)):
+                return test(self)
+        wrapped.__name__ = test.__name__
+        return wrapped
+    return decorate
+
+
+class NonLatinTest(unittest.TestCase):
+    CASES = (('Алекс', '/home/Алекс', 'user-name', '/srv/Алекс/x', ()),
+             ('山田', '/home/山田', 'user-name', '/srv/山田/x', ()),
+             ('山田', '/home/山田', 'home-path', '/home/山田/x', ()),
+             ('Алекс', '/home/Алекс', 'home-path', '/home/Алекс/x', ()),
+             ('nobody', '/home/nobody', 'account-identity', 'owner 山田 太郎 here', ('山田 太郎',)))
+
+    def forms(self, text):
+        return {'utf-8': text.encode('utf-8'), 'utf-16 even': text.encode('utf-16-le'), 'utf-16 odd': b'\x07' + text.encode('utf-16-le'),
+                'zlib': b'\x00' * 40 + zlib.compress(PAD + text.encode('utf-8') + PAD) + b'\x00' * 40,
+                'zlib utf-16': b'\x00' * 40 + zlib.compress(PAD + b'\x07' + text.encode('utf-16-le') + PAD) + b'\x00' * 40}
+
+    def test_hits_in_every_form(self):
+        for user, home, kind, text, account in self.CASES:
+            with mock.patch.object(runtime, 'home_dir', lambda: home), mock.patch.object(runtime.getpass, 'getuser', return_value=user), \
+                    mock.patch.object(runtime, 'ACCOUNT_STRINGS', tuple(account)):
+                self.assertIn(kind, runtime.privacy_patterns(), (user, kind))
+                for form, data in self.forms(text).items():
+                    self.assertIn(kind, runtime.privacy_kinds(data), (user, kind, form))
+
+    def test_no_pattern_is_skipped_and_clean_text_passes(self):
+        with mock.patch.object(runtime, 'home_dir', lambda: '/home/Алекс'), mock.patch.object(runtime.getpass, 'getuser', return_value='山田'):
+            self.assertEqual(sorted(runtime.pattern_names()), sorted(['山田', 'Алекс']))
+            for data in (b'nothing here', 'Привет 日本 /srv/x'.encode('utf-8'), 'Привет 日本'.encode('utf-16-le')):
+                self.assertEqual(runtime.privacy_kinds(data), set())
+
+    def test_scrub_replaces_them(self):
+        with mock.patch.object(runtime, 'home_dir', lambda: '/home/Алекс'), mock.patch.object(runtime.getpass, 'getuser', return_value='山田'):
+            self.assertEqual(runtime.scrub('open /home/Алекс/out/a and /srv/山田/b'), 'open ~/out/a and /srv/~/b')
+            self.assertNotIn('Алекс', runtime.scrub('/Users/Алекс/x /srv/my-Алекс-disk/y'))
+
+    def test_identity_strings_keep_non_latin_names(self):
+        self.assertIn('山田 太郎', runtime.identity_strings({'name': '山田 太郎'}))
+        self.assertIn('山田', runtime.identity_strings({'firstName': '山田'}))
+
+
+class ScanCapTest(unittest.TestCase):
+    """Every cap in the scanner is a hit: scan-limit, never clean."""
+
+    @as_alex
+    def test_depth(self):
+        data = b'/home/ok/x'
+        for _ in range(runtime.SCAN_MAX_DEPTH + 2):
+            data = bundle_bytes([('inner.zip', data)])
+        self.assertEqual(runtime.privacy_kinds(data), {'scan-limit'})
+
+    @as_alex
+    def test_total_bytes(self):
+        with mock.patch.object(runtime, 'SCAN_MAX_TOTAL', 100):
+            self.assertEqual(runtime.privacy_kinds(b'a' * 1000), {'scan-limit'})
+            self.assertEqual(runtime.privacy_kinds(bundle_bytes([('a.bin', b'b' * 1000)])), {'scan-limit'})
+
+    @as_alex
+    def test_bytes_of_one_file_and_member(self):
+        with mock.patch.object(runtime, 'SCAN_MAX_BYTES', 500):
+            self.assertEqual(runtime.privacy_kinds(b'a' * 1000), {'scan-limit'})
+            self.assertEqual(runtime.privacy_kinds(bundle_bytes([('a.bin', b'b' * 1000)])), {'scan-limit'})
+
+    @as_alex
+    def test_inflated_bytes_of_one_stream(self):
+        with mock.patch.object(runtime, 'SCAN_MAX_BYTES', 5000):
+            self.assertEqual(runtime.privacy_kinds(b'\x00' * 40 + zlib.compress(b'a' * 20000) + b'\x00' * 40), {'scan-limit'})
+            self.assertEqual(runtime.privacy_kinds(b'\x00' * 40 + raw_deflate(b'a' * 20000) + b'\x00' * 40), {'scan-limit'})
+
+    @as_alex
+    def test_time(self):
+        with mock.patch.object(runtime, 'SCAN_MAX_SECONDS', -1.0):
+            self.assertEqual(runtime.privacy_kinds(b'a' * 100), {'scan-limit'})
+            self.assertEqual(runtime.privacy_kinds(b'\x00' * 40 + zlib.compress(PAD) + b'\x00' * 40), {'scan-limit'})
+
+    @as_alex
+    def test_member_that_cannot_be_read(self):
+        encrypted = bundle_bytes([('a.bin', b'x' * 50)])
+        flagged = bytearray(encrypted)
+        flagged[6] |= 1  # general purpose bit 0 of the local header: encrypted
+        index = flagged.index(b'PK\x01\x02')
+        flagged[index + 8] |= 1
+        self.assertEqual(runtime.privacy_kinds(bytes(flagged)), {'scan-limit'})
+
+    @as_alex
+    def test_step_member_too_large_or_unreadable(self):
+        with mock.patch.object(runtime, 'SCAN_MAX_BYTES', 50):
+            self.assertEqual(runtime.step_kinds('b.onshape-bundle', bundle_bytes()), {'scan-limit'})
+        self.assertEqual(runtime.step_kinds('b.onshape-bundle', b'PK\x03\x04' + b'x' * 40), {'scan-error'})
+
+    def test_unlistable_run_folder_is_a_problem(self):
+        with neutral_tmp() as tmp:
+            with mock.patch.object(runtime.os, 'walk', side_effect=OSError('denied')):
+                problems, _ = runtime.sweep_folder(tmp)
+            self.assertEqual(problems, ['the run folder could not be listed'])
+
+    def test_step_header_cap(self):
+        with mock.patch.object(runtime, 'STEP_HEADER_MAX', 64):
+            self.assertTrue(runtime.step_author_problem(b'HEADER;' + b' ' * 200 + b'ENDSEC;'))
 
 
 if __name__ == '__main__':
