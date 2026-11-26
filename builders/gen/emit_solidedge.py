@@ -1326,17 +1326,26 @@ function Get-PrivatePattern {
     return '(?i)(?:' + ($parts -join '|') + ')'
 }
 $script:PathToken = '(?i)(?:[a-z]:)?(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]+)+'
+$script:PathTail = '[^\\/:*?"<>|\r\n\x00]*(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]*)*'
+$script:JsonValue = '"(?:[^"\\]|\\.)*"(?!\s*:)'
+function Get-NamePattern {
+    # The private words as whole words: not next to a letter or digit (start of file, a tab, '["', a binary length byte).
+    $words = @(Get-PrivateWords)
+    if (-not $words.Count) { return '' }
+    return '(?i)(?<![a-z0-9])(?:' + ((@($words | ForEach-Object { [Regex]::Escape($_) })) -join '|') + ')(?![a-z0-9])'
+}
 function Hide-PrivatePath([string]$text, [switch]$Json) {
-    # A user folder becomes %USERPROFILE%, together with the rest of its path ('...\OneDrive - Acme\x' included). The user and
-    # computer names become <private> inside any other path; outside paths too, except in JSON (keys and values survive).
-    $text = [Regex]::Replace($text, (Get-PrivatePattern) + '(?:[\\/]{1,4}[^\\/:*?"<>|\r\n\x00]*)*', '%USERPROFILE%')
-    # a share's \\server\share prefix names the organisation: it becomes \\<server>\<share>
-    $text = [Regex]::Replace($text, $script:UncPrefix, '\\<server>\<share>')
-    $text = [Regex]::Replace($text, $script:UncPrefixJson, '\\\\<server>\\<share>')
-    foreach ($w in Get-PrivateWords) {
-        $word = '(?i)(?<![a-z0-9])' + [Regex]::Escape($w) + '(?![a-z0-9])'
-        $text = [Regex]::Replace($text, $script:PathToken, { param($m) [Regex]::Replace($m.Value, $word, '<private>') })
-        if (-not $Json) { $text = [Regex]::Replace($text, $word, '<private>') }
+    # A user folder becomes %USERPROFILE% and a \\server\share \\<server>\<share>, each with the rest of its path up to the end
+    # of the line, a quote or <>| ('...\Dropbox (Acme Corp). next', '...\My Part.x'). The private words become <private>
+    # inside any other path, and in JSON string values (never keys); outside JSON, everywhere.
+    $text = [Regex]::Replace($text, (Get-PrivatePattern) + $script:PathTail, '%USERPROFILE%')
+    $text = [Regex]::Replace($text, $script:UncPrefix + $script:PathTail, '\\<server>\<share>')
+    $text = [Regex]::Replace($text, $script:UncPrefixJson + $script:PathTail, '\\\\<server>\\<share>')
+    $names = Get-NamePattern
+    if ($names) {
+        $text = [Regex]::Replace($text, $script:PathToken, { param($m) [Regex]::Replace($m.Value, $names, '<private>') })
+        if ($Json) { $text = [Regex]::Replace($text, $script:JsonValue, { param($m) [Regex]::Replace($m.Value, $names, '<private>') }) }
+        else { $text = [Regex]::Replace($text, $names, '<private>') }
     }
     return $text
 }
@@ -1344,10 +1353,11 @@ function Test-PrivateText([string]$text, [switch]$Json) {
     # What is still private in scrubbed text ('' when nothing).
     if ($text -match (Get-PrivatePattern)) { return 'a user folder path' }
     foreach ($m in [Regex]::Matches($text, $script:UncPrefix)) { if ($m.Value -notmatch '^\\\\<server>\\<share>$') { return 'a share path' } }
-    foreach ($w in Get-PrivateWords) {
-        $word = '(?i)(?<![a-z0-9])' + [Regex]::Escape($w) + '(?![a-z0-9])'
-        foreach ($m in [Regex]::Matches($text, $script:PathToken)) { if ($m.Value -match $word) { return 'the user or computer name in a path' } }
-        if (-not $Json -and $text -match $word) { return 'the user or computer name' }
+    $names = Get-NamePattern
+    if ($names) {
+        foreach ($m in [Regex]::Matches($text, $script:PathToken)) { if ($m.Value -match $names) { return 'a user, computer or domain name in a path' } }
+        if ($Json) { foreach ($m in [Regex]::Matches($text, $script:JsonValue)) { if ($m.Value -match $names) { return 'a user, computer or domain name in a value' } } }
+        elseif ($text -match $names) { return 'a user, computer or domain name' }
     }
     return ''
 }
@@ -1373,10 +1383,11 @@ function Remove-PrivateFile([string]$path) {
     }
     try { [IO.File]::WriteAllBytes($path, [byte[]]@()) } catch { }
 }
-function Test-PrivateBytes([byte[]]$bytes) {
-    # The VB scan: plain text in five readings, and every zlib, gzip and zip-deflate stream inflated. A limit reached is a hit.
+function Test-PrivateBytes([byte[]]$bytes, [string]$names = '') {
+    # The VB scan: plain text in five readings, and every zlib, gzip and zip-deflate stream inflated; with $names, the private
+    # words too. A limit reached is a hit.
     if (-not ('SolidEdgeFixtureBuilder' -as [type])) { throw 'the privacy scan is not loaded' }
-    return [string][SolidEdgeFixtureBuilder]::UserPathInBytes($bytes)
+    return [string][SolidEdgeFixtureBuilder]::PrivateInBytes($bytes, $names)
 }
 function Update-StepHeader([string]$path) {
     # FILE_NAME keeps the bare file name; author, organisation and authorisation are emptied. A header that cannot be
@@ -1406,7 +1417,7 @@ function Invoke-PrivacySweep([string]$run) {
         try {
             if ($t.Extension -in '.step', '.stp') { Update-StepHeader $t.FullName }
             $bytes = [IO.File]::ReadAllBytes($t.FullName)
-            if ($t.Extension -in '.log', '.json', '.txt') {
+            if ($t.Extension -in '.log', '.json', '.txt', '.dxf') {
                 $json = $t.Extension -eq '.json'
                 if ($bytes.Length -ge 2 -and $bytes[0] -eq 0xFF -and $bytes[1] -eq 0xFE) { $enc = [Text.Encoding]::Unicode; $skip = 2 }
                 elseif ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF) { $enc = [Text.Encoding]::UTF8; $skip = 3 }
@@ -1422,8 +1433,12 @@ function Invoke-PrivacySweep([string]$run) {
                 $left = Test-PrivateText ($enc.GetString($bytes, $skip, $bytes.Length - $skip)) -Json:$json
                 if ($left) { throw ('it still holds ' + $left) }
             }
-            $hit = Test-PrivateBytes $bytes
-            if ($hit) { throw ('it holds the path of a Windows user folder (' + $hit + ')') }
+            # Native Solid Edge documents always carry the Windows user and computer names in their own streams (Last Author,
+            # version history, the Parasolid header); the builder cannot remove those, central redaction does before anything is
+            # published. They are scanned for user folders. Every other file, of any extension, is scanned for the names too.
+            if ($t.Extension -in '.par', '.psm', '.asm', '.dft', '.pwd') { $hit = Test-PrivateBytes $bytes }
+            else { $hit = Test-PrivateBytes $bytes (Get-NamePattern) }
+            if ($hit) { throw ('it holds ' + $hit) }
         } catch {
             Remove-PrivateFile $t.FullName
             $script:PrivacyNotes.Add('privacy: removed ' + (Hide-PrivatePath $rel) + ': ' + (Hide-PrivatePath $_.Exception.Message))
@@ -3747,20 +3762,32 @@ Public Module SolidEdgeFixtureBuilder
     Public Function UserPathIn(ByVal file As String) As String
         If Not System.IO.File.Exists(file) Then Return ""
         Dim budget() As Long = {MaxInflatedBytes}
-        Return ScanPrivate(System.IO.File.ReadAllBytes(file), 0, budget)
+        Return ScanPrivate(System.IO.File.ReadAllBytes(file), 0, budget, Nothing)
     End Function
     Public Function UserPathInBytes(ByVal bytes As Byte()) As String
         Dim budget() As Long = {MaxInflatedBytes}
-        Return ScanPrivate(bytes, 0, budget)
+        Return ScanPrivate(bytes, 0, budget, Nothing)
     End Function
-    Private Function ScanPrivate(ByVal bytes As Byte(), ByVal depth As Integer, ByVal budget() As Long) As String
+    ' The same scan with a second pattern (the host passes the user, profile, computer and domain names as whole words).
+    Public Function PrivateInBytes(ByVal bytes As Byte(), ByVal words As String) As String
+        Dim budget() As Long = {MaxInflatedBytes}
+        Dim extra As System.Text.RegularExpressions.Regex = Nothing
+        If words <> "" Then extra = New System.Text.RegularExpressions.Regex(words, System.Text.RegularExpressions.RegexOptions.IgnoreCase)
+        Return ScanPrivate(bytes, 0, budget, extra)
+    End Function
+    Private Function ScanPrivate(ByVal bytes As Byte(), ByVal depth As Integer, ByVal budget() As Long, ByVal extra As System.Text.RegularExpressions.Regex) As String
         Dim pattern As System.Text.RegularExpressions.Regex = PrivatePattern()
         Dim where As String = If(depth = 0, "", " in a compressed stream")
-        If pattern.IsMatch(System.Text.Encoding.GetEncoding(28591).GetString(bytes)) Then Return "as text" & where
-        If pattern.IsMatch(System.Text.Encoding.UTF8.GetString(bytes)) Then Return "as UTF-8 text" & where
-        If pattern.IsMatch(System.Text.Encoding.Default.GetString(bytes)) Then Return "as ANSI text" & where
-        If pattern.IsMatch(System.Text.Encoding.Unicode.GetString(bytes)) Then Return "as UTF-16 text" & where
-        If bytes.Length > 1 AndAlso pattern.IsMatch(System.Text.Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1)) Then Return "as UTF-16 text" & where
+        Dim readings As New List(Of KeyValuePair(Of String, String))()
+        readings.Add(New KeyValuePair(Of String, String)("text", System.Text.Encoding.GetEncoding(28591).GetString(bytes)))
+        readings.Add(New KeyValuePair(Of String, String)("UTF-8 text", System.Text.Encoding.UTF8.GetString(bytes)))
+        readings.Add(New KeyValuePair(Of String, String)("ANSI text", System.Text.Encoding.Default.GetString(bytes)))
+        readings.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes)))
+        If bytes.Length > 1 Then readings.Add(New KeyValuePair(Of String, String)("UTF-16 text", System.Text.Encoding.Unicode.GetString(bytes, 1, bytes.Length - 1)))
+        For Each r As KeyValuePair(Of String, String) In readings
+            If pattern.IsMatch(r.Value) Then Return "a user folder path, as " & r.Key & where
+            If extra IsNot Nothing AndAlso extra.IsMatch(r.Value) Then Return "a user, computer or domain name, as " & r.Key & where
+        Next
         If depth >= 2 Then Return ""
         Dim candidates As Integer = 0
         For i As Integer = 0 To bytes.Length - 3
@@ -3799,7 +3826,7 @@ Public Module SolidEdgeFixtureBuilder
             If inflated IsNot Nothing AndAlso inflated.Length > 0 Then
                 budget(0) -= inflated.Length                    ' only streams that decoded to their end count
                 If budget(0) < 0 Then Return "unchecked: more compressed data than the check allows"
-                Dim hit As String = ScanPrivate(inflated, depth + 1, budget)
+                Dim hit As String = ScanPrivate(inflated, depth + 1, budget, extra)
                 If hit <> "" Then Return hit
             End If
         Next
