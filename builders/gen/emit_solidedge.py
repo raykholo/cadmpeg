@@ -3069,7 +3069,7 @@ Public Module SolidEdgeFixtureBuilder
     Private Sub BallJoint(ByVal doc As Object, ByVal pin As Object, ByVal block As Object, ByVal ex As Double, ByVal ey As Double, ByVal ez As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double)
         stepName = "ball joint"
         Dim circle As Object = CurvedEdgeAt(pin.OccurrenceDocument.Models.Item(1), ex, ey, ez, 0, 1, 0)
-        Dim center As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dCenterPoint")
+        Dim centre As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dCenterPoint")
         Dim onPlane As Object = ApiConstant("Relation3dGeometryConstants", "igRelation3dGeometryPlane")
         Dim top As Object = FaceAt(block.OccurrenceDocument.Models.Item(1), px, py, pz, 0, 0, 1)
         Dim names As String() = {"top face", "YZ", "XZ"}
