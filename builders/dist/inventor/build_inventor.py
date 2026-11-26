@@ -3029,7 +3029,8 @@ def zlib_streams(data, limit=1 << 22, most=300000, state=None):
             tried += 1
             continue
         if len(out) >= 16:
-            skip_to = start + max(used, 1)
+            if len(out) >= 1024:   # skip past only a real stream: a tiny chance one must not hide a stream right behind it
+                skip_to = start + max(used, 1)
             yield out
         else:
             tried += 1

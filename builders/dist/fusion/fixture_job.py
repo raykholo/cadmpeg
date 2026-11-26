@@ -3409,8 +3409,11 @@ def privacy_streams(data, state, limit=1 << 22):
                         state['capped'] = True
                 if len(out) >= 16 and (d.eof or len(out) > 256):
                     yield out
-                    i += max(fed - len(d.unused_data), 1)
-                    found = True
+                    # Skip past the stream only when it was real (>= 1 KiB out): a tiny chance block made of a few
+                    # random bytes must not hide a real stream that starts right behind it.
+                    if len(out) >= 1024:
+                        i += max(fed - len(d.unused_data), 1)
+                        found = True
                     break
             except Exception:
                 pass
