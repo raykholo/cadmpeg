@@ -529,6 +529,12 @@ Private Function PersonalPathRefusal(ByVal what As String, ByVal why As String) 
         "Choose a neutral one instead, for example " & DefaultOutputRoot() & " for the output folder. Nothing was built."
 End Function
 
+Private Function DriveRooted(ByVal path As String) As Boolean
+    Dim t As String
+    t = Trim$(path)
+    DriveRooted = (Len(t) >= 3 And Mid$(t, 1, 1) Like "[A-Za-z]" And Mid$(t, 2, 1) = ":" And (Mid$(t, 3, 1) = "\" Or Mid$(t, 3, 1) = "/"))
+End Function
+
 Private Function PersonalWhy(ByVal path As String, ByVal identity As Boolean) As String
     ' With identity False (the default output root, the one folder the builder names itself) only the last two rules apply, so a user called
     ' Documents, Public or FixtureBuilder is not locked out of it. The first of these that applies, on the lower-cased path: inside %USERPROFILE%; inside a OneDrive folder or the redirected Documents
@@ -582,6 +588,11 @@ Private Function PersonalWhy(ByVal path As String, ByVal identity As Boolean) As
         For i = 0 To UBound(parts) - 1
             If parts(i) = "users" And Len(parts(i + 1)) > 0 And parts(i + 1) <> "public" And parts(i + 1) <> "default" And parts(i + 1) <> "all users" And parts(i + 1) <> "shared" Then why = "it is inside the personal folder of a Windows user (a Users\<name> folder)"
         Next i
+    End If
+    ' Last, and for every folder (the default root too): a folder that is not a full path with a drive letter ("FixtureOut", "..\x",
+    ' "%USERPROFILE%\x", which FileSystemObject does not expand) would resolve against SolidWorks' own current folder, which may be under the profile.
+    If Len(why) = 0 Then
+        If Not DriveRooted(path) Then why = "the folder must be a full path starting with a drive letter"
     End If
     PersonalWhy = why
 End Function
@@ -651,7 +662,7 @@ Private Function PrivacyScrub(ByVal text As String) As String
     ' quote, a line end, a tab or the sentence end) becomes <user>\<path>; the profile, OneDrive and Documents folders likewise; the
     ' Windows user name and the profile folder's own name (anywhere when guarded, else only as a whole folder name) become <user>; the
     ' computer, domain and logon server names (whole tokens, guarded) become <host>; a \\server\share prefix becomes <share>.
-    Dim regex As Object, result As String, roots(0 To 3) As String, names(0 To 1) As String, machines(0 To 2) As String
+    Dim regex As Object, result As String, roots(0 To 4) As String, names(0 To 1) As String, machines(0 To 2) As String
     Dim k As Long, tailEnd As String, swap As String, exempt As String
     tailEnd = "(?=[.,;)]*(?:[""'\r\n<>|]|$))"
     exempt = "(?!(?:public|default|all users|shared)(?:[\\/""'\r\n<>|]|$))"
@@ -667,7 +678,8 @@ Private Function PrivacyScrub(ByVal text As String) As String
     roots(1) = EnvText("OneDrive")
     roots(2) = EnvText("OneDriveCommercial")
     roots(3) = EnvText("MYDOCUMENTS")
-    For k = 0 To 3
+    roots(4) = EnvText("OneDriveConsumer")
+    For k = 0 To 4
         If Len(roots(k)) > 0 Then
             regex.Pattern = RootPattern(roots(k)) & "((?:\\\\|[\\/](?![""']))+)(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
             result = regex.Replace(result, "<user>$1<path>")
@@ -692,7 +704,7 @@ Private Function PrivacyScrub(ByVal text As String) As String
     For k = 0 To 2
         result = ScrubNeedle(regex, result, machines(k), "<host>")
     Next k
-    regex.Pattern = "(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s""'<>|:*?]+(?:\\\\|[\\/](?![""']))+(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
+    regex.Pattern = "(^|[^\\/\w:])(?:\\\\|//){1,2}[^\\/\s""'<>|:*?]+(?:\\\\|[\\/](?![""']))+(?:[^""'\r\n<>|\\]|\\\\|\\(?![""']))*"
     result = regex.Replace(result, "$1<share>")
     PrivacyScrub = result
 End Function

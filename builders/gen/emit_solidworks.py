@@ -1262,6 +1262,8 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
               % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'),
                  ', %d already built in an earlier run' % earlier if earlier else ''))
     counts += emptied_line()
+    if sweep_failed:
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made:
         return counts + '\nNext: send this zip to Dutchy in a Discord direct message:\n' + str(zip_path)
     return (counts + '\nThe zip could not be made (the reason is in FixtureBuilder.log and %s-zip-error.txt).\n'
@@ -6480,21 +6482,23 @@ def export_guard(path):
     suffix = path.suffix.lower()
     if suffix not in ('.dxf', '.pdf') or not path.is_file():
         return
+    problem = ''
     try:
         if suffix == '.dxf':
             text, encoding = sweep_read(path)
             cleaned = scrub_text(text)
             if cleaned != text:
                 sweep_write(path, cleaned, encoding)
-            failed = False
-        else:
-            failed = sweep_scan(path)
+        elif sweep_scan(path):
+            problem = 'carried a personal name'
+    except SweepTooLarge:
+        problem = TOO_LARGE
     except Exception:
-        failed = True
-    if failed:
+        problem = 'could not be checked'
+    if problem:
         if not sweep_try(sweep_delete, path):
             sweep_try(sweep_truncate, path)
-        raise RuntimeError('privacy: %s carried a personal name' % suffix[1:])
+        raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
 
 
 def safe_error(exc):
@@ -6654,7 +6658,7 @@ def personal_why(path, identity=True):
     profile = _backslashes(environment_value('USERPROFILE'))
     parts = p.split('\\')
     if not identity:
-        return personal_why_folder(p, parts)
+        return personal_why_folder(p, parts) or personal_why_drive(path)
     if under_root(p, profile):
         return 'it is inside your user profile folder'
     if any(under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE')):
@@ -6668,7 +6672,7 @@ def personal_why(path, identity=True):
             return 'a folder in its path is named after this computer, its domain or its logon server'
     if any('onedrive' in part for part in parts):
         return 'a folder in its path is a OneDrive folder'
-    return personal_why_folder(p, parts)
+    return personal_why_folder(p, parts) or personal_why_drive(path)
 
 
 def personal_why_folder(p, parts):
@@ -6677,6 +6681,19 @@ def personal_why_folder(p, parts):
         return 'it is on a network share (a \\\\server\\share path)'
     if any(part == 'users' and following and following not in USERS_EXEMPT for part, following in zip(parts, parts[1:])):
         return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return ''
+
+
+def drive_path_required():
+    """The twin runs on Windows, where every folder is a drive path; the tests on another system force this on to check the rule."""
+    return os.name == 'nt'
+
+
+def personal_why_drive(path):
+    """The last rule, for every folder: it must be a full path with a drive letter. "FixtureOut", "..\\x" and "%USERPROFILE%\\x" (which is not
+    expanded) resolve against SolidWorks' own current folder, which may be under the profile."""
+    if drive_path_required() and not re.match(r'[A-Za-z]:[\\/]', str(path).strip()):
+        return 'the folder must be a full path starting with a drive letter'
     return ''
 
 
@@ -6704,7 +6721,7 @@ _TAIL = r'(?:[^"\'\r\n<>|\\]|\\\\|\\(?!["\']))*'      # to the end of the line o
 _SEP = r'(?:\\\\|[\\/](?!["\']))+'      # a run of separators; a backslash that escapes a quote (JSON) is not one, a doubled one is a pair
 _USERS_TAIL = re.compile(_USERS_HEAD + '(' + _SEP + ')' + _TAIL)
 _USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
-_UNC_SHARE = re.compile(r'(^|[^\\\w:])(?:\\\\){1,2}[^\\/\s"\'<>|:*?]+' + _SEP + _TAIL)
+_UNC_SHARE = re.compile(r'(^|[^\\/\w:])(?:\\\\|//){1,2}[^\\/\s"\'<>|:*?]+' + _SEP + _TAIL)
 
 
 def root_pattern(root):
@@ -6768,6 +6785,15 @@ TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
 SWEEP_CAP = 4 * 1024 * 1024
 
 
+class SweepTooLarge(ValueError):
+    """A file over the 4 MB cap: it cannot be checked, which is not the same as a name being in it."""
+
+
+TOO_LARGE = 'too large to check (over 4 MB)'
+sweep_failed = []                # a folder the sweep could not list: nothing is zipped
+ansi_skipped = []                # names with characters the ANSI codepage cannot hold: only their UTF-8 and UTF-16 forms are searched
+
+
 def ansi_codepage():
     return 'mbcs' if sys.platform == 'win32' else 'cp1252'
 
@@ -6776,7 +6802,7 @@ def sweep_decode(data):
     """(text, encoding) from a file's bytes: UTF-16 or UTF-8 with a byte-order mark, UTF-8 without one, else the ANSI codepage (the VBA log
     is written in it). A file over the cap, NUL bytes without a UTF-16 mark, or a decode error raises: the sweep counts that as a hit."""
     if len(data) > SWEEP_CAP:
-        raise ValueError('over the sweep size cap')
+        raise SweepTooLarge('over the sweep size cap')
     if data[:2] == b'\xff\xfe':
         return data[2:].decode('utf-16-le'), 'utf-16-le-bom'
     if data[:2] == b'\xfe\xff':
@@ -6840,6 +6866,8 @@ def needle_patterns(word):
         try:
             raw = form.encode(encoding)
         except (UnicodeEncodeError, LookupError):
+            if encoding == ansi_codepage() and word not in ansi_skipped:
+                ansi_skipped.append(word)        # the codepage cannot hold it: privacy_sweep says so, UTF-8 and UTF-16 still search
             continue
         wide = encoding == 'utf-16-le'
         if decoded_word:
@@ -6856,7 +6884,7 @@ def sweep_scan(path):
     """True when a needle is in the file's bytes (UTF-8, UTF-16-LE or ANSI). A file over the cap or one that cannot be read raises."""
     data = pathlib.Path(path).read_bytes()
     if len(data) > SWEEP_CAP:
-        raise ValueError('over the sweep size cap')
+        raise SweepTooLarge('over the sweep size cap')
     return any(pattern.search(data) for word in needle_words() for pattern in needle_patterns(word))
 
 
@@ -6882,6 +6910,8 @@ def sweep_file(path, expected=None):
             try:
                 hit = sweep_scan(path)
                 why = 'stray file, name found'
+            except SweepTooLarge:
+                hit, why = True, 'stray file, ' + TOO_LARGE
             except Exception:
                 hit, why = True, 'stray file, unreadable'
             if not hit:
@@ -6891,18 +6921,24 @@ def sweep_file(path, expected=None):
             if sweep_try(sweep_truncate, path):
                 return 'privacy sweep: %s truncated (%s)' % (name, why)
             return 'privacy sweep: %s could not be cleaned or removed' % name
+        reasons = []
         def clean():
-            text, encoding = sweep_read(path)
+            try:
+                text, encoding = sweep_read(path)
+            except SweepTooLarge:
+                reasons.append(TOO_LARGE)
+                raise
             cleaned = scrub_text(text)
             if cleaned != text:
                 sweep_write(path, cleaned, encoding)
         if sweep_try(clean):
             return ''
+        reason = TOO_LARGE if reasons else 'unreadable'
         emptied_files.append(name)           # the zip will not hold what this file held: the finish message says so
         if sweep_try(sweep_truncate, path):
-            return 'privacy sweep: %s truncated (unreadable)' % name
+            return 'privacy sweep: %s truncated (%s)' % (name, reason)
         if sweep_try(sweep_delete, path):
-            return 'privacy sweep: %s removed (unreadable)' % name
+            return 'privacy sweep: %s removed (%s)' % (name, reason)
         return 'privacy sweep: %s could not be cleaned or removed' % name
     except Exception:
         return 'privacy sweep: %s could not be cleaned or removed' % name
@@ -6935,15 +6971,34 @@ def privacy_sweep(folder, expected=None):
     """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
     truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
     notes = []
+    failures = []
     try:
-        paths = sorted(p for p in pathlib.Path(folder).rglob('*') if p.is_file())
-    except Exception:
-        return ['privacy sweep: the folder could not be listed']
+        paths = sweep_list(folder, failures)
+    except Exception as exc:
+        paths = []
+        failures.append(exc)
+    for failure in failures:
+        # ANY error listing a folder: noted, the rest is still swept, and no zip is made (fail closed).
+        sweep_failed.append(True)
+        notes.append('privacy sweep: could not list ' + scrub_text(pathlib.Path(str(getattr(failure, 'filename', None) or folder)).name))
     for path in paths:
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
+    if ansi_skipped:
+        notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
+        ansi_skipped.clear()
     return notes
+
+
+def sweep_list(folder, failures):
+    """Every file under the folder. A folder that cannot be listed (access denied, a path too long) goes into failures; the rest is listed."""
+    found = []
+    for root, _, names in os.walk(folder, onerror=failures.append):
+        found.extend(pathlib.Path(root) / name for name in names)
+    if not pathlib.Path(folder).is_dir():
+        failures.append(FileNotFoundError(2, 'not a folder', str(folder)))
+    return sorted(found)
 
 
 def ask_ok_cancel(text):
@@ -7073,6 +7128,8 @@ def run(app, output=None, run_mode='left', previous=None):
     swept.clear()
     run_results.clear()
     emptied_files.clear()
+    sweep_failed.clear()
+    ansi_skipped.clear()
     output = output or default_output_root()
     reason = personal_path_reason(output)
     if reason:
@@ -7520,7 +7577,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
-        zip_made = make_zip(app, folder, results, archive)
+        zip_made = False if sweep_failed else make_zip(app, folder, results, archive)       # a folder that could not be checked is never zipped
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)
@@ -7530,6 +7587,7 @@ def run_quiet(app, output, run_mode='left', previous=None):
         LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
         log_line(folder, 'summary', LAST_FINISH[0])
     except Exception as exc:
+        swept.clear()            # an error after the sweep (in the zip step): the folder is swept again on the way out
         log_error(folder, exc)
         raise
     finally:
@@ -7579,6 +7637,8 @@ Private app As Object
 Private doc As Object
 Private rbStatus(2 To 5) As String
 Private sweepEncoding As String
+Private sweepListFailed As Boolean
+Private sweepAnsiSkipped As Boolean
 Private sweepEmptied As String
 Private sweepEmptiedCount As Long
 Private refs As Object
@@ -7721,6 +7781,8 @@ Public Sub main()
     Next i
     sweepEmptied = ""
     sweepEmptiedCount = 0
+    sweepListFailed = False
+    sweepAnsiSkipped = False
     ' Ask once (a launcher macro normally sets RunMode first); the answer is remembered.
     If Len(GetSetting("DutchmanFixtures", "SolidWorksBuilder", "RunMode", "")) = 0 Then
         If MsgBox("Build only the recipes that haven't built yet on this SolidWorks version? (No = build everything)", vbYesNo + vbQuestion + vbDefaultButton1) = vbYes Then
@@ -7798,7 +7860,8 @@ Public Sub main()
     swept = True
     sweepNotes = PrivacySweep(folder)
     If Len(sweepNotes) > 0 Then AppendLog folder, "setup", "privacy sweep", 0, 0, sweepNotes
-    zipMade = MakeZip(folder)
+    zipMade = False
+    If Not sweepListFailed Then zipMade = MakeZip(folder)        ' a folder that could not be checked is never zipped
     zipError = folder & "-zip-error.txt"
     If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes
     If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
@@ -7811,6 +7874,7 @@ Fatal:
     fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = step
     finalMessage = fatalStep & " (line " & CStr(fatalLine) & "): " & fatalDescription
     On Error Resume Next
+    swept = False        ' an error after the sweep (in the zip step) is swept again on the way out
     If Len(folder) > 0 Then AppendLog folder, currentIdentity, fatalStep, fatalLine, fatalNumber, fatalDescription
     Resume Cleanup
 Cleanup:
@@ -7881,7 +7945,9 @@ Private Function FinishMessage(ByVal total As Long, ByVal built As Long, ByVal f
     If alreadyBuilt > 0 Then earlier = ", " & CStr(alreadyBuilt) & " already built in an earlier run"
     counts = CStr(total) & " " & noun & ": " & CStr(built) & " built, " & CStr(failed) & " failed, " & CStr(notScripted) & _
         " not scripted" & earlier & " (details in FixtureBuilder.log)." & EmptiedLine()
-    If zipMade Then
+    If sweepListFailed Then
+        FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
+    ElseIf zipMade Then
         FinishMessage = counts & vbLf & "Next: send this zip to Dutchy in a Discord direct message:" & vbLf & zipPath
     Else
         FinishMessage = counts & vbLf & "The zip could not be made (the reason is in FixtureBuilder.log and " & folder & "-zip-error.txt)." & vbLf & _
@@ -8648,8 +8714,8 @@ Private Sub AppendLog(ByVal folder As String, ByVal identity As String, ByVal fa
     Dim channel As Integer
     channel = FreeFile
     Open folder & "\FixtureBuilder.log" For Append As #channel
-    Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " builder=" & BUILDER_VERSION & " recipe=" & identity & _
-        " step=" & failedStep & " Erl=" & CStr(lineNumber) & " Err.Number=" & CStr(errorNumber) & _
+    Print #channel, Format$(Now, "yyyy-mm-dd hh:nn:ss") & " builder=" & BUILDER_VERSION & " recipe=" & PrivacyScrub(identity) & _
+        " step=" & PrivacyScrub(failedStep) & " Erl=" & CStr(lineNumber) & " Err.Number=" & CStr(errorNumber) & _
         " Err.Description=" & Replace(Replace(CleanError(description), vbCr, "\r"), vbLf, "\n")
     Close #channel
 End Sub
@@ -8726,9 +8792,9 @@ End Sub
 
 Private Sub ExportGuard(ByVal path As String)
     ' Right after SolidWorks writes a DXF or a PDF the builder made: a DXF is text and is scrubbed like one; a PDF is scanned for the names (not
-    ' rewritten). A PDF with a name in it, or either file that cannot be read, is deleted and the row fails. The .sld* files are compressed and
-    ' are not scanned (the stamp in them is documented); a STEP file has its own guard.
-    Dim fs As Object, ext As String, text As String, cleaned As String, failed As Boolean
+    ' rewritten). A PDF with a name in it, a file over 4 MB (too large to check) or one that cannot be read is deleted and the row fails. The
+    ' .sld* files are compressed and are not scanned (the stamp in them is documented); a STEP file has its own guard.
+    Dim fs As Object, ext As String, text As String, cleaned As String, problem As String
     Set fs = CreateObject("Scripting.FileSystemObject")
     ext = LCase$(fs.GetExtensionName(path))
     If ext <> "dxf" And ext <> "pdf" Then Exit Sub
@@ -8740,16 +8806,18 @@ Private Sub ExportGuard(ByVal path As String)
             cleaned = PrivacyScrub(text)
             If cleaned <> text Then SweepWrite path, cleaned
         End If
-        failed = (Err.Number <> 0)
-    Else
-        failed = StrayHasNeedle(path)
-        If Err.Number <> 0 Then failed = True
+    ElseIf StrayHasNeedle(path) Then
+        problem = "carried a personal name"
+    End If
+    If Err.Number <> 0 Then
+        problem = "could not be checked"
+        If InStr(Err.Description, "size cap") > 0 Then problem = "too large to check (over 4 MB)"
     End If
     Err.Clear
     On Error GoTo 0
-    If failed Then
+    If Len(problem) > 0 Then
         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
-        Err.Raise 5, , "privacy: " & ext & " carried a personal name"
+        Err.Raise 5, , "privacy: " & ext & " " & problem
     End If
 End Sub
 
@@ -9166,6 +9234,8 @@ Private Function StrayHasNeedle(ByVal path As String) As Boolean
                 If NeedleInBytes(data, AsciiLower(BytesAsLatin1(forms(f), "unicode")), True, isWord) Then hit = True
                 If Len(AnsiAsLatin1(forms(f))) > 0 Then
                     If NeedleInBytes(data, AsciiLower(AnsiAsLatin1(forms(f))), False, isWord) Then hit = True
+                Else
+                    sweepAnsiSkipped = True        ' the codepage cannot hold it: never read as "matches nothing" in silence (PrivacySweep notes it)
                 End If
             Next f
         End If
@@ -9222,6 +9292,7 @@ Private Sub SweepStray(ByVal fs As Object, ByVal path As String, ByVal fileName 
     If Err.Number <> 0 Then
         hit = True
         why = "stray file, unreadable"
+        If InStr(Err.Description, "size cap") > 0 Then why = "stray file, too large to check (over 4 MB)"
     End If
     Err.Clear
     On Error GoTo 0
@@ -9238,7 +9309,7 @@ End Sub
 Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As String)
     ' Scrub one file. A text file that cannot be read or written (a lock, no permission) is retried, then truncated to zero bytes, then
     ' deleted; the note says which. Lock files (~$*) and temporary files are deleted. Never raises, so the whole list is always finished.
-    Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean
+    Dim fileName As String, ext As String, text As String, cleaned As String, attempt As Long, done As Boolean, reason As String, capped As Boolean
     fileName = fs.GetFileName(path)
     ext = LCase$(fs.GetExtensionName(path))
     If Left$(fileName, 2) = "~$" Or ext = "tmp" Or ext = "temp" Or ext = "partial" Then
@@ -9265,37 +9336,57 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
                 If cleaned <> text Then SweepWrite path, cleaned
             End If
             done = (Err.Number = 0)
+            If InStr(Err.Description, "over the sweep size cap") > 0 Then capped = True
             Err.Clear
             On Error GoTo 0
         End If
     Next attempt
     If done Then Exit Sub
+    reason = "unreadable"
+    If capped Then reason = "too large to check (over 4 MB)"
     sweepEmptiedCount = sweepEmptiedCount + 1
     If Len(sweepEmptied) > 0 Then sweepEmptied = sweepEmptied & ", "
     sweepEmptied = sweepEmptied & fileName
     If SweepTruncate(fs, path) Then
-        SweepNote notes, "privacy sweep: " & fileName & " truncated (unreadable)"
+        SweepNote notes, "privacy sweep: " & fileName & " truncated (" & reason & ")"
     ElseIf SweepDelete(fs, path) Then
-        SweepNote notes, "privacy sweep: " & fileName & " removed (unreadable)"
+        SweepNote notes, "privacy sweep: " & fileName & " removed (" & reason & ")"
     Else
         SweepNote notes, "privacy sweep: " & fileName & " could not be cleaned or removed"
     End If
 End Sub
 
+Private Sub SweepListFailure(ByVal dirPath As String, ByRef notes As String)
+    ' Any error listing a folder (access denied, a path too long): noted with the scrubbed folder name, and no zip is made (fail closed).
+    sweepListFailed = True
+    SweepNote notes, "privacy sweep: could not list " & PrivacyScrub(Mid$(dirPath, InStrRev(dirPath, "\") + 1))
+    Err.Clear
+End Sub
+
 Private Sub SweepFolder(ByVal fs As Object, ByVal dirPath As String, ByRef notes As String)
-    Dim item As Object, list As String, entries As Variant, i As Long
+    Dim item As Object, list As String, entries As Variant, i As Long, here As Object, children As Object
     On Error Resume Next
-    For Each item In fs.GetFolder(dirPath).Files
-        list = list & item.Path & vbLf
-    Next item
+    Err.Clear
+    Set here = fs.GetFolder(dirPath)
+    If Err.Number = 0 Then Set children = here.Files
+    If Err.Number = 0 Then
+        For Each item In children
+            list = list & item.Path & vbLf
+        Next item
+    End If
+    If Err.Number <> 0 Then SweepListFailure dirPath, notes
     entries = Split(list, vbLf)
     For i = 0 To UBound(entries)
         If Len(entries(i)) > 0 Then SweepFile fs, CStr(entries(i)), notes
     Next i
     list = ""
-    For Each item In fs.GetFolder(dirPath).SubFolders
-        list = list & item.Path & vbLf
-    Next item
+    If Not here Is Nothing Then Set children = here.SubFolders
+    If Err.Number = 0 And Not here Is Nothing Then
+        For Each item In children
+            list = list & item.Path & vbLf
+        Next item
+    End If
+    If Err.Number <> 0 Then SweepListFailure dirPath, notes
     entries = Split(list, vbLf)
     For i = 0 To UBound(entries)
         If Len(entries(i)) > 0 Then SweepFolder fs, CStr(entries(i)), notes
@@ -9307,6 +9398,11 @@ Private Function PrivacySweep(ByVal folder As String) As String
     Dim fs As Object, notes As String
     Set fs = CreateObject("Scripting.FileSystemObject")
     SweepFolder fs, folder, notes
+    If Not fs.FolderExists(folder) Then SweepListFailure folder, notes
+    If sweepAnsiSkipped Then
+        SweepNote notes, "privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched"
+        sweepAnsiSkipped = False
+    End If
     PrivacySweep = notes
 End Function
 

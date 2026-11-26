@@ -641,21 +641,23 @@ def export_guard(path):
     suffix = path.suffix.lower()
     if suffix not in ('.dxf', '.pdf') or not path.is_file():
         return
+    problem = ''
     try:
         if suffix == '.dxf':
             text, encoding = sweep_read(path)
             cleaned = scrub_text(text)
             if cleaned != text:
                 sweep_write(path, cleaned, encoding)
-            failed = False
-        else:
-            failed = sweep_scan(path)
+        elif sweep_scan(path):
+            problem = 'carried a personal name'
+    except SweepTooLarge:
+        problem = TOO_LARGE
     except Exception:
-        failed = True
-    if failed:
+        problem = 'could not be checked'
+    if problem:
         if not sweep_try(sweep_delete, path):
             sweep_try(sweep_truncate, path)
-        raise RuntimeError('privacy: %s carried a personal name' % suffix[1:])
+        raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
 
 def safe_error(exc):
     if isinstance(exc, TemplateError):
@@ -782,7 +784,7 @@ def personal_why(path, identity=True):
     profile = _backslashes(environment_value('USERPROFILE'))
     parts = p.split('\\')
     if not identity:
-        return personal_why_folder(p, parts)
+        return personal_why_folder(p, parts) or personal_why_drive(path)
     if under_root(p, profile):
         return 'it is inside your user profile folder'
     if any((under_root(p, _backslashes(root)) for root in identity_roots() if root != environment_value('USERPROFILE'))):
@@ -796,7 +798,7 @@ def personal_why(path, identity=True):
             return 'a folder in its path is named after this computer, its domain or its logon server'
     if any(('onedrive' in part for part in parts)):
         return 'a folder in its path is a OneDrive folder'
-    return personal_why_folder(p, parts)
+    return personal_why_folder(p, parts) or personal_why_drive(path)
 
 def personal_why_folder(p, parts):
     """The folder rules that name nobody: a UNC share, a Users\\<name> folder that is not Public."""
@@ -804,6 +806,17 @@ def personal_why_folder(p, parts):
         return 'it is on a network share (a \\\\server\\share path)'
     if any((part == 'users' and following and (following not in USERS_EXEMPT) for part, following in zip(parts, parts[1:]))):
         return 'it is inside the personal folder of a Windows user (a Users\\<name> folder)'
+    return ''
+
+def drive_path_required():
+    """The twin runs on Windows, where every folder is a drive path; the tests on another system force this on to check the rule."""
+    return os.name == 'nt'
+
+def personal_why_drive(path):
+    """The last rule, for every folder: it must be a full path with a drive letter. "FixtureOut", "..\\x" and "%USERPROFILE%\\x" (which is not
+    expanded) resolve against SolidWorks' own current folder, which may be under the profile."""
+    if drive_path_required() and (not re.match('[A-Za-z]:[\\\\/]', str(path).strip())):
+        return 'the folder must be a full path starting with a drive letter'
     return ''
 
 def personal_path_reason(path):
@@ -823,7 +836,7 @@ _TAIL = '(?:[^"\\\'\\r\\n<>|\\\\]|\\\\\\\\|\\\\(?!["\\\']))*'
 _SEP = '(?:\\\\\\\\|[\\\\/](?!["\\\']))+'
 _USERS_TAIL = re.compile(_USERS_HEAD + '(' + _SEP + ')' + _TAIL)
 _USERS_FOLDER = re.compile(_USERS_HEAD + _TAIL_END)
-_UNC_SHARE = re.compile('(^|[^\\\\\\w:])(?:\\\\\\\\){1,2}[^\\\\/\\s"\\\'<>|:*?]+' + _SEP + _TAIL)
+_UNC_SHARE = re.compile('(^|[^\\\\/\\w:])(?:\\\\\\\\|//){1,2}[^\\\\/\\s"\\\'<>|:*?]+' + _SEP + _TAIL)
 
 def root_pattern(root):
     """A folder path as a pattern that also matches its doubled-backslash (JSON) and forward-slash forms."""
@@ -876,6 +889,12 @@ BUILDER_SUFFIXES = ('.sldprt', '.sldasm', '.slddrw', '.step', '.pdf', '.dxf', '.
 TEMPORARY_SUFFIXES = ('.tmp', '.temp', '.partial')
 SWEEP_CAP = 4 * 1024 * 1024
 
+class SweepTooLarge(ValueError):
+    """A file over the 4 MB cap: it cannot be checked, which is not the same as a name being in it."""
+TOO_LARGE = 'too large to check (over 4 MB)'
+sweep_failed = []
+ansi_skipped = []
+
 def ansi_codepage():
     return 'mbcs' if sys.platform == 'win32' else 'cp1252'
 
@@ -883,7 +902,7 @@ def sweep_decode(data):
     """(text, encoding) from a file's bytes: UTF-16 or UTF-8 with a byte-order mark, UTF-8 without one, else the ANSI codepage (the VBA log
     is written in it). A file over the cap, NUL bytes without a UTF-16 mark, or a decode error raises: the sweep counts that as a hit."""
     if len(data) > SWEEP_CAP:
-        raise ValueError('over the sweep size cap')
+        raise SweepTooLarge('over the sweep size cap')
     if data[:2] == b'\xff\xfe':
         return (data[2:].decode('utf-16-le'), 'utf-16-le-bom')
     if data[:2] == b'\xfe\xff':
@@ -935,6 +954,8 @@ def needle_patterns(word):
         try:
             raw = form.encode(encoding)
         except (UnicodeEncodeError, LookupError):
+            if encoding == ansi_codepage() and word not in ansi_skipped:
+                ansi_skipped.append(word)
             continue
         wide = encoding == 'utf-16-le'
         if decoded_word:
@@ -950,7 +971,7 @@ def sweep_scan(path):
     """True when a needle is in the file's bytes (UTF-8, UTF-16-LE or ANSI). A file over the cap or one that cannot be read raises."""
     data = pathlib.Path(path).read_bytes()
     if len(data) > SWEEP_CAP:
-        raise ValueError('over the sweep size cap')
+        raise SweepTooLarge('over the sweep size cap')
     return any((pattern.search(data) for word in needle_words() for pattern in needle_patterns(word)))
 
 def sweep_file(path, expected=None):
@@ -973,6 +994,8 @@ def sweep_file(path, expected=None):
             try:
                 hit = sweep_scan(path)
                 why = 'stray file, name found'
+            except SweepTooLarge:
+                hit, why = (True, 'stray file, ' + TOO_LARGE)
             except Exception:
                 hit, why = (True, 'stray file, unreadable')
             if not hit:
@@ -982,19 +1005,25 @@ def sweep_file(path, expected=None):
             if sweep_try(sweep_truncate, path):
                 return 'privacy sweep: %s truncated (%s)' % (name, why)
             return 'privacy sweep: %s could not be cleaned or removed' % name
+        reasons = []
 
         def clean():
-            text, encoding = sweep_read(path)
+            try:
+                text, encoding = sweep_read(path)
+            except SweepTooLarge:
+                reasons.append(TOO_LARGE)
+                raise
             cleaned = scrub_text(text)
             if cleaned != text:
                 sweep_write(path, cleaned, encoding)
         if sweep_try(clean):
             return ''
+        reason = TOO_LARGE if reasons else 'unreadable'
         emptied_files.append(name)
         if sweep_try(sweep_truncate, path):
-            return 'privacy sweep: %s truncated (unreadable)' % name
+            return 'privacy sweep: %s truncated (%s)' % (name, reason)
         if sweep_try(sweep_delete, path):
-            return 'privacy sweep: %s removed (unreadable)' % name
+            return 'privacy sweep: %s removed (%s)' % (name, reason)
         return 'privacy sweep: %s could not be cleaned or removed' % name
     except Exception:
         return 'privacy sweep: %s could not be cleaned or removed' % name
@@ -1022,15 +1051,32 @@ def privacy_sweep(folder, expected=None):
     """Before the zip: EVERY file in the output folder, listed or not. Text files are scrubbed; a file that cannot be read or written is
     truncated, then removed; lock files and temporary files are deleted. Always finishes the list. Returns the notes."""
     notes = []
+    failures = []
     try:
-        paths = sorted((p for p in pathlib.Path(folder).rglob('*') if p.is_file()))
-    except Exception:
-        return ['privacy sweep: the folder could not be listed']
+        paths = sweep_list(folder, failures)
+    except Exception as exc:
+        paths = []
+        failures.append(exc)
+    for failure in failures:
+        sweep_failed.append(True)
+        notes.append('privacy sweep: could not list ' + scrub_text(pathlib.Path(str(getattr(failure, 'filename', None) or folder)).name))
     for path in paths:
         note = sweep_file(path, expected)
         if note:
             notes.append(note)
+    if ansi_skipped:
+        notes.append('privacy sweep: ansi form not applicable (a name has characters the ANSI codepage cannot hold); UTF-8 and UTF-16 searched')
+        ansi_skipped.clear()
     return notes
+
+def sweep_list(folder, failures):
+    """Every file under the folder. A folder that cannot be listed (access denied, a path too long) goes into failures; the rest is listed."""
+    found = []
+    for root, _, names in os.walk(folder, onerror=failures.append):
+        found.extend((pathlib.Path(root) / name for name in names))
+    if not pathlib.Path(folder).is_dir():
+        failures.append(FileNotFoundError(2, 'not a folder', str(folder)))
+    return sorted(found)
 
 def ask_ok_cancel(text):
     """The up-front notice: OK or Cancel. No window for an unattended run (FIXTURE_UNATTENDED=1 or no console)."""
@@ -1117,6 +1163,8 @@ def output_root():
 def run_folder_reason(run_dir):
     """'' when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
     so drawings made from a run in a personal folder would carry that path. The text never repeats the folder."""
+    if personal_why_drive(run_dir):
+        return 'The run folder was refused because the folder must be a full path starting with a drive letter. Nothing was drawn.'
     if not personal_why(str(run_dir)):
         return ''
     return "This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " + BUILDER_VERSION + ' or later first; it saves to ' + default_output_root() + '.'
@@ -1146,6 +1194,8 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
         return sum((1 for row in rows if row['status'] == status))
     counts = '%d drawing%s: %d made, %d failed, %d not scripted, %d skipped (details in FixtureDrawings.log).' % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), count('skipped'))
     counts += emptied_line()
+    if sweep_failed:
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made:
         return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
     return counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\nNext: right-click this folder, choose Send to > Compressed (zipped) folder, and post that zip in your builder thread or send it to Dutchy in a Discord direct message:\n%s' % (folder, folder)
@@ -1648,6 +1698,8 @@ def run(app, run_dir, output=None):
     swept.clear()
     run_results.clear()
     emptied_files.clear()
+    sweep_failed.clear()
+    ansi_skipped.clear()
     root = pathlib.Path(output) if output else output_root()
     reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
     if reason:
@@ -1787,7 +1839,7 @@ def run_quiet(app, run_dir, root):
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
-        zip_made = make_zip(app, folder, results, archive)
+        zip_made = False if sweep_failed else make_zip(app, folder, results, archive)
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)
@@ -1796,6 +1848,7 @@ def run_quiet(app, run_dir, root):
         LAST_FINISH[:] = [finish_message(results, archive, zip_made, folder)]
         log_line(folder, 'summary', safe_error(Exception(LAST_FINISH[0])))
     except Exception as exc:
+        swept.clear()
         log_error(folder, exc)
         raise
     return results

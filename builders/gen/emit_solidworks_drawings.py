@@ -316,6 +316,8 @@ def output_root():
 def run_folder_reason(run_dir):
     """'' when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
     so drawings made from a run in a personal folder would carry that path. The text never repeats the folder."""
+    if personal_why_drive(run_dir):
+        return 'The run folder was refused because the folder must be a full path starting with a drive letter. Nothing was drawn.'
     if not personal_why(str(run_dir)):
         return ''
     return ("This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " + BUILDER_VERSION
@@ -349,6 +351,8 @@ def finish_message(rows, zip_path, zip_made=True, folder=None):
     counts = ('%d drawing%s: %d made, %d failed, %d not scripted, %d skipped (details in FixtureDrawings.log).'
               % (len(rows), '' if len(rows) == 1 else 's', count('ok'), count('failed'), count('not_scripted'), count('skipped')))
     counts += emptied_line()
+    if sweep_failed:
+        return counts + '\nThe zip was not made because the output folder could not be checked; nothing was sent.'
     if zip_made:
         return counts + '\nNext: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:\n' + str(zip_path)
     return (counts + '\nThe zip could not be made (the reason is in FixtureDrawings.log and %s-zip-error.txt).\n'
@@ -766,6 +770,8 @@ def run(app, run_dir, output=None):
     swept.clear()
     run_results.clear()
     emptied_files.clear()
+    sweep_failed.clear()
+    ansi_skipped.clear()
     root = pathlib.Path(output) if output else output_root()
     reason = personal_path_reason(str(root)) or run_folder_reason(run_dir)
     if reason:
@@ -897,7 +903,7 @@ def run_quiet(app, run_dir, root):
         for note in privacy_sweep(folder, sweep_expected(results)):
             log_line(folder, 'summary', note)
         archive = folder.parent / (folder.name + '.zip')
-        zip_made = make_zip(app, folder, results, archive)
+        zip_made = False if sweep_failed else make_zip(app, folder, results, archive)       # a folder that could not be checked is never zipped
         zip_error = folder.parent / (folder.name + '-zip-error.txt')
         if zip_error.exists():
             sweep_file(zip_error)
@@ -907,6 +913,7 @@ def run_quiet(app, run_dir, root):
         # The log is zipped: the finish message names the zip's folder, which can carry a person's name.
         log_line(folder, 'summary', safe_error(Exception(LAST_FINISH[0])))
     except Exception as exc:
+        swept.clear()            # an error after the sweep (in the zip step): the folder is swept again on the way out
         log_error(folder, exc)
         raise
     return results
@@ -1088,6 +1095,8 @@ Public Sub main()
     Next i
     sweepEmptied = ""
     sweepEmptiedCount = 0
+    sweepListFailed = False
+    sweepAnsiSkipped = False
     packageFolder = runFolder
     oldInput = app.GetUserPreferenceToggle(swInputDimValOnCreate)
     inputSaved = True
@@ -1139,7 +1148,8 @@ Public Sub main()
     swept = True
     sweepNotes = PrivacySweep(folder)
     If Len(sweepNotes) > 0 Then AppendLog folder, "setup", "privacy sweep", 0, 0, sweepNotes
-    zipMade = MakeZip(folder)
+    zipMade = False
+    If Not sweepListFailed Then zipMade = MakeZip(folder)        ' a folder that could not be checked is never zipped
     zipError = folder & "-zip-error.txt"
     If fs.FileExists(zipError) Then SweepFile fs, zipError, sweepNotes
     If zipMade Then SaveSetting "DutchmanFixtures", "SolidWorksBuilder", "LastZip", folder & ".zip"
@@ -1151,6 +1161,7 @@ Fatal:
     fatalLine = Erl: fatalNumber = Err.Number: fatalDescription = Err.Description: fatalStep = step
     finalMessage = fatalStep & " (line " & CStr(fatalLine) & "): " & fatalDescription
     On Error Resume Next
+    swept = False        ' an error after the sweep (in the zip step) is swept again on the way out
     If Len(folder) > 0 Then AppendLog folder, currentIdentity, fatalStep, fatalLine, fatalNumber, fatalDescription
     Resume Cleanup
 Cleanup:
@@ -1202,7 +1213,9 @@ End Function
 Private Function PackageRunFolderReason(ByVal runFolder As String) As String
     ' "" when the run folder is neutral, else the refusal. A part keeps its own save path inside the file and a drawing references the part's path,
     ' so drawings made from a run in a personal folder would carry that path. The text never repeats the folder.
-    If Len(PersonalWhy(runFolder, True)) > 0 Then
+    If Not DriveRooted(runFolder) Then
+        PackageRunFolderReason = "The run folder was refused because the folder must be a full path starting with a drive letter. Nothing was drawn."
+    ElseIf Len(PersonalWhy(runFolder, True)) > 0 Then
         PackageRunFolderReason = "This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder " & BUILDER_VERSION & " or later first; it saves to " & DefaultOutputRoot() & "."
     End If
 End Function
@@ -1240,7 +1253,9 @@ Private Function FinishMessage(ByVal total As Long, ByVal made As Long, ByVal fa
     If total = 1 Then noun = "drawing"
     counts = CStr(total) & " " & noun & ": " & CStr(made) & " made, " & CStr(failed) & " failed, " & CStr(notScripted) & _
         " not scripted, " & CStr(skipped) & " skipped (details in FixtureDrawings.log)." & EmptiedLine()
-    If zipMade Then
+    If sweepListFailed Then
+        FinishMessage = counts & vbLf & "The zip was not made because the output folder could not be checked; nothing was sent."
+    ElseIf zipMade Then
         FinishMessage = counts & vbLf & "Next: post this zip in your builder thread, or send it to Dutchy in a Discord direct message:" & vbLf & zipPath
     Else
         FinishMessage = counts & vbLf & "The zip could not be made (the reason is in FixtureDrawings.log and " & folder & "-zip-error.txt)." & vbLf & _
@@ -1673,7 +1688,7 @@ End Function
 
 Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, ByVal secondMm As Variant)
     Dim first As Variant, second As Variant, labels As Variant, k As Long, key As String, plan As Collection, chosen As String
-    Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long, rung As String, failure As String, failureNumber As Long, found As Long
+    Dim activeView As Object, outline As Variant, measured As Double, text As String, drop As Long, spaceName As String, index As Long, rung As String, failure As String, failureNumber As Long, found As Long, stopAt As Long
     index = packageDimCount
     packageDimCount = packageDimCount + 1
     If index = 0 Then
@@ -1712,8 +1727,11 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
     On Error GoTo 0
     If failureNumber <> 0 Then
         found = InStr(1, failure, "measured ", vbTextCompare)
-        If rung = "drawing-dimension-edge-on-circles" And found > 0 Then
-            Err.Raise failureNumber, , "edge-on circles: SolidWorks measured " & Mid$(failure, found + 9, InStr(found, failure, " mm, not", vbTextCompare) - found - 9) & " mm, not centre to centre (" & NumberList(Array(valueMm)) & " mm): " & failure
+        stopAt = 0
+        If found > 0 Then stopAt = InStr(found, failure, " mm, not", vbTextCompare)
+        ' " mm, not" absent (or before the number): a negative length would raise Err 5 here, so the failure goes out as it is.
+        If rung = "drawing-dimension-edge-on-circles" And found > 0 And stopAt > found + 9 Then
+            Err.Raise failureNumber, , "edge-on circles: SolidWorks measured " & Mid$(failure, found + 9, stopAt - found - 9) & " mm, not centre to centre (" & NumberList(Array(valueMm)) & " mm): " & failure
         End If
         Err.Raise failureNumber, , failure
     End If
