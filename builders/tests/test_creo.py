@@ -57,8 +57,9 @@ class CreoProbeTest(unittest.TestCase):
     def test_probe_never_overwrites_a_run_folder_and_keeps_the_path_out_of_the_zip(self):
         self.assertIn("probe_creo-$PROBE_VERSION-$n", SCRIPT)
         self.assertIn("$_.Name -ne 'run.log'", SCRIPT)
-        for text in (SCRIPT, PACK):
-            self.assertNotIn('Remove-Item', text)
+        # The one delete is the half-written zip this run just made, when packing fails; nothing else is removed.
+        for text, var in ((SCRIPT, '$ZipPath'), (PACK, '$zipPath')):
+            self.assertEqual(re.findall(r'Remove-Item[^\n]*', text), ['Remove-Item -LiteralPath %s -Force -ErrorAction SilentlyContinue' % var])
             self.assertNotIn('Compress-Archive', text)
 
     def test_probe_privacy_scrub_and_scan(self):
@@ -185,7 +186,7 @@ class CreoPrivacyTest(unittest.TestCase):
             self.assertFalse(p.search(miss), miss)
 
     def ps_value(self, name):
-        return re.search(r"^\$%s = '([^']+)'" % name, self.BLOCK, re.M).group(1)
+        return re.search(r"^\$%s = '((?:[^']|'')+)'$" % name, self.BLOCK, re.M).group(1)
 
     def test_scrub_patterns_replace_the_whole_profile_folder(self):
         profile = re.compile(self.ps_value('ProfilePattern'), re.I)
@@ -196,27 +197,60 @@ class CreoPrivacyTest(unittest.TestCase):
                            ('C:\\Users\\Public\\FixtureOut', 'C:\\Users\\Public\\FixtureOut')):
             self.assertEqual(profile.sub('%USERPROFILE%', text), want, text)
 
-    def test_the_user_name_inside_a_folder_name_counts_with_a_guard(self):
-        # Built in PowerShell as (?<![A-Za-z0-9]) + name + (?![A-Za-z0-9]), only for names of 3+ letters that are not
-        # common words; mirrored here with Python's re.
-        self.assertIn("$NamePattern = '(?<![A-Za-z0-9])' + [regex]::Escape($env:USERNAME) + '(?![A-Za-z0-9])'", self.BLOCK)
-        self.assertIn('$env:USERNAME.Length -ge 3 -and $CommonNames -notcontains $env:USERNAME.ToLower()', self.BLOCK)
-        for word in ("'admin'", "'user'", "'owner'", "'public'", "'work'"):
+    def test_names_count_as_guarded_words(self):
+        # WordPattern: (?<![\p{L}\p{N}]) + name + (?![\p{L}\p{N}]), for 3+ letters that are not common words; used for the
+        # user name, the profile folder's own name, the PC name, the domain and the logon server. Mirrored with Python's re.
+        self.assertIn("return '(?<![\\p{L}\\p{N}])' + [regex]::Escape($w) + '(?![\\p{L}\\p{N}])'", self.BLOCK)
+        self.assertIn("if ($w.Length -lt 3 -or $CommonNames -contains $w.ToLower()) { return $null }", self.BLOCK)
+        for needle in ('@($env:USERNAME, ', '@($profileLeaf, ', '@($env:COMPUTERNAME, ', '@($env:USERDOMAIN, ', '@($env:LOGONSERVER, '):
+            self.assertIn(needle, self.BLOCK)
+        self.assertIn('[IO.Path]::GetFileName($env:USERPROFILE', self.BLOCK)
+        for word in ("'admin'", "'user'", "'owner'", "'public'", "'work'", "'workgroup'"):
             self.assertIn(word, self.BLOCK)
-        name = re.compile(r'(?<![A-Za-z0-9])' + re.escape('ray') + r'(?![A-Za-z0-9])', re.I)
-        for hit in ('D:\\ray-work\\x', '/Volumes/ray-ssd/x', 'E:\\Ray\\x'):
-            self.assertTrue(name.search(hit), hit)
-        for miss in ('D:\\array\\x', 'D:\\x-ray2\\y', 'D:\\fixtures\\creo-1'):
-            self.assertFalse(name.search(miss), miss)
-        self.assertIn('if ($NamePattern -and [regex]::IsMatch($path, $NamePattern', self.BLOCK)
-        self.assertIn('if ($NamePattern) { $s = [regex]::Replace($s, $NamePattern', self.BLOCK)
+        def word(w):
+            return re.compile(r'(?<![^\W_])' + re.escape(w.strip('\\/ ')) + r'(?![^\W_])', re.I)
+        for w, hit in (('ray', 'D:\\ray-work\\x'), ('ray', '/Volumes/ray-ssd/x'), ('jsmith.ACME', 'E:\\jsmith.ACME\\x'),
+                       ('DESKTOP-7Q2', 'saved on DESKTOP-7Q2.'), ('\\\\DC01', 'logon DC01 ok')):
+            self.assertTrue(word(w).search(hit), (w, hit))
+        for w, miss in (('ray', 'D:\\array\\x'), ('ray', 'D:\\x-ray2\\y'), ('DC01', 'DC012')):
+            self.assertFalse(word(w).search(miss), (w, miss))
+        for pattern_use in ('foreach ($pattern in $Words.Keys) { if ([regex]::IsMatch($path, $pattern',
+                            'foreach ($pattern in $Words.Keys) { $s = [regex]::Replace($s, $pattern, $Words[$pattern]',
+                            'foreach ($pattern in $Words.Keys) { if ([regex]::IsMatch($text, $pattern'):
+            self.assertIn(pattern_use, self.BLOCK)
+
+    def test_personal_folders_include_onedrive_and_redirected_documents(self):
+        for needle in ('$env:OneDrive, $env:OneDriveCommercial, $env:OneDriveConsumer', '$env:HOMESHARE',
+                       "[Environment]::GetFolderPath('MyDocuments')", "[Environment]::GetFolderPath('Desktop')",
+                       'foreach ($folder in $PersonalFolders) { if ($path.StartsWith($folder'):
+            self.assertIn(needle, self.BLOCK)
+
+    def test_scrub_takes_the_whole_path_tail_and_keeps_json_valid(self):
+        tail = self.ps_value('Tail').replace("''", "'")
+        profile = re.compile(self.ps_value('ProfilePattern') + tail, re.I)
+        for text in ('C:\\Users\\bob\\Dropbox (Acme Corp)\\x.prt', 'C:\\Users\\John Smith\\Desktop\\x.prt',
+                     'D:\\Users\\jsmith.ACME\\OneDrive - Acme Corp\\y'):
+            out = profile.sub('%USERPROFILE%', text)
+            self.assertEqual(out, '%USERPROFILE%', text)
+        doc = json.dumps({'error': 'cannot open C:\\Users\\bob\\Acme Corp\\a "q" b', 'n': 1})
+        cleaned = json.loads(profile.sub('%USERPROFILE%', doc))
+        self.assertNotIn('Acme', cleaned['error'])
+        self.assertEqual(cleaned['n'], 1)
+        share = re.compile(r'\\\\+[^\\/"<>|\r\n]+\\+[^\\/"<>|\r\n]*')
+        self.assertEqual(share.sub('%SHARE%', 'opened \\\\fs01\\Acme Projects\\x.prt'), 'opened %SHARE%\\x.prt')
+        self.assertIn("$s = [regex]::Replace($s, '\\\\\\\\+[^\\\\/\"<>|\\r\\n]+\\\\+[^\\\\/\"<>|\\r\\n]*', '%SHARE%')", self.BLOCK)
+
+    def test_a_failed_pack_or_probe_leaves_no_half_written_zip(self):
+        for name, var in (('pack_creo.ps1', '$zipPath'), ('probe_creo.ps1', '$ZipPath')):
+            text = (DIST / name).read_text(encoding='utf-8')
+            self.assertIn('Remove-Item -LiteralPath %s -Force -ErrorAction SilentlyContinue\n    throw' % var, text)
 
     def test_scanning_fails_closed_and_errors_print_scrubbed(self):
         # A file that cannot be read or scanned counts as leaking (it is left out); the pack leaves every unlisted file
         # in the folder out of the zip, which holds only listed design files plus the scrubbed results.json and log.
-        self.assertIn('try { return (ScanFile $path) } catch { return $true }', self.BLOCK)
         pack = (DIST / 'pack_creo.ps1').read_text(encoding='utf-8')
-        self.assertEqual(pack.count('CreateEntryFromFile('), 1)
+        self.assertEqual(pack.count('CreateEntryFromFile('), 0)
+        self.assertIn('if (LeaksBytes $bytes) { $leaked += $file } else { $mine[$file] = $bytes }', pack)
         self.assertIn('foreach ($name in $entries.Keys)', pack)
         self.assertNotIn('Get-ChildItem -LiteralPath $Folder -File |', pack.split('function Newest')[0])
         for name in ('probe_creo.ps1', 'pack_creo.ps1'):
@@ -225,6 +259,60 @@ class CreoPrivacyTest(unittest.TestCase):
             # The trap and the block come before anything that can fail: the version check, folders, Creo.
             self.assertLess(text.index('function Scrub('), text.index("if ($PSVersionTable.PSEdition -eq 'Core')"))
             self.assertLess(trap, text.index("if ($PSVersionTable.PSEdition -eq 'Core')"))
+
+    def hit_bytes(self, data, words=()):
+        """Python mirror of HitBytes: the block's patterns over Latin-1, UTF-8, a legacy code page and UTF-16 at both
+        alignments (PowerShell does not run here, so this checks the patterns and the decodings it relies on)."""
+        self.assertIn('[Text.Encoding]::UTF8, [Text.Encoding]::Default', self.BLOCK)
+        self.assertIn('Unicode.GetString($bytes, 1,', self.BLOCK)
+        pattern = self.pattern()
+        views = [data.decode('latin-1'), data.decode('utf-8', 'replace'), data.decode('cp1251', 'replace'),
+                 data[:len(data) // 2 * 2].decode('utf-16-le', 'replace'), data[1:][:(len(data) - 1) // 2 * 2].decode('utf-16-le', 'replace')]
+        return any(pattern.search(v) or any(re.search(r'(?<![^\W_])' + re.escape(w) + r'(?![^\W_])', v, re.I) for w in words) for v in views)
+
+    def test_a_utf16_path_at_an_odd_offset_is_found_raw_and_inflated(self):
+        import zlib
+        for path in ('C:\\Users\\alice\\fixtures\\p01a.prt', '\\Users\\alice\\x', '/Users/alice/x'):
+            wide = path.encode('utf-16-le')
+            for raw in (b'\x00' + wide, b'abc' + wide, b'\x07\x00' + wide):
+                self.assertTrue(self.hit_bytes(raw), (path, raw[:3]))
+                # Inside a zlib stream: ScanBytes inflates it and runs the same HitBytes on the result.
+                stream = zlib.compress(raw)
+                self.assertTrue(self.hit_bytes(zlib.decompressobj().decompress(stream)), path)
+        self.assertFalse(self.hit_bytes(b'\x00' + 'C:\\Users\\Public\\FixtureOut\\p01a.prt'.encode('utf-16-le')))
+        self.assertFalse(self.hit_bytes(b'\x00' + '/Users/Shared/x'.encode('utf-16-le')))
+
+    def test_non_latin_names_are_found_in_utf8_utf16_and_the_ansi_code_page(self):
+        name = '\u0418\u0432\u0430\u043d'  # a Cyrillic user name
+        for data in (('D:\\%s-work\\x' % name).encode('utf-8'), ('D:\\%s-work\\x' % name).encode('cp1251'),
+                     b'\x00' + ('D:\\%s-work\\x' % name).encode('utf-16-le'), ('C:\\Users\\%s\\x' % name).encode('utf-8')):
+            self.assertTrue(self.hit_bytes(data, words=(name,)), data)
+        self.assertFalse(self.hit_bytes('D:\\\u0418\u0432\u0430\u043d\u043e\u0432\u043a\u0430\\x'.encode('utf-8'), words=(name,)))
+
+    def test_a_scan_cap_counts_as_a_hit(self):
+        self.assertIn("if ($out.Length -ge 64MB) { $capped = $true; break }", self.BLOCK)
+        self.assertIn("if ($capped) { throw", self.BLOCK)
+        self.assertIn('try { return (ScanBytes ([IO.File]::ReadAllBytes($path))) } catch { return $true }', self.BLOCK)
+        self.assertIn('try { return (ScanBytes $bytes) } catch { return $true }', self.BLOCK)
+
+    def test_step_header_carries_only_the_bare_file_name(self):
+        def ps(name):
+            return re.search(r"^    \$%s = (.+)$" % name, self.BLOCK, re.M).group(1)
+        q = "'(?:[^']|'')*'"
+        self.assertEqual(ps('q'), '"%s"' % q)
+        lst = r'\(\s*(?:' + q + r'\s*(?:,\s*' + q + r'\s*)*)?\)'
+        self.assertEqual(ps('list'), "'\\(\\s*(?:' + $q + '\\s*(?:,\\s*' + $q + '\\s*)*)?\\)'")
+        pattern = (r'FILE_NAME\s*\(\s*' + q + r'\s*,\s*(' + q + r')\s*,\s*' + lst + r'\s*,\s*' + lst + r'\s*,\s*(' + q +
+                   r')\s*,\s*(' + q + r')\s*,\s*' + q + r'\s*\)')
+        self.assertIn("$pattern = 'FILE_NAME\\s*\\(\\s*' + $q + '\\s*,\\s*(' + $q + ')\\s*,\\s*' + $list + '\\s*,\\s*' + $list +"
+                      " '\\s*,\\s*(' + $q + ')\\s*,\\s*(' + $q + ')\\s*,\\s*' + $q + '\\s*\\)'", self.BLOCK)
+        header = ("HEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('D:\\Acme Corp\\fixtures\\P01A.stp','2026-11-25T10:00:00',"
+                  "('alice'),('Acme Corp'),\n'PTC Creo STEP', 'Creo Parametric 10.0', 'alice''s licence');\nENDSEC;")
+        out = re.sub(pattern, lambda m: "FILE_NAME('p01a.step',%s,('Fixture Builder'),(''),%s,%s,'')" % m.groups(), header, flags=re.I)
+        self.assertIn("FILE_NAME('p01a.step','2026-11-25T10:00:00',('Fixture Builder'),(''),'PTC Creo STEP','Creo Parametric 10.0','')", out)
+        self.assertNotRegex(out, 'alice|Acme')
+        pack = (DIST / 'pack_creo.ps1').read_text(encoding='utf-8')
+        self.assertIn("if ($file -like '*.step') { $bytes = CleanStep $bytes $file }", pack)
 
     def test_compressed_streams_are_inflated(self):
         # zlib, gzip and zip entries: the three headers StreamStart knows, and the inflated text is scanned.
@@ -237,7 +325,7 @@ class CreoPrivacyTest(unittest.TestCase):
     def test_output_folders_are_public_and_a_personal_one_is_refused(self):
         probe = (DIST / 'probe_creo.ps1').read_text(encoding='utf-8')
         self.assertIn("'FixtureOut', 'CreoProbe'", probe)
-        self.assertNotIn('MyDocuments', probe)
+        self.assertNotIn("Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'CreoProbe'", probe)
         self.assertLess(probe.index('function Personal('), probe.index('if (Personal $OutputFolder)'))
         self.assertLess(probe.index('if (Personal $OutputFolder)'), probe.index('New-Item -ItemType Directory'))
         pack = (DIST / 'pack_creo.ps1').read_text(encoding='utf-8')

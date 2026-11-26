@@ -130,7 +130,8 @@ folder (Creo writes the folder it saves in into every file), and blanks personal
 `pack_creo.ps1` refuses a folder inside your user folder or OneDrive. It scans every file, raw and inside its
 compressed streams, for your user folder, OneDrive, user name and PC name. A design whose file has one is marked
 `failed` in the zipped `results.json`, and its files are left out (it names them). The log and `results.json` go in
-with those replaced by `%USERPROFILE%`, `%USERNAME%` and `%COMPUTERNAME%`. Your files stay private unless you tell us they may join the public test collection
+with those replaced by `%USERPROFILE%`, `%USERNAME%` and `%COMPUTERNAME%`. Each STEP copy in the zip carries only its bare file
+name in its header, `Fixture Builder` as author and no organisation; the copy in your folder is unchanged. Your files stay private unless you tell us they may join the public test collection
 (CC0).
 
 ## Sending work back

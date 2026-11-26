@@ -57,7 +57,10 @@ foreach ($row in $rows) {
         $stem = [IO.Path]::GetFileNameWithoutExtension($file)
         $source = if ($file -like '*.step') { (Newest ($stem + '.stp')), (Newest ($stem + '.step')) | Where-Object { $_ } | Select-Object -First 1 } else { Newest $file }
         if (-not $source) { Write-Host "missing in the folder: $file"; continue }
-        if (Leaks $source.FullName) { $leaked += $file } else { $mine[$file] = $source.FullName }
+        # The bytes that go in the zip, scanned as they will be sent; a file that cannot be read counts as leaking.
+        try { $bytes = [IO.File]::ReadAllBytes($source.FullName) } catch { $leaked += $file; continue }
+        if ($file -like '*.step') { $bytes = CleanStep $bytes $file }
+        if (LeaksBytes $bytes) { $leaked += $file } else { $mine[$file] = $bytes }
     }
     if ($leaked.Count) {
         $row.status = 'failed'
@@ -73,7 +76,8 @@ $zip = [IO.Compression.ZipFile]::Open($zipPath, 'Create')
 try {
     foreach ($name in $entries.Keys) {
         # Forward slashes: the zip cmdlet of PowerShell 5.1 writes backslashes, which other unzippers misread.
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $entries[$name], "$label/$name")
+        $stream = $zip.CreateEntry("$label/$name").Open()
+        try { $stream.Write($entries[$name], 0, $entries[$name].Length) } finally { $stream.Dispose() }
     }
     # results.json (with any privacy failures) and the log, with your user folder, user and PC name replaced.
     $texts = [ordered]@{ 'results.json' = (ConvertTo-Json -InputObject @($rows) -Depth 32) }
@@ -85,6 +89,11 @@ try {
         $writer = [IO.StreamWriter]::new($zip.CreateEntry("$label/$name").Open(), [Text.UTF8Encoding]::new($false))
         try { $writer.Write($clean) } finally { $writer.Dispose() }
     }
+} catch {
+    # A half-written zip never stays behind to be sent by mistake.
+    $zip.Dispose()
+    Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+    throw
 } finally { $zip.Dispose() }
 foreach ($name in $left) { Write-Host "left out of the zip (it contains your user folder, user or PC name): $name" }
 
