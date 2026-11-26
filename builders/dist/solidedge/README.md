@@ -57,6 +57,8 @@ Equivalent constructions the builder uses: a sketch fillet on the corner of a re
 
 Before each save, identifiable file-property fields are blanked. Native CAD files can also contain application-maintained identity data outside those properties; keeping the CAD artifacts private is part of this workflow. Errors redact local user/machine names and personal paths.
 
+Native CAD files (.par, .asm, .psm, .dft…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
+
 The recording mock checks dispatch, typed arguments, acceptance and failure lifecycle. Its limited analytic geometry is independent of the answer key; other shapes are stand-ins. Mock coverage means implemented dispatch, not real CAD validation. The running real-install report is kept outside the repository by the operator. See [the API audit](solidedge-api.md) for the installed-library facts and [coverage](../COVERAGE.md) for current implementation coverage.
 
 **Unattended runs.** Set `FIXTURE_UNATTENDED=1` (or redirect the output) and the script prints the outcome and the next step but does not open Explorer. It attaches to the Solid Edge you started and never starts, shows or hides it.

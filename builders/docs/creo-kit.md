@@ -135,6 +135,8 @@ with those replaced by `%USERPROFILE%`, `%USERNAME%` and `%COMPUTERNAME%`. Your 
 
 ## Sending work back
 
+Native CAD files (.prt, .asm…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
+
 - **Fixtures:** the zip `pack_creo.ps1` made, to **Dutchy** in a Discord direct message.
 - **Code:** your `creo_recipes.creojs`, zipped, to Dutchy in a Discord direct message or in your Creo thread.
   Contributions are CC0 (public domain). Original code only: no PTC sample code, no `creojs.js`, no other PTC

@@ -816,6 +816,7 @@ const BUILDER_STYLES: &str = r#"<style>
 .builder-card ol{padding-left:22px;margin:4px 0 24px}
 .builder-card li{padding-left:4px;margin:12px 0;line-height:1.55}
 .builder-card code{white-space:normal;overflow-wrap:anywhere}
+.builder-card .native-notice{color:var(--muted);font-size:.9rem}
 .builder-card .command{list-style:none;margin-left:-22px;padding:12px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font-size:.85rem}
 .builder-actions{margin-top:auto;display:flex;align-items:flex-start;flex-direction:column;gap:16px}
 .next-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px;padding-left:22px}
@@ -840,6 +841,26 @@ fn builder_page(title: &str, body: &str) -> Response {
         r#"<a href="/builders/">Fixture Builders</a>"#,
         &format!("<main class=\"builders\">{body}</main>"),
     )))
+}
+
+/// The privacy notice every builder guide carries, naming only that program's own native types.
+fn native_notice(app: &str) -> String {
+    let types = match app {
+        "solidworks" => ".sldprt, .sldasm, .slddrw",
+        "inventor" => ".ipt, .iam, .idw",
+        "solidedge" => ".par, .asm, .psm, .dft",
+        "fusion" => ".f3d",
+        "freecad" => ".FCStd",
+        "alibre" => ".AD_PRT, .AD_ASM",
+        "creo" => ".prt, .asm",
+        _ => "",
+    };
+    let tail = "carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.";
+    if types.is_empty() {
+        format!("Native CAD files {tail}")
+    } else {
+        format!("Native CAD files ({types}…) {tail}")
+    }
 }
 
 // Short instructions mirror builders/dist/<app>/README.md. Share them between both entry pages.
@@ -874,7 +895,8 @@ fn builder_cards() -> String {
             _ => ("Windows, 64-bit Windows PowerShell 5.1, .NET Framework 4.x and the standard metric part template.", "build_solidedge.ps1",
                 "<li>Start Solid Edge, with nothing of your own open: the builder uses the Solid Edge window that is already open, so save your work first or close it. Download the script to a fresh folder.</li><li>Open Windows PowerShell in that folder and run:</li><li class=\"command\"><code>powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File .\\build_solidedge.ps1</code></li><li>It takes about 10 minutes. A Solid Edge window may open, and that is normal. At the end it prints how many recipes were built and the zip to send to Dutchy in a Discord direct message.</li>"),
         };
-        cards.push_str(&format!(r#"<article class="panel builder-card"><header><h3>{name}</h3><p class="builder-version">{versions}</p></header><p><strong>You need:</strong> {needs}</p><ol>{steps}</ol><div class="builder-actions"><a class="btn" href="/builders/{app}/{file}" download>Download {file}</a><a href="/builders/{app}/">Full {name} guide →</a></div></article>"#));
+        let notice = native_notice(app);
+        cards.push_str(&format!(r#"<article class="panel builder-card"><header><h3>{name}</h3><p class="builder-version">{versions}</p></header><p><strong>You need:</strong> {needs}</p><ol>{steps}</ol><p class="quiet native-notice">{notice}</p><div class="builder-actions"><a class="btn" href="/builders/{app}/{file}" download>Download {file}</a><a href="/builders/{app}/">Full {name} guide →</a></div></article>"#));
     }
     cards.push_str("</div>");
     cards

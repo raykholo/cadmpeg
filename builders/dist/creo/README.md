@@ -79,6 +79,8 @@ anything is written. Every file is scanned before it goes into the zip, and one 
 PC name is left out (the log says which). The probe never opens your own files, never attaches to a Creo you have
 open, and never changes `config.pro` or any other option file: options it needs are set for its own session only.
 
+Native CAD files (.prt, .asm…) carry your Windows user and computer name inside them; we keep native files private and publish only STEP and files we've checked clean.
+
 ## If the VB API is not installed
 
 The probe then says `pfcls.*AsyncConnection is not registered`. That is fine: send the zip anyway, it still tells us
