@@ -1,13 +1,16 @@
 """FreeCAD Fixture Builder: emitter, capability table, contract and privacy helpers (no FreeCAD needed)."""
 import io
 import json
+import io
 import math
 import os
 import pathlib
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
+import zlib
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -1244,6 +1247,395 @@ class AsmV2BuildFlowTests(unittest.TestCase):
             finally:
                 self.rt['STARTUP_DOCS'] = None
             self.assertEqual(sorted(app.closed), ['P01a', 'P16a'])
+
+
+
+WIN = {'home': 'C:\\Users\\alice', 'user': 'alice', 'windows': True}
+POSIX = {'home': '/home/alice', 'user': 'alice', 'windows': False}
+FAKE_DOC_XML = ('<?xml version="1.0"?>\n<Document SchemaVersion="4" FileName="C:\\Users\\alice\\OneDrive - Acme Ltd\\cad\\P01a.FCStd">\n'
+                '<Properties Count="2">\n<Property name="FileName" type="App::PropertyString"><String value="C:\\Users\\alice\\OneDrive - Acme Ltd\\cad\\P01a.FCStd"/></Property>\n'
+                '<Property name="Comment" type="App::PropertyString"><String value="made by alice"/></Property>\n</Properties>\n'
+                '<Link file="C:\\Users\\alice\\Documents\\parts\\Base.FCStd" other="keep/this"/>\n</Document>\n')
+
+
+def fake_fcstd(path, extra=None, xml=FAKE_DOC_XML):
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('Document.xml', xml)
+        z.writestr('Body.Shape.brp', bytes(range(256)) * 4)
+        for name, data in (extra or {}).items():
+            z.writestr(name, data)
+
+
+class PrivacyTests(unittest.TestCase):
+    """The shared privacy block (builders/gen/privacy_runtime.py) as the FreeCAD builder embeds it."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rt = load_runtime()
+
+    def tmp(self):
+        d = tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR'))
+        self.addCleanup(d.cleanup)
+        return pathlib.Path(d.name)
+
+    def test_the_block_is_the_shared_file_verbatim(self):
+        text = (ROOT / 'gen' / 'privacy_runtime.py').read_text(encoding='utf-8').rstrip('\n')
+        self.assertIn(text, emit_freecad.emit(core.load_specs())['builders/dist/freecad/build_freecad.py'])
+
+    def test_text_scrub_names_the_home_folder_by_platform(self):
+        scrub = self.rt['privacy_scrub_text']
+        self.assertEqual(scrub('in C:\\Users\\alice\\x\\a.log', WIN), 'in %USERPROFILE%\\x\\a.log')
+        self.assertEqual(scrub('in c:/users/ALICE/x', WIN), 'in %USERPROFILE%/x')
+        self.assertEqual(scrub('{"p": "C:\\\\Users\\\\alice\\\\x"}', WIN), '{"p": "%USERPROFILE%\\\\x"}')
+        self.assertEqual(scrub('at /home/alice/x/y', POSIX), 'at ~/x/y')
+        self.assertEqual(scrub('at /Users/bob/x', POSIX), 'at ~/x')
+        self.assertEqual(scrub('C:\\Users\\Public\\FixtureOut\\a', WIN), 'C:\\Users\\Public\\FixtureOut\\a')
+        self.assertEqual(scrub('/Users/Shared/a', POSIX), '/Users/Shared/a')
+
+    def test_text_scrub_hides_onedrive_company_folders_and_the_user_name(self):
+        scrub = self.rt['privacy_scrub_text']
+        out = scrub('C:\\Users\\alice\\OneDrive - Acme Ltd\\cad\\a', WIN)
+        self.assertNotIn('OneDrive', out)
+        self.assertNotIn('Acme', out)
+        self.assertEqual(scrub('made by alice, an array', POSIX), 'made by user, an array')
+        self.assertEqual(scrub('alice', {'home': '', 'user': '', 'windows': False}), 'alice')
+
+    def test_scrub_bytes_keeps_utf16_and_untouched_bytes(self):
+        scrub = self.rt['privacy_scrub_bytes']
+        raw = 'C:\\Users\\alice\\a'.encode('utf-16')
+        out = scrub(raw, WIN)
+        self.assertEqual(out[:2], raw[:2])
+        self.assertEqual(out[2:].decode('utf-16-le'), '%USERPROFILE%\\a')
+        clean = b'\xff\x00 nothing here \xc3\xa9'
+        self.assertIs(scrub(clean, WIN), clean)
+
+    def test_fcstd_document_filename_becomes_a_bare_name_and_the_rest_is_kept(self):
+        p = self.tmp() / 'a.FCStd'
+        fake_fcstd(p, {'Extra.txt': 'path /home/alice/x/y here'})
+        with zipfile.ZipFile(p) as z:
+            before = {n: z.read(n) for n in z.namelist()}
+        self.assertTrue(self.rt['privacy_clean_zip'](p, WIN, fcstd=True))
+        with zipfile.ZipFile(p) as z:
+            self.assertEqual(z.namelist(), list(before))
+            after = {n: z.read(n) for n in z.namelist()}
+        xml = after['Document.xml'].decode()
+        self.assertIn('FileName="P01a.FCStd"', xml)
+        self.assertIn('<String value="P01a.FCStd"/>', xml)
+        self.assertIn('file="Base.FCStd"', xml)
+        self.assertIn('other="keep/this"', xml)
+        self.assertIn('made by user', xml)
+        self.assertNotIn('alice', xml)
+        self.assertNotIn('OneDrive', xml)
+        self.assertEqual(after['Body.Shape.brp'], before['Body.Shape.brp'])      # untouched member: identical bytes
+        self.assertEqual(self.rt['privacy_scan_file'](p, WIN)[0], set())
+
+    def test_a_zip_with_nothing_to_scrub_is_not_rewritten(self):
+        p = self.tmp() / 'a.FCStd'
+        fake_fcstd(p, xml='<Document FileName="a.FCStd"/>')
+        before = p.read_bytes()
+        self.assertFalse(self.rt['privacy_clean_zip'](p, WIN, fcstd=True))
+        self.assertEqual(p.read_bytes(), before)
+
+    def test_scan_finds_a_path_in_every_hiding_place(self):
+        scan = self.rt['privacy_scan_file']
+        d = self.tmp()
+        needle = b'C:\\Users\\alice\\OneDrive\\a'
+        junk = bytes((i * 37) % 251 for i in range(3000))
+        cases = {
+            'raw.bin': junk + needle + junk,
+            'zlib.bin': junk + zlib.compress(b'x' * 50 + needle + b'y' * 50) + junk,
+            'utf16.bin': junk + needle.decode('latin-1').encode('utf-16-le') + junk,
+            'utf16odd.bin': junk + b'.' + needle.decode('latin-1').encode('utf-16-le') + junk,
+            'posix.bin': junk + b'/home/bob/proj/a' + junk,
+        }
+        co = zlib.compressobj(9, zlib.DEFLATED, -15)
+        cases['rawdeflate.bin'] = junk + co.compress(b'q' * 40 + needle + b'q' * 40) + co.flush() + junk
+        for name, data in cases.items():
+            (d / name).write_bytes(data)
+            self.assertTrue(scan(d / name, WIN)[0], name)
+        fake_fcstd(d / 'member.zip', {'deep/a.txt': needle})
+        self.assertTrue(scan(d / 'member.zip', WIN)[0])
+        inner = io.BytesIO()
+        with zipfile.ZipFile(inner, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('a.dxf', b'0\nSECTION ' + needle)
+        with zipfile.ZipFile(d / 'nested.zip', 'w', zipfile.ZIP_STORED) as z:
+            z.writestr('inner.zip', inner.getvalue())
+        self.assertTrue(scan(d / 'nested.zip', WIN)[0])
+        with zipfile.ZipFile(d / 'name.zip', 'w') as z:
+            z.writestr('C:\\Users\\alice\\x.txt', b'1')
+        self.assertTrue(scan(d / 'name.zip', WIN)[0])
+
+    def test_scan_reports_kinds_only_and_leaves_clean_files_and_look_alikes_alone(self):
+        d = self.tmp()
+        (d / 'clean.step').write_text("ISO-10303-21;\nFILE_NAME('Fixture Builder','',(''),(''),'','','');\narray of C:\\Users\\Public\\x\n/Users/Shared/y\n")
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'clean.step', WIN), (set(), 0))
+        (d / 'user.txt').write_text('Author: alice\n')
+        kinds, _ = self.rt['privacy_scan_file'](d / 'user.txt', WIN)
+        self.assertEqual(kinds, {'user-name'})
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'user.txt', {'home': '', 'user': 'al', 'windows': False})[0], set())
+
+    def test_scan_is_fast_on_a_big_binary_file(self):
+        d = self.tmp()
+        data = bytes((i * 7919 + (i >> 8)) & 255 for i in range(6 << 20))
+        (d / 'big.bin').write_bytes(data)
+        started = time.monotonic()
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'big.bin', WIN)[0], set())
+        self.assertLess(time.monotonic() - started, 20)
+
+    def test_finish_fails_only_the_row_whose_file_still_holds_a_path(self):
+        d = self.tmp()
+        fake_fcstd(d / 'P01a.FCStd')
+        (d / 'P01a.step').write_text("FILE_NAME('Fixture Builder');\n")
+        fake_fcstd(d / 'P02a.FCStd', {'Hidden.bin': b'\0\1\2 C:\\Users\\alice\\Documents\\x \0'})
+        (d / 'P02a.step').write_text("FILE_NAME('Fixture Builder');\n")
+        (d / 'D01a.pdf').write_bytes(b'%PDF-1.4\n' + zlib.compress(b'BT (/home/alice/work/a.pdf) Tj ET' * 3))
+        (d / 'D01a.FCStd').write_bytes(b'n')
+        (d / 'notes.log').write_text('start C:\\Users\\alice\\x\n')
+        results = [dict(id='P01a', status='ok', files=['P01a.FCStd', 'P01a.step'], error=''),
+                   dict(id='P02a', status='ok', files=['P02a.FCStd', 'P02a.step'], error=''),
+                   dict(id='D01a', status='ok', files=['D01a.FCStd', 'D01a.pdf'], error='')]
+        failed = self.rt['privacy_finish'](d, results, WIN)
+        self.assertEqual(failed, 2)
+        self.assertEqual([r['status'] for r in results], ['ok', 'failed', 'failed'])
+        self.assertEqual(results[1]['error'], 'a file still contains your user folder path; it was not kept')
+        self.assertEqual(results[1]['files'], [])
+        self.assertEqual(sorted(p.name for p in d.iterdir() if p.name.startswith(('P02a', 'D01a'))), [])
+        self.assertTrue((d / 'P01a.FCStd').exists() and (d / 'P01a.step').exists())
+        self.assertEqual((d / 'notes.log').read_text(), 'start %USERPROFILE%\\x\n')       # a stray log is scrubbed, not dropped
+        self.assertNotIn('alice', (d / 'P01a.FCStd').read_bytes().decode('latin-1'))
+
+    def test_finish_scrubs_the_text_files_it_keeps(self):
+        d = self.tmp()
+        results = [dict(id='P01a', status='failed', files=[], error='bad at /home/alice/x/f.py')]
+        (d / 'results.json').write_text('[]\n')
+        self.rt['privacy_finish'](d, results, POSIX)
+        text = (d / 'results.json').read_text()
+        self.assertIn('bad at ~/x/f.py', text)
+        self.assertNotIn('alice', text)
+
+    def test_output_folder_with_the_user_name_or_onedrive_is_refused(self):
+        check = self.rt['privacy_check_output']
+        safe = 'C:\\Users\\Public\\FixtureOut'
+        for bad in ('C:\\Users\\alice\\Desktop\\out', 'D:\\work\\alice\\out', 'C:\\OneDrive - Acme\\out', 'E:\\Out\\onedrive'):
+            with self.assertRaises(RuntimeError, msg=bad) as ctx:
+                check(bad, WIN, safe)
+            self.assertIn(safe, str(ctx.exception))
+            self.assertNotIn('alice', str(ctx.exception))
+        check(safe, WIN, safe)
+        check('D:\\fixtures\\out', WIN, safe)
+        # posix: the home folder is the safe default, so only what is below it counts
+        check('/home/alice/FixtureBuilder/out', POSIX, '~/FixtureBuilder/out')
+        for bad in ('/home/alice/OneDrive/out', '/Volumes/alice-ssd/out', '/home/alice/Library/CloudStorage/OneDrive-Acme/out'):
+            with self.assertRaises(RuntimeError, msg=bad):
+                check(bad, POSIX, '~/FixtureBuilder/out')
+
+    def test_default_output_folder_is_the_public_folder_on_windows_and_unchanged_elsewhere(self):
+        default = self.rt['privacy_default_parent']
+        with mock.patch.dict(os.environ, {'PUBLIC': 'C:\\Users\\Public'}):
+            self.assertEqual(str(default(WIN, pathlib.Path('x'))), str(pathlib.Path('C:\\Users\\Public') / 'FixtureOut'))
+        self.assertEqual(default(POSIX, pathlib.Path('/home/alice/FixtureBuilder/out')), pathlib.Path('/home/alice/FixtureBuilder/out'))
+
+    def test_main_refuses_to_start_in_a_folder_with_the_user_name_and_makes_nothing(self):
+        rt = load_runtime()
+        d = self.tmp()
+        target = d / 'alice-onedrive'
+        mods = {'FreeCAD': FakeFreeCAD(), 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
+        rt['main'].__globals__['privacy_identity'] = lambda: dict(POSIX, home='/nowhere')
+        with mock.patch.dict(os.environ, {'FIXTURE_OUTPUT': str(target), 'FIXTURE_FILTER': 'P01a'}), \
+                mock.patch.dict(sys.modules, mods), self.assertRaisesRegex(RuntimeError, 'FixtureBuilder'):
+            rt['main']()
+        self.assertFalse(target.exists())
+
+    def test_main_scrubs_the_fcstd_and_drops_a_row_that_still_leaks(self):
+        rt = load_runtime()
+        d = self.tmp()
+        mods = {'FreeCAD': FakeFreeCAD(), 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
+
+        def build_design(app, recipe, out, fc, part, sketcher, importer):
+            fake_fcstd(out / (recipe['id'] + '.FCStd'), {'Leak.bin': b'\0 /home/alice/secret/' if recipe['id'] == 'P02a' else b'\0'})
+            (out / (recipe['id'] + '.step')).write_text("FILE_NAME('Fixture Builder');\n")
+            return recipe['id'] + '.FCStd', recipe['id'] + '.step', []
+        rt['main'].__globals__['build_design'] = build_design
+        rt['main'].__globals__['privacy_identity'] = lambda: dict(POSIX, home='/home/alice')
+        with mock.patch.dict(os.environ, {'FIXTURE_OUTPUT': str(d / 'out'), 'FIXTURE_FILTER': 'P01a,P02a'}), mock.patch.dict(sys.modules, mods):
+            rt['main']()
+        folder = next((d / 'out').iterdir())
+        rows = json.loads((folder / 'results.json').read_text())
+        self.assertEqual([(r['id'], r['status']) for r in rows], [('P01a', 'ok'), ('P02a', 'failed')])
+        self.assertEqual(rows[1]['error'], 'a file still contains your user folder path; it was not kept')
+        with zipfile.ZipFile(folder / 'FreeCAD-1.1.4-20260928.zip') as z:
+            names = sorted(n.split('/')[-1] for n in z.namelist())
+            self.assertEqual(names, ['P01a.FCStd', 'P01a.step', 'results.json'])
+            inner = io.BytesIO(z.read([n for n in z.namelist() if n.endswith('P01a.FCStd')][0]))
+        with zipfile.ZipFile(inner) as z:
+            xml = z.read('Document.xml').decode()
+        self.assertIn('FileName="P01a.FCStd"', xml)
+        self.assertNotIn('alice', xml)
+        self.assertIn('P02a failed: a file still contains', (folder / 'run.log').read_text())
+
+    # ---- coordinator review round: fail closed, sweep everything, names inside folders, short names, guard, exemptions, speed
+    def test_a_file_that_cannot_be_unlinked_is_emptied_and_the_list_is_finished(self):
+        d = self.tmp()
+        for n in ('A.FCStd', 'B.FCStd', 'C.FCStd'):
+            (d / n).write_bytes(b'\0 /home/alice/x/ \0')
+        results = [dict(id=n[0] + '01a', status='ok', files=[n], error='') for n in ('A.FCStd', 'B.FCStd', 'C.FCStd')]
+        real = pathlib.Path.unlink
+
+        def locked(self, missing_ok=False):
+            if self.name == 'B.FCStd':
+                raise PermissionError('locked by a virus scanner')
+            return real(self, missing_ok=missing_ok)
+        with mock.patch.object(pathlib.Path, 'unlink', locked):
+            self.assertEqual(self.rt['privacy_finish'](d, results, POSIX), 3)
+        self.assertEqual((d / 'B.FCStd').stat().st_size, 0)           # truncated, not left in place
+        self.assertFalse((d / 'A.FCStd').exists() or (d / 'C.FCStd').exists())
+        self.assertTrue(all(r['status'] == 'failed' for r in results))
+
+    def test_a_scan_error_fails_the_row_closed(self):
+        d = self.tmp()
+        (d / 'P01a.step').write_text("FILE_NAME('Fixture Builder');\n")
+        (d / 'P02a.step').write_text("FILE_NAME('Fixture Builder');\n")
+        results = [dict(id='P01a', status='ok', files=['P01a.step'], error=''), dict(id='P02a', status='ok', files=['P02a.step'], error='')]
+        real = self.rt['privacy_scan_file']
+
+        def boom(path, ident):
+            if pathlib.Path(path).name == 'P01a.step':
+                raise MemoryError('no memory')
+            return real(path, ident)
+        self.rt['privacy_finish'].__globals__['privacy_scan_file'] = boom
+        try:
+            self.rt['privacy_finish'](d, results, POSIX)
+        finally:
+            self.rt['privacy_finish'].__globals__['privacy_scan_file'] = real
+        self.assertEqual([r['status'] for r in results], ['failed', 'ok'])
+        self.assertFalse((d / 'P01a.step').exists())
+        self.assertTrue((d / 'P02a.step').exists())
+
+    def test_every_file_in_the_run_folder_is_swept_not_only_the_listed_ones(self):
+        d = self.tmp()
+        (d / 'sub').mkdir()
+        (d / 'P01a.step').write_text("FILE_NAME('Fixture Builder');\n")
+        (d / 'P01a.FCBak').write_bytes(b'\0\0/home/alice/secret/\0')
+        (d / 'sub' / 'half.tmp').write_bytes('C:\\Users\\alice\\x'.encode('utf-16-le'))
+        (d / 'sub' / 'fine.txt').write_text('nothing\n')
+        (d / 'other.json').write_text('{"a": "/home/alice/x"}')
+        (d / 'run.log').write_text('/home/alice/kept-out-of-the-zip\n')
+        results = [dict(id='P01a', status='ok', files=['P01a.step'], error='')]
+        self.rt['privacy_finish'](d, results, POSIX)
+        self.assertFalse((d / 'P01a.FCBak').exists())
+        self.assertFalse((d / 'sub' / 'half.tmp').exists())
+        self.assertTrue((d / 'sub' / 'fine.txt').exists())
+        self.assertEqual((d / 'other.json').read_text(), '{"a": "~/x"}')
+        self.assertEqual(results[0]['status'], 'ok')
+        self.assertTrue((d / 'run.log').exists())
+
+    def test_logs_and_json_are_byte_scanned_after_the_scrub(self):
+        d = self.tmp()
+        # a path the regex scrub does not know how to rewrite (the user name inside a longer word with no separators)
+        (d / 'x.log').write_bytes(b'ok line\n' + 'D:\\work\\alice\x00'.encode('latin-1') + b'\n')
+        (d / 'y.txt').write_bytes(b'Mac /Users/alice\n')
+        results = []
+        (d / 'results.json').write_text('[]')
+        self.rt['privacy_finish'](d, results, POSIX)
+        for n in ('x.log', 'y.txt'):
+            self.assertNotIn(b'alice', (d / n).read_bytes() if (d / n).exists() else b'')
+
+    def test_the_user_name_inside_a_folder_name_is_scrubbed_and_refused_with_guards(self):
+        scrub = self.rt['privacy_scrub_text']
+        self.assertEqual(scrub('D:\\alice-work\\out\\a.log', WIN), 'D:\\user-folder\\out\\a.log')
+        self.assertEqual(scrub('/Volumes/alice-ssd/out', POSIX), '/Volumes/user-folder/out')
+        for ident in (dict(WIN, user='ray'), dict(POSIX, user='ray')):          # short names: whole words only
+            self.assertEqual(scrub('D:\\crayon\\array\\x', ident), 'D:\\crayon\\array\\x')
+        common = dict(POSIX, user='work')                                         # a common word is no name inside a folder name
+        self.assertEqual(scrub('/srv/network/x', common), '/srv/network/x')
+        check = self.rt['privacy_check_output']
+        for bad in ('D:\\alice-work\\out', 'D:\\out-alice2023'):
+            with self.assertRaises(RuntimeError, msg=bad):
+                check(bad, WIN, 'C:\\Users\\Public\\FixtureOut')
+        with self.assertRaises(RuntimeError):
+            check('/Volumes/alice-ssd/out', POSIX, '~/x')
+        check('D:\\crayon\\out', dict(WIN, user='ray'), 'x')
+        check('/srv/network/out', common, 'x')
+
+    def test_any_users_folder_is_scrubbed_including_8_3_short_names_and_a_sentence_end(self):
+        scrub = self.rt['privacy_scrub_text']
+        self.assertEqual(scrub('see C:\\Users\\JOSEPE~1\\AppData\\x', WIN), 'see %USERPROFILE%\\AppData\\x')
+        self.assertEqual(scrub('saved to C:\\Users\\bob.', WIN), 'saved to %USERPROFILE%.')
+        self.assertEqual(scrub('saved to C:\\Users\\bob, then', WIN), 'saved to %USERPROFILE%, then')
+        self.assertEqual(scrub('"C:\\Users\\Carol Smith"', WIN), '"%USERPROFILE% Smith"')   # a space ends a name: the rest is not a path
+        self.assertEqual(scrub('in /Users/bob.', POSIX), 'in ~.')
+        self.assertEqual(scrub('D:\\Users\\dave\\x', POSIX), 'D:\\Users\\dave\\x'.replace('D:\\Users\\dave', '~'))
+
+    def test_public_and_shared_are_exempt_in_scan_and_refusal(self):
+        d = self.tmp()
+        (d / 'a.txt').write_text('C:\\Users\\Public\\FixtureOut\\x and C:\\Users\\Public. and /Users/Shared/y /Users/Shared\n')
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'a.txt', WIN)[0], set())
+        self.assertEqual(self.rt['privacy_scrub_text']('C:\\Users\\Public.', WIN), 'C:\\Users\\Public.')
+        check = self.rt['privacy_check_output']
+        check('C:\\Users\\Public\\FixtureOut', dict(WIN, user='alice'), 'x')
+        check('/Users/Shared/out', POSIX, 'x')
+        self.assertEqual(self.rt['PRIVACY_EXEMPT_NAMES'], ('public', 'shared', 'default', 'all users'))
+
+    def test_an_uncaught_error_prints_a_scrubbed_traceback_and_raises_a_scrubbed_error(self):
+        guard = self.rt['privacy_guard']
+        self.rt['privacy_guard'].__globals__['privacy_identity'] = lambda: dict(POSIX)
+
+        def boom():
+            raise ValueError('cannot open /home/alice/OneDrive - Acme/x.FCStd for alice')
+        err = io.StringIO()
+        try:
+            with mock.patch.object(sys, 'stderr', err), self.assertRaises(ValueError) as ctx:
+                guard(boom)
+        finally:
+            self.rt['privacy_guard'].__globals__['privacy_identity'] = self.rt['privacy_identity']
+        for text in (err.getvalue(), str(ctx.exception)):
+            self.assertNotIn('alice', text)
+            self.assertNotIn('Acme', text)
+            self.assertNotIn('OneDrive', text)
+
+    def test_main_reports_an_output_folder_that_cannot_be_made_without_the_path(self):
+        rt = load_runtime()
+        d = self.tmp()
+        mods = {'FreeCAD': FakeFreeCAD(), 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
+        rt['main'].__globals__['privacy_identity'] = lambda: dict(POSIX, home='/home/alice')
+
+        def nope(parent, base):
+            raise PermissionError(13, 'Permission denied', str(parent))
+        rt['main'].__globals__['new_output_folder'] = nope
+        with mock.patch.dict(os.environ, {'FIXTURE_OUTPUT': str(d / 'o'), 'FIXTURE_FILTER': 'P01a'}), mock.patch.dict(sys.modules, mods), \
+                mock.patch.object(sys, 'stderr', io.StringIO()), self.assertRaisesRegex(RuntimeError, 'Could not create the output folder'):
+            rt['main']()
+
+    def test_a_big_file_is_scanned_in_bounded_time(self):
+        d = self.tmp()
+        (d / 'big.bin').write_bytes(os.urandom(50 << 20))
+        started = time.monotonic()
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'big.bin', WIN)[0], set())
+        self.assertLess(time.monotonic() - started, 60)
+
+    def test_document_properties_that_hold_a_name_are_neutral_in_the_fcstd(self):
+        p = self.tmp() / 'a.FCStd'
+        xml = ('<Document><Properties Count="3">'
+               '<Property name="CreatedBy" type="App::PropertyString"><String value="Alice Example"/></Property>'
+               '<Property name="LastModifiedBy" type="App::PropertyString"><String value="alice@example"/></Property>'
+               '<Property name="Company" type="App::PropertyString"><String value="Acme Ltd"/></Property>'
+               '</Properties></Document>')
+        fake_fcstd(p, xml=xml)
+        self.rt['privacy_clean_zip'](p, WIN, fcstd=True)
+        with zipfile.ZipFile(p) as z:
+            text = z.read('Document.xml').decode()
+        self.assertIn('name="CreatedBy" type="App::PropertyString"><String value="Fixture Builder"/>', text)
+        self.assertIn('name="LastModifiedBy" type="App::PropertyString"><String value="Fixture Builder"/>', text)
+        self.assertIn('name="Company" type="App::PropertyString"><String value=""/>', text)
+        self.assertNotIn('Acme', text)
+        self.assertNotIn('Alice', text)
+
+    def test_generic_author_fields_in_xml_and_json_metadata_are_neutral(self):
+        neutral = self.rt['privacy_neutral_properties']
+        out = neutral('<Info><Author>Jane Doe</Author><Owner id="1">jdoe</Owner></Info> {"author": "Jane", "UserName": "jdoe"} a Author="Jane"')
+        self.assertNotIn('Jane', out)
+        self.assertNotIn('jdoe', out)
+        self.assertIn('<Author>Fixture Builder</Author>', out)
 
 
 if __name__ == '__main__':

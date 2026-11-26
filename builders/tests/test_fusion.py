@@ -1,5 +1,6 @@
 """Run generated entry points with a recording Fusion API, without Fusion."""
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -444,6 +445,143 @@ class FusionSafetyTests(unittest.TestCase):
                 else:
                     sys.modules[key] = value
         self.assertEqual(calls, [(app, package)])
+
+
+
+class FusionPrivacyTests(unittest.TestCase):
+    """The shared privacy block (builders/gen/privacy_runtime.py) inside the generated Fusion scripts, run on the mock."""
+    WIN = {'home': 'C:\\Users\\alice', 'user': 'alice', 'windows': True}
+    POSIX = {'home': '/Users/alice', 'user': 'alice', 'windows': False}
+    PATH_XML = ('<Design Doc="C:\\Users\\alice\\OneDrive - Acme\\cad\\a.f3d"><Ref file="/Users/alice/Documents/x.step"/>'
+                '<Author>alice</Author></Design>')
+
+    def setUp(self):
+        if not os.environ.get('TMPDIR'):
+            raise RuntimeError('Set the Fusion lane TMPDIR before running tests')
+        self.tmp = tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name)
+        source = emitter.emit(json.loads(SAMPLE.read_text()), common=False)['builders/dist/fusion/FixtureBuilder/FixtureBuilder.py']
+        self.ns = {'__name__': 'test'}
+        exec(compile(source, 'FixtureBuilder.py', 'exec'), self.ns)
+
+    def fake_f3d(self, path, member=PATH_XML.encode('utf-8'), binary=b''):
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('Manifest.xml', member)
+            z.writestr('FusionAssetName[Active]/Breps.BlobParts/B.smb', bytes(range(256)) * 8 + binary)
+            z.writestr('Previews/small.png', b'\x89PNG\r\n\x1a\n' + bytes(64))
+
+    def test_the_block_is_the_shared_file_verbatim(self):
+        text = (ROOT / 'builders/gen/privacy_runtime.py').read_text(encoding='utf-8').rstrip('\n')
+        source = emitter.emit(json.loads(SAMPLE.read_text()), common=False)['builders/dist/fusion/fixture_job.py']
+        self.assertIn(text, source)
+
+    def test_an_f3d_with_a_local_path_in_a_text_member_is_scrubbed_and_binary_members_are_kept(self):
+        p = self.out / 'P01a.f3d'
+        self.fake_f3d(p)
+        with zipfile.ZipFile(p) as z:
+            before = {n: z.read(n) for n in z.namelist()}
+        self.ns['privacy_clean_file'](p, self.WIN)
+        with zipfile.ZipFile(p) as z:
+            after = {n: z.read(n) for n in z.namelist()}
+        self.assertEqual(list(after), list(before))
+        text = after['Manifest.xml'].decode()
+        self.assertNotIn('alice', text)
+        self.assertNotIn('OneDrive', text)
+        self.assertIn('%USERPROFILE%', text)
+        for name in ('FusionAssetName[Active]/Breps.BlobParts/B.smb', 'Previews/small.png'):
+            self.assertEqual(after[name], before[name], name)
+        self.assertEqual(self.ns['privacy_scan_file'](p, self.WIN)[0], set())
+
+    def test_a_path_in_a_binary_f3d_member_fails_the_row_and_removes_its_files(self):
+        self.fake_f3d(self.out / 'P01a.f3d')
+        self.fake_f3d(self.out / 'P02a.f3d', binary=b'\0\0/Users/alice/Library/x/\0')
+        (self.out / 'P01a.step').write_text("FILE_NAME('','',(''),(''),'','','');\n")
+        (self.out / 'P02a.step').write_text("FILE_NAME('','',(''),(''),'','','');\n")
+        (self.out / 'FixtureBuilder.log').write_text('2026 builder=x recipe=P01a step=ok C:\\Users\\alice\\x\n')
+        results = [dict(id='P01a', status='ok', files=['P01a.f3d', 'P01a.step'], error=''),
+                   dict(id='P02a', status='ok', files=['P02a.f3d', 'P02a.step'], error='')]
+        self.assertEqual(self.ns['privacy_finish'](self.out, results, self.POSIX), 1)
+        self.assertEqual((results[1]['status'], results[1]['files']), ('failed', []))
+        self.assertEqual(results[1]['error'], 'a file still contains your user folder path; it was not kept')
+        self.assertEqual(results[0]['status'], 'ok')
+        self.assertFalse((self.out / 'P02a.f3d').exists() or (self.out / 'P02a.step').exists())
+        self.assertNotIn('alice', (self.out / 'FixtureBuilder.log').read_text())
+
+    def test_an_f3d_member_this_python_cannot_read_is_noted_not_failed(self):
+        p = self.out / 'P01a.f3d'
+        with zipfile.ZipFile(p, 'w') as z:
+            z.writestr('a.dat', b'x' * 20)
+        data = bytearray(p.read_bytes())
+        for sig, off in ((b'PK\x03\x04', 8), (b'PK\x01\x02', 10)):       # a compression method no Python reads
+            at = data.find(sig)
+            data[at + off:at + off + 2] = (99).to_bytes(2, 'little')
+        p.write_bytes(bytes(data))
+        results = [dict(id='P01a', status='ok', files=['P01a.f3d'], error='')]
+        self.assertEqual(self.ns['privacy_finish'](self.out, results, self.POSIX), 0)
+        self.assertEqual(results[0]['status'], 'ok')
+        self.assertEqual(p.read_bytes(), bytes(data))
+        self.assertIn('privacy scan: 1 archive member(s)', results[0]['observations'][0])
+
+    def test_main_refuses_an_output_folder_with_the_user_name_and_creates_nothing(self):
+        api, app, _, _ = mock.make_api()
+        target = self.out / 'alice-files'
+        ns = dict(self.ns, adsk=api, app=app, FIXTURE_OUTPUT=str(target))
+        ns['privacy_identity'] = lambda: dict(self.POSIX, home='/nowhere')
+        self.ns['main'].__globals__.update(ns)
+        with self.assertRaisesRegex(RuntimeError, 'FixtureBuilder'):
+            self.ns['main'](app, api)
+        self.assertFalse(target.exists())
+
+    def test_main_ships_a_scrubbed_f3d_and_no_user_path_anywhere_in_the_zip(self):
+        api, app, design, log = mock.make_api()
+        plain = design.exportManager.execute
+
+        def execute(options):
+            if options[0] == 'f3d':
+                self.fake_f3d(Path(options[1]))
+                return True
+            return plain(options)
+        design.exportManager.execute = execute
+        out = self.out / 'out'
+        spec = {'recipes': json.loads(SAMPLE.read_text())['recipes'][:1]}
+        source = emitter.emit(spec, common=False)['builders/dist/fusion/FixtureBuilder/FixtureBuilder.py']
+        ns = {'__name__': 'test', 'adsk': api, 'app': app, 'FIXTURE_OUTPUT': str(out)}
+        exec(compile(source, 'FixtureBuilder.py', 'exec'), ns)
+        ns['privacy_identity'] = lambda: dict(self.POSIX, home='/Users/alice')
+        ns['main'](app, api)
+        zips = list(out.rglob('*.zip'))
+        self.assertEqual(len(zips), 1)
+        with zipfile.ZipFile(zips[0]) as z:
+            self.assertTrue(any(n.endswith('.f3d') for n in z.namelist()))
+            for name in z.namelist():
+                data = z.read(name)
+                if name.endswith('.f3d'):
+                    with zipfile.ZipFile(io.BytesIO(data)) as inner:
+                        data = inner.read('Manifest.xml')
+                self.assertNotIn(b'alice', data, name)
+                self.assertNotIn(b'OneDrive', data, name)
+        rows = json.loads(next(out.rglob('results.json')).read_text())
+        self.assertTrue(all(r['status'] == 'ok' for r in rows), rows)
+
+    def test_author_and_account_fields_in_the_f3d_metadata_are_neutral(self):
+        p = self.out / 'P01a.f3d'
+        self.fake_f3d(p, member=b'<Props><Author>Jane Doe</Author><Creator name="x" Owner="jdoe"/></Props>')
+        self.ns['privacy_clean_file'](p, self.POSIX)
+        with zipfile.ZipFile(p) as z:
+            text = z.read('Manifest.xml').decode()
+        self.assertIn('<Author>Fixture Builder</Author>', text)
+        self.assertNotIn('Jane', text)
+        self.assertNotIn('jdoe', text)
+
+    def test_an_uncaught_error_is_raised_scrubbed(self):
+        api, app, _, _ = mock.make_api()
+        self.ns['privacy_guard'].__globals__['privacy_identity'] = lambda: dict(self.POSIX)
+        self.ns['run_main'] = lambda a, b: (_ for _ in ()).throw(ValueError('failed at /Users/alice/OneDrive - Acme/x'))
+        with self.assertRaises(ValueError) as ctx:
+            self.ns['main'](app, api)
+        for word in ('alice', 'Acme', 'OneDrive'):
+            self.assertNotIn(word, str(ctx.exception))
 
 
 if __name__ == '__main__':
