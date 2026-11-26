@@ -49,6 +49,8 @@ RECEIVERS = {
     # Round 7 (drawing).
     'view': ('IView',), 'activeView': ('IView',), 'created': ('IView',), 'source': ('IView',),
     'drawingInterface': ('IDrawingDoc',), 'sheetObject': ('ISheet',),
+    # Round 25: the feature data of a mirror-components feature (MirrorDefine).
+    'mirrorData': ('IMirrorComponentFeatureData',),
     'equations': ('IEquationMgr',), 'baseFlangeData': ('IBaseFlangeFeatureData',), 'filletItem': ('IVertex',), 'lastDimension': ('IDimension',), 'widthDimension': ('IDimension',), 'sheet': ('IFeature',), 'dimensionValue': ('IDimension',),
 }
 

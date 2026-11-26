@@ -109,7 +109,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.25.3'
+BUILDER_VERSION = '2026.11.26.2'
 sw_major = 26
 api_inputs = ''
 call_inputs = ''
@@ -728,7 +728,6 @@ def environment_value(name):
         try:
             import ctypes
             buffer = ctypes.create_unicode_buffer(1024)
-            set_step('SHGetFolderPathW', 'environment_value')
             ctypes.windll.shell32.SHGetFolderPathW(None, 5, None, 0, buffer)
             value = buffer.value.strip()
         except Exception:

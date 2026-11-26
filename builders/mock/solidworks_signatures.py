@@ -182,6 +182,12 @@ METHODS = {
                  # Round 19: IFeature.SetSuppression2(SuppressionState, ConfigurationOption, ConfigurationNames) -> Boolean (a mate is
                  # suppressed with swSuppressFeature = 0), and GetFirstSubFeature / GetNextSubFeature walk the MateGroup's mates.
                  'SetSuppression2': 'IIO', 'GetFirstSubFeature': '', 'GetNextSubFeature': ''},
+    # Round 25 (A20b): IMirrorComponentFeatureData, IFeature.GetDefinition of a MirrorCompFeat: AccessSelections(TopDoc, Component) -> Boolean and
+    # ReleaseSelectionAccess() as for every feature data; the property ComponentOrientationsAlignToComponentOrigin (Object, get and put) is the array of
+    # orientations of the components to instance (the 2024 Help's Mirror Components II example fills it with swMirrorComponentOrientation2_e values). The member
+    # is listed in a third-party wrapper of the interop (rimptec JACOB listing of IMirrorComponentFeatureData); the Help page itself renders with script and
+    # was not readable, so the element type is unconfirmed.
+    'IMirrorComponentFeatureData': {'AccessSelections': 'OO', 'ReleaseSelectionAccess': ''},
     'IMate2': {},  # AddMate5 returns IMate2, not IFeature.
     'ISketch': {'GetSketchSegments': ''},  # In particular, there is NO ISketch.GetFeature.
     'ISketchLine': {'GetStartPoint2': '', 'GetEndPoint2': ''},
@@ -276,6 +282,7 @@ PROPERTIES = {
                     # Round 19b: Solving (swComponentSolvingOption_e), ReferencedConfiguration (String), IsVirtual (read only).
                     'Solving': ('', 'I'), 'ReferencedConfiguration': ('', 'S'), 'IsVirtual': ('', None)},
     # Round 19b: ILocalLinearPatternFeatureData (CreateDefinition(swFmLocalLPattern), the 2024 interop).
+    'IMirrorComponentFeatureData': {'ComponentOrientationsAlignToComponentOrigin': ('', 'O')},
     'ILocalLinearPatternFeatureData': {'SeedComponentArray': ('', 'O'), 'D1Axis': ('', 'O'), 'D1Spacing': ('', 'D'), 'D1TotalInstances': ('', 'I')},
     # Round 6: IConfigurationManager.ActiveConfiguration, IConfiguration.Name, ISurface.CylinderParams
     # (origin xyz, axis xyz, radius) are read-only uses.

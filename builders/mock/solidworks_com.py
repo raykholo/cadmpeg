@@ -294,6 +294,7 @@ def install_pywin32():
     pythoncom.VT_ARRAY, pythoncom.VT_R8 = 8192, 5
     pythoncom.VT_DISPATCH = 9
     pythoncom.VT_VARIANT = 12
+    pythoncom.VT_I2 = 2
     pythoncom.VT_BSTR = 8
     pythoncom.VT_BOOL = 11
     pythoncom.Empty = EMPTY_VARIANT
@@ -449,6 +450,14 @@ class Feature:
         if isinstance(data, SimpleFilletFeatureData2) and getattr(self.app, 'fillet_edit_to_variable_fails', False):
             return False
         self.definition = data
+        if isinstance(data, MirrorComponentFeatureData):
+            values = data.ComponentOrientationsAlignToComponentOrigin
+            values = tuple(getattr(values, 'value', values) or ())
+            if not data.accessed or self.app.mirror_orientation_works_with not in ('any', 'definition'):
+                return True          # accepted, and nothing turns (the field's array form behaved so)
+            for component, orientation in zip(self.made, values):
+                component.transform = MathTransform(self.app, self.pose(orientation))
+            return True
         if isinstance(data, SheetMetalFeatureData):
             data.commit()
         if self.kind == 'SMBaseFlange' and kfactor_route(self.app) == 'baseflange_modify' and getattr(data, 'allowance', None) is not None:
@@ -935,6 +944,23 @@ class LocalLinearPatternFeatureData:
     def __init__(self, app):
         self.app = app
         self.SeedComponentArray, self.D1Axis, self.D1Spacing, self.D1TotalInstances = None, None, 0.0, 0
+
+
+class MirrorComponentFeatureData:
+    """IMirrorComponentFeatureData (IFeature.GetDefinition of a MirrorCompFeat): the orientation of the instanced components as an array."""
+    def __init__(self, app, feature):
+        self.app, self.feature = app, feature
+        self.ComponentOrientationsAlignToComponentOrigin = None
+        self.accessed = False
+
+    def AccessSelections(self, doc, component):
+        self.app.record('AccessSelections', 'MirrorComponent')
+        self.accessed = True
+        return True
+
+    def ReleaseSelectionAccess(self):
+        self.app.record('ReleaseSelectionAccess', 'MirrorComponent')
+        self.accessed = False
 
 
 class SweepFeatureData:
@@ -2919,13 +2945,26 @@ class Document:
         # normal X), 3 the half turn about X (right for normal Y).
         rotations = {0: (-1, 1, -1), 1: (1, 1, 1), 2: (-1, -1, 1), 3: (1, -1, -1)}
         centre = (0.0, 0.0, 0.005)
-        for index, source in enumerate(tuple(raw(instances) or ())):
-            turn = rotations[(tuple(raw(orientations))[index] - self.app.mirror_orientation_shift) % 4]
+        works, kind = self.app.mirror_orientation_works_with, getattr(orientations, 'kind', None)
+        honoured = works == 'any' or (works == 'int_array' and kind == 8192 | 2) or (works == 'variant_array' and kind == 8192 | 12) \
+            or (works == 'center_of_mass_off' and not about_com)
+
+        def pose(orientation):
+            turn = rotations[(orientation - self.app.mirror_orientation_shift) % 4]
             rows = [[turn[i] if i == j else 0.0 for j in range(3)] for i in range(3)]
             origin = [mirror_point(centre)[i] - sum(rows[i][k] * centre[k] for k in range(3)) for i in range(3)]
-            component = self.copy_component(source, matrix_array(rows, origin))
+            return matrix_array(rows, origin)
+        for index, source in enumerate(tuple(raw(instances) or ())):
+            asked = tuple(raw(orientations))[index]
+            component = self.copy_component(source, pose(asked if honoured else self.app.mirror_ignored_orientation))
             component.pattern_instance = False
             made.append(component)
+        if made and not tuple(raw(to_mirror) or ()):
+            # Round 25: the mirror feature, as the field's tree showed (last feature MirrorCompFeat); its definition turns the instances.
+            feature = Feature(self.app, 'MirrorCompFeat')
+            feature.made, feature.pose = made, pose
+            feature.definition = MirrorComponentFeatureData(self.app, feature)
+            self.latest = feature
         for index, source in enumerate(tuple(raw(to_mirror) or ())):
             path = pathlib.Path(tuple(raw(names))[index])
             origin = mirror_point(transform_point(source.total(), (0.0, 0.0, 0.0)))
@@ -3283,9 +3322,11 @@ class Document:
         self.app.record('EditUndo2', steps)
         if self.mirror_undo:
             # Round 19b: undo the mirror made last (its new components go away).
-            for component in self.mirror_undo.pop():
+            undone = self.mirror_undo.pop()
+            for component in undone:
                 if component in self.state.components:
                     self.state.components.remove(component)
+            self.tree[:] = [f for f in self.tree if getattr(f, 'made', None) is not undone]
             return
         if self.mate_box['last'] is not None and self.mate_log and self.mate_log[-1][0] is self.mate_box['last']:
             # Round 19: undo the mate made last, and put the component back where it was.
@@ -4284,6 +4325,11 @@ class Application:
         self.pattern_returns_nothing = self.pattern_wants_swapped_marks = self.pattern_data_nothing = False
         self.mirror_returns_nothing_for_empty_arrays = self.mirror_part_not_saved = False
         self.mirror_orientation_shift = 0
+        # Round 25 (field 2026.11.25.3, SolidWorks 2023, A20b): where the orientation argument of MirrorComponents3 reaches SolidWorks. 'any' (default):
+        # always; 'none': nowhere (the instance is turned by mirror_ignored_orientation, 0 = the half turn about Y that is right for A20a, whatever is passed, and the feature definition is ignored too);
+        # 'int_array' (the array is VT_I2), 'variant_array' (VT_VARIANT), 'center_of_mass_off' (OrientAboutCenterOfMass False), 'definition' (only
+        # IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin set through ModifyDefinition turns it).
+        self.mirror_orientation_works_with, self.mirror_ignored_orientation = 'any', 0
         self.specific_configuration_ignored = False
         self.saved_parts, self.selected_component_mark = {}, 0
         # Round 19c: titles of documents closed with unsaved changes; limit-mate read-back unavailable; the part a mirror writes is not
@@ -4785,6 +4831,7 @@ for _class, _owners in (
     (Surface, ('ISurface',)), (HelixFeatureData, ('IHelixFeatureData',)), (DrawingView, ('IView',)), (ViewCurve, ('ICurve',)), (Sheet, ('ISheet',)),
     (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
     (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
+    (MirrorComponentFeatureData, ('IMirrorComponentFeatureData',)),
 ):
     _install_properties(_class, _owners)
 

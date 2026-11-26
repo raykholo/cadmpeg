@@ -2136,6 +2136,20 @@ def int_array(items):
     return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I4, tuple(items))
 
 
+def int16_array(items):
+    # Round 25: an array of Integer (VT_I2), what a VBA "Dim x(0) As Integer" is.
+    import pythoncom
+    from win32com.client import VARIANT
+    return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_I2, tuple(items))
+
+
+def variant_array(items):
+    # Round 25: an array of Variants (VT_VARIANT), what VBA's Array(...) is.
+    import pythoncom
+    from win32com.client import VARIANT
+    return VARIANT(pythoncom.VT_ARRAY | pythoncom.VT_VARIANT, tuple(items))
+
+
 def endpoint_radii(edge, op):
     vertices = [edge.GetStartVertex(), edge.GetEndVertex()]
     if any(v is None for v in vertices):
@@ -5939,10 +5953,11 @@ class Builder:
             return 'an array of %d item(s), %d object(s)' % (len(result), sum(1 for r in result if self.name2_of(r)[0]))
         return 'an object' if self.name2_of(result)[0] else 'a %s' % type(result).__name__
 
-    def mirror_call(self, assembly, plane, p, source, path, orientation, before):
+    def mirror_call(self, assembly, plane, p, source, path, orientation, before, kind='long', center=None):
         """MirrorComponents3, in the forms of MIRROR_FORMS in turn, starting from the one that worked last. A form succeeds only if it yields a
         component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an EMPTY
-        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component."""
+        array and made nothing, which was taken for success). Nothing is undone between forms. Returns the new component. Round 25: `kind` is the
+        element type of the orientation array ('long' VT_I4, 'int16' VT_I2, 'variant' VT_VARIANT) and `center` overrides OrientAboutCenterOfMass."""
         import pythoncom
         # Form 0 in the macro is VBA's Array(), a Variant empty array: what the field run passed. Form 3 there is the typed empty arrays. The twin
         # passes typed empty arrays in both, so it cannot tell form 0 and form 3 apart by the arrays (only by the selection and ImportOptions).
@@ -5962,9 +5977,13 @@ class Builder:
             instance = unused('object') if new_part else object_array([source])
             mirrored = object_array([source]) if new_part else unused('object')
             names = string_array([str(path)]) if new_part else unused('string')
-            orientations = unused('int') if new_part else int_array([orientation])
+            orientations = unused('int') if new_part else {'long': int_array, 'int16': int16_array, 'variant': variant_array}[kind]([orientation])
             about_center, import_options = (False, 0) if form == 3 else (True, 1)
-            self.note_option('MirrorComponents3 form %d (%s, orientation %s): calling' % (form, text, orientation))
+            if center is not None:
+                about_center = center
+            shown = 'orientation %s%s%s' % (orientation, {'long': '', 'int16': ', Integer array', 'variant': ', Variant array'}[kind],
+                                            '' if center is None else ', OrientAboutCenterOfMass %s' % center)
+            self.note_option('MirrorComponents3 form %d (%s, %s): calling' % (form, text, shown))
             self.doc.ClearSelection2(True)
             if form == 3:
                 plane.Select2(False, 0)
@@ -5991,7 +6010,7 @@ class Builder:
                 made = next((c for name, c in now.items() if name not in before), None)
             summary = 'returned %s; %s; last feature %s' % (self.mirror_result_text(result), 'made %s' % self.name2_of(made)[1] if made is not None else 'no new component',
                                                             self.last_feature_type())
-            self.note_option('MirrorComponents3 form %d (%s, orientation %s) %s' % (form, text, orientation, summary))
+            self.note_option('MirrorComponents3 form %d (%s, %s) %s' % (form, text, shown, summary))
             summaries.append('form %d %s' % (form, summary))
             if made is not None:
                 if form > start:
@@ -6000,6 +6019,111 @@ class Builder:
                 return made
         raise RuntimeError('MirrorComponents3 made no component in %s (orientation %s): %s' % (
             'any of its forms' if start == 0 else 'the forms from %d on' % start, orientation, '; '.join(summaries)))
+
+    def mirror_check(self, created, source, p, corner, wanted, normal, offset, orientation, path, new_part, label=None):
+        """The corner test of one mirror try, logged: '' when the part's rounded corner (the fillet's axis, read from the part's own geometry) is at the
+        mirror image of the original's, else what was found. The same test for an instance and for a new part."""
+        problem = self.mirror_geometry_problem(created, source, normal, offset)
+        world = pose_of(created.GetTotalTransform(True).ArrayData)
+        point = [sum(world[1][r][c] * corner[c] for c in range(3)) + world[0][r] for r in range(3)]
+        name = label or ('new part ' + path.name if new_part else 'mirror orientation %s' % orientation)
+        if not new_part:
+            self.note_option('%s puts the rounded corner at (%s) mm%s' % (
+                name, mm_list(point), '' if max(abs(a - b) for a, b in zip(point, wanted)) <= 0.5 else ', wanted (%s)' % mm_list(wanted)))
+        if not problem:
+            self.note_option('%s: the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original' % name)
+        else:
+            self.note_option('%s: %s' % (name, problem))
+        return problem
+
+    def mirror_feature(self):
+        """The newest feature of the tree that is a mirror-components feature (GetTypeName2 MirrorCompFeat), or None."""
+        found = None
+        feature = self.doc.FirstFeature()
+        for _ in range(5000):
+            if feature is None:
+                break
+            if feature.GetTypeName2() == 'MirrorCompFeat':
+                found = feature
+            feature = feature.GetNextFeature()
+        return found
+
+    def mirror_define(self, feature, orientation):
+        """mirror-orientation-definition: the orientation of the instanced component set through the feature's own definition
+        (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. Returns '' or why it did not work."""
+        if feature is None:
+            return 'no MirrorCompFeat feature in the tree'
+        data = feature.GetDefinition()
+        if data is None:
+            return 'GetDefinition of %s answered Nothing' % feature.Name
+        reason = ''
+        accessed = False
+        try:
+            accessed = bool(data.AccessSelections(self.doc, None))
+            if not accessed:
+                self.note_option('IMirrorComponentFeatureData.AccessSelections answered False')
+            data.ComponentOrientationsAlignToComponentOrigin = int_array([orientation])
+            ok = feature.ModifyDefinition(data, self.doc, None)
+            if not ok:
+                reason = 'ModifyDefinition answered %s' % ok
+        except Exception as exc:
+            reason = 'the definition route raised: ' + safe_error(exc)
+        finally:
+            if accessed:
+                try:
+                    data.ReleaseSelectionAccess()
+                except Exception:
+                    pass
+        return reason
+
+    def mirror_orientation_ladder(self, assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries):
+        """Round 25: the rungs after the orientation loop, each logged and judged by the same corner test; stops at the first that is right.
+        a. mirror-orientation-int-array: the orientations as an Integer (VT_I2) array, then as a Variant array;
+        b. mirror-orientation-definition: the mirror made, then its orientation set in IMirrorComponentFeatureData and ModifyDefinition;
+        c. mirror-orientation-center-of-mass-off: OrientAboutCenterOfMass False.
+        Returns (component, problem, one result text per try); problem is '' when a rung worked."""
+        ladder, state = [], dict(made=True)       # the loop left its last try in place
+        rungs = (('mirror-orientation-int-array', 'Integer array', dict(kind='int16')),
+                 ('mirror-orientation-int-array', 'Variant array', dict(kind='variant')),
+                 ('mirror-orientation-definition', 'definition', dict(definition=True)),
+                 ('mirror-orientation-center-of-mass-off', 'OrientAboutCenterOfMass False', dict(center=False)))
+        recorded, problem, created = set(), 'no rung ran', None
+        for name, how, options in rungs:
+            if name not in recorded:
+                recorded.add(name)
+                record_mitigation(name, primary_failed=True, always=True)
+            for orientation in tries:
+                if state['made']:
+                    self.doc.EditUndo2(1)
+                    state['made'] = False
+                label = 'mirror rung %s (%s), orientation %s' % (name, how, orientation)
+                try:
+                    if options.get('definition'):
+                        created = self.mirror_call(assembly, plane, p, source, path, tries[0], before)
+                        state['made'] = True
+                        reason = self.mirror_define(self.mirror_feature(), orientation)
+                        if reason:
+                            self.note_option('%s: %s' % (label, reason))
+                            problem = reason
+                            ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, reason))
+                            continue
+                        self.rebuild_noted(self.doc, 'the mirror definition')
+                        now, _ = self.component_names(assembly)
+                        created = next((c for n, c in now.items() if n not in before), created)
+                    else:
+                        created = self.mirror_call(assembly, plane, p, source, path, orientation, before, **options)
+                        state['made'] = True
+                except RuntimeError as exc:
+                    problem = safe_error(exc)
+                    self.note_option('%s: %s' % (label, problem))
+                    ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, problem))
+                    continue
+                problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, False, label)
+                if not problem:
+                    mitigations[name]['fallback_ok'] += 1
+                    return created, '', ladder
+                ladder.append('%s (%s), orientation %s: %s' % (name, how, orientation, problem))
+        return created, problem, ladder
 
     def mirror(self, p):
         """A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset, once as a same-file
@@ -6029,25 +6153,22 @@ class Builder:
                 record_mitigation('mirror-orientation-next', primary_failed=True, always=True)
                 self.doc.EditUndo2(1)
             created = self.mirror_call(assembly, plane, p, source, path, orientation, before)
-            # The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own
-            # geometry) lands against the mirror image of the original's.
-            problem = self.mirror_geometry_problem(created, source, normal, offset)
-            world = pose_of(created.GetTotalTransform(True).ArrayData)
-            point = [sum(world[1][r][c] * corner[c] for c in range(3)) + world[0][r] for r in range(3)]
-            if not new_part:
-                self.note_option('mirror orientation %s puts the rounded corner at (%s) mm%s' % (
-                    orientation, mm_list(point), '' if max(abs(a - b) for a, b in zip(point, wanted)) <= 0.5 else ', wanted (%s)' % mm_list(wanted)))
+            problem = self.mirror_check(created, source, p, corner, wanted, normal, offset, orientation, path, new_part)
             if not problem:
                 if number:
                     mitigations['mirror-orientation-next']['fallback_ok'] += 1
-                self.note_option('%s: the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original' % (
-                    'new part ' + path.name if new_part else 'mirror orientation %s' % orientation))
                 break
-            self.note_option('%s: %s' % ('new part ' + path.name if new_part else 'mirror orientation %s' % orientation, problem))
         else:
-            raise RuntimeError('%s the rounded corner at its mirror image about %s = %s mm (%s): %s' % (
-                'the new mirrored part %s does not have' % path.name if new_part else 'no component orientation of MirrorComponents3 puts',
-                normal, offset, 'orientation tried: 1' if new_part else 'orientations tried: %s' % tries, problem))
+            if new_part:
+                raise RuntimeError('the new mirrored part %s does not have the rounded corner at its mirror image about %s = %s mm (orientation tried: 1): %s' % (
+                    path.name, normal, offset, problem))
+            # Round 25 (field 2026.11.25.3, A20b): the orientation argument did not reach SolidWorks in the array form, so every orientation gave the
+            # same corner. The same orientations again with the argument given another way, each rung stopping at the first corner that is right.
+            created, problem, ladder = self.mirror_orientation_ladder(assembly, plane, p, source, path, before, corner, wanted, normal, offset, tries)
+            if problem:
+                set_step('orientation ladder exhausted', 'mirror')       # the helpers' own labels (arraydata of the last check) are not the failing step
+                raise RuntimeError('no component orientation of MirrorComponents3 puts the rounded corner at its mirror image about %s = %s mm (orientations tried: %s): %s; '
+                                   'then, with the orientation given another way: %s' % (normal, offset, tries, problem, '; '.join(ladder)))
         if new_part and not path.is_file():
             record_mitigation('mirror-part-saved', primary_failed=True, always=True)
             saved_model = check(created.GetModelDoc2(), 'the mirrored part document is not loaded')
@@ -9775,6 +9896,20 @@ Private Function LongArray1(ByVal item As Long) As Variant
     LongArray1 = values
 End Function
 
+Private Function IntegerArray1(ByVal item As Long) As Variant
+    ' An array of Integer (VT_I2), for the orientation of MirrorComponents3 (mirror-orientation-int-array).
+    Dim values(0) As Integer
+    values(0) = CInt(item)
+    IntegerArray1 = values
+End Function
+
+Private Function VariantArray1(ByVal item As Long) As Variant
+    ' An array of Variant (VT_VARIANT) holding one Long: what VBA's Array(...) is.
+    Dim values(0) As Variant
+    values(0) = CLng(item)
+    VariantArray1 = values
+End Function
+
 Private Function StringArray1(ByVal item As String) As Variant
     Dim values(0) As String
     values(0) = item
@@ -11195,10 +11330,179 @@ Private Function MirrorMade(ByVal result As Variant, ByVal before As Object) As 
     Set MirrorMade = found
 End Function
 
-Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Object, ByVal newPart As Boolean, ByVal path As String, ByVal orientation As Long, ByVal before As Object) As Object
+Private Function MirrorKindText(ByVal arrayKind As Long, ByVal centerMode As Long) As String
+    ' How the orientation was given, for the log (nothing for the first way: a Long array, about the centre of mass).
+    Dim text As String
+    If arrayKind = 1 Then text = ", Integer array"
+    If arrayKind = 2 Then text = ", Variant array"
+    If centerMode = 0 Then text = text & ", OrientAboutCenterOfMass False"
+    MirrorKindText = text
+End Function
+
+Private Function MirrorFeature() As Object
+    ' The newest feature of the tree that is a mirror-components feature (GetTypeName2 MirrorCompFeat), or Nothing.
+    Dim walker As Object, found As Object, i As Long
+    Set walker = doc.FirstFeature()
+    For i = 1 To 5000
+        If walker Is Nothing Then Exit For
+        If CStr(walker.GetTypeName2()) = "MirrorCompFeat" Then Set found = walker
+        Set walker = walker.GetNextFeature()
+    Next i
+    Set MirrorFeature = found
+End Function
+
+Private Function MirrorDefine(ByVal orientation As Long) As String
+    ' mirror-orientation-definition: the orientation of the instanced component set through the feature's own definition
+    ' (IMirrorComponentFeatureData.ComponentOrientationsAlignToComponentOrigin), then ModifyDefinition. "" when it took, else why not.
+    Dim feature As Object, mirrorData As Object, accessed As Boolean, reason As String, taken As Boolean
+    Set feature = MirrorFeature()
+    If feature Is Nothing Then
+        MirrorDefine = "no MirrorCompFeat feature in the tree"
+        Exit Function
+    End If
+    Set mirrorData = feature.GetDefinition()
+    If mirrorData Is Nothing Then
+        MirrorDefine = "GetDefinition of " & CStr(feature.Name) & " answered Nothing"
+        Exit Function
+    End If
+    On Error Resume Next
+    accessed = mirrorData.AccessSelections(doc, Nothing)
+    If Err.Number <> 0 Then reason = "AccessSelections raised: " & CleanError(Err.Description)
+    Err.Clear
+    If Len(reason) = 0 Then
+        If Not accessed Then NoteOption "IMirrorComponentFeatureData.AccessSelections answered False"
+        mirrorData.ComponentOrientationsAlignToComponentOrigin = LongArray1(orientation)
+        If Err.Number <> 0 Then reason = "setting ComponentOrientationsAlignToComponentOrigin raised: " & CleanError(Err.Description)
+        Err.Clear
+    End If
+    If Len(reason) = 0 Then
+        taken = feature.ModifyDefinition(mirrorData, doc, Nothing)
+        If Err.Number <> 0 Then
+            reason = "ModifyDefinition raised: " & CleanError(Err.Description)
+        ElseIf Not taken Then
+            reason = "ModifyDefinition answered False"
+        End If
+        Err.Clear
+    End If
+    mirrorData.ReleaseSelectionAccess
+    Err.Clear
+    On Error GoTo 0
+    MirrorDefine = reason
+End Function
+
+Private Function MirrorCheck(ByVal madeComponent As Object, ByVal sourceComponent As Object, ByVal axisIndex As Long, ByVal offset As Double, ByVal corner As Variant, ByVal wanted As Variant, ByVal showPoint As Boolean, ByVal label As String) As String
+    ' The corner test of one mirror try, logged: "" when the part's rounded corner (the fillet's axis, read from the part's own geometry) is at the
+    ' mirror image of the original's, else what was found. The same test for an instance and for a new part.
+    Dim values As Variant, point(2) As Double, worst As Double, r As Long, c As Long, problem As String
+    Dim cornerLower As Long, cornerUpper As Long, valueLower As Long, valueUpper As Long
+    problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
+    ArrayItems corner, cornerLower, cornerUpper
+    values = madeComponent.GetTotalTransform(True).ArrayData
+    If Not ArrayItems(values, valueLower, valueUpper) Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered no array"
+    If valueUpper - valueLower < 12 Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered " & CStr(valueUpper - valueLower + 1) & " numbers, not 16"
+    For r = 0 To 2
+        point(r) = CDbl(values(valueLower + 9 + r)) * 1000#
+        For c = 0 To 2
+            point(r) = point(r) + CDbl(values(valueLower + 3 * c + r)) * CDbl(corner(cornerLower + c))
+        Next c
+    Next r
+    If showPoint Then
+        For r = 0 To 2
+            If Abs(point(r) - CDbl(wanted(r))) > worst Then worst = Abs(point(r) - CDbl(wanted(r)))
+        Next r
+        NoteOption label & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
+    End If
+    If Len(problem) = 0 Then
+        NoteOption label & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
+    Else
+        NoteOption label & ": " & problem
+    End If
+    MirrorCheck = problem
+End Function
+
+Private Function MirrorLadder(ByVal plane As Object, ByVal sourceComponent As Object, ByVal path As String, ByVal before As Object, ByVal corner As Variant, ByVal wanted As Variant, ByVal axisIndex As Long, ByVal offset As Double, ByVal orientationList As Variant, ByRef problem As String, ByRef ladder As String) As Object
+    ' Round 25 (field 2026.11.25.3, A20b: the orientation argument did not reach SolidWorks in the array form): the rungs after the orientation loop,
+    ' each logged and judged by the same corner test, stopping at the first that is right. 0 and 1: mirror-orientation-int-array (an Integer array,
+    ' then a Variant array); 2: mirror-orientation-definition (the orientation set through IMirrorComponentFeatureData and ModifyDefinition);
+    ' 3: mirror-orientation-center-of-mass-off. problem is "" when a rung worked; ladder lists every try's result.
+    Dim rung As Long, number As Long, lower As Long, upper As Long, orientation As Long, rungName As String, how As String, made As Boolean
+    Dim madeComponent As Object, label As String, reason As String, fresh As Variant, entry As Object, nameText As String, freshLower As Long, freshUpper As Long
+    problem = "no rung ran"
+    ladder = ""
+    If Not ArrayItems(orientationList, lower, upper) Then Exit Function
+    made = True
+    For rung = 0 To 3
+        Select Case rung
+            Case 0
+                rungName = "mirror-orientation-int-array": how = "Integer array"
+            Case 1
+                rungName = "mirror-orientation-int-array": how = "Variant array"
+            Case 2
+                rungName = "mirror-orientation-definition": how = "definition"
+            Case Else
+                rungName = "mirror-orientation-center-of-mass-off": how = "OrientAboutCenterOfMass False"
+        End Select
+        If rung <> 1 Then RecordMitigation rungName, True, True
+        For number = lower To upper
+            orientation = CLng(orientationList(number))
+            If made Then
+                doc.EditUndo2 1
+                made = False
+            End If
+            label = "mirror rung " & rungName & " (" & how & "), orientation " & CStr(orientation)
+            reason = ""
+            Set madeComponent = Nothing
+            On Error Resume Next
+            Select Case rung
+                Case 0
+                    Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 1, -1)
+                Case 1
+                    Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 2, -1)
+                Case 2
+                    Set madeComponent = MirrorCall(plane, sourceComponent, False, path, CLng(orientationList(lower)), before, 0, -1)
+                Case Else
+                    Set madeComponent = MirrorCall(plane, sourceComponent, False, path, orientation, before, 0, 0)
+            End Select
+            If Err.Number <> 0 Then reason = CleanError(Err.Description)
+            Err.Clear
+            On Error GoTo 0
+            If Len(reason) = 0 Then
+                made = True
+                If rung = 2 Then
+                    reason = MirrorDefine(orientation)
+                    If Len(reason) = 0 Then
+                        RebuildNoted doc, "the mirror definition"
+                        fresh = NewComponents(before)
+                        If ArrayItems(fresh, freshLower, freshUpper) Then
+                            If ItemAt(fresh, freshLower, entry, nameText) Then Set madeComponent = entry
+                        End If
+                    End If
+                End If
+            End If
+            If Len(reason) > 0 Then
+                NoteOption label & ": " & reason
+                problem = reason
+            Else
+                problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, wanted, True, label)
+                If Len(problem) = 0 Then
+                    fallbackSuccesses(rungName) = fallbackSuccesses(rungName) + 1
+                    ladder = ""
+                    Set MirrorLadder = madeComponent
+                    Exit Function
+                End If
+                reason = problem
+            End If
+            ladder = ladder & "; " & rungName & " (" & how & "), orientation " & CStr(orientation) & ": " & reason
+        Next number
+    Next rung
+    Set MirrorLadder = madeComponent
+End Function
+
+Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Object, ByVal newPart As Boolean, ByVal path As String, ByVal orientation As Long, ByVal before As Object, ByVal arrayKind As Long, ByVal centerMode As Long) As Object
     ' MirrorComponents3 in the five forms in turn (MirrorFormText), starting from the one that made a component last. A form succeeds only if it
     ' yields a component: an object in its answer, or a new top-level component after a rebuild (field 2026.11.24.3: forms 0 and 1 answered an
-    ' EMPTY array and made nothing, which was taken for success). Nothing is undone between forms.
+    ' EMPTY array and made nothing, which was taken for success). Nothing is undone between forms. Round 25: arrayKind is the element type of the
+    ' orientation array (0 Long, 1 Integer, 2 Variant) and centerMode 0 puts OrientAboutCenterOfMass False (-1: as the form says).
     Dim form As Long, startForm As Long, instance As Variant, mirrored As Variant, names As Variant, orientations As Variant, result As Variant
     Dim planeArgument As Object, madeComponent As Object, aboutCenter As Boolean, importOptions As Long, summary As String, summaries As String, madeName As String
     Dim emptyObjects As Variant, emptyLongs As Variant, emptyStrings As Variant
@@ -11237,12 +11541,20 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
             names = StringArray1(path)
         Else
             instance = ObjectArray1(sourceComponent)
-            orientations = LongArray1(orientation)
+            Select Case arrayKind
+                Case 1
+                    orientations = IntegerArray1(orientation)
+                Case 2
+                    orientations = VariantArray1(orientation)
+                Case Else
+                    orientations = LongArray1(orientation)
+            End Select
         End If
         aboutCenter = (form <> 3)
+        If centerMode = 0 Then aboutCenter = False
         importOptions = 1
         If form = 3 Then importOptions = 0
-        NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & "): calling"
+        NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & MirrorKindText(arrayKind, centerMode) & "): calling"
         doc.ClearSelection2 True
         If form = 3 Then plane.Select2 False, 0
         Set planeArgument = plane
@@ -11266,7 +11578,7 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
                 summary = "made " & madeName
             End If
             summary = "returned " & MirrorResultText(result) & "; " & summary & "; last feature " & LastFeatureType()
-            NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & ") " & summary
+            NoteOption "MirrorComponents3 form " & CStr(form) & " (" & MirrorFormText(form) & ", orientation " & CStr(orientation) & MirrorKindText(arrayKind, centerMode) & ") " & summary
             summaries = summaries & "; form " & CStr(form) & " " & summary
             If Not madeComponent Is Nothing Then
                 If form > startForm Then fallbackSuccesses(MirrorFormName(form)) = fallbackSuccesses(MirrorFormName(form)) + 1
@@ -11286,8 +11598,8 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
     ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
     ' mirror-plane-selected, mirror-refplane-object); a mirrored part file that is not on disk is saved from its document (mirror-part-saved).
     Dim sourceComponent As Object, plane As Object, before As Object, number As Long, madeComponent As Object
-    Dim values As Variant, point(2) As Double, wanted(2) As Double, axisIndex As Long, r As Long, c As Long, worst As Double, path As String, problem As String
-    Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long, valueLower As Long, valueUpper As Long
+    Dim wanted(2) As Double, axisIndex As Long, c As Long, path As String, problem As String, ladderText As String
+    Dim cornerLower As Long, cornerUpper As Long, orientLower As Long, orientUpper As Long, orientCount As Long
     If Not ArrayItems(corner, cornerLower, cornerUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point is empty"
     If cornerUpper - cornerLower < 2 Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe's corner point has " & CStr(cornerUpper - cornerLower + 1) & " number(s), not 3"
     If Not ArrayItems(orientationList, orientLower, orientUpper) Then Err.Raise 5, , "Mirror " & newLabel & ": the recipe has no component orientation to try"
@@ -11309,34 +11621,21 @@ Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As Strin
             RecordMitigation "mirror-orientation-next", True, True
             doc.EditUndo2 1
         End If
-        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before)
-        ' The same test for an instance and for a new part: where the part's rounded corner (the fillet's axis, read from the part's own geometry)
-        ' lands against the mirror image of the original's.
-        problem = MirrorGeometryProblem(madeComponent, sourceComponent, axisIndex, offset)
-        values = madeComponent.GetTotalTransform(True).ArrayData
-        If Not ArrayItems(values, valueLower, valueUpper) Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered no array"
-        If valueUpper - valueLower < 12 Then Err.Raise 5, , "GetTotalTransform of the mirrored component answered " & CStr(valueUpper - valueLower + 1) & " numbers, not 16"
-        For r = 0 To 2
-            point(r) = CDbl(values(valueLower + 9 + r)) * 1000#
-            For c = 0 To 2
-                point(r) = point(r) + CDbl(values(valueLower + 3 * c + r)) * CDbl(corner(cornerLower + c))
-            Next c
-        Next r
-        If Not newPart Then
-            worst = 0
-            For r = 0 To 2
-                If Abs(point(r) - wanted(r)) > worst Then worst = Abs(point(r) - wanted(r))
-            Next r
-            NoteOption "mirror orientation " & CStr(orientationList(orientLower + number)) & " puts the rounded corner at (" & NoteList(point) & ") mm" & IIf(worst <= 0.5, "", ", wanted (" & NoteList(wanted) & ")")
-        End If
+        Set madeComponent = MirrorCall(plane, sourceComponent, newPart, path, CLng(orientationList(orientLower + number)), before, 0, -1)
+        problem = MirrorCheck(madeComponent, sourceComponent, axisIndex, offset, corner, Array(wanted(0), wanted(1), wanted(2)), Not newPart, IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))))
         If Len(problem) = 0 Then
             If number > 0 Then fallbackSuccesses("mirror-orientation-next") = fallbackSuccesses("mirror-orientation-next") + 1
-            NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))) & ": the rounded corner (the fillet axis read from its own geometry) is at the mirror image of the original"
             Exit For
         End If
-        NoteOption IIf(newPart, "new part " & partFile & ".sldprt", "mirror orientation " & CStr(orientationList(orientLower + number))) & ": " & problem
-        If newPart Or number = orientCount - 1 Then Err.Raise 5, , IIf(newPart, "The new mirrored part " & partFile & ".sldprt does not have", "No component orientation of MirrorComponents3 puts") & " the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
+        If newPart Then Err.Raise 5, , "The new mirrored part " & partFile & ".sldprt does not have the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem
     Next number
+    If Len(problem) > 0 Then
+        Set madeComponent = MirrorLadder(plane, sourceComponent, path, before, corner, Array(wanted(0), wanted(1), wanted(2)), axisIndex, offset, orientationList, problem, ladderText)
+        If Len(problem) > 0 Then
+            step = currentIdentity & ": MirrorComponent orientation ladder exhausted"
+            Err.Raise 5, , "No component orientation of MirrorComponents3 puts the rounded corner at its mirror image about " & normal & " = " & NoteNumber(offset * 1000#) & " mm: " & problem & "; then, with the orientation given another way:" & Mid$(ladderText, 2)
+        End If
+    End If
     If newPart Then
         If Len(Dir$(path)) = 0 Then
             RecordMitigation "mirror-part-saved", True, True
