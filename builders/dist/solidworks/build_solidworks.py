@@ -313,7 +313,7 @@ def matrix_inverse_point(m, local):
     return tuple((sum((shifted[j] * m[3 * i + j] for j in range(3))) for i in range(3)))
 
 def mm_list(values):
-    """Compact millimetres for a probe note: 5 significant digits, no negative zero."""
+    """Compact millimeters for a probe note: 5 significant digits, no negative zero."""
     return ','.join(('%.5g' % (0.0 if abs(v) < 1e-09 else v) for v in values))
 
 def unit_list(values):
@@ -336,9 +336,9 @@ HELIX_DEFINED = {'pitch_revolution': swHelixDefinedBy_PitchAndRevolution, 'heigh
 HELIX_KEYS = {'name', 'sketch', 'kind', 'defined_by', 'pitch', 'revolutions', 'height', 'start_angle', 'direction', 'reverse', 'axis', 'taper', 'taper_angle', 'regions'}
 
 def helix_plan(p):
-    """Everything InsertHelix or the variable-pitch calls need (metres, radians), and what the definition must read back as.
+    """Everything InsertHelix or the variable-pitch calls need (meters, radians), and what the definition must read back as.
 
-    The recipe's numbers are millimetres, degrees and revolutions. Anything this adapter cannot build faithfully is NotScripted."""
+    The recipe's numbers are millimeters, degrees and revolutions. Anything this adapter cannot build faithfully is NotScripted."""
     unknown = sorted(set(p) - HELIX_KEYS)
     if unknown:
         raise NotScripted('helix_spiral: unsupported parameter ' + ', '.join(unknown))
@@ -603,7 +603,7 @@ def selection_detail(doc):
         return 'sel=?%s' % type(exc).__name__
 
 def vertex_text(vertex):
-    """A vertex as (x,y,z) in millimetres, for probe notes."""
+    """A vertex as (x,y,z) in millimeters, for probe notes."""
     try:
         set_step('GetPoint', 'vertex_text')
         return '(%s)mm' % ','.join(('%.1f' % (float(v) * 1000.0) for v in vertex.GetPoint()[:3]))
@@ -709,7 +709,7 @@ def volume_log_text():
     return text + (' (accurate route failed: %s)' % LAST_VOLUME['failure'] if LAST_VOLUME.get('failure') else '')
 
 def measured_center(doc):
-    """mm. Volume-weighted centre of mass (x, y, z) of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume."""
+    """mm. Volume-weighted center of mass (x, y, z) of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the center (m), 3 the volume."""
     total, weighted = (0.0, [0.0, 0.0, 0.0])
     for body in solid_bodies(doc):
         set_step('GetMassProperties', 'measured_center')
@@ -719,13 +719,13 @@ def measured_center(doc):
         for i in range(3):
             weighted[i] += float(properties[i]) * volume
     if total <= 0:
-        raise RuntimeError('no volume to take a centre of mass of')
+        raise RuntimeError('no volume to take a center of mass of')
     return tuple((w / total * 1000 for w in weighted))
 
 def hem_side_verdict(axis_index, hem_sign, flange_outer, thickness, volume_before, volume_after, com_before, com_after):
-    """(ok, text). Which side of the flange the hem's material lies on, from the centre of mass before and after.
+    """(ok, text). Which side of the flange the hem's material lies on, from the center of mass before and after.
 
-    The whole body's centre moves the same way for either side (the hem is far from the body's centre, so its material pulls the
+    The whole body's center moves the same way for either side (the hem is far from the body's centre, so its material pulls the
     centre toward the flange whichever way it folds). The added material's own centroid, (V1*C1 - V0*C0) / (V1 - V0), is compared with
     the flange's mid-plane along the flange normal instead: a hem folded toward +axis lies above it, toward -axis below it."""
     added = volume_after - volume_before
@@ -1474,7 +1474,7 @@ def new_mate_plans(c, flip=False, align=None):
         return [('Dist=Upper=Lower', (swMateDISTANCE, align, flip, d, d, d) + plain), ('limits 0', (swMateDISTANCE, align, flip, d, 0.0, 0.0) + plain)]
     angle, low, high = (math.radians(float(c[k])) for k in ('value', 'min', 'max'))
     return [('limits %.6g..%.6g' % (low, high), (swMateANGLE, swMateAlignCLOSEST, flip, 0.0, 0.0, 0.0, 1.0, 1.0, angle, high, low, False, False, 0))]
-MIRROR_FORMS = (('empty arrays', None), ('Nothing for the unused arrays', 'mirror-empty-array-nothing'), ('Empty for the unused arrays', 'mirror-empty-variant'), ('empty arrays, the plane selected, ImportOptions 0, not about the centre of mass', 'mirror-plane-selected'), ('the plane as the IRefPlane object', 'mirror-refplane-object'))
+MIRROR_FORMS = (('empty arrays', None), ('Nothing for the unused arrays', 'mirror-empty-array-nothing'), ('Empty for the unused arrays', 'mirror-empty-variant'), ('empty arrays, the plane selected, ImportOptions 0, not about the center of mass', 'mirror-plane-selected'), ('the plane as the IRefPlane object', 'mirror-refplane-object'))
 
 def mate_limit_text(c):
     unit = 'deg' if c['type'] == 'limit_angle' else 'mm'
@@ -1490,12 +1490,12 @@ def mate_retry_plan(c):
     return None
 
 def tangent_plane(constraint):
-    """(unit normal, plane point in metres, wants outside) from the planar face (selector b) of a tangent constraint."""
+    """(unit normal, plane point in meters, wants outside) from the planar face (selector b) of a tangent constraint."""
     face = constraint['b']['face']
     return (axis(face['normal']), xyz(face['contains']), constraint.get('solution', 'outside') == 'outside')
 
 def tangent_side(box, normal, point, outside, radius):
-    """Is a component with this IComponent2.GetBox (xmin, ymin, zmin, xmax, ymax, zmax; metres) on the wanted side?
+    """Is a component with this IComponent2.GetBox (xmin, ymin, zmin, xmax, ymax, zmax; meters) on the wanted side?
 
     Round 7 (field, revision 34.4.0): GetBox is padded by about 0.44 mm, so the box edge never touches the
     plane. A cylinder tangent to the plane has its axis one radius from it, so the side is judged by the box
@@ -1509,11 +1509,11 @@ def tangent_side(box, normal, point, outside, radius):
         ok = abs(centre - radius) <= SIDE_TOL
     else:
         ok = abs(centre + radius) <= SIDE_TOL
-    text = 'component box along the plane normal %s%s is %.4f..%.4f mm from the plane, centre %.4f mm, cylinder radius %.4f mm (wanted %s: centre at %s%.4f mm +/- %.2f mm)' % ('+' if sign > 0 else '-', 'XYZ'[index], low * 1000, high * 1000, round(centre * 1000, 4) + 0.0, radius * 1000, 'outside' if outside else 'inside', '+' if outside else '-', radius * 1000, SIDE_TOL * 1000)
+    text = 'component box along the plane normal %s%s is %.4f..%.4f mm from the plane, center %.4f mm, cylinder radius %.4f mm (wanted %s: center at %s%.4f mm +/- %.2f mm)' % ('+' if sign > 0 else '-', 'XYZ'[index], low * 1000, high * 1000, round(centre * 1000, 4) + 0.0, radius * 1000, 'outside' if outside else 'inside', '+' if outside else '-', radius * 1000, SIDE_TOL * 1000)
     return (ok, text)
 
 def cylinder_radius(entity):
-    """Radius (metres) of a cylindrical face: IFace2.GetSurface -> ISurface.CylinderParams (origin xyz, axis xyz, radius)."""
+    """Radius (meters) of a cylindrical face: IFace2.GetSurface -> ISurface.CylinderParams (origin xyz, axis xyz, radius)."""
     set_step('GetSurface', 'cylinder_radius')
     surface = check(entity.GetSurface(), 'the cylindrical face has no surface')
     set_step('CylinderParams', 'cylinder_radius')
@@ -1644,7 +1644,7 @@ def near(a, b, tol=1e-06):
     return all((abs(x - y) <= tol for x, y in zip(a, b)))
 
 def drawing_edges(view, bbox):
-    """The visible line and circle edges of a drawing view, in model metres, flattened along the
+    """The visible line and circle edges of a drawing view, in model meters, flattened along the
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
     fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
@@ -1767,7 +1767,7 @@ def dimension_plan(records, first, second):
     return [one, two] if one is not None and two is not None and (one['entity'] is not two['entity']) else None
 
 def drawing_dimension_values(drawing):
-    """Every display dimension in the drawing, read from the drawing itself: (view name, millimetres)."""
+    """Every display dimension in the drawing, read from the drawing itself: (view name, millimeters)."""
     found = []
     set_step('GetFirstView', 'drawing_dimension_values')
     view = drawing.GetFirstView()
@@ -1784,7 +1784,7 @@ def drawing_dimension_values(drawing):
     return found
 
 def part_geometry_depth(model):
-    """The depth of a part from its own geometry (metres): the z extent of its first solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox
+    """The depth of a part from its own geometry (meters): the z extent of its first solid body, IPartDoc.GetBodies2 + IBody2.GetBodyBox
     (x low, y low, z low, x high, y high, z high); if no body gives a box, IPartDoc.GetPartBox(True). The arbiter of a configuration's depth
     (field 2026.11.24.3: a dimension handle read the last value written in every configuration)."""
     box, reason = (None, '')
@@ -2204,7 +2204,7 @@ class Builder:
             self.log('helix', name + ' returned False; continuing, the helix feature and its read-back decide')
 
     def curve_start(self, feature):
-        """The start point and unit tangent (metres) of a helix or spiral, evaluated on the curve SolidWorks built: the feature's
+        """The start point and unit tangent (meters) of a helix or spiral, evaluated on the curve SolidWorks built: the feature's
         IReferenceCurve, its first edge's ICurve at the start parameter (ICurve.GetEndParams, ICurve.Evaluate2 with one derivative)."""
         set_step('GetSpecificFeature2', 'curve_start')
         reference = check(feature.GetSpecificFeature2(), 'the helix feature has no reference curve (GetSpecificFeature2 returned nothing)')
@@ -2244,7 +2244,7 @@ class Builder:
         return edges
 
     def curve_end(self, feature):
-        """The end point and unit tangent (metres) of the last segment of a helix or spiral, at its end parameter."""
+        """The end point and unit tangent (meters) of the last segment of a helix or spiral, at its end parameter."""
         set_step('GetCurve', 'curve_end')
         curve = check(self.curve_segments(feature)[-1].GetCurve(), 'the helix edge has no curve (IEdge.GetCurve returned nothing)')
         set_step('GetEndParams', 'curve_end')
@@ -2296,22 +2296,22 @@ class Builder:
             self.log('helix length', 'unavailable (%s)' % safe_error(exc))
 
     def circle_centre(self, segment):
-        """Round 13 diagnostic (never fatal): where the circle centre is after the Pierce relation (or without it): the sketch coordinates
+        """Round 13 diagnostic (never fatal): where the circle center is after the Pierce relation (or without it): the sketch coordinates
         (ISketchPoint.X/Y/Z, m) and the model point behind them (mm), read through the sketch's own transform."""
         try:
             set_step('GetCenterPoint2', 'circle_centre')
-            point = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
+            point = check(segment.GetCenterPoint2(), 'the circle center point is unavailable')
             local = (float(point.X), float(point.Y), float(point.Z))
             set_step('ArrayData', 'circle_centre')
             matrix = tuple((float(v) for v in self.doc.SketchManager.ActiveSketch.ModelToSketchTransform.ArrayData))
             model = tuple((v * 1000 for v in matrix_inverse_point(matrix, local))) if matrix_usable(matrix) else None
             self.diag['centre'] = model
-            self.log('circle centre', 'sketch (m) = %s; model (mm) = %s' % (unit_list(local), mm_list(model) if model else 'unknown'))
+            self.log('circle center', 'sketch (m) = %s; model (mm) = %s' % (unit_list(local), mm_list(model) if model else 'unknown'))
         except Exception as exc:
-            self.log('circle centre', 'unavailable (%s)' % safe_error(exc))
+            self.log('circle center', 'unavailable (%s)' % safe_error(exc))
 
     def end_faces(self):
-        """Round 13 diagnostic (never fatal): the centre of the bounding box of every planar face of the swept body (mm): the two end caps of a
+        """Round 13 diagnostic (never fatal): the center of the bounding box of every planar face of the swept body (mm): the two end caps of a
         tube. IFace2.GetBox is the box of the face, so a flat disc has its centre there."""
         try:
             centres = []
@@ -2479,21 +2479,21 @@ class Builder:
             raise RuntimeError('the profile plane is not perpendicular to the helix: its normal is %.3g rad off the helix tangent at the start' % angle)
 
     def profile_centre(self, c):
-        """The circle centre in the tilted profile plane: it must lie in that plane (sketch z = 0); log where it is."""
-        self.log('profile circle', 'centre in the profile plane sketch (m) = %.9g, %.9g, %.9g' % tuple(c[:3]))
+        """The circle center in the tilted profile plane: it must lie in that plane (sketch z = 0); log where it is."""
+        self.log('profile circle', 'center in the profile plane sketch (m) = %.9g, %.9g, %.9g' % tuple(c[:3]))
         if abs(c[2]) > 1e-06:
-            raise RuntimeError('the profile plane does not contain the helix start: its sketch z is %.9g m at the circle centre' % c[2])
+            raise RuntimeError('the profile plane does not contain the helix start: its sketch z is %.9g m at the circle center' % c[2])
         return (c[0], c[1], 0.0)
 
     def pierce(self, segment, curve):
-        """Add a Pierce relation between the circle centre and the helix. The centre is already placed at the helix start by
+        """Add a Pierce relation between the circle center and the helix. The center is already placed at the helix start by
         the plane transform, so a relation that cannot be added is logged and skipped, never fatal."""
         doc = self.doc
         try:
             set_step('ClearSelection2', 'pierce')
             doc.ClearSelection2(True)
             set_step('GetCenterPoint2', 'pierce')
-            centre = check(segment.GetCenterPoint2(), 'the circle centre point is unavailable')
+            centre = check(segment.GetCenterPoint2(), 'the circle center point is unavailable')
             set_step('CreateSelectData', 'pierce')
             data = doc.SelectionManager.CreateSelectData()
             set_step('Mark', 'pierce')
@@ -2505,14 +2505,14 @@ class Builder:
             set_step('GetSelectedObjectCount2', 'pierce')
             held = doc.SelectionManager.GetSelectedObjectCount2(-1)
             if held != 2:
-                raise RuntimeError('the selection holds %d entities, expected the centre and the helix' % held)
+                raise RuntimeError('the selection holds %d entities, expected the center and the helix' % held)
             set_step('SketchAddConstraints', 'pierce')
             doc.SketchAddConstraints('sgATPIERCE')
-            self.log('pierce', 'Pierce relation added between the circle centre and the helix')
+            self.log('pierce', 'Pierce relation added between the circle center and the helix')
         except Exception as exc:
             record_mitigation('pierce-relation-skipped', primary_failed=True, always=True)
             mitigations['pierce-relation-skipped']['fallback_ok'] += 1
-            self.log('pierce', 'Pierce relation not added (%s); the centre stays where the plane transform put it, on the helix start' % safe_error(exc))
+            self.log('pierce', 'Pierce relation not added (%s); the center stays where the plane transform put it, on the helix start' % safe_error(exc))
         finally:
             set_step('ClearSelection2', 'pierce')
             doc.ClearSelection2(True)
@@ -2594,7 +2594,7 @@ class Builder:
                 if op.get('pierce'):
                     if 'no-pierce' in plane_probe(probe_candidate)[2]:
                         self.diag['pierce'] = 'off'
-                        self.log('pierce', 'Pierce relation left out (candidate %s): the centre stays on the plane origin, the helix start' % probe_candidate)
+                        self.log('pierce', 'Pierce relation left out (candidate %s): the center stays on the plane origin, the helix start' % probe_candidate)
                     else:
                         self.diag['pierce'] = 'on'
                         self.pierce(segment, check(self.refs.get(op['pierce']), 'pierce curve ' + op['pierce'] + ' was not built'))
@@ -4713,7 +4713,7 @@ class Builder:
                 continue
 
     def note_flexible_child(self, path, total):
-        """Only for a part a `move` dragged: its GetTotalTransform t0 and box centre b0 were recorded before the move. If GetTotalTransform now
+        """Only for a part a `move` dragged: its GetTotalTransform t0 and box center b0 were recorded before the move. If GetTotalTransform now
         disagrees in X or Y by more than 0.01 mm with t0 + (box centre now - b0) (the field: it read the local position after a drag), X/Y are
         judged by that (the box moved by the same as the part; no assumption that the part is symmetric about its origin), Z stays the transform's
         (placement-flexible-box). Returns the translation to judge (mm); unchanged for any other part or where the box is unavailable."""
@@ -4727,10 +4727,10 @@ class Builder:
         if centre is None:
             return total
         expected = [t0[i] + centre[i] - b0[i] for i in range(3)]
-        self.note_option('placement %s (moved part): GetTotalTransform (%s) mm, box centre (%s) mm, before the move (%s) and (%s), so the part is at (%s)' % (path, mm_list(total), mm_list(centre), mm_list(t0), mm_list(b0), mm_list(expected)))
+        self.note_option('placement %s (moved part): GetTotalTransform (%s) mm, box center (%s) mm, before the move (%s) and (%s), so the part is at (%s)' % (path, mm_list(total), mm_list(centre), mm_list(t0), mm_list(b0), mm_list(expected)))
         if max(abs(expected[0] - total[0]), abs(expected[1] - total[1])) > 0.01:
             record_mitigation('placement-flexible-box')
-            self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box centre' % path)
+            self.note_option('placement %s: GetTotalTransform misreports a flexible child; X/Y judged by the box center' % path)
             return [expected[0], expected[1], total[2]]
         return total
 
@@ -4886,7 +4886,7 @@ class Builder:
 
     @staticmethod
     def box_centre(component):
-        """The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres) in mm, or None where it cannot be read. A pin
+        """The center of IComponent2.GetBox(False, False) (the box in the top assembly, meters) in mm, or None where it cannot be read. A pin
         modelled as a cylinder about its axis has its axis at the centre X and Y; the box is padded the same on every side."""
         try:
             set_step('GetBox', 'box_centre')
@@ -4896,7 +4896,7 @@ class Builder:
             return None
 
     def inserted_poses(self, path):
-        """The pose (ArrayData, metres) each part on `path` below the top-level instance was inserted at in its own subassembly document, or None
+        """The pose (ArrayData, meters) each part on `path` below the top-level instance was inserted at in its own subassembly document, or None
         where one is not known."""
         labels = path.split('/')
         file, poses = (self.files.get(labels[0].partition('#')[0]), [])
@@ -4933,7 +4933,7 @@ class Builder:
         box = self.box_centre(child)
         pose_ok = max((abs(a - b) for a, b in zip(total, expected))) <= 0.05
         verdict = 'it is the part in the top assembly' if pose_ok else "the wrong handle: it reads the subassembly document's own coordinates"
-        return (pose_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box centre (%s) mm, carried by its instance it should read (%s) mm: %s' % (mm_list(total), mm_list(local), 'unreadable' if box is None else mm_list(box), mm_list(expected), verdict), total, expected)
+        return (pose_ok, 'GetTotalTransform (%s) mm, Transform2 (%s) mm, box center (%s) mm, carried by its instance it should read (%s) mm: %s' % (mm_list(total), mm_list(local), 'unreadable' if box is None else mm_list(box), mm_list(expected), verdict), total, expected)
 
     def move_component(self, p):
         """Drag a part of a flexible subassembly in the top assembly (A24). The part is found through the top assembly by the routes of
@@ -5036,11 +5036,11 @@ class Builder:
             if by_box is not None and by_box != by_total:
                 verdict += ', GetTotalTransform disagrees'
             set_step('ArrayData', 'read')
-            self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s), wanted (%s); %s' % (path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total), mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
+            self.note_option('move %s by %s mm, %s: Transform2 (%s), GetTotalTransform (%s), box center (%s), wanted (%s); %s' % (path, by, label, mm_list([float(v) * 1000.0 for v in fresh.Transform2.ArrayData[9:12]]), mm_list(total), mm_list(box) if box is not None else 'unreadable', mm_list(wanted), verdict))
             try:
                 kept_box = self.box_centre(child)
                 set_step('ArrayData', 'read')
-                self.note_option('kept handle of %s after %s: Transform2 (%s), GetTotalTransform (%s), box centre (%s)' % (path, label, mm_list([float(v) * 1000.0 for v in child.Transform2.ArrayData[9:12]]), mm_list(pose_of(child.GetTotalTransform(True).ArrayData)[0]), 'unreadable' if kept_box is None else mm_list(kept_box)))
+                self.note_option('kept handle of %s after %s: Transform2 (%s), GetTotalTransform (%s), box center (%s)' % (path, label, mm_list([float(v) * 1000.0 for v in child.Transform2.ArrayData[9:12]]), mm_list(pose_of(child.GetTotalTransform(True).ArrayData)[0]), 'unreadable' if kept_box is None else mm_list(kept_box)))
             except Exception as exc:
                 self.note_option('kept handle of %s after %s: unreadable (%s)' % (path, label, diagnostic_error(exc)))
             return (total, by_total if by_box is None else by_box)
@@ -5204,7 +5204,7 @@ class Builder:
         return len(self.mate_items())
 
     def axis_through(self, origin, direction):
-        """A reference axis through the point `origin` (metres) along `direction`: a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as
+        """A reference axis through the point `origin` (meters) along `direction`: a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as
         world_axis makes the axes through the origin. The axis must be NEW (a RefAxis that was not in the tree before InsertAxis2); the 3D sketch is
         tracked in self.sketch3d_open so an error between its two Insert3DSketch calls can close it. Returns the axis feature."""
         doc = self.doc
@@ -5671,7 +5671,7 @@ class Builder:
         return component
 
     def fillet_centre(self, component):
-        """The rounded corner's fillet axis (the axis point, in metres, and its direction) of the part the component is, in the top assembly: the
+        """The rounded corner's fillet axis (the axis point, in meters, and its direction) of the part the component is, in the top assembly: the
         first cylindrical face of the part document's solid body (IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius),
         carried by the component's world transform. Read from the part itself, so a part that was copied unmirrored shows it."""
         set_step('GetModelDoc2', 'fillet_centre')
@@ -6844,7 +6844,7 @@ def step_args(body):
     return args
 
 def step_header_problem(args):
-    """True when FILE_NAME is not a bare name or the author or organisation field holds anything but nothing or the neutral name."""
+    """True when FILE_NAME is not a bare name or the author or organization field holds anything but nothing or the neutral name."""
     if len(args) < 4:
         return True
     name = STEP_STRING.search(args[0])
@@ -6853,7 +6853,7 @@ def step_header_problem(args):
     return any((value not in ('', NEUTRAL_VALUE) for field in (args[2], args[3]) for value in STEP_STRING.findall(field)))
 
 def step_header_guard(path):
-    """After every STEP export: the first 4 KB must hold FILE_NAME as a bare file name with an empty (or neutral) author and organisation.
+    """After every STEP export: the first 4 KB must hold FILE_NAME as a bare file name with an empty (or neutral) author and organization.
     Otherwise those fields are rewritten in the file (the bytes are kept as they are: latin-1 maps one byte to one character). Returns True
     when it rewrote the header; raises when it cannot read or rewrite it, so the row fails."""
     data = pathlib.Path(path).read_bytes()
@@ -6912,7 +6912,7 @@ def run(app, output=None, run_mode='left', previous=None):
         raise PersonalPathError(reason)
     go, notice_note = confirm_user_name_notice()
     if not go:
-        raise UserCancelled('Cancelled at the user name notice; nothing was built.')
+        raise UserCancelled('Canceled at the user name notice; nothing was built.')
     readback_state.clear()
     notices[:] = [notice_note]
     set_step('GetUserPreferenceToggle', 'run')

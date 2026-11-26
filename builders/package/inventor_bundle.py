@@ -59,7 +59,7 @@ PINS = (PYTHON, PYWIN32, CPYTHON_LICENCES)
 PYTHON_LICENCE_PATH = 'LICENSES/Python-LICENSE.txt'
 CPYTHON_LICENCE_PATH = 'LICENSES/Python-third-party-licenses.rst'
 PYWIN32_LICENCE_DIR = 'LICENSES/pywin32/'
-# Every library found in the two archives: (name, where it is, licence, license text inside the zip or a source for a public-domain one).
+# Every library found in the two archives: (name, where it is, license, license text inside the zip or a source for a public-domain one).
 LIBRARIES = (
     ('CPython 3.12.10 and its standard library', 'python.exe, python312.dll, python312.zip, *.pyd', 'Python Software Foundation License', PYTHON_LICENCE_PATH),
     ('OpenSSL 3', 'libcrypto-3.dll, libssl-3.dll (_ssl.pyd, _hashlib.pyd)', 'Apache-2.0', PYTHON_LICENCE_PATH + ' (Apache 2.0 text) and ' + CPYTHON_LICENCE_PATH),

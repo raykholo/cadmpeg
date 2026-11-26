@@ -221,7 +221,7 @@ def matrix_point(m, p):
     return tuple(((p[0] * m[j] + p[1] * m[3 + j] + p[2] * m[6 + j]) * m[12] + m[9 + j] for j in range(3)))
 
 def mm_list(values):
-    """Compact millimetres for a probe note: 5 significant digits, no negative zero."""
+    """Compact millimeters for a probe note: 5 significant digits, no negative zero."""
     return ','.join(('%.5g' % (0.0 if abs(v) < 1e-09 else v) for v in values))
 
 def api_interface(obj, name):
@@ -453,7 +453,7 @@ def near(a, b, tol=1e-06):
     return all((abs(x - y) <= tol for x, y in zip(a, b)))
 
 def drawing_edges(view, bbox):
-    """The visible line and circle edges of a drawing view, in model metres, flattened along the
+    """The visible line and circle edges of a drawing view, in model meters, flattened along the
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
     fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
@@ -576,7 +576,7 @@ def dimension_plan(records, first, second):
     return [one, two] if one is not None and two is not None and (one['entity'] is not two['entity']) else None
 
 def drawing_dimension_values(drawing):
-    """Every display dimension in the drawing, read from the drawing itself: (view name, millimetres)."""
+    """Every display dimension in the drawing, read from the drawing itself: (view name, millimeters)."""
     found = []
     set_step('GetFirstView', 'drawing_dimension_values')
     view = drawing.GetFirstView()
@@ -1216,7 +1216,7 @@ def dimension_rung(plan):
     """The mitigation name of a dimension made by one of the two forms D05a's plan does not make ('' for a line, or two references): the
     plan's records carry it (dimension_plan tries D05a's own plan first and these forms only when it finds nothing, so the first way did fail
     when a name is here). One circle seen face-on is selected alone: IModelDoc2.AddDimension2 then adds a diameter dimension. Circles seen
-    edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centres."""
+    edge-on (a disc's two rims, which show as two parallel lines) are dimensioned between their centers."""
     return next((r['rung'] for r in plan if r.get('rung')), '')
 
 def last_dimension_type(view):
@@ -1527,7 +1527,7 @@ class PackageBuilder:
         except RuntimeError as exc:
             found = re.search('measured (-?[\\d.]+) mm, not', str(exc))
             if rung == 'drawing-dimension-edge-on-circles' and found:
-                raise RuntimeError('edge-on circles: SolidWorks measured %s mm, not centre to centre (%g mm): %s' % (found.group(1), value, exc)) from exc
+                raise RuntimeError('edge-on circles: SolidWorks measured %s mm, not center to center (%g mm): %s' % (found.group(1), value, exc)) from exc
             raise
         if rung:
             mitigations[rung]['fallback_ok'] += 1
@@ -1707,7 +1707,7 @@ def run(app, run_dir, output=None):
     check_drawing_template(app)
     go, notice_note = confirm_user_name_notice()
     if not go:
-        raise UserCancelled('Cancelled at the user name notice; nothing was drawn.')
+        raise UserCancelled('Canceled at the user name notice; nothing was drawn.')
     readback_state.clear()
     notices[:] = [notice_note]
     toggles = [(swInputDimValOnCreate, False), (swShowErrorsEveryRebuild, False), (swWarnSaveUpdateErrors, False)]

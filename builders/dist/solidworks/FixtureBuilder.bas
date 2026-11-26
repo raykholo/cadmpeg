@@ -13,7 +13,7 @@ Private Const TEMPLATE_DRAWING As String = ""
 ' Output parent folder; empty uses Public\Documents\FixtureBuilder (C:\Users\Public\Documents\FixtureBuilder), a folder without a user name in it
 ' (created if missing). A folder inside a user profile or a OneDrive folder is refused: see PersonalPathReason. No prompts during a run.
 Private Const OUTPUT_FOLDER As String = ""
-' Metres: how far from the plane a tangent component's box may start (outside) or end (inside).
+' Meters: how far from the plane a tangent component's box may start (outside) or end (inside).
 Private Const SIDE_TOL As Double = 0.00005
 ' Seconds a recipe may have used for a probe (a candidate after the first success) to still start.
 Private Const PROBE_SECONDS As Long = 120
@@ -190,14 +190,14 @@ Private dimensionValue As Object
 ' the results.json "probes" array and "probe_kept" value of the recipe in progress, the note a candidate left, the files and the
 ' ShowFeatureErrorDialog state of the attempt in progress.
 Private probeCandidate As String
-' Round 10 (W01): the start point and unit tangent (metres) of the helix SolidWorks built, read from the curve itself.
+' Round 10 (W01): the start point and unit tangent (meters) of the helix SolidWorks built, read from the curve itself.
 Private helixStartKnown As Boolean
 Private helixStart(2) As Double
 Private helixTangent(2) As Double
 Private helixEndKnown As Boolean
 Private helixEnd(2) As Double
 Private helixEndTangent(2) As Double
-' Round 13 (W01): the diagnostics of the probe note: helix length and edges, the curve start and end, the profile plane, the circle centre, the
+' Round 13 (W01): the diagnostics of the probe note: helix length and edges, the curve start and end, the profile plane, the circle center, the
 ' planar faces of the sweep, and whether the Pierce relation was added.
 Private diagLengthKnown As Boolean
 Private diagLength As Double
@@ -243,7 +243,7 @@ Public Sub main()
     ' The up-front notice, once per run (the launcher shows it itself): Cancel builds nothing.
 244     noticeNote = NoticeStep(launched)
 245     If Len(noticeNote) = 0 Then
-246         finalMessage = "Cancelled at the user name notice. Nothing was built."
+246         finalMessage = "Canceled at the user name notice. Nothing was built."
 247         GoTo Cleanup
     End If
 249     For i = 2 To 5
@@ -1983,7 +1983,7 @@ Private Function StepArgs(ByVal body As String) As Variant
 End Function
 
 Private Function StepFieldBad(ByVal field As String) As Boolean
-    ' True when an author or organisation field holds anything but nothing or the neutral name.
+    ' True when an author or organization field holds anything but nothing or the neutral name.
     Dim found As Object, i As Long, bad As Boolean
 1988     Set found = StepStrings(field)
     stepLabel = currentIdentity & ": StepFieldBad Count"
@@ -2038,7 +2038,7 @@ Private Function StepReadLatin1(ByVal path As String) As String
 End Function
 
 Private Function StepHeaderGuard(ByVal path As String) As Boolean
-    ' After every STEP export: in the first 4 KB FILE_NAME must be a bare file name and the author and organisation empty (or neutral).
+    ' After every STEP export: in the first 4 KB FILE_NAME must be a bare file name and the author and organization empty (or neutral).
     ' Otherwise those fields are rewritten in the file. True when it rewrote; raises when it cannot read or rewrite, so the row fails.
     Dim text As String, regex As Object, found As Object, args As Variant, first As Object, bare As String, i As Long, rebuilt As String
     Dim stream As Object, entity As String, again As Variant
@@ -2895,7 +2895,7 @@ Private Function SamePoint(ByVal a As Variant, ByVal b As Variant, ByVal toleran
 End Function
 
 Private Function BoxCentre(ByVal component As Object) As Variant
-    ' The centre of IComponent2.GetBox(False, False) (the box in the top assembly, metres), mm; Empty where it cannot be read.
+    ' The center of IComponent2.GetBox(False, False) (the box in the top assembly, meters), mm; Empty where it cannot be read.
     Dim box As Variant
 2900     BoxCentre = Empty
 2901     On Error Resume Next
@@ -2924,7 +2924,7 @@ Private Function MovedTransform(ByVal original As Variant, ByVal shiftX As Doubl
 End Function
 
 Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shiftText As String, ByVal wanted As Variant, ByVal boxBefore As Variant, ByVal shiftX As Double, ByVal shiftY As Double, ByVal shiftZ As Double, ByVal kept As Object, ByRef total As Variant) As Boolean
-    ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box centre are logged; the box is the
+    ' Where the part is now, read from the component found again: Transform2, GetTotalTransform and the box center are logged; the box is the
     ' arbiter of "moved" when it can be read (the field run: GetTotalTransform read the unmoved local position after a drag).
     Dim fresh As Object, localValues As Variant, freshValues As Variant, centre As Variant, byTotal As Boolean, byBox As Boolean, haveBox As Boolean, text As String, boxText As String
 2930     Set fresh = FreshChild(path)
@@ -2947,7 +2947,7 @@ Private Function MoveRead(ByVal path As String, ByVal label As String, ByVal shi
     Else
 2948         text = "the box is unreadable"
     End If
-2950     NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box centre (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
+2950     NoteOption "move " & path & " by " & shiftText & " mm, " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(total) & "), box center (" & boxText & "), wanted (" & NoteList(wanted) & "); " & text
     ' The handle the move was made on (kept from before it): what it reads now, for the next field run to compare with the one found again.
 2952     NoteOption KeptReading(path, label, kept)
 2953     MoveRead = IIf(haveBox, byBox, byTotal)
@@ -2963,7 +2963,7 @@ Private Function KeptReading(ByVal path As String, ByVal label As String, ByVal 
 2963     centre = BoxCentre(kept)
 2964     boxText = "unreadable"
 2965     If IsArray(centre) Then boxText = NoteList(centre)
-2966     KeptReading = "kept handle of " & path & " after " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(Array(CDbl(totalValues(9)) * 1000#, CDbl(totalValues(10)) * 1000#, CDbl(totalValues(11)) * 1000#)) & "), box centre (" & boxText & ")"
+2966     KeptReading = "kept handle of " & path & " after " & label & ": Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & "), GetTotalTransform (" & NoteList(Array(CDbl(totalValues(9)) * 1000#, CDbl(totalValues(10)) * 1000#, CDbl(totalValues(11)) * 1000#)) & "), box center (" & boxText & ")"
 2967     Exit Function
 Failed:
 2969     KeptReading = "kept handle of " & path & " after " & label & ": unreadable (Err " & CStr(Err.Number) & " " & Err.Description & ")"
@@ -2975,7 +2975,7 @@ Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal r
     ' world transform carried onto the pose the part has in its own subassembly document (the pose it was inserted at; the instance of A24 is at X=50 mm, so the pin reads X=50).
     ' Round 22 (field 2026.11.24.6, SolidWorks 2023): the Transform2 of a handle found through the top assembly already reads the WORLD pose (50,0,10, not the
     ' local 0,0,10), so carrying the instance onto it counted the instance twice (100,0,10) and every handle was called wrong; the inserted pose is used
-    ' (Transform2 of the handle only where none is known). The box centre is NOT required to sit over the origin (a part whose origin is at a corner): it is logged as evidence only.
+    ' (Transform2 of the handle only where none is known). The box center is NOT required to sit over the origin (a part whose origin is at a corner): it is logged as evidence only.
     Dim totalValues As Variant, localValues As Variant, parentValues As Variant, centre As Variant, expected(2) As Double, total(2) As Double
     Dim i As Long, j As Long, k As Long, depth As Long, poseOk As Boolean, worst As Double, boxText As String, parentPath As String, file As String, topLabel As String, key As String
     Dim useInserted As Boolean, scanFile As String
@@ -3061,7 +3061,7 @@ Private Function ChildCheck(ByVal path As String, ByVal child As Object, ByVal r
 3061     ChildCheck = poseOk
 3062     totalOut = Array(total(0), total(1), total(2))
 3063     expectedOut = Array(expected(0), expected(1), expected(2))
-3064     text = "GetTotalTransform (" & NoteList(total) & ") mm, Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & ") mm, box centre (" & boxText & ") mm, carried by its instance it should read (" & NoteList(expected) & ") mm: " & IIf(poseOk, "it is the part in the top assembly", "the wrong handle: it reads the subassembly document's own coordinates")
+3064     text = "GetTotalTransform (" & NoteList(total) & ") mm, Transform2 (" & NoteList(Array(CDbl(localValues(9)) * 1000#, CDbl(localValues(10)) * 1000#, CDbl(localValues(11)) * 1000#)) & ") mm, box center (" & boxText & ") mm, carried by its instance it should read (" & NoteList(expected) & ") mm: " & IIf(poseOk, "it is the part in the top assembly", "the wrong handle: it reads the subassembly document's own coordinates")
 End Function
 
 Private Function RouteHandle(ByVal path As String, ByVal route As Long, ByRef ok As Boolean, ByRef text As String, ByRef totalOut As Variant, ByRef expectedOut As Variant) As Boolean
@@ -3431,7 +3431,7 @@ Private Function MateCount() As Long
 End Function
 
 Private Function AxisThrough(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double) As Object
-    ' A reference axis through the point (metres) along (dx, dy, dz): a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as WorldAxis makes the axes through
+    ' A reference axis through the point (meters) along (dx, dy, dz): a construction line of a 3D sketch and IModelDoc2.InsertAxis2, as WorldAxis makes the axes through
     ' the origin. The axis must be NEW (a RefAxis that was not in the tree before InsertAxis2); sketch3dOpen tells CleanUpTemporary that an error left the 3D sketch open.
     Dim segment As Object, axesBefore As Object, feature As Object, made As Object
 3437     Set axesBefore = CreateObject("Scripting.Dictionary")
@@ -3653,7 +3653,7 @@ Private Function TemporaryMateMove(ByVal path As String, ByVal start As Object, 
 3653     size = Sqr(heading(0) ^ 2 + heading(1) ^ 2 + heading(2) ^ 2)
 3654     For j = 0 To 2
 3655         heading(j) = heading(j) / size
-        ' The axis target as the Python twin has it: the cylinder's axis point in the world plus (wanted - the pose the part has now), mm to metres.
+        ' The axis target as the Python twin has it: the cylinder's axis point in the world plus (wanted - the pose the part has now), mm to meters.
 3657         there(j) = there(j) + (CDbl(wanted(j)) - CDbl(totalValues(9 + j)) * 1000#) * 0.001
     Next j
 3659     steps = "axis through (" & NoteList(Array(there(0) * 1000#, there(1) * 1000#, there(2) * 1000#)) & ") mm along (" & NoteList(Array(heading(0), heading(1), heading(2))) & ")"
@@ -3808,7 +3808,7 @@ End Sub
 Private Function PartDepthGeometry(ByVal model As Object) As Double
     ' The depth of a part from its own geometry, the arbiter of a configuration's depth (field 2026.11.24.3: a dimension handle read the last value
     ' written in every configuration): the z extent of its first solid body (IPartDoc.GetBodies2 + IBody2.GetBodyBox: x low, y low, z low, x high,
-    ' y high, z high, metres), else IPartDoc.GetPartBox.
+    ' y high, z high, meters), else IPartDoc.GetPartBox.
     Dim bodies As Variant, body As Object, box As Variant, found As Boolean
 3813     On Error Resume Next
     stepLabel = currentIdentity & ": PartDepthGeometry GetBodies2"
@@ -3944,7 +3944,7 @@ End Sub
 
 Private Sub AddPartReadBack(ByVal model As Object, ByVal file As String, ByVal configNames As Variant, ByVal depthValues As Variant, ByVal activeName As String)
     ' What the saved part file must say when it is read again from disk (CheckSavedStates): its configurations, the active one, and the depth of the
-    ' extrusion in each configuration (metres; configNames and depthValues run together).
+    ' extrusion in each configuration (meters; configNames and depthValues run together).
     Dim entry As Object
 3949     Set entry = CreateObject("Scripting.Dictionary")
 3950     entry("kind") = "part"
@@ -4051,7 +4051,7 @@ Private Sub SourceEdit(ByVal recipe As String, ByVal file As String, ByVal origi
 End Sub
 
 Private Function ReferencePlaneAt(ByVal baseName As String, ByVal offset As Double) As Object
-    ' A reference plane parallel to a default plane (XY Front, XZ Top, YZ Right) at an offset (metres): the mirror plane.
+    ' A reference plane parallel to a default plane (XY Front, XZ Top, YZ Right) at an offset (meters): the mirror plane.
     Dim feature As Object, count As Long, wanted As Long, made As Object
 4056     wanted = InStr(1, "XY XZ YZ", baseName, vbBinaryCompare) \ 3
     stepLabel = currentIdentity & ": ReferencePlaneAt ClearSelection2"
@@ -4232,7 +4232,7 @@ Private Function InstanceSuffix(ByVal component As Object) As Long
 End Function
 
 Private Function FilletAxis(ByVal component As Object, ByRef direction As Variant) As Variant
-    ' The rounded corner's fillet axis of the part the component is, in the top assembly (metres): the first cylindrical face of the part document's solid
+    ' The rounded corner's fillet axis of the part the component is, in the top assembly (meters): the first cylindrical face of the part document's solid
     ' body (IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius), carried by the component's world transform. Read from the part
     ' itself, so a part that was copied unmirrored shows it. The direction is returned in `direction`.
     Dim model As Object, bodies As Variant, body As Variant, faces As Variant, face As Variant, surface As Object, params As Variant, total As Variant, j As Long
@@ -4282,7 +4282,7 @@ Private Function FilletAxis(ByVal component As Object, ByRef direction As Varian
 End Function
 
 Private Function MirrorGeometryProblem(ByVal newComponent As Object, ByVal originalComponent As Object, ByVal axisIndex As Long, ByVal offset As Double) As String
-    ' "" when the rounded corner of the new component lies at the mirror image (about the plane at offset, metres, along axisIndex) of the original's, else
+    ' "" when the rounded corner of the new component lies at the mirror image (about the plane at offset, meters, along axisIndex) of the original's, else
     ' what was found. The fillet's axis is compared except along itself; 0.5 mm.
     Dim before As Variant, after As Variant, direction As Variant, other As Variant, wanted(2) As Double, size As Double, along As Double, worst As Double, i As Long
     Dim gap(2) As Double
@@ -4308,7 +4308,7 @@ Private Function MirrorFormText(ByVal form As Long) As String
         Case 0: MirrorFormText = "empty arrays"
         Case 1: MirrorFormText = "Nothing for the unused arrays"
         Case 2: MirrorFormText = "Empty for the unused arrays"
-        Case 3: MirrorFormText = "empty arrays, the plane selected, ImportOptions 0, not about the centre of mass"
+        Case 3: MirrorFormText = "empty arrays, the plane selected, ImportOptions 0, not about the center of mass"
         Case Else: MirrorFormText = "the plane as the IRefPlane object"
     End Select
 End Function
@@ -4493,7 +4493,7 @@ Private Function MirrorCall(ByVal plane As Object, ByVal sourceComponent As Obje
 End Function
 
 Private Sub MirrorComponent(ByVal sourceLabel As String, ByVal newLabel As String, ByVal normal As String, ByVal offset As Double, ByVal newPart As Boolean, ByVal partFile As String, ByVal corner As Variant, ByVal orientationList As Variant)
-    ' A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset (metres), once as a same-file instance
+    ' A20: Mirror Components. IAssemblyDoc.MirrorComponents3 about a reference plane at the recipe's offset (meters), once as a same-file instance
     ' (a/b) and once as a new part file saved beside the top file (c). For an instance the component orientation (an enum whose axes depend on
     ' the plane) is tried in turn until the part's rounded corner lands on the mirrored corner (mirror-orientation-next); an empty array argument
     ' that makes no component (an empty answer is not one) is made again in the next form of MirrorCall (mirror-empty-array-nothing, mirror-empty-variant,
@@ -4605,7 +4605,7 @@ Private Function RotationAbout(ByVal axisVector As Variant, ByVal angle As Doubl
 End Function
 
 Private Function InstanceProblem(ByVal component As Object, ByVal number As Long, ByVal wantedT As Variant, ByVal wantedR As Variant) As String
-    ' "" when pattern instance #number is at the wanted pose (translation 0.01 mm, rotation 1e-4; wantedT in metres, wantedR row by row), else what was found.
+    ' "" when pattern instance #number is at the wanted pose (translation 0.01 mm, rotation 1e-4; wantedT in meters, wantedR row by row), else what was found.
     Dim values As Variant, i As Long, j As Long, moved As Double, turned As Double
     stepLabel = currentIdentity & ": InstanceProblem GetTotalTransform"
 4611     values = component.GetTotalTransform(True).ArrayData
@@ -4894,7 +4894,7 @@ End Sub
 
 Private Sub PickReference(ByVal componentName As String, ByVal which As String, ByVal appendSelection As Boolean)
     ' A component's origin point or default plane (Front, Top, Right), or the assembly's own when componentName is empty: SelectByID2 of
-    ' Name@Instance@Assembly. The names are localised, so the planes and the origin are found by position and type. The selection count
+    ' Name@Instance@Assembly. The names are localized, so the planes and the origin are found by position and type. The selection count
     ' must grow by one; the return value alone is not trusted.
     Dim model As Object, component As Object, feature As Object, planes(2) As String, origin As String, count As Long
     Dim baseName As String, kind As String, title As String, fullName As String, returned As Boolean
@@ -5076,7 +5076,7 @@ End Sub
 
 Private Sub ReadBackLimits(ByVal mateName As String, ByVal angular As Boolean, ByVal wantedLow As Double, ByVal wantedHigh As Double, ByVal limitText As String, ByVal poseValue As Double, ByVal flipped As Boolean, ByVal poseText As String)
     ' The limits SolidWorks stored for the mate just made: IMate2.MinimumVariation / MaximumVariation of the newest mate (via IFeature.GetSpecificFeature2),
-    ' in metres or radians, RELATIVE to the mate's own value (field 2026.11.24.3): poseValue (mm or degrees, the value passed to AddMate5) is added back.
+    ' in meters or radians, RELATIVE to the mate's own value (field 2026.11.24.3): poseValue (mm or degrees, the value passed to AddMate5) is added back.
     ' wantedLow / wantedHigh are in the frame the mate was asked in (flipped: a negative distance passed as |value| with Flip toggled, limits [-max, -min]).
     Dim info As Object, low As Double, high As Double, haveLimits As Boolean, storedText As String, unitName As String, shownLow As Double, shownHigh As Double
 5082     On Error Resume Next
@@ -5247,8 +5247,8 @@ Private Function LocateComponent(ByVal path As String, Optional ByVal route As L
 End Function
 
 Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, ByRef position As Variant)
-    ' Only for a part a `move` dragged (MoveComponent kept its GetTotalTransform t0 and box centre b0). If GetTotalTransform now disagrees in X or Y by
-    ' more than 0.01 mm with t0 + (box centre now - b0), X/Y are judged by that, Z stays (placement-flexible-box). position is in mm.
+    ' Only for a part a `move` dragged (MoveComponent kept its GetTotalTransform t0 and box center b0). If GetTotalTransform now disagrees in X or Y by
+    ' more than 0.01 mm with t0 + (box center now - b0), X/Y are judged by that, Z stays (placement-flexible-box). position is in mm.
     Dim saved As Variant, t0 As Variant, b0 As Variant, centre As Variant, expected As Variant
     stepLabel = currentIdentity & ": NoteFlexibleChild Exists"
 5254     If Not movedParts.Exists(path) Then Exit Sub
@@ -5260,10 +5260,10 @@ Private Sub NoteFlexibleChild(ByVal path As String, ByVal component As Object, B
 5260     If Err.Number <> 0 Then Exit Sub
 5261     If Not IsArray(centre) Then Exit Sub
 5262     expected = Array(CDbl(t0(0)) + CDbl(centre(0)) - CDbl(b0(0)), CDbl(t0(1)) + CDbl(centre(1)) - CDbl(b0(1)), CDbl(t0(2)) + CDbl(centre(2)) - CDbl(b0(2)))
-5263     NoteOption "placement " & path & " (moved part): GetTotalTransform (" & NoteList(position) & ") mm, box centre (" & NoteList(centre) & ") mm, before the move (" & NoteList(t0) & ") and (" & NoteList(b0) & "), so the part is at (" & NoteList(expected) & ")"
+5263     NoteOption "placement " & path & " (moved part): GetTotalTransform (" & NoteList(position) & ") mm, box center (" & NoteList(centre) & ") mm, before the move (" & NoteList(t0) & ") and (" & NoteList(b0) & "), so the part is at (" & NoteList(expected) & ")"
 5264     If Abs(CDbl(expected(0)) - CDbl(position(0))) > 0.01 Or Abs(CDbl(expected(1)) - CDbl(position(1))) > 0.01 Then
 5265         RecordMitigation "placement-flexible-box"
-5266         NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box centre"
+5266         NoteOption "placement " & path & ": GetTotalTransform misreports a flexible child; X/Y judged by the box center"
 5267         position = Array(CDbl(expected(0)), CDbl(expected(1)), CDbl(position(2)))
     End If
 5269     Err.Clear
@@ -5548,8 +5548,8 @@ Failed:
 End Function
 
 Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVal ny As Double, ByVal nz As Double, ByVal px As Double, ByVal py As Double, ByVal pz As Double, ByVal wantOutside As Boolean, ByVal radius As Double, ByRef sideOk As Boolean) As String
-    ' Round 7: IComponent2.GetBox (assembly coordinates, metres) is padded by about 0.44 mm, so the side is
-    ' judged by the box CENTRE along the plane normal: +radius is outside, -radius is inside (SIDE_TOL).
+    ' Round 7: IComponent2.GetBox (assembly coordinates, meters) is padded by about 0.44 mm, so the side is
+    ' judged by the box CENTER along the plane normal: +radius is outside, -radius is inside (SIDE_TOL).
     Dim box As Variant, index As Long, sign As Double, plane As Double
     Dim a As Double, b As Double, low As Double, high As Double, centre As Double
     stepLabel = currentIdentity & ": TangentSide GetBox"
@@ -5574,11 +5574,11 @@ Private Function TangentSide(ByVal component As Object, ByVal nx As Double, ByVa
     Else
 5575         sideOk = Abs(centre + radius) <= SIDE_TOL
     End If
-5577     TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane, centre " & Replace(Format$(centre * 1000, "0.0000"), ",", ".") & " mm, cylinder radius " & Replace(Format$(radius * 1000, "0.0000"), ",", ".") & " mm (wanted " & IIf(wantOutside, "outside: centre at +radius", "inside: centre at -radius") & ")"
+5577     TangentSide = "component box along the plane normal is " & Replace(Format$(low * 1000, "0.0000"), ",", ".") & ".." & Replace(Format$(high * 1000, "0.0000"), ",", ".") & " mm from the plane, center " & Replace(Format$(centre * 1000, "0.0000"), ",", ".") & " mm, cylinder radius " & Replace(Format$(radius * 1000, "0.0000"), ",", ".") & " mm (wanted " & IIf(wantOutside, "outside: center at +radius", "inside: center at -radius") & ")"
 End Function
 
 Private Function CylinderRadius(ByVal entity As Object) As Double
-    ' IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius (metres).
+    ' IFace2.GetSurface -> ISurface.CylinderParams: origin xyz, axis xyz, radius (meters).
     Dim surface As Object, params As Variant
     stepLabel = currentIdentity & ": CylinderRadius GetSurface"
 5584     Set surface = entity.GetSurface()
@@ -6031,7 +6031,7 @@ End Function
 
 Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal values As Variant, ByVal sketchTransform As Object) As Variant
     ' Round 3 on revision 34.4.0: P09's sketch on the +Y end face built its boss
-    ' centred at z = 0 instead of z = 5 (STEP bbox z from -2.5) with no zero
+    ' centered at z = 0 instead of z = 5 (STEP bbox z from -2.5) with no zero
     ' detected, so a partly wrong transformed point gets past the all-zero test.
     ' The matrix path was right for all 28 recovered points, so cross-check
     ' every point against it and trust the matrix when they disagree.
@@ -6040,7 +6040,7 @@ Private Function CheckedLocalPoint(ByVal x As Double, ByVal y As Double, ByVal z
 6040     matrix = TransformValues(sketchTransform)
 6041     If Not MatrixUsable(matrix) Then Exit Function
 6042     localValues = MatrixPoint(matrix, x, y, z)
-    ' All three coordinates: cvl's revision 31.5.0 W01f centre was off the profile plane (sketch z -7.9e-4 m).
+    ' All three coordinates: cvl's revision 31.5.0 W01f center was off the profile plane (sketch z -7.9e-4 m).
 6044     If Sqr((localValues(0) - CDbl(values(0))) ^ 2 + (localValues(1) - CDbl(values(1))) ^ 2 + (localValues(2) - CDbl(values(2))) ^ 2) <= 0.000000001 Then Exit Function
 6045     RecordMitigation "localpoint-arraydata-mismatch"
 6046     AppendLog currentFolder, currentIdentity, "LocalPoint", 0, 0, "localpoint-arraydata-mismatch model(m)=" & NumberList(Array(x, y, z)) & _
@@ -6326,7 +6326,7 @@ Private Function MeasuredVolume() As Double
 End Function
 
 Private Function MeasuredCenter() As Variant
-    ' mm, Array(x, y, z). Volume-weighted centre of mass of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the centre (m), 3 the volume.
+    ' mm, Array(x, y, z). Volume-weighted center of mass of all solid bodies: IBody2.GetMassProperties indexes 0-2 are the center (m), 3 the volume.
     Dim bodies As Variant, body As Variant, properties As Variant, total As Double, weighted(2) As Double, i As Long
 6331     bodies = SolidBodies()
 6332     For Each body In bodies
@@ -6337,7 +6337,7 @@ Private Function MeasuredCenter() As Variant
 6337             weighted(i) = weighted(i) + CDbl(properties(LBound(properties) + i)) * CDbl(properties(LBound(properties) + 3))
         Next i
     Next body
-6340     If total <= 0 Then Err.Raise 5, , "No volume to take a centre of mass of"
+6340     If total <= 0 Then Err.Raise 5, , "No volume to take a center of mass of"
 6341     MeasuredCenter = Array(weighted(0) / total * 1000#, weighted(1) / total * 1000#, weighted(2) / total * 1000#)
 End Function
 
@@ -7166,7 +7166,7 @@ Private Sub BaseFlangeUndo()
 End Sub
 
 Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, ByVal kFactor As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal planeOffset As Double) As Object
-    ' thickness, radius and planeOffset in metres. Thickness must lie on the requested side of the sketch plane;
+    ' thickness, radius and planeOffset in meters. Thickness must lie on the requested side of the sketch plane;
     ' a wrong side is undone and rebuilt: ThickenDir reversed, then (feature-data route) ReverseDirection, then
     ' the built feature is flipped with ModifyDefinition. Never accepts the wrong side.
     Dim profileFeature As Object, feature As Object, tried As String, member As Variant
@@ -7231,7 +7231,7 @@ Private Function BaseFlange(ByVal thickness As Double, ByVal radius As Double, B
 End Function
 
 Private Function FlangeProfile(ByVal edge As Object, ByVal angle As Double, ByVal height As Double, ByVal axisIndex As Long, ByVal side As Long, ByVal spanStart As Variant, ByVal spanEnd As Variant) As Object
-    ' Lengths in metres, angle in radians. spanStart/spanEnd are model points of
+    ' Lengths in meters, angle in radians. spanStart/spanEnd are model points of
     ' a part-width flange, or Empty for the whole edge.
     Dim sketchFeature As Object, profileSketch As Object, matrix As Variant, segments As Variant, profileLine As SldWorks.SketchLine
     Dim startPoint As Object, endPoint As Object, pa As Variant, pb As Variant, offsets As Variant
@@ -7740,10 +7740,10 @@ Private Function ProfileOffset(ByVal matrix As Variant, ByVal pa As Variant, ByV
 End Function
 
 Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Double, ByVal dx As Double, ByVal dy As Double, ByVal dz As Double, ByVal hemType As Long, ByVal length As Double, ByVal gap As Double, ByVal hemAxis As Long, ByVal hemSide As Long, ByVal thickness As Double) As Object
-    ' Point, lengths and thickness in metres. Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the
+    ' Point, lengths and thickness in meters. Round 9 probe candidates: Reverse False / True, each on the edge the recipe names or on the
     ' edge at the other face of the flange top (one sheet thickness away along the hem axis). The first one is also the one used outside
     ' probe mode. The + extreme along the hem axis rises by thickness plus gap on either side (field, S04a/b/g: 60 -> 63 for both Reverse
-    ' values) and is information only. Round 10: the verdict is the added material's centroid (from the centre of mass and volume before
+    ' values) and is information only. Round 10: the verdict is the added material's centroid (from the center of mass and volume before
     ' and after) against the flange mid-plane, which is one half sheet thickness below the + extreme.
     Dim feature As Object, reverseSide As Boolean, before As Double, after As Double, candidate As String, target(2) As Double, noteText As String
     Dim comBefore As Variant, comAfter As Variant, volumeBefore As Double, volumeAfter As Double, added As Double, centroid As Double, middle As Double, delta As Double
@@ -7784,7 +7784,7 @@ Private Function HemFeature(ByVal x As Double, ByVal y As Double, ByVal z As Dou
 End Function
 
 Private Function FlangeTop(ByVal recipeValue As Double, ByVal axisIndex As Long, ByVal side As Long) As Double
-    ' metres. The flange's free edge is at its measured far end.
+    ' meters. The flange's free edge is at its measured far end.
 7788     FlangeTop = MeasuredExtreme(axisIndex, side) / 1000#
 7789     If Abs(FlangeTop - recipeValue) > 0.000000001 Then
 7790         RecordMitigation "hem-edge-at-flange-top", False, True
@@ -7873,7 +7873,7 @@ Private Function InsideBox(ByVal point As Variant, ByVal low As Variant, ByVal h
 End Function
 
 Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal convert As Long, ByVal matrix As Variant) As Variant
-    ' A record's stored point as model metres: as reported (convert = 0) or with the view transform undone (1).
+    ' A record's stored point as model meters: as reported (convert = 0) or with the view transform undone (1).
     Dim stored As Variant
 7878     stored = record(key)
 7879     If convert = 0 Then
@@ -7884,7 +7884,7 @@ Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal 
 End Function
 
 Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String) As Collection
-    ' The view's visible line and circle edges, flattened along its axis, in model metres. Entity
+    ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
     ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
     ' are tried as view coordinates, and if that fails too the recipe fails.
     Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
@@ -7920,7 +7920,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
 7920                 record("kind") = "circle"
 7921                 Set record("entity") = entity
 7922                 record("p0") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)))
-                ' ICurve.CircleParams: centre x, y, z, axis x, y, z, radius.
+                ' ICurve.CircleParams: center x, y, z, axis x, y, z, radius.
 7924                 record("axis") = Array(CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)))
 7925                 record("radius") = CDbl(parameters(6))
 7926                 record("raw") = Array(CDbl(parameters(0)), CDbl(parameters(1)), CDbl(parameters(2)), CDbl(parameters(3)), CDbl(parameters(4)), CDbl(parameters(5)), CDbl(parameters(6)))
@@ -7952,7 +7952,7 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
 7952         If record("kind") = "line" Then record("b") = FlatPoint(RecordPoint(record, "p1", chosen, matrix), drop)
 7953         If record("kind") = "circle" Then
             ' The circle's axis in model space (a view-space axis is only rotated), and whether the view looks straight down it: then it shows as a
-            ' circle; otherwise (edge-on) as a straight line through its centre, 2 x radius long.
+            ' circle; otherwise (edge-on) as a straight line through its center, 2 x radius long.
 7956             axis = record("axis")
 7957             If chosen = 1 Then axis = RotateToModel(matrix, axis)
             ' faceOn: 1 the view looks down the axis, 0 the axis lies across the view, -1 unknown (a zero or non-unit axis, or one at an angle).
@@ -8043,7 +8043,7 @@ Private Function PlanLine(ByVal records As Collection, ByVal point As Variant, B
 End Function
 
 Private Function PlanReference(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
-    ' A circle centred on the point, else a line through it that is perpendicular to the measuring direction (D05a's own choice, tried first).
+    ' A circle centered on the point, else a line through it that is perpendicular to the measuring direction (D05a's own choice, tried first).
     Dim record As Object
 8048     For Each record In records
 8049         If record("kind") = "circle" Then
@@ -8057,7 +8057,7 @@ Private Function PlanReference(ByVal records As Collection, ByVal point As Varia
 End Function
 
 Private Function PlanRim(ByVal records As Collection, ByVal point As Variant, ByVal ux As Double, ByVal uy As Double) As Object
-    ' A circle seen edge-on (its axis known to lie across the view) is the straight line through its centre, 2 x radius long, perpendicular to its axis: it
+    ' A circle seen edge-on (its axis known to lie across the view) is the straight line through its center, 2 x radius long, perpendicular to its axis: it
     ' is a reference when the point is on that line and the measuring direction is the axis's own.
     Dim record As Object, axisFlat As Variant, centre As Variant, runX As Double, runY As Double
 8063     For Each record In records
@@ -8258,7 +8258,7 @@ End Function
 Private Sub BuildDrawing(ByVal modelId As String, ByVal low As Variant, ByVal high As Variant, ByVal dims As Variant, ByVal layout As Variant)
     ' D05a: sheet 1:1, base view, two projected views, each linear dimension on the view edges its model
     ' points project to, then a read-back of every dimension in the drawing. layout: the three view
-    ' positions (x, y pairs) and the dimension text step, metres.
+    ' positions (x, y pairs) and the dimension text step, meters.
     Dim sheetObject As Object, views(2) As Object, labels As Variant, axes(2) As Long, k As Long, index As Long
     Dim cacheRecords(2) As Collection, cacheDrop(2) As Long, cacheSpace(2) As String, cacheDone(2) As Boolean
     Dim dimensionItem As Variant, plan As Collection, chosenView As Long, activeView As Object, outline As Variant
@@ -8564,7 +8564,7 @@ Private Function SelectionDetail() As String
 End Function
 
 Private Function VertexText(ByVal vertex As Object) As String
-    ' A vertex as (x,y,z) in millimetres; never fatal.
+    ' A vertex as (x,y,z) in millimeters; never fatal.
     Dim point As Variant
 8569     On Error Resume Next
     stepLabel = currentIdentity & ": VertexText GetPoint"
@@ -8919,7 +8919,7 @@ Private Sub HelixReadBack(ByVal helix As Object, ByVal expected As Variant, ByVa
 End Sub
 
 Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal tapered As Boolean, ByVal outward As Boolean, ByVal height As Double, ByVal pitch As Double, ByVal revolutions As Double, ByVal taper As Double, ByVal startAngle As Double, ByVal expected As Variant, ByVal label As String) As Object
-    ' IModelDoc2.InsertHelix (a Sub; metres and radians) with the circle sketch selected; then find the new feature.
+    ' IModelDoc2.InsertHelix (a Sub; meters and radians) with the circle sketch selected; then find the new feature.
     Dim beforeName As String, made As Object
     stepLabel = currentIdentity & ": BuildHelix ClearSelection2"
 8925     doc.ClearSelection2 True
@@ -8933,7 +8933,7 @@ Private Function BuildHelix(ByVal sketchFeature As Object, ByVal defined As Long
 End Function
 
 Private Function BuildVariableHelix(ByVal sketchFeature As Object, ByVal reverse As Boolean, ByVal clockwise As Boolean, ByVal startAngle As Double, ByVal regions As Variant, ByVal label As String) As Object
-    ' regions = Array(revolutions, pitch, diameter, ...) per region, metres. Round 13 candidates (see VARIABLE_HELIX_CANDIDATES): the first region as a
+    ' regions = Array(revolutions, pitch, diameter, ...) per region, meters. Round 13 candidates (see VARIABLE_HELIX_CANDIDATES): the first region as a
     ' plain segment, FirstPitchAndDiameter before Insert, and Helixdef HeightAndRevolution with the sketch picked by name and a rebuild before End.
     ' Every call is guarded (never fatal) and its return goes into the probe note, with the selection state before End.
     Dim beforeName As String, candidate As Object, made As Object, i As Long, chosen As String, defined As Long
@@ -9048,7 +9048,7 @@ Private Function IsVariableCandidate(ByVal itemName As String) As Boolean
 End Function
 
 Private Sub CurveStart(ByVal curveFeature As Object)
-    ' The start point and unit tangent (metres) of a helix or spiral, evaluated on the curve SolidWorks built: the feature's
+    ' The start point and unit tangent (meters) of a helix or spiral, evaluated on the curve SolidWorks built: the feature's
     ' IReferenceCurve, its first edge's ICurve at the start parameter (ICurve.GetEndParams, ICurve.Evaluate2 with one derivative).
     Dim reference As Object, firstEdge As Object, curveObject As Object, startParameter As Double, endParameter As Double
     Dim closedFlag As Boolean, periodicFlag As Boolean, values As Variant, length As Double, i As Long, first As Long
@@ -9102,7 +9102,7 @@ Private Function CurveEdge(ByVal curveFeature As Object, ByVal wantLast As Boole
 End Function
 
 Private Sub CurveEnd(ByVal curveFeature As Object)
-    ' The end point and unit tangent (metres) of the last segment of a helix or spiral, at its end parameter. Not fatal when unavailable.
+    ' The end point and unit tangent (meters) of the last segment of a helix or spiral, at its end parameter. Not fatal when unavailable.
     Dim lastEdge As Object, curveObject As Object, startParameter As Double, endParameter As Double, closedFlag As Boolean, periodicFlag As Boolean
     Dim values As Variant, length As Double, i As Long, first As Long
 9108     helixEndKnown = False
@@ -9312,8 +9312,8 @@ End Sub
 
 Private Function DiagnosticsNote() As String
     ' The probe note of a plane candidate, at most 300 characters (ProbeEntry cuts it): helix length and edge count, the curve start and end
-    ' with unit tangents, the profile plane (origin, normal, angle to the start tangent in degrees), the circle centre, the planar face
-    ' centres of the sweep (mm), and the Pierce state.
+    ' with unit tangents, the profile plane (origin, normal, angle to the start tangent in degrees), the circle center, the planar face
+    ' centers of the sweep (mm), and the Pierce state.
     Dim text As String
 9318     If diagLengthKnown Then text = "L=" & NoteNumber(diagLength) & " n=" & CStr(diagEdges)
 9319     If Len(diagStartText) > 0 Then text = text & " S=" & diagStartText
@@ -9360,7 +9360,7 @@ Finish:
 End Sub
 
 Private Sub DiagCircleCentre(ByVal circleSegment As Object)
-    ' Round 13 diagnostic, never fatal: where the circle centre is after the Pierce relation (or without it): sketch coordinates (m) and the
+    ' Round 13 diagnostic, never fatal: where the circle center is after the Pierce relation (or without it): sketch coordinates (m) and the
     ' model point behind them (mm), through the sketch's own transform.
     Dim centrePoint As Object, matrix As Variant, model As Variant, sx As Double, sy As Double, sz As Double
 9366     diagCentreText = ""
@@ -9381,13 +9381,13 @@ Private Sub DiagCircleCentre(ByVal circleSegment As Object)
 9381     If Not MatrixUsable(matrix) Then GoTo Finish
 9382     model = MatrixInversePoint(matrix, sx, sy, sz)
 9383     diagCentreText = NoteList(Array(CDbl(model(0)) * 1000#, CDbl(model(1)) * 1000#, CDbl(model(2)) * 1000#))
-9384     AppendLog currentFolder, currentIdentity, "circle centre", 0, 0, "sketch (m) = " & NoteList(Array(sx, sy, sz)) & "; model (mm) = " & diagCentreText
+9384     AppendLog currentFolder, currentIdentity, "circle center", 0, 0, "sketch (m) = " & NoteList(Array(sx, sy, sz)) & "; model (mm) = " & diagCentreText
 Finish:
 9386     Err.Clear
 End Sub
 
 Private Sub DiagEndFaces()
-    ' Round 13 diagnostic, never fatal: the centre of the bounding box of every planar face of the swept body (mm), the two end caps of a tube.
+    ' Round 13 diagnostic, never fatal: the center of the bounding box of every planar face of the swept body (mm), the two end caps of a tube.
     Dim bodies As Variant, body As Object, faces As Variant, face As Object, box As Variant, text As String, count As Long, i As Long, j As Long, first As Long
 9392     diagFacesText = ""
 9393     On Error Resume Next
@@ -9498,7 +9498,7 @@ Private Function PlaneNormalToCurve(ByVal curveFeature As Object, ByVal x As Dou
 End Function
 
 Private Function ProfileStartLocal(ByVal x As Double, ByVal y As Double, ByVal z As Double) As Variant
-    ' The circle centre of a profile on the plane normal to a helix: the helix start SolidWorks built, not the recipe's expected point.
+    ' The circle center of a profile on the plane normal to a helix: the helix start SolidWorks built, not the recipe's expected point.
 9502     If helixStartKnown Then
 9503         ProfileStartLocal = LocalPoint(helixStart(0), helixStart(1), helixStart(2))
     Else
@@ -9571,20 +9571,20 @@ Private Sub StartSketchOnFeature(ByVal planeFeature As Object)
 End Sub
 
 Private Sub ProfileCentre(ByRef p As Variant)
-    ' The circle centre in the tilted profile plane must lie in that plane (sketch z = 0); log where it is.
-9575     AppendLog currentFolder, currentIdentity, "profile circle", 0, 0, "centre in the profile plane sketch (m) = " & NumberList(Array(CDbl(p(0)), CDbl(p(1)), CDbl(p(2))))
-9576     If Abs(CDbl(p(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(p(2)))) & " m at the circle centre"
+    ' The circle center in the tilted profile plane must lie in that plane (sketch z = 0); log where it is.
+9575     AppendLog currentFolder, currentIdentity, "profile circle", 0, 0, "center in the profile plane sketch (m) = " & NumberList(Array(CDbl(p(0)), CDbl(p(1)), CDbl(p(2))))
+9576     If Abs(CDbl(p(2))) > 0.000001 Then Err.Raise 5, , "The profile plane does not contain the helix start: its sketch z is " & NumberList(Array(CDbl(p(2)))) & " m at the circle center"
 9577     p(2) = 0#
 End Sub
 
 Private Sub PierceCircle(ByVal circleSegment As Object, ByVal curveFeature As Object)
-    ' A Pierce relation between the circle centre and the helix. The centre is already at the helix start (plane
+    ' A Pierce relation between the circle center and the helix. The center is already at the helix start (plane
     ' transform), so a relation that cannot be added is logged and skipped, never fatal.
     Dim centrePoint As Object, selectData As Object, held As Long, reason As String
 9584     If PlaneHas("no-pierce") Then
-        ' Round 13: the Pierce relation lets the solver move the centre to another crossing of the plane with the helix.
+        ' Round 13: the Pierce relation lets the solver move the center to another crossing of the plane with the helix.
 9586         diagPierceText = "off"
-9587         AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation left out (candidate " & probeCandidate & "): the centre stays on the plane origin, the helix start"
+9587         AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation left out (candidate " & probeCandidate & "): the center stays on the plane origin, the helix start"
 9588         Exit Sub
     End If
 9590     diagPierceText = "on"
@@ -9593,7 +9593,7 @@ Private Sub PierceCircle(ByVal circleSegment As Object, ByVal curveFeature As Ob
 9593     doc.ClearSelection2 True
     stepLabel = currentIdentity & ": PierceCircle GetCenterPoint2"
 9595     Set centrePoint = circleSegment.GetCenterPoint2()
-9596     If centrePoint Is Nothing Then Err.Raise 5, , "The circle centre point is unavailable"
+9596     If centrePoint Is Nothing Then Err.Raise 5, , "The circle center point is unavailable"
     stepLabel = currentIdentity & ": PierceCircle CreateSelectData" & " " & apiInputs & " " & callInputs
 9598     Set selectData = doc.SelectionManager.CreateSelectData()
     stepLabel = currentIdentity & ": PierceCircle Mark"
@@ -9604,10 +9604,10 @@ Private Sub PierceCircle(ByVal circleSegment As Object, ByVal curveFeature As Ob
 9604     curveFeature.Select2 True, 0
     stepLabel = currentIdentity & ": PierceCircle GetSelectedObjectCount2"
 9606     held = doc.SelectionManager.GetSelectedObjectCount2(-1)
-9607     If held <> 2 Then Err.Raise 5, , "The selection holds " & CStr(held) & " entities, expected the centre and the helix"
+9607     If held <> 2 Then Err.Raise 5, , "The selection holds " & CStr(held) & " entities, expected the center and the helix"
     stepLabel = currentIdentity & ": PierceCircle SketchAddConstraints"
 9609     doc.SketchAddConstraints "sgATPIERCE"
-9610     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation added between the circle centre and the helix"
+9610     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation added between the circle center and the helix"
 9611     On Error Resume Next
     stepLabel = currentIdentity & ": PierceCircle ClearSelection2"
 9613     doc.ClearSelection2 True
@@ -9617,7 +9617,7 @@ Skipped:
 9617     On Error Resume Next
 9618     RecordMitigation "pierce-relation-skipped", True, True
 9619     fallbackSuccesses("pierce-relation-skipped") = fallbackSuccesses("pierce-relation-skipped") + 1
-9620     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation not added (" & reason & "); the centre stays where the plane transform put it, on the helix start"
+9620     AppendLog currentFolder, currentIdentity, "pierce", 0, 0, "Pierce relation not added (" & reason & "); the center stays where the plane transform put it, on the helix start"
     stepLabel = currentIdentity & ": PierceCircle ClearSelection2"
 9622     doc.ClearSelection2 True
 End Sub
