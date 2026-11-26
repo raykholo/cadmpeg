@@ -7427,6 +7427,7 @@ SW_CONSTANT_DECLARATIONS
 Private app As Object
 Private doc As Object
 Private rbStatus(2 To 5) As String
+Private sweepEncoding As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -8637,8 +8638,6 @@ Private Function NoticeStep(ByVal launched As Boolean) As String
     End If
     NoticeStep = note
 End Function
-
-Private sweepEncoding As String
 
 Private Function SweepText(ByVal path As String, ByVal charset As String) As String
     Dim stream As Object, text As String
