@@ -22,8 +22,11 @@ PRIVACY_COMMON_WORDS = frozenset(('user', 'users', 'admin', 'administrator', 'te
                                   'guest', 'owner', 'demo', 'build', 'cad', 'design', 'model', 'models', 'parts', 'part', 'files',
                                   'file', 'local', 'student', 'engineer', 'office', 'laptop', 'desktop', 'person', 'default'))
 _P_CHARS = r"[^\\/\s'\"<>:*?|]"                        # one character of a folder name
-_P_SHARED = r"(?:Public|Default|All Users|Shared)(?![\w~-])"
+_P_SHARED = r"(?:Public|Default|All Users|Shared)(?![\w~-]|\.\w)"        # Public.bob is somebody's folder; "Public." ending a sentence is not
 # one path segment: a middle one may hold spaces and brackets (Dropbox (Acme Corp)); the last one ends at a space or sentence punctuation
+_P_UNC = (r"(?<![\\\w:])\\{2,4}\?\\{1,2}UNC\\{1,2}[^\\/\s'\"<>:*?|]+\\{1,2}[^\\/\s'\"<>:*?|]+",
+          r"(?<![\\\w:])\\{2,4}(?!\?)[^\\/\s'\"<>:*?|]+\\{1,2}[^\\/\s'\"<>:*?|]+",
+          r"(?:(?<![\w/])smb:|(?<![:\w/]))//[^\\/\s'\"<>:*?|]+/[^\\/\s'\"<>:*?|]+")   # \\server\share, \\?\UNC\server\share, //server/share, smb://server/share
 _P_SEG = (r"(?:[^\\/'\"<>|*?\r\n]+(?=[\\/])|[^\s\\/'\"<>|*?]+?(?=[.,;:!?)\]]*(?:[\s'\"<>]|$)))")
 _P_TAIL = r"(?P<tail>(?:[\\/]+" + _P_SEG + r")*)"        # everything below a user or home folder: no folder name there is kept
 class PrivacyRefusal(RuntimeError):
@@ -81,7 +84,7 @@ def privacy_names(ident, host=True):
     names = list(ident['names']) if ident.get('names') is not None and 'names' in ident else ([ident['user']] if ident.get('user') else [])
     if host and ident.get('host'):
         names.append(ident['host'])
-    return sorted({n for n in names if n}, key=len, reverse=True)
+    return sorted({n for n in names if n and n.lower() not in PRIVACY_COMMON_WORDS}, key=len, reverse=True)
 
 
 def privacy_component_names(ident, host=False):
@@ -104,8 +107,8 @@ def privacy_check_output(parent, ident, safe_default):
     home = ident['home']
     if not ident['windows'] and home and (text == home or text.startswith(home.rstrip('/') + '/')):
         text = text[len(home):]
-    text = re.sub(r'^[A-Za-z]:[\\/]+Users[\\/]+Public(?![\w~-])', '', text, flags=re.I)
-    text = re.sub(r'^/Users/Shared(?![\w~-])', '', text)
+    text = re.sub(r'^[A-Za-z]:[\\/]+Users[\\/]+Public(?![\w~-]|\.\w)', '', text, flags=re.I)
+    text = re.sub(r'^/Users/Shared(?![\w~-]|\.\w)', '', text)
     bad = bool(re.search('onedrive', text, re.I))
     for name in privacy_names(ident, host=False):
         bad = bad or bool(re.search(privacy_word(name), text, re.I))
@@ -148,17 +151,12 @@ def privacy_scrub_text(text, ident):
     heads.append((r'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!' + _P_SHARED + ')', re.I))
     heads.append((r'(?<![A-Za-z0-9])/home/(?!' + _P_SHARED + ')', re.I))
 
-    def quoted(m):
-        return token + (sep + '<path>' if m.group('tail') else '')
-
     def bare(m):
-        return token + (m.group('tail')[:1] + '<path>' if m.group('tail') else '')
-    for head, fl in heads:                      # a quoted path is taken whole, spaces and all
-        text = re.sub(r'(?<=[\'"])' + head + r'(?P<tail>[^\'"<>|*?\r\n]*)(?=[\'"])', quoted, text, flags=fl)
-    for head, fl in heads:
-        text = re.sub(head + (r'' if head.startswith('(?:') else '') + (_P_SEG if not head.startswith('(?:') else '') + _P_TAIL, bare, text, flags=fl)
-    text = re.sub(r'(?<![\\\w:])\\{2,4}[^\\/\s\'"<>:*?|]+\\{1,2}[^\\/\s\'"<>:*?|]+' + _P_TAIL,
-                  lambda m: '\\\\<server>\\<share>' + ('\\<path>' if m.group('tail') else ''), text)
+        return token + (sep + '<path>' if m.group('tail') else '')
+    for head, fl in heads:                      # below a user folder everything to the end of the line (or a quote, <, >, |) goes
+        text = re.sub(head + r"(?P<tail>[^'\"<>|\r\n]*)", bare, text, flags=fl)
+    for unc in _P_UNC:
+        text = re.sub(unc + r"(?P<tail>[^'\"<>|\r\n]*)", lambda m: '\\\\<server>\\<share>' + ('\\<path>' if m.group('tail') else ''), text)
     text = re.sub(r"(?<=[\\/])OneDrive[^\\/'\"<>\r\n]*", 'cloud-folder', text, flags=re.I)
     text = re.sub(r'OneDrive', 'cloud-folder', text, flags=re.I)
     for name in privacy_component_names(ident, host=True):
@@ -229,49 +227,76 @@ def _privacy_is_text(name, data):
     return name.lower().endswith(PRIVACY_TEXT_EXT) and b'\0' not in data
 
 
+def _privacy_dos(dt):
+    return (dt[3] << 11) | (dt[4] << 5) | (dt[5] // 2), ((dt[0] - 1980) << 9) | (dt[1] << 5) | dt[2]
+
+
 def privacy_clean_zip(path, ident, fcstd=False):
-    """Rewrite a zip (an .FCStd, .f3d, .f3z or a zip of exports) with its text members scrubbed and their name properties
-    neutral; members that need no change keep their bytes, order, dates and compression. A member this Python cannot read
-    stops the rewrite (the scan then decides). FCStd: Document.xml's FileName and any profile-path attribute become bare file
-    names first. Returns True when rewritten."""
+    """Rewrite a zip (an .FCStd, .f3d, .f3z or a zip of exports) with its readable text members scrubbed and their name
+    properties neutral. Every other member, including one this Python cannot read (a compression it lacks), is copied as its raw
+    packed bytes, so it keeps its bytes, order, dates and compression; a member that cannot be read is not scrubbed (the scan
+    notes it). FCStd: Document.xml's FileName and any profile-path attribute become bare file names first. Returns True when
+    rewritten."""
+    import struct
     path = Path(path)
     try:
         src = zipfile.ZipFile(path)
     except Exception:
         return False
-    changed, items = False, []
-    with src:
+    changed, entries = False, []
+    with src, open(path, 'rb') as raw:
         for info in src.infolist():
-            try:
-                data = b'' if info.is_dir() else src.read(info)
-            except Exception:
-                return False
-            new = data
-            if not info.is_dir() and _privacy_is_text(info.filename, data):
-                if fcstd and info.filename.lower().endswith('.xml'):
-                    text = data.decode('utf-8', errors='surrogateescape')
-                    new = privacy_bare_paths(text, ident).encode('utf-8', errors='surrogateescape')
-                new = privacy_scrub_bytes(new, ident, props=True)
             name = privacy_scrub_text(info.filename, ident)
-            changed = changed or new != data or name != info.filename
-            items.append((info, name, new))
+            new = None
+            if not info.is_dir():
+                try:
+                    data = src.read(info)
+                except Exception:
+                    data = None                 # unreadable here: its packed bytes are copied untouched
+                if data is not None and _privacy_is_text(info.filename, data):
+                    new = data
+                    if fcstd and info.filename.lower().endswith('.xml'):
+                        text = data.decode('utf-8', errors='surrogateescape')
+                        new = privacy_bare_paths(text, ident).encode('utf-8', errors='surrogateescape')
+                    new = privacy_scrub_bytes(new, ident, props=True)
+                    if new == data:
+                        new = None
+                    else:
+                        changed = True
+            if name != info.filename:
+                changed = True
+            if new is None:
+                raw.seek(info.header_offset)
+                head = raw.read(30)
+                nlen, elen = struct.unpack('<HH', head[26:30])
+                raw.seek(info.header_offset + 30 + nlen + elen)
+                packed = raw.read(info.compress_size)
+                entries.append((name, info, info.compress_type, info.CRC, info.compress_size, info.file_size, packed))
+            else:
+                co = zlib.compressobj(6, zlib.DEFLATED, -15)
+                packed = co.compress(new) + co.flush()
+                entries.append((name, info, zipfile.ZIP_DEFLATED, zlib.crc32(new) & 0xffffffff, len(packed), len(new), packed))
     if not changed:
         return False
     tmp = path.with_name(path.name + '.privacy.tmp')
     try:
-        with zipfile.ZipFile(tmp, 'w') as dst:
-            for info, name, data in items:
-                out = zipfile.ZipInfo(name, info.date_time)
-                out.compress_type = info.compress_type
-                out.external_attr = info.external_attr
-                out.create_system = info.create_system
-                if info.is_dir():
-                    dst.writestr(out, b'')
-                else:
-                    try:
-                        dst.writestr(out, data, info.compress_type)
-                    except Exception:
-                        dst.writestr(out, data, zipfile.ZIP_DEFLATED)
+        out, central, offset = bytearray(), bytearray(), 0
+        for name, info, ctype, crc, csize, usize, packed in entries:
+            if max(csize, usize, offset) >= 0xffffffff:
+                return False
+            raw_name = name.encode('utf-8')
+            flags = (info.flag_bits & ~0x8) | (0x800 if not name.isascii() else 0)
+            if ctype != info.compress_type:
+                flags &= ~0x6                      # the old method's option bits do not apply to deflate
+            dtime, ddate = _privacy_dos(info.date_time)
+            version = max(info.extract_version, 20)
+            local = struct.pack('<4sHHHHHIIIHH', b'PK\x03\x04', version, flags, ctype, dtime, ddate, crc, csize, usize, len(raw_name), 0)
+            central += struct.pack('<4sHHHHHHIIIHHHHHII', b'PK\x01\x02', info.create_version, version, flags, ctype, dtime, ddate, crc,
+                                   csize, usize, len(raw_name), 0, 0, 0, info.internal_attr, info.external_attr, offset) + raw_name
+            out += local + raw_name + packed
+            offset = len(out)
+        end = struct.pack('<4sHHHHIIH', b'PK\x05\x06', 0, 0, len(entries), len(entries), len(central), len(out), 0)
+        tmp.write_bytes(bytes(out) + bytes(central) + end)
         tmp.replace(path)
     finally:
         privacy_remove(tmp)
@@ -289,6 +314,36 @@ def privacy_clean_file(path, ident, fcstd=False):
         new = privacy_scrub_bytes(data, ident, props=low.endswith(('.xml', '.json')) and path.name != 'results.json')
         if new != data:
             path.write_bytes(new)
+
+
+def privacy_step_entity(text, name):
+    """(start, end) of the first `NAME( ... );` in STEP text, found with a quote-aware scan (a ');' inside a string does not end
+    it; '' is an escaped quote), or None."""
+    m = re.search(r'\b' + name + r'\s*\(', text)
+    if not m:
+        return None
+    i, depth, quoted = m.end(), 1, False
+    while i < len(text):
+        c = text[i]
+        if quoted:
+            if c == "'":
+                if text[i + 1:i + 2] == "'":
+                    i += 1
+                else:
+                    quoted = False
+        elif c == "'":
+            quoted = True
+        elif c == '(':
+            depth += 1
+        elif c == ')':
+            depth -= 1
+            if depth == 0:
+                j = i + 1
+                while text[j:j + 1].isspace():
+                    j += 1
+                return (m.start(), j + 1) if text[j:j + 1] == ';' else None
+        i += 1
+    return None
 
 
 def privacy_remove(path):
@@ -318,18 +373,13 @@ def privacy_word(name):
 
 
 def _privacy_variants(literal):
-    """Every byte form a text value can take in a file: UTF-8, UTF-16 little and big endian, and the legacy ANSI code pages when the
-    text fits them (a name that cannot be written in a legacy code page cannot appear in it), each in its own case. An encode
-    error is never skipped: it raises, and the file counts as a leak."""
+    """Every byte form a text value can take in a file: UTF-8 and UTF-16 little and big endian, each in its own case. The
+    builders write UTF-8 (a program may write UTF-16); legacy ANSI code pages are not searched. An encode error is never skipped:
+    it raises, and the file counts as a leak."""
     out = set()
     for text in {literal, literal.lower(), literal.upper(), literal.title()}:
         for enc in ('utf-8', 'utf-16-le', 'utf-16-be'):
             out.add(text.encode(enc, 'surrogatepass'))
-        for enc in ('cp1252', 'latin-1'):
-            try:
-                out.add(text.encode(enc))
-            except UnicodeEncodeError:
-                pass
     return sorted((v for v in out if v), key=len, reverse=True)
 
 
@@ -344,18 +394,22 @@ def privacy_patterns(ident):
     if homes:
         pats.append(('home', homes, re.compile(b'|'.join(re.escape(h) for h in homes), re.I), True))
     pats.append(('win-users', [b'users'], re.compile(
-        rb'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^\\/\0\s]', re.I), False))
+        rb'(?<![A-Za-z0-9])(?:[A-Za-z]:)?[\\/]+Users[\\/]+(?!(?:Public|Default|All Users|Shared)(?![\w~-]|\.\w))[^\\/\0\s]', re.I), False))
     pats.append(('posix-home', [b'/home/', b'/users/'], re.compile(
-        rb'/home/(?!(?:Public|Default|All Users|Shared)(?![\w~-]))[^/\0\s]{1,64}'), False))
+        rb'/home/(?!(?:Public|Default|All Users|Shared)(?![\w~-]|\.\w))[^/\0\s]{1,64}'), False))
     pats.append(('onedrive', [b'onedrive'], re.compile(rb'OneDrive', re.I), False))
-    pats.append(('unc', [b'\\\\'], re.compile(rb'(?<![\\\w:])\\{2,4}[A-Za-z0-9._-]{2,}\\{1,2}[^\\\0\s]'), False))
+    pats.append(('unc', [b'\\\\', b'//'], re.compile(
+        rb'(?:(?<![\\\w:])\\{2,4}(?:\?\\{1,2}UNC\\{1,2})?[A-Za-z0-9._$-]{2,}\\{1,2}[^\\\0\s]|(?:(?<![\w/])smb:|(?<![:\w/]))//[A-Za-z0-9._-]{2,}/[^/\0\s])'), False))
     components = {n.lower() for n in privacy_component_names(ident, host=True)}
     for name in privacy_names(ident):
         kind = 'host-name' if name == ident.get('host') and name != ident.get('user') else 'user-name'
         if name.isascii():
             u = name.encode('ascii')
-            pats.append((kind, [u.lower()], re.compile(
-                rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])' + re.escape(u) + rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])', re.I), False))
+            if len(u) >= 4:
+                pats.append((kind, [u.lower()], re.compile(rb'(?<![A-Za-z0-9])' + re.escape(u) + rb'(?![A-Za-z0-9])', re.I), False))
+            else:
+                pats.append((kind, [u.lower()], re.compile(
+                    rb'(?<=[\x20-\x7e]{3})(?<![A-Za-z0-9])' + re.escape(u) + rb'(?![A-Za-z0-9])(?=[\x20-\x7e\0\r\n])', re.I), False))
             if name.lower() in components:
                 pats.append(('user-folder', [u.lower()], re.compile(rb'[\\/][^\\/\0\s]*' + re.escape(u) + rb'[^\\/\0\s]*', re.I), False))
         else:
@@ -381,9 +435,9 @@ def privacy_kinds(buf, pats):
 
 
 _ZLIB_HEADER = re.compile(rb'\x78[\x01\x5e\x9c\xda]')
-PRIVACY_RAW_MAX = 2 << 20          # headerless deflate is hunted in blobs up to this size; a bigger binary blob is a scan cap
+PRIVACY_RAW_MAX = 64 << 20         # headerless deflate is hunted in blobs up to this size; a bigger binary blob is a scan cap
 PRIVACY_OUT_MAX = 1 << 23          # inflated bytes read from one stream; a stream with more is a scan cap
-PRIVACY_SECONDS = 240              # time one file's scan may take; longer is a scan cap
+PRIVACY_SECONDS = 120              # time one file's scan may take; longer is a scan cap
 
 
 def _privacy_texty(data):
@@ -532,7 +586,8 @@ def privacy_finish(out, results, ident=None):
     try:
         files = sorted(p for p in out.rglob('*') if p.is_file() and rel(p) not in ('run.log', 'results.json'))
     except Exception:
-        files = []
+        raise PrivacyRefusal('The files in the run folder could not be listed to check them for your user folder path, so nothing was '
+                             'packed and no zip was made. Close any program that has the run folder open, then run the builder again.')
     bad, unread = set(), {}
     for path in files:
         try:

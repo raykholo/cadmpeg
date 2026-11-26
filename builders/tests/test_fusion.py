@@ -10,6 +10,7 @@ import tempfile
 import types
 import unittest
 import zipfile
+import unittest.mock as umock
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -598,6 +599,21 @@ class FusionPrivacyTests(unittest.TestCase):
         self.ns['privacy_finish'](self.out, results, self.POSIX)
         self.assertEqual(results[0]['status'], 'failed')
         self.assertFalse((self.out / 'P01a.f3d').exists())
+
+
+    def test_step_header_with_a_semicolon_in_a_string_is_cleaned_whole(self):
+        p = self.out / 'P01a.step'
+        p.write_text("HEADER;\nFILE_NAME('/Users/alice/a'');b.step','2026',('Alice '');)'),('Acme (x);'),'pp','Fusion','');\nENDSEC;\nDATA;\n")
+        self.ns['clean_step'](p)
+        self.assertEqual(p.read_text(), "HEADER;\nFILE_NAME('P01a.step','',('Fixture Builder'),('Fixture Builder'),'','','');\nENDSEC;\nDATA;\n")
+
+    def test_a_run_folder_that_cannot_be_listed_fails_closed(self):
+        (self.out / 'a.step').write_text('x')
+
+        def boom(path, pattern):
+            raise PermissionError(13, 'denied')
+        with umock.patch.object(Path, 'rglob', boom), self.assertRaisesRegex(RuntimeError, 'could not be listed'):
+            self.ns['privacy_finish'](self.out, [], self.POSIX)
 
 
 if __name__ == '__main__':

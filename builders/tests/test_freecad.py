@@ -1785,6 +1785,137 @@ class PrivacyTests(unittest.TestCase):
         self.assertFalse((folder / 'half.FCBak').exists())
         self.assertEqual((folder / 'half.log').read_text(), 'at ~/<path>\n')
 
+    # ---- review of #433: exemptions need a word end, the last segment, name word edges, UNC forms, zips with unreadable members
+    def test_public_dot_name_is_somebodys_folder_but_a_sentence_end_after_public_is_not(self):
+        scrub = self.rt['privacy_scrub_text']
+        for name in ('Public', 'Shared', 'Default', 'All Users'):
+            out = scrub('C:\\Users\\%s.bob\\Dropbox (Acme Corp)\\x' % name, WIN)
+            self.assertNotIn('Acme', out, name)
+        self.assertEqual(scrub('/Users/Shared.bob/Dropbox (Acme)/x', POSIX), '~/<path>')
+        self.assertEqual(scrub('see C:\\Users\\Public. Then more', WIN), 'see C:\\Users\\Public. Then more')
+        d = self.tmp()
+        (d / 'a.txt').write_text('C:\\Users\\Public.bob\\x')
+        self.assertIn('win-users', self.rt['privacy_scan_file'](d / 'a.txt', WIN)[0])
+        (d / 'b.txt').write_text('C:\\Users\\Public. Then\n')
+        self.assertEqual(self.rt['privacy_scan_file'](d / 'b.txt', WIN)[0], set())
+        with self.assertRaises(RuntimeError):
+            self.rt['privacy_check_output']('C:\\Users\\Public.alice\\out', WIN, 'x')
+        self.rt['privacy_check_output']('C:\\Users\\Public\\FixtureOut', WIN, 'x')
+
+    def test_the_last_path_segment_goes_whole_even_with_spaces(self):
+        scrub = self.rt['privacy_scrub_text']
+        for text, gone in (('C:\\Users\\bob\\Dropbox (Acme Corp). next', 'Acme'), ('open C:\\Users\\bob\\My Part.FCStd', 'Part'),
+                           ('\\\\fs01\\eng\\acme project\\a b.step', 'b.step'), ('"C:\\Users\\bob\\My Part.FCStd" ok', 'Part'),
+                           ('//fs01/eng/acme project/a b.step', 'b.step')):
+            out = scrub(text, WIN)
+            self.assertNotIn(gone, out, text)
+        self.assertEqual(scrub('"C:\\Users\\bob\\My Part.FCStd" ok', WIN), '"%USERPROFILE%\\<path>" ok')     # a quote ends the path
+        self.assertEqual(scrub('<a href="/home/alice/My Docs/x">', POSIX), '<a href="~/<path>">')
+
+    def test_unc_forms_are_scrubbed_and_scanned(self):
+        scrub = self.rt['privacy_scrub_text']
+        d = self.tmp()
+        for text in ('\\\\?\\UNC\\fs01\\eng\\a.step', '//fs01/eng/a.step', 'smb://fs01/eng/a.step', '\\\\fs01\\eng\\a.step'):
+            out = scrub('x ' + text, WIN)
+            self.assertEqual(out, 'x \\\\<server>\\<share>\\<path>', text)
+            (d / 'u.txt').write_text('x ' + text)
+            self.assertIn('unc', self.rt['privacy_scan_file'](d / 'u.txt', WIN)[0], text)
+        self.assertEqual(scrub('see https://example.com/a/b', WIN), 'see https://example.com/a/b')
+
+    def test_a_name_of_four_or_more_characters_is_found_at_any_word_edge(self):
+        d = self.tmp()
+        scan = self.rt['privacy_scan_file']
+        cases = {'start': b'alice created this', 'alone': b'x\nalice\ny', 'tab': b'a\talice\tb', 'bracket': b'["alice"]', 'end': b'made by alice',
+                 'lenbyte': b'\x05alice\x00', 'only': b'alice', 'utf16': 'alice'.encode('utf-16-le'), 'utf16-start': 'alice here'.encode('utf-16-le'),
+                 'utf16-odd': b'.' + 'alice'.encode('utf-16-le')}
+        for name, data in cases.items():
+            (d / (name + '.bin')).write_bytes(data)
+            self.assertIn('user-name', scan(d / (name + '.bin'), WIN)[0], name)
+        (d / 'no.bin').write_bytes(b'malice and alices and 1alice2')
+        self.assertEqual(scan(d / 'no.bin', WIN)[0], set())
+        (d / 'P01a.tmp').write_bytes(b'alice\x00partial export')
+        results = []
+        self.rt['privacy_finish'](d, results, WIN)
+        self.assertFalse((d / 'P01a.tmp').exists())                      # a stray file of any extension is scanned, and removed on a hit
+
+    def test_an_account_called_user_does_not_trip_the_scan_on_the_scrubs_own_token(self):
+        for user in ('User', 'user', 'admin'):
+            ident = dict(POSIX, user=user, names=[user])
+            self.assertEqual(self.rt['privacy_names'](ident, host=False), [])
+            d = self.tmp()
+            (d / 'a.txt').write_text('built by user at ~/<path>\n')
+            self.assertEqual(self.rt['privacy_scan_file'](d / 'a.txt', ident)[0], set())
+
+    def test_legacy_code_pages_are_not_searched_and_utf8_is(self):
+        variants = self.rt['_privacy_variants']('Zoé')
+        self.assertIn('Zoé'.encode('utf-8'), variants)
+        self.assertNotIn('Zoé'.encode('cp1252'), variants)
+
+    def test_a_member_up_to_64_mb_is_scanned_and_a_bigger_one_is_a_cap(self):
+        d = self.tmp()
+        scan = self.rt['privacy_scan_file']
+        self.assertEqual(self.rt['PRIVACY_RAW_MAX'], 64 << 20)
+        (d / 'mid.bin').write_bytes(bytes((i * 7919 + (i >> 8)) & 255 for i in range(1 << 20)))
+        self.assertEqual(scan(d / 'mid.bin', WIN)[0], set())
+        (d / 'huge.bin').write_bytes(os.urandom((64 << 20) + 1))
+        self.assertIn('scan-cap', scan(d / 'huge.bin', WIN)[0])
+        self.rt['PRIVACY_SECONDS'] = -1
+        try:
+            self.assertIn('scan-cap', scan(d / 'mid.bin', WIN)[0])        # out of time is still a cap
+        finally:
+            self.rt['PRIVACY_SECONDS'] = 120
+
+    def test_a_zip_with_an_unreadable_member_still_gets_its_readable_members_scrubbed(self):
+        p = self.tmp() / 'a.f3d'
+        with zipfile.ZipFile(p, 'w', zipfile.ZIP_DEFLATED) as z:
+            z.writestr('a.dat', b'binary \0\1\2 payload ' * 20)
+            z.writestr('Manifest.xml', '<Props><Author>Jane Doe</Author><P value="C:\\Users\\alice\\x"/></Props>')
+        data = bytearray(p.read_bytes())
+        for sig, off in ((b'PK\x03\x04', 8), (b'PK\x01\x02', 10)):          # the first member: a compression no Python reads
+            at = data.find(sig)
+            data[at + off:at + off + 2] = (99).to_bytes(2, 'little')
+        p.write_bytes(bytes(data))
+        with zipfile.ZipFile(p) as z:
+            first = z.infolist()[0]
+            packed = bytes(data[first.header_offset + 30 + len(first.filename):first.header_offset + 30 + len(first.filename) + first.compress_size])
+        self.assertTrue(self.rt['privacy_clean_zip'](p, WIN))
+        with zipfile.ZipFile(p) as z:
+            self.assertEqual(z.namelist(), ['a.dat', 'Manifest.xml'])
+            self.assertEqual(z.infolist()[0].compress_type, 99)
+            text = z.read('Manifest.xml').decode()
+            new_first = z.infolist()[0]
+            after = p.read_bytes()[new_first.header_offset + 30 + len(new_first.filename):][:new_first.compress_size]
+        self.assertEqual(after, packed)                                      # the unreadable member is byte for byte as it was
+        self.assertNotIn('alice', text)
+        self.assertNotIn('Jane', text)
+        results = [dict(id='P01a', status='ok', files=['a.f3d'], error='')]
+        self.rt['privacy_finish'](p.parent, results, WIN)
+        self.assertEqual(results[0]['status'], 'ok')
+        self.assertIn('privacy scan: 1 archive member(s)', results[0]['observations'][0])
+
+    def test_a_run_folder_that_cannot_be_listed_fails_closed_with_a_message_and_no_zip(self):
+        d = self.tmp()
+        (d / 'a.step').write_text('x')
+
+        def boom(self, pattern):
+            raise PermissionError(13, 'denied')
+        with mock.patch.object(pathlib.Path, 'rglob', boom), self.assertRaisesRegex(RuntimeError, 'could not be listed'):
+            self.rt['privacy_finish'](d, [], WIN)
+        rt = load_runtime()
+        mods = {'FreeCAD': FakeFreeCAD(), 'Part': mock.MagicMock(), 'Sketcher': mock.MagicMock(), 'Import': mock.MagicMock()}
+        rt['main'].__globals__['build_design'] = lambda app, recipe, out, fc, part, sketcher, importer: (_ for _ in ()).throw(RuntimeError('x'))
+        with mock.patch.dict(os.environ, {'FIXTURE_OUTPUT': str(d / 'o'), 'FIXTURE_FILTER': 'P01a'}), mock.patch.dict(sys.modules, mods), \
+                mock.patch.object(pathlib.Path, 'rglob', boom), mock.patch.object(sys, 'stderr', io.StringIO()), self.assertRaises(RuntimeError):
+            rt['main']()
+        self.assertEqual(list((d / 'o').rglob('*.zip')) if (d / 'o').exists() else [], [])
+
+    def test_step_header_with_a_semicolon_in_a_string_is_cleaned_whole(self):
+        p = self.tmp() / 'P01a.step'
+        p.write_text("HEADER;\nFILE_NAME('C:\\Users\\alice\\a'');b.step','2026',('Alice '');)'),('Acme (x);'),'pp','FreeCAD','');\nENDSEC;\nDATA;\n")
+        self.rt['clean_step'](p)
+        text = p.read_text()
+        self.assertEqual(text, "HEADER;\nFILE_NAME('P01a.step','',('Fixture Builder'),('Fixture Builder'),'','','');\nENDSEC;\nDATA;\n")
+
 
 if __name__ == '__main__':
     unittest.main()

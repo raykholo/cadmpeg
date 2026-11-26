@@ -483,11 +483,15 @@ def clean_step(path):
     """STEP FILE_NAME and FILE_DESCRIPTION can carry the account, host and paths: neutral values only."""
     text = Path(path).read_text(encoding='utf-8', errors='replace')
     bare = re.sub(r"[^A-Za-z0-9._ -]", '_', Path(path).name)    # the exporter writes the full output path here; keep only the file name
-    text, count = re.subn(r"FILE_NAME\s*\(.*?\)\s*;",
-                          "FILE_NAME('%s','',('%s'),('%s'),'','','');" % (bare, NEUTRAL, NEUTRAL), text, count=1, flags=re.S)
+    span = privacy_step_entity(text, 'FILE_NAME')
+    count = 1 if span else 0
+    if span:
+        text = text[:span[0]] + "FILE_NAME('%s','',('%s'),('%s'),'','','');" % (bare, NEUTRAL, NEUTRAL) + text[span[1]:]
     if count != 1:
         raise RuntimeError('STEP FILE_NAME header missing; privacy cleanup failed')
-    text = re.sub(r"FILE_DESCRIPTION\s*\(.*?\)\s*;", "FILE_DESCRIPTION(('%s'),'2;1');" % NEUTRAL, text, count=1, flags=re.S)
+    span = privacy_step_entity(text, 'FILE_DESCRIPTION')
+    if span:
+        text = text[:span[0]] + "FILE_DESCRIPTION(('%s'),'2;1');" % NEUTRAL + text[span[1]:]
     Path(path).write_text(text, encoding='utf-8')
     home, user, host = identity_words()
     for word in (home, user, host):

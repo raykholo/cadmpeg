@@ -2972,10 +2972,10 @@ def clean_step(path):
     # STEP exporter can insert the current account and workstation in FILE_NAME.
     text = path.read_text(encoding='utf-8')
     bare = re.sub(r"[^A-Za-z0-9._ -]", '_', path.name)    # the exporter writes the full output path here; keep only the file name
-    text, count = re.subn(r"FILE_NAME\s*\(.*?\)\s*;",
-                         "FILE_NAME('%s','',('Fixture Builder'),('Fixture Builder'),'','','');" % bare, text, count=1, flags=re.S)
-    if count != 1:
+    span = privacy_step_entity(text, 'FILE_NAME')
+    if not span:
         raise RuntimeError('STEP FILE_NAME header missing; privacy cleanup failed')
+    text = text[:span[0]] + "FILE_NAME('%s','',('Fixture Builder'),('Fixture Builder'),'','','');" % bare + text[span[1]:]
     path.write_text(text, encoding='utf-8')
 
 
