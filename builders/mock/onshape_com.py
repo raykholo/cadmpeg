@@ -542,6 +542,8 @@ class Application:
                 # smoothTransition only while blendControlType is RADIUS.
                 if "smoothTransition" not in q or q.get("blendControlType", {}).get("value") != "RADIUS":
                     return "ERROR"
+            if q.get("blendControlType", {}).get("value", "RADIUS") == "RADIUS" and "radius" not in q:
+                return "ERROR"  # a RADIUS fillet, variable or not, regenerates with an error without its edge radius
         if feat.get("featureType") == "circularPattern":
             q = {x["parameterId"]: x for x in feat["parameters"]}
             ids = q["instanceFunction"]["featureIds"]
@@ -555,6 +557,9 @@ class Application:
             if {"flipDirectionUp", "kFactorRolled", "defaultBendReliefStyle", "defaultBendReliefDepthScale",
                 "defaultBendReliefScale"} - {x["parameterId"] for x in feat["parameters"]}:
                 return "ERROR"  # the UI posts these; a model without them fails its precondition
+            if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "THICKEN" and \
+                    "bends" not in {x["parameterId"] for x in feat["parameters"]}:
+                return "ERROR"  # Thicken needs its "Edges or cylinders to bend" selection, empty or not
         return "OK"
 
     def sketch_point(self, fid, name):

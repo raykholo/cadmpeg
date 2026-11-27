@@ -1,4 +1,5 @@
-"""Builder rows that failed live on 2026-11-26 (P04d, P04e, P08a, P08b, S02a): what each posts now, and that the mock refuses the old post."""
+"""Builder rows that failed live on 2026-11-26 and 2026-11-27 (P04d, P04e, P08a, P08b, S02a): what each posts now, and that the mock
+refuses the old post."""
 import sys
 import unittest
 from pathlib import Path
@@ -32,10 +33,12 @@ class VariableFilletTest(unittest.TestCase):
             self.assertEqual((p['blendControlType']['enumName'], p['blendControlType']['value']), ('BlendControlType', 'RADIUS'))
             self.assertIs(p['smoothTransition']['value'], False)  # the UI's own default for "Smooth radius transition"
             self.assertEqual(p['pointOnEdgeSettings']['items'], [])
+            # The edge radius is the recipe's start radius (P04d starts at 1 mm, P04e at 3 mm).
+            self.assertEqual(p['radius']['expression'], {'P04d': '1.0 mm', 'P04e': '3.0 mm'}[design_id])
             self.assertEqual(spec_errors(fillet['parameters'], SPECS['fillet'], design_id), [])
 
-    def test_the_mock_rejects_a_variable_fillet_without_smooth_transition_or_without_the_radius_blend(self):
-        for dropped in ('smoothTransition', 'blendControlType'):
+    def test_the_mock_rejects_a_variable_fillet_without_smooth_transition_the_radius_blend_or_the_edge_radius(self):
+        for dropped in ('smoothTransition', 'blendControlType', 'radius'):
             row = build_with(Without(design('P04d'), 'fillet', [dropped]), 'P04d')
             self.assertEqual(row['status'], 'failed', dropped)
             self.assertIn('Fillet', row['error'])
@@ -67,7 +70,7 @@ class CircularPatternTest(unittest.TestCase):
 
 
 class SheetMetalStartTest(unittest.TestCase):
-    UI_PARAMETERS = {'flipDirectionUp', 'kFactorRolled', 'clearance', 'bendsIncluded', 'tangentPropagation', 'defaultBendReliefStyle',
+    UI_PARAMETERS = {'bends', 'flipDirectionUp', 'kFactorRolled', 'clearance', 'bendsIncluded', 'tangentPropagation', 'defaultBendReliefStyle',
                      'defaultBendReliefDepthScale', 'defaultBendReliefScale'}
 
     def test_the_sheet_metal_model_posts_the_parameters_the_ui_posts(self):
@@ -76,12 +79,13 @@ class SheetMetalStartTest(unittest.TestCase):
         start = [f for f in client.features if f['featureType'] == 'sheetMetalStart'][-1]
         p = params(start)
         self.assertLessEqual(self.UI_PARAMETERS, set(p))
+        self.assertEqual(p['bends']['queries'], [])  # "Edges or cylinders to bend", left empty as in the UI
         self.assertEqual((p['defaultBendReliefStyle']['enumName'], p['defaultBendReliefStyle']['value']), ('SMBendStrategyType', 'OBROUND'))
         self.assertEqual((p['process']['value'], p['thickness']['expression'], p['defaultCornerStyle']['value']), ('THICKEN', '2.0 mm', 'SIZED_ROUND'))
         self.assertEqual(spec_errors(start['parameters'], SPECS['sheetMetalStart'], 'S02a'), [])
 
     def test_the_mock_rejects_a_sheet_metal_model_without_them(self):
-        for dropped in ('kFactorRolled', 'defaultBendReliefStyle'):
+        for dropped in ('kFactorRolled', 'defaultBendReliefStyle', 'bends'):
             row = build_with(Without(design('S02a'), 'sheetMetalStart', [dropped]), 'S02a')
             self.assertEqual(row['status'], 'failed', dropped)
             self.assertIn('Sheet metal model', row['error'])
