@@ -10,6 +10,9 @@ import zlib
 
 PRIVACY_REASON = 'a file still contains your user folder path; it was not kept'
 PRIVACY_TEXT_EXT = ('.step', '.stp', '.log', '.json', '.txt', '.dxf', '.xml', '.svg', '.csv', '.ini', '.config', '.html', '.table')
+# Fusion keeps a CAM message log inside the .f3d (Toolpath/Iron.MessageLog/<n>.messagelog) that names the CAM kernel's install
+# folder under the user's home; it is scrubbed like any text member (and emptied when it is not text this block can read)
+PRIVACY_LOG_EXT = ('.messagelog',)
 PRIVACY_ZIP_EXT = ('.fcstd', '.f3d', '.f3z', '.zip')
 PRIVACY_NEUTRAL = 'Fixture Builder'
 # document properties that hold a person's name (FreeCAD: CreatedBy, LastModifiedBy, Company; Fusion metadata: author and account fields)
@@ -224,6 +227,8 @@ def privacy_bare_paths(text, ident):
 def _privacy_is_text(name, data):
     if data[:2] in (b'\xff\xfe', b'\xfe\xff'):
         return True
+    if name.lower().endswith(PRIVACY_LOG_EXT):
+        return b'\0' not in data
     return name.lower().endswith(PRIVACY_TEXT_EXT) and b'\0' not in data
 
 
@@ -253,7 +258,9 @@ def privacy_clean_zip(path, ident, fcstd=False):
                     data = src.read(info)
                 except Exception:
                     data = None                 # unreadable here: its packed bytes are copied untouched
-                if data is not None and _privacy_is_text(info.filename, data):
+                if data and info.filename.lower().endswith(PRIVACY_LOG_EXT) and not _privacy_is_text(info.filename, data):
+                    new, changed = b'', True        # a log in a form this block cannot scrub (binary, utf-16 without a mark) is emptied
+                elif data is not None and _privacy_is_text(info.filename, data):
                     new = data
                     if fcstd and info.filename.lower().endswith('.xml'):
                         text = data.decode('utf-8', errors='surrogateescape')
