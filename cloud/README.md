@@ -117,7 +117,9 @@ The mirror is rebuilt every 15 minutes and after each scoreboard publish by the
 fixtures lead's `static-site/refresh.sh` (user timer
 `fixtures-static-refresh.timer`): it fetches the public pages, copies the last
 pushed scoreboard tree without its non-STEP files, runs the privacy gate
-`static-site/gate.py`, and pushes only when something changed.
+`static-site/gate.py`, and pushes only when something changed. A file with any
+gate hit is left out of the mirror, so the Worker gets it from the home origin
+(it is unavailable while that origin is down).
 
 ## Tests
 
