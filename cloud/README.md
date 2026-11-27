@@ -99,18 +99,26 @@ With `STATIC_PAGES = "on"` (wrangler `[vars]`), the static pages of
 `/drawings/*`, `/scoreboard*`, `/builders*` and `/assets/fonts/*`
 (`src/static-pages.js`). The mirror's `_static/headers.json` holds the origin's
 Content-Type, Content-Disposition and redirects, so downloads keep their file
-names. `/scoreboard`, `/builders` and `/builders/<app>` answer without the slash,
-as before; other folders redirect to the slash form. A path the mirror does not
+names, caching and CORS headers; nothing else is added (no blanket `Cache-Control`
+or `nosniff`), and a manifest that cannot be read sends the request to the home
+origin. Each mirror fetch has a 5 s limit, then the home origin answers. A `Range`
+request is forwarded and its 206 passed through. `/scoreboard`, `/builders` and
+`/builders/<app>` answer without the slash, as on the origin; other folders
+redirect to the slash form (301 under `/builders`, 308 under `/scoreboard`). A
+recorded redirect keeps the query string. A path the mirror does not
 hold (a native CAD download, which is never mirrored, or a file published since
 the last refresh) comes from the home origin. The progress host's `/scoreboard*`
-and the score and picture index that the progress pages read use the mirror too.
+on the progress host use the mirror too. The score and picture index that the
+progress pages read (`score.json`, `designs/index.json`) come from the home
+origin first (5 s limit, cached 60 s) and from the mirror only while the origin
+is down or slow.
 
 Everything else (`/v/*`, `/me/*`, `/u/*`, `/s/*`, uploads, the API) stays on the
-home origin. When that origin does not answer (a network error, a 502/503/504 or
-52x, or no headers within 30 s for a GET), the Worker answers 503 with
+home origin. When that origin does not answer (a network error, a 502, 504 or
+520-527, or no headers within 30 s for a GET), the Worker answers 503 with
 `Retry-After: 300` and a short "Uploads are paused, back soon" page (JSON for
-`/api/` and JSON callers). A 500 or 501 is the portal's own answer and passes
-through. `STATIC_PAGES = "off"`, or no value, is the old routing exactly: every
+`/api/` and JSON callers). A 500, 501 or 503 is the portal's own answer and passes
+through unchanged, body included. `STATIC_PAGES = "off"`, or no value, is the old routing exactly: every
 path to the home origin, no paused page.
 
 The mirror is rebuilt every 15 minutes and after each scoreboard publish by the
@@ -120,6 +128,29 @@ pushed scoreboard tree without its non-STEP files, runs the privacy gate
 `static-site/gate.py`, and pushes only when something changed. A file with any
 gate hit is left out of the mirror, so the Worker gets it from the home origin
 (it is unavailable while that origin is down).
+
+The mirror can lag the home origin by up to about 15 minutes (the timer), so a
+page changed on the origin shows the old version from the mirror until the next
+refresh. The deploy script and each scoreboard publish trigger a refresh right
+away (`refresh.sh`), so a deploy does not wait for the timer.
+
+### Takedown runbook
+
+The mirror is public and lives in git history, so deleting a file from the
+current tree is not enough. The privacy gate is meant to keep this from ever
+being needed.
+
+1. Remove the file at the source (the portal or the published scoreboard tree),
+   then run `static-site/refresh.sh` so the mirror drops it and pushes.
+2. Purge the Cloudflare cache for the path (and the Worker's `cacheTtl` copies):
+   dashboard, Caching, Purge by URL, or `purge_cache` with `files`.
+3. If the file was private (a name, a native CAD file, anything the gate should
+   have held), also rewrite `fixtures-site`'s history: in a fresh clone make an
+   orphan branch from the cleaned tree, commit it, and force-push it over `main`
+   (`git checkout --orphan clean && git add -A && git commit -m "Mirror" &&
+   git push --force origin clean:main`). Then ask GitHub support to drop cached
+   views and old commits, and tell anyone who cloned that the history was reset.
+4. Add the file's pattern to the gate (`static-site/gate.py`) so it stays out.
 
 ## Tests
 

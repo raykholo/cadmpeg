@@ -1,13 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/worker.js";
-import { PAGES_ORIGIN, resetManifestCache, isStaticPath } from "../src/static-pages.js";
+import { PAGES_ORIGIN, resetManifestCache, isStaticPath, scoreboardFile } from "../src/static-pages.js";
 
 const ORIGIN = "https://fixtures.tailb5574c.ts.net";
 const ON = { STATIC_PAGES: "on" };
 const manifest = {
   headers: {
-    "/builders/onshape/build_onshape.py": { "content-type": "text/plain; charset=utf-8", "content-disposition": 'attachment; filename="build_onshape.py"' },
+    "/builders/onshape/build_onshape.py": { "content-type": "text/plain; charset=utf-8", "content-disposition": 'attachment; filename="build_onshape.py"', "cache-control": "no-cache", "x-content-type-options": "nosniff" },
+    "/scoreboard/designs/My Model.png": { "cache-control": "public, max-age=14400", "access-control-allow-origin": "*" },
+    "/scoreboard/designs/A&B.png": { "cache-control": "public, max-age=14400" },
+    "/scoreboard/score.json": { "cache-control": "public, max-age=300" },
     "/booklet.pdf": { "content-type": "application/pdf", "content-disposition": 'attachment; filename="cad-fixture-recipes-v1.83.pdf"' },
     "/": { "content-type": "text/html; charset=utf-8" },
   },
@@ -15,7 +18,7 @@ const manifest = {
 };
 // A fake network: the Pages mirror holds `pages` (path under /fixtures-site -> body); folders answer a 301 to their
 // slash form like GitHub Pages does. The home origin answers with `origin(path, init)`.
-function network(t, { pages = {}, origin = () => new Response("origin"), pagesDown = false } = {}) {
+function network(t, { pages = {}, origin = () => new Response("origin"), pagesDown = false, manifestStatus = 200, pageInit } = {}) {
   resetManifestCache();
   const calls = [];
   t.mock.method(globalThis, "fetch", async (url, init = {}) => {
@@ -24,8 +27,9 @@ function network(t, { pages = {}, origin = () => new Response("origin"), pagesDo
     if (String(url).startsWith(PAGES_ORIGIN)) {
       if (pagesDown) throw Error("pages offline");
       const path = decodeURIComponent(u.pathname.slice(new URL(PAGES_ORIGIN).pathname.length)) || "/";
-      if (path === "/_static/headers.json") return Response.json(manifest);
-      if (path in pages) return new Response(pages[path], { headers: { "Content-Type": "application/octet-stream" } });
+      if (path === "/_static/headers.json") return manifestStatus === 200 ? Response.json(manifest) : new Response("x", { status: manifestStatus });
+      if (init.headers?.Range && path in pages) return new Response(pages[path].slice(0, 3), { status: 206, headers: { "Content-Range": `bytes 0-2/${pages[path].length}` } });
+      if (path in pages) return new Response(pages[path], { headers: { "Content-Type": "application/octet-stream", "Content-Length": "999" } });
       if (path + "/" in pages) return new Response(null, { status: 301, headers: { Location: `${PAGES_ORIGIN}${path}/` } });
       return new Response("404", { status: 404 });
     }
@@ -58,6 +62,11 @@ test("static pages come from the mirror with the origin's headers; the origin is
   assert.equal(script.headers.get("Content-Disposition"), 'attachment; filename="build_onshape.py"');
   assert.equal(script.headers.get("Content-Type"), "text/plain; charset=utf-8");
   assert.equal(script.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(script.headers.get("Cache-Control"), "no-cache");
+  assert.equal(script.headers.get("Content-Length"), null);
+  // The front page: the origin sends no Cache-Control or nosniff there, so the mirror sends none.
+  assert.equal(front.headers.get("Cache-Control"), null);
+  assert.equal(front.headers.get("X-Content-Type-Options"), null);
   const pdf = await get("/booklet.pdf", ON, { method: "HEAD" });
   assert.equal(pdf.status, 200);
   assert.equal(await pdf.text(), "");
@@ -119,7 +128,7 @@ test("home origin down: a 503 'Uploads are paused' page with Retry-After; JSON f
   const upload = await get("/v/x/step/1/upload", ON, { method: "POST", body: "x", headers: { Accept: "application/json" } });
   assert.equal(upload.status, 503);
   assert.equal(upload.headers.get("Retry-After"), "300");
-  for (const status of [502, 503, 504, 522, 530]) {
+  for (const status of [502, 504, 520, 522, 527]) {
     network(t, { origin: () => new Response("bad gateway", { status }) });
     assert.equal((await get("/v/x")).status, 503, String(status));
   }
@@ -166,4 +175,127 @@ test("progress host: /scoreboard from the mirror, its own pages unchanged, other
   assert.equal(legacy.headers.get("Location"), "https://fixtures.dutchmancad.xyz/booklet.pdf");
   const moved = await get("/booklet.pdf", ON, {}, "progress.dutchmancad.xyz");
   assert.equal(moved.status, 301);
+});
+
+test("a percent-encoded path is decoded once and encoded once for the mirror, and found in the manifest", async (t) => {
+  const calls = network(t, { pages: { "/scoreboard/designs/My Model.png": "png1", "/scoreboard/designs/A&B.png": "png2" } });
+  const r = await get("/scoreboard/designs/My%20Model.png");
+  assert.equal(await r.text(), "png1");
+  assert.equal(r.headers.get("Cache-Control"), "public, max-age=14400");
+  assert.equal(r.headers.get("Access-Control-Allow-Origin"), "*");
+  assert.equal(pagesCalls(calls).at(-1).url, `${PAGES_ORIGIN}/scoreboard/designs/My%20Model.png`);
+  const amp = await get("/scoreboard/designs/A%26B.png");
+  assert.equal(await amp.text(), "png2");
+  assert.equal(pagesCalls(calls).at(-1).url, `${PAGES_ORIGIN}/scoreboard/designs/A%26B.png`);
+  assert.equal(originCalls(calls).length, 0);
+  // Bad escapes and an encoded slash are the origin's business.
+  const odd = await get("/scoreboard/designs/a%2Fb.png");
+  assert.equal(await odd.text(), "origin");
+  assert.equal(await (await get("/scoreboard/designs/%E0%A4.png")).text(), "origin");
+});
+
+test("a manifest that cannot be had is not cached as empty: the request goes to the origin, and the next one retries", async (t) => {
+  for (const manifestStatus of [404, 500]) {
+    const calls = network(t, { manifestStatus, pages: { "/booklet.pdf": "pdf" }, origin: (path) => new Response(`origin ${path}`) });
+    assert.equal(await (await get("/booklet.pdf")).text(), "origin /booklet.pdf");
+    assert.equal(pagesCalls(calls).length, 0);
+    assert.equal(await (await get("/booklet.pdf")).text(), "origin /booklet.pdf");
+    assert.equal(calls.filter((c) => c.url.endsWith("/_static/headers.json")).length, 2);
+  }
+  // A thrown manifest fetch (network) too.
+  network(t, { pagesDown: true, origin: () => new Response("origin") });
+  assert.equal(await (await get("/booklet.pdf")).text(), "origin");
+  // Once a good manifest was read, a later failure uses it for a while.
+  network(t, { pages: { "/booklet.pdf": "pdf" } });
+  assert.equal(await (await get("/booklet.pdf")).text(), "pdf");
+  t.mock.method(globalThis, "fetch", async (url) => {
+    if (String(url).endsWith("/_static/headers.json")) throw Error("offline");
+    return new Response("pdf2");
+  });
+  const later = await get("/booklet.pdf");
+  assert.equal(await later.text(), "pdf2");
+  assert.match(later.headers.get("Content-Disposition"), /attachment/);
+});
+
+test("every mirror fetch carries a timeout signal; a mirror that hangs falls back to the origin", async (t) => {
+  const calls = network(t, { pages: { "/": "front" } });
+  await get("/");
+  for (const c of calls.filter((c) => c.url.startsWith(PAGES_ORIGIN))) assert.ok(c.init.signal instanceof AbortSignal, c.url);
+  resetManifestCache();
+  t.mock.method(globalThis, "fetch", (url, init = {}) => {
+    if (String(url).startsWith(ORIGIN)) return Promise.resolve(new Response("origin"));
+    return new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+  });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = get("/");
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.reset();
+  const r = await Promise.race([pending, new Promise((res) => setTimeout(() => res("slow"), 7000))]);
+  assert.notEqual(r, "slow");
+  assert.equal(await r.text(), "origin");
+});
+
+test("a Range request is forwarded to the mirror and its 206 passes through", async (t) => {
+  const calls = network(t, { pages: { "/booklet.pdf": "0123456789" } });
+  const r = await get("/booklet.pdf", ON, { headers: { Range: "bytes=0-2" } });
+  assert.equal(r.status, 206);
+  assert.equal(r.headers.get("Content-Range"), "bytes 0-2/10");
+  assert.equal(await r.text(), "012");
+  assert.equal(pagesCalls(calls).at(-1).init.headers.Range, "bytes=0-2");
+  assert.match(r.headers.get("Content-Disposition"), /attachment/);
+});
+
+test("an origin 503 passes through unchanged with its body; 502, 504 and 520-527 are 'down'", async (t) => {
+  network(t, { origin: () => new Response("portal says: maintenance", { status: 503, headers: { "Retry-After": "60" } }) });
+  const r = await get("/v/x");
+  assert.equal(r.status, 503);
+  assert.equal(await r.text(), "portal says: maintenance");
+  assert.equal(r.headers.get("Retry-After"), "60");
+  network(t, { origin: () => new Response("cf", { status: 530 }) });
+  assert.equal(await (await get("/v/x")).text(), "cf");
+});
+
+test("a recorded redirect keeps the query string", async (t) => {
+  network(t, {});
+  const r = await get("/builders/onshape/README.md?utm=x&a=1");
+  assert.equal(r.status, 301);
+  assert.equal(r.headers.get("Location"), "/builders/onshape/?utm=x&a=1");
+});
+
+test("slash handling matches the origin: only /scoreboard, /builders and /builders/<app> serve without the slash", async (t) => {
+  network(t, { pages: { "/builders/solidedge/repro/": "repro", "/builders/solidedge/": "se", "/scoreboard/": "board", "/scoreboard/why/": "why" } });
+  const repro = await get("/builders/solidedge/repro?x=1");
+  assert.equal(repro.status, 301);
+  assert.equal(repro.headers.get("Location"), "/builders/solidedge/repro/?x=1");
+  assert.equal((await get("/builders/solidedge")).status, 200);
+  const why = await get("/scoreboard/why");
+  assert.equal(why.status, 308);
+  assert.equal(why.headers.get("Location"), "/scoreboard/why/");
+});
+
+test("progress files: the origin first (cached 60 s, 5 s limit); the mirror only when the origin is down or slow", async (t) => {
+  const calls = network(t, { pages: { "/scoreboard/score.json": '{"rows":[1],"from":"mirror"}' }, origin: () => Response.json({ rows: [], from: "origin" }) });
+  assert.equal((await scoreboardFile("/scoreboard/score.json", ON).then((r) => r.json())).from, "origin");
+  assert.equal(calls.filter((c) => c.url.startsWith(PAGES_ORIGIN)).length, 0);
+  assert.equal(calls.find((c) => c.url.startsWith(ORIGIN)).init.cf.cacheTtl, 60);
+  // A 404 from the origin is its answer.
+  network(t, { pages: { "/scoreboard/score.json": "{}" }, origin: () => new Response("no", { status: 404 }) });
+  assert.equal((await scoreboardFile("/scoreboard/score.json", ON)).status, 404);
+  for (const down of [() => { throw Error("offline"); }, () => new Response("x", { status: 502 })]) {
+    const c = network(t, { pages: { "/scoreboard/score.json": '{"from":"mirror"}' }, origin: down });
+    const r = await scoreboardFile("/scoreboard/score.json", ON);
+    assert.equal((await r.json()).from, "mirror");
+    assert.ok(c.find((x) => x.url.startsWith(PAGES_ORIGIN)).init.signal instanceof AbortSignal);
+  }
+  // Off: the origin only.
+  const off = network(t, { pages: { "/scoreboard/score.json": "{}" } });
+  await scoreboardFile("/scoreboard/score.json", {});
+  assert.equal(off.filter((c) => c.url.startsWith(PAGES_ORIGIN)).length, 0);
+  // A slow origin (5 s) lets the mirror answer.
+  network(t, { pages: { "/scoreboard/score.json": '{"from":"mirror"}' }, origin: () => new Promise(() => {}) });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pending = scoreboardFile("/scoreboard/score.json", ON);
+  await new Promise((r) => setImmediate(r));
+  t.mock.timers.tick(5000);
+  assert.equal((await (await pending).json()).from, "mirror");
 });
