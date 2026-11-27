@@ -2343,6 +2343,13 @@ def view_edge_records(entities):
     return found
 
 
+def view_component_label(name2):
+    """The component name a drawing view's IComponent2.Name2 stands for: any prefix up to the last "/" (F10a/block-1) and any "@..." suffix
+    (block-1@F10a) removed, then the trailing -<digits> (the instance number). Compared without regard to case."""
+    text = str(name2).split('@')[0].rsplit('/', 1)[-1]
+    return re.sub(r'-\d+$', '', text)
+
+
 def assembly_view_edges(view, components):
     """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
     gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
@@ -2350,15 +2357,19 @@ def assembly_view_edges(view, components):
     SolidWorks reports for a component's edges are taken as assembly coordinates when they all lie in that box, else as the part's own coordinates
     moved by `shift` (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component. Returns (records, total)."""
     name = view.GetName2()
-    wanted = {c['name']: c for c in components}
+    wanted = {c['name'].lower(): c for c in components}
     shown = list(view.GetVisibleComponents() or ())
     if not shown:
         raise RuntimeError('%s: GetVisibleComponents returned no components' % name)
+    names = [str(component.Name2) for component in shown]
+    if run_folder:        # once per view (the caller caches the view's edges): what SolidWorks called the components, names only
+        log_line(run_folder[0], 'option', 'drawing: view %s shows %d component%s: %s' % (name, len(names), '' if len(names) == 1 else 's', ', '.join(names)))
     records, seen = [], set()
     for component in shown:
-        label = re.sub(r'-\d+$', '', str(component.Name2))
-        if label not in wanted:
+        key = view_component_label(component.Name2).lower()
+        if key not in wanted:
             continue
+        label = wanted[key]['name']
         seen.add(label)
         found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
         if not found:
@@ -2381,9 +2392,9 @@ def assembly_view_edges(view, components):
                 record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
             record['component'] = label
         records += found
-    missing = sorted(set(wanted) - seen)
+    missing = sorted(c['name'] for c in components if c['name'] not in seen)
     if missing:
-        raise RuntimeError('%s: the view shows no edges of the component %s' % (name, ', '.join(missing)))
+        raise RuntimeError('%s: the view shows no edges of the component %s; the view showed: %s' % (name, ', '.join(missing), ', '.join(names)))
     return records
 
 
@@ -6937,6 +6948,9 @@ def export_guard(path):
     except Exception:
         problem = 'could not be checked'
     if problem:
+        if private_run and suffix == '.pdf' and problem == 'carried a personal name':
+            private_kept.append(path.name)           # agreed at the run folder box: the drawing stays, private
+            return
         if not sweep_try(sweep_delete, path):
             sweep_try(sweep_truncate, path)
         raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
@@ -7006,6 +7020,10 @@ class UserCancelled(RuntimeError):
 
 
 notices = []
+# The drawings package, after OK at the personal run folder box: private_run is [True], and a PDF that carries the personal name is kept (private_kept
+# holds its name) instead of deleted; the sweep leaves it alone. Empty for the builder and for a run folder that is not personal.
+private_run = []
+private_kept = []
 
 
 class PersonalPathError(RuntimeError):
@@ -7345,7 +7363,7 @@ def sweep_file(path, expected=None):
             # The builder's own file, by name without regard to case (SolidWorks writes .SLDPRT where the row says .sldprt). A PDF of its own is
             # still scanned (never rewritten); the .sld* files are compressed and are not.
             own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
-            if own and suffix != '.pdf':
+            if own and (suffix != '.pdf' or name.lower() in {n.lower() for n in private_kept}):
                 return ''
             try:
                 hit = sweep_scan(path)
@@ -8082,6 +8100,10 @@ Private sweepListFailed As Boolean
 Private sweepAnsiSkipped As Boolean
 Private sweepEmptied As String
 Private sweepEmptiedCount As Long
+Private privateRun As Boolean
+Private privateKept As Boolean
+Private privateCount As Long
+Private privateKeptNames As String
 Private refs As Object
 Private lastFeature As Object
 Private root As String
@@ -9258,6 +9280,12 @@ Private Sub ExportGuard(ByVal path As String)
     Err.Clear
     On Error GoTo 0
     If Len(problem) > 0 Then
+        If privateRun And ext = "pdf" And problem = "carried a personal name" Then
+            ' Agreed at the run folder box (drawings package): the drawing stays, private.
+            privateKept = True
+            privateKeptNames = privateKeptNames & "|" & LCase$(fs.GetFileName(path)) & "|"
+            Exit Sub
+        End If
         If Not SweepDelete(fs, path) Then SweepTruncate fs, path
         Err.Raise 5, , "privacy: " & ext & " " & problem
     End If
@@ -9764,6 +9792,7 @@ Private Sub SweepFile(ByVal fs As Object, ByVal path As String, ByRef notes As S
         End If
         Exit Sub
     End If
+    If ext = "pdf" And InStr(privateKeptNames, "|" & LCase$(fileName) & "|") > 0 Then Exit Sub        ' kept private on purpose (see ExportGuard)
     If InStr("|log|json|txt|csv|tsv|xml|html|htm|md|ini|cfg|yaml|yml|dxf|", "|" & ext & "|") = 0 Then
         SweepStray fs, path, fileName, ext, notes
         Exit Sub
@@ -15140,13 +15169,22 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
     ' and where its own origin stands there. The reported points are taken as assembly coordinates when they all lie in that box, else as the part's own
     ' coordinates moved by the shift (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component.
     Dim shown As Variant, component As Variant, label As String, k As Long, which As Long, raw As Variant, mine As Collection, record As Object
-    Dim shift As Variant, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long
+    Dim shift As Variant, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long, shownNames As String, shownCount As Long
     viewName = view.GetName2()
     shown = view.GetVisibleComponents()
     If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
+    ' Once per view (the caller keeps the view's edges): what SolidWorks called the components, names only.
+    For Each component In shown
+        If shownCount > 0 Then shownNames = shownNames & ", "
+        shownNames = shownNames & CStr(component.Name2)
+        shownCount = shownCount + 1
+    Next component
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing: view " & viewName & " shows " & CStr(shownCount) & " component" & IIf(shownCount = 1, "", "s") & ": " & shownNames
     seen = ","
     For Each component In shown
         label = CStr(component.Name2)
+        If InStr(label, "@") > 0 Then label = Left$(label, InStr(label, "@") - 1)
+        If InStrRev(label, "/") > 0 Then label = Mid$(label, InStrRev(label, "/") + 1)
         size = Len(label)
         Do While size > 0
             If Mid$(label, size, 1) Like "#" Then
@@ -15160,10 +15198,11 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
         End If
         which = -1
         For k = 0 To UBound(components)
-            If CStr(components(k)(0)) = label Then which = k
+            If StrComp(CStr(components(k)(0)), label, vbTextCompare) = 0 Then which = k
         Next k
         If which >= 0 Then
             box = components(which)
+            label = CStr(components(which)(0))
             seen = seen & label & ","
             raw = view.GetVisibleEntities2(component, swViewEntityType_Edge)
             If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
@@ -15190,7 +15229,7 @@ Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, 
         End If
     Next component
     For k = 0 To UBound(components)
-        If InStr(seen, "," & CStr(components(k)(0)) & ",") = 0 Then Err.Raise 5, , viewName & ": the view shows no edges of the component " & CStr(components(k)(0))
+        If InStr(seen, "," & CStr(components(k)(0)) & ",") = 0 Then Err.Raise 5, , viewName & ": the view shows no edges of the component " & CStr(components(k)(0)) & "; the view showed: " & shownNames
     Next k
 End Sub
 
