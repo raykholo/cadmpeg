@@ -54,7 +54,7 @@ def mock_results(app, spec):
     source = outputs['builders/dist/'+relative]
     scope = {'__name__': 'fixture_coverage'}
     # Builders refuse an output folder inside the user's home (a privacy rule for volunteers), and TMPDIR may sit under
-    # the home folder (it does on the fleet machines), so the mock runs write under a system temp folder.
+    # the home folder (it does on our build machines), so the mock runs write under a system temp folder.
     with tempfile.TemporaryDirectory(prefix='coverage-'+app+'-', dir=neutral_temp_root()) as folder:
         if app == 'fusion':
             api, application, _, _ = mock.make_api()

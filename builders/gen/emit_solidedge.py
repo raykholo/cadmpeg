@@ -22,8 +22,8 @@ except ImportError:
 # same date -> counter + 1, later date -> 1, never backwards (builders/gen/version_guard.py, shared by every builder).
 # It is part of every run folder name (build_solidedge-SolidEdge-<version>[-n]). When a version is published, set
 # LAST_PUBLISHED to it.
-BUILDER_VERSION = '2026.11.27.1'
-LAST_PUBLISHED = '2026.11.26.1'
+BUILDER_VERSION = '2026.11.27.2'
+LAST_PUBLISHED = '2026.11.27.1'
 
 
 def next_version(last_published=None, today=None):
@@ -44,7 +44,7 @@ COMMON_RECIPES = dict([(r, 'inventor') for r in 'X01 X02 X03 X04 X05 X06 X07 X08
                       [(r, 'inventor') for r in 'D11 D12 D13 D14 D15 D16 D17 D18'.split()] +
                       [(r, 'inventor') for r in 'S08 S09 S10 S11 S12 S14 S15'.split()])
 
-_R_SPIRAL = ('Only the flat spiral about +Y with no taper is measured on Solid Edge 2026 (z87, 2026-11-24: Constructions.HelicalCurves.'
+_R_SPIRAL = ('Only the flat spiral about +Y with no taper is measured on Solid Edge 2026 (our Solid Edge test PC, 2026-11-24: Constructions.HelicalCurves.'
              'AddSpiralCurve about the base coordinate system Y axis, then a sweep, of one circle on XY centered on +X, default rotation, wire radius under half the pitch); this one asks for something else')
 _R_FLIP = 'The reference index that puts the original hole at the far end of a direction was measured on a 3 x 2 pattern with one direction flipped; other counts and both directions flipped are not mapped'
 _R_SPLIT = 'This split is mapped only for a reference plane tool (split solid, trim, split face) and an extruded surface tool (split solid)'
@@ -57,7 +57,7 @@ _R_BEND2FACES = ('Probed on Solid Edge 2026: Bends.Add takes one bend-line profi
 _R_TRANSITION = ('Installed ordered Solid Edge 2026 has no bend-transition choice for a flange: probed on a real install (2026-11-22) the members of Flange (50), MultiEdgeFlange (59) and '
                  'ContourFlange (64), the 26 arguments of MultiEdgeFlanges.Add and Flanges.Add, and the 26 sheet-metal rules of the document; none selects how the bends of a flange meet '
                  '(the only member with Transition in its name on the sheet-metal document switches the solution manager), and a COM setter probe of a BendTransition member was rejected')
-_R_CONTOUR_EDGE = ('Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (z87, 2026-11-23, own hidden instance, 8 probe runs). '
+_R_CONTOUR_EDGE = ('Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC, 2026-11-23, own hidden instance, 8 probe runs). '
                     'ContourFlanges.Add has no edge argument (the edge comes from the profile start and the optional chained edge set); Add, AddEx and Add3 (with the key-point arguments) '
                     'return E_FAIL with the chained edge set missing, as a typed Edge[] or as the single edge, and RPC_E_SERVERFAULT with an Object[]; tried with extent to end of edge (14) and finite (13), '
                     'both projection sides, bend relief square/none and corner relief none/closed from FlangeFeatureConstants, explicit neutral factor, close-corner and mitre arguments, and the open '
@@ -65,14 +65,14 @@ _R_CONTOUR_EDGE = ('Contour flange on an existing edge: no working call on Solid
                     'with and without the profile check; AddSync and AddSyncEx are the synchronous-mode calls (E_POINTER or the same fault in ordered mode). '
                     'The same profile builds as a base contour flange (Models.AddBaseContourFlange, used for S08), so the failure is the edge-attached call; two stacked flanges would give the C shape '
                     'but not a contour flange, so the recipe is not built that way')
-_R_JOINT_ANGLE = ('A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on z87 (2026-11-23), '
+_R_JOINT_ANGLE = ('A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on our Solid Edge test PC (2026-11-23), '
                   'Relations3d.AddAngular between the pin and block reference planes reports the angle (30) and solves, but the solver '
                   'turns the pin to a multiple of 90 degrees (0 or 180, or 90 or -90 for crossed planes, over about 100 flag '
                   'combinations); between the coordinate-system X axes it stays unsolved (missing geometry); an axial relation with '
                   'FixedRotate locks the turn at 0 or 90; and a rigid set does not hold the pin to the grounded block. The offset alone '
                   'builds (planar mate with offset 5), but the turn would stay free, which is not a rigid joint')
 _R_BREAK_LINK = 'Solid Edge keeps every part as its own file: there is no link to break'
-# Limits Solid Edge cannot store through its API (z87, 2026-11-23): an angular relation with RangedAngle never solves,
+# Limits Solid Edge cannot store through its API (our Solid Edge test PC, 2026-11-23): an angular relation with RangedAngle never solves,
 # and there is no cone or in-plane box limit. The pose is still made, so the recipe is built with no limit stored.
 _NOTE_FLEXIBLE = ('flexible subassembly: Solid Edge does not solve its relations for a part moved through the API, so the free moves '
                   'are checked and the locked ones are not (the rigid copy refuses every move)')
@@ -149,11 +149,11 @@ def model_designs(ds):
     return result
 
 
-# Drawing recipes this builder does not make, with the reason found on an installed Solid Edge 2026 (z87, 2026-11-22/23).
+# Drawing recipes this builder does not make, with the reason found on an installed Solid Edge 2026 (our Solid Edge test PC, 2026-11-22/23).
 # The calls for them are in solidedge_draft.vb; a recipe moves out of this table when a probe reads it back right.
 _R_INK = 'Solid Edge 2026 raised "TabletPC inking error code. Initialization failure" (HRESULT 0x80040223) on the test machine'
 DRAFT_NOT_SCRIPTED = {
-    'D07a': 'The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (' + _R_INK + ', also after Activate on the document and the sheet, and also with the Solid Edge window visible: re-measured on z87 on 2026-11-23 hidden and visible, same error); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the center is a linear dimension, not a radius',
+    'D07a': 'The radius dimension: Dimensions.AddRadius and Dimensions.AddRadialDiameter on the view circle both raise the TabletPC inking error (' + _R_INK + ', also after Activate on the document and the sheet, and also with the Solid Edge window visible: re-measured on our Solid Edge test PC on 2026-11-23 hidden and visible, same error); Dimensions.AddCircularDiameter works but reads the diameter (10 mm), not the radius 5 the recipe asks for, and AddDistanceBetweenObjects from the center is a linear dimension, not a radius',
 }
 
 
@@ -437,7 +437,7 @@ def assembly_plan(design):
             if 'dir1' in q:q=dict(component=q['component'],kind='linear',count=q['dir1']['count'],spacing=q['dir1']['spacing'],direction=q['dir1']['axis'])
             step=q['spacing']/1000 if q['kind']=='linear' else math.radians(q['angle_deg'])
             call('','helpers','PatternOccurrence','@doc',occurrences[q['component']],q['kind'],q['count'],step,q.get('direction',q.get('axis')))
-            # Measured on z87: Occurrences lists every pattern copy twice.
+            # Measured on our Solid Edge test PC: Occurrences lists every pattern copy twice.
             extra_components[0]+=2*(q['count']-1)
         elif 'flexible' in o:
             call('','helpers','SetFlexible','@doc',occurrences[o['flexible']['component']])
@@ -485,7 +485,7 @@ def assembly_plan(design):
                 na=[row[_PLANE_NORMAL[c['a']['plane']]] for row in turn_matrix(turns.get(c['a']['component']))]
                 nb=[row[_PLANE_NORMAL[c['b']['plane']]] for row in turn_matrix(turns.get(c['b']['component']))]
                 aligned=sum(x*y for x,y in zip(na,nb))>0;limits=c.get('range')
-                # Measured on z87: a range 0..40 on aligned base planes lets the part travel -40..0, so the range is negated.
+                # Measured on our Solid Edge test PC: a range 0..40 on aligned base planes lets the part travel -40..0, so the range is negated.
                 low,high=-(limits or [0,0])[1]/1000,-(limits or [0,0])[0]/1000
                 relation=call(fresh('relation'),'helpers','PlaneAlign','@doc',occurrences[c['a']['component']],c['a']['plane'],occurrences[c['b']['component']],c['b']['plane'],aligned,c.get('offset',0)/1000,
                               low,high,bool(limits))
@@ -509,7 +509,7 @@ def assembly_plan(design):
             joints.append((relation,{'mate':'planar','flush':'planar','angle':'angular','tangent':'tangent'}[c['type']],c.get('offset',0)/1000,math.radians(c.get('angle',0)),c['type']=='flush'))
             joint_parts[relation]={c['a']['component'],c['b']['component']}
             if c.get('name'):named[c['name']]=relation
-    # A relationship of a suppressed part stays in the file but has no geometry to read (GetElement1 raises E_FAIL on z87).
+    # A relationship of a suppressed part stays in the file but has no geometry to read (GetElement1 raises E_FAIL on our Solid Edge test PC).
     hidden=[j for j in joints if joint_parts.get(j[0],set())&suppressed]
     joints=[j for j in joints if j not in hidden]
     for relation,kind,offset,angle,aligned in joints:
@@ -549,7 +549,7 @@ def assembly_plan(design):
     if extra_components[0]:
         # With a pattern, the distinct top-level occurrences: every placed one plus each copy.
         call('','helpers','CheckDistinctOccurrences','@doc',len(occurrences)+sum(q['count']-1 for q in patterns_of(design)))
-    # Measured on z87: Occurrences lists pattern copies once or twice (A07a 4, A07b 7, A21a 5), so with a pattern the
+    # Measured on our Solid Edge test PC: Occurrences lists pattern copies once or twice (A07a 4, A07b 7, A21a 5), so with a pattern the
     # count is not checked (-1) and the placement check proves every copy.
     components=-1 if extra_components[0] else len(occurrences)+extra_components[0]-len(suppressed)
     call('','helpers','CheckAssembly','@doc',components,len(grounds)+len(joints)+len(hidden)+fusion_relations[0]+point_joints[0]+len([o for o in design['ops'] if 'suppress_relation' in o]),
@@ -776,7 +776,7 @@ def plan(design):
                     call('',receiver+'.Dimensions','Constraint',False,action='set')
                     for line in lines[:2]:call(fresh('dimension'),receiver+'.Dimensions','AddLength',line)
             elif kind=='spline':
-                # Measured on z87: AddByPointsWithCloseOption(order 4, n points, ..., True) makes one smooth closed curve.
+                # Measured on our Solid Edge test PC: AddByPointsWithCloseOption(order 4, n points, ..., True) makes one smooth closed curve.
                 pts=entity['pts']
                 call(fresh('spline'),receiver+'.BSplineCurves2d','AddByPointsWithCloseOption',4,len(pts),array('Double',[coord(p,q,i) for q in pts for i in (0,1)]),True)
             elif kind=='polygon':
@@ -793,7 +793,7 @@ def plan(design):
                     call(fresh('dimension'),receiver+'.Dimensions','AddCircularDiameter',e)
             elif kind=='line':
                 e=call(fresh('line'),receiver+'.Lines2d','AddBy2Points',*ptargs(p,entity['a'],entity['b']))
-                # Measured on Solid Edge 2026 (z87): the 2D line has no Construction member; the profile's
+                # Measured on Solid Edge 2026 (our Solid Edge test PC): the 2D line has no Construction member; the profile's
                 # ToggleConstruction command makes it a construction line (IsConstructionElement reads True).
                 if entity.get('construction'):
                     call('',p[1:],'ToggleConstruction',e);construction_line.append(e)
@@ -820,7 +820,7 @@ def plan(design):
         # Single-chain validation is essential: End(8) alone sweeps only the
         # first disconnected segment on the installed 2026 kernel.
         # Loops inside loops (a hole circle in a rectangle) are valid for the closed check only when nesting is allowed
-        # (measured on z87: the closed check alone returns -113 for a ring, closed plus allow-nested returns 0).
+        # (measured on our Solid Edge test PC: the closed check alone returns -113 for a ring, closed plus allow-nested returns 0).
         if o.get('coil') and o['coil'].get('size_type')!='spiral':
             axis=o['coil']['axis']
             if isinstance(axis,dict):axis_line=construction_line[0]
@@ -829,7 +829,7 @@ def plan(design):
                 axis_line=call(fresh('axisline'),p[1:]+'.Lines2d','AddBy2Points',*ptargs(p,*points))
             names['coil axis']=call(fresh('axis'),p[1:],'SetAxisOfRevolution',axis_line)
         if o.get('project'):
-            # Measured on z87: ProjectEdge adds the model edge as a line of the sketch that closes the three drawn lines.
+            # Measured on our Solid Edge test PC: ProjectEdge adds the model edge as a line of the sketch that closes the three drawn lines.
             # End reports the profile as open (-103) before the extrusion reads it, so it is only called, not enforced.
             call('',p[1:],'ProjectEdge',select(o['project'][0]))
             call(fresh('validation'),p[1:],'End',1)
@@ -880,7 +880,7 @@ def plan(design):
                 call('model','doc.Models','AddBaseTab',names[a.get('profile','last')],{'side':[profile_planes[names[a.get('profile','last')]],profile_axes[names[a.get('profile','last')]],2]})
             elif o['action']=='contour_flange' and 'edge' not in a:
                 # Contour Flange as the first feature: the open profile plus a finite width along the sketch plane's
-                # normal. Measured on a real Solid Edge 2026 (z87, 2026-11-22): the thickness side cannot be left out (the call
+                # normal. Measured on a real Solid Edge 2026 (our Solid Edge test PC, 2026-11-22): the thickness side cannot be left out (the call
                 # needs it); left puts the sheet inside the corner (x 0..50, z 0..30), and projection left runs the width along +Y. CheckContourBase checks the volume and the
                 # bounds against the independent cross-section of an L with the requested radius.
                 sheet_settings=a
@@ -895,7 +895,7 @@ def plan(design):
             elif o['action']=='unfold':
                 call(fresh('unbend'),'model.Unbends','Add',select(a['stationary_face']),helper('bend','BendFace','@model'))
             elif o['action']=='refold':
-                # Measured on Solid Edge 2026 (z87, 2026-11-23): Rebends.Add takes ONE face, the flat face of the unfolded bend
+                # Measured on Solid Edge 2026 (our Solid Edge test PC, 2026-11-23): Rebends.Add takes ONE face, the flat face of the unfolded bend
                 # zone (a face of the Unbend feature or of the unbent sheet does nothing: Rebends.Count stays 0); the whole bend folds back
                 # (S11a flat 15390.619 mm3, y to 76.953 -> 15428.319 mm3, z to 20).
                 call(fresh('rebend'),'model.Rebends','Add',helper('bend','FlatBendFace','@model',sheet_settings['thickness']/1000))
@@ -923,7 +923,7 @@ def plan(design):
                 # upper X edge projects up with igLeft; reverse uses igRight.
                 if a['direction'] not in ('+Z','-Z'):
                     raise ValueError('Unsupported flange direction '+a['direction'])
-                # Real Solid Edge 2026 (z87, 2026-11-22): a single-edge Flanges.Add in ordered mode makes a failed
+                # Real Solid Edge 2026 (our Solid Edge test PC, 2026-11-22): a single-edge Flanges.Add in ordered mode makes a failed
                 # feature with no geometry. MultiEdgeFlanges.Add works for one edge, partial width included; its
                 # FlangeSide value 2 rises +Z (1 the other way). Radius and neutral factor come from the document
                 # sheet rules set above. Arguments: count, edges, side, length, thickness side, radius, dimension
@@ -932,7 +932,7 @@ def plan(design):
                 relief_type=missing
                 if a.get('bend_relief','default') in ('round','square'):
                     relief_type=enum('seFlangeBendReliefRound' if a['bend_relief']=='round' else 'seFlangeBendReliefSquare','FlangeFeatureConstants')
-                # Real run on z87 (2026-11-22): the height is measured to the flange top, so with the argument left
+                # Real run on our Solid Edge test PC (2026-11-22): the height is measured to the flange top, so with the argument left
                 # out a 20 flange on a 2 sheet rose to 22. DimSide = the outside-dimension value measures from the
                 # outer face of the base (20 -> z 20, the recipes' numbers); the inside-dimension value is the
                 # alternative datum (S02d: 20 from the inner face -> z 22). A side value in that argument fails.
@@ -961,19 +961,19 @@ def plan(design):
             if isinstance(o.get('profile','last'),str):p=names[o['profile']]
             elif design.get('id') in WHOLE_PROFILE_PICKS:p=names['last']
             else:
-                # Separate groups are loops of one profile: measured on z87, several profiles from different profile sets
+                # Separate groups are loops of one profile: measured on our Solid Edge test PC, several profiles from different profile sets
                 # extrude only the first one, while several loops of one profile all extrude.
                 p=sketch(dict(type='sketch',plane='XY',entities=[loop for group in pick_groups(ops,index) for loop in group]))[0]
             side=3 if o.get('direction') in ('sym','symmetric','both') or o.get('symmetric') else 1 if o.get('direction')=='-' else 2
             rp=profile_planes[p]
             side={'side':[rp,'XYZ'.index(o['axis']) if 'axis' in o else profile_axes[p],side]}
             if o.get('surface'):
-                # Measured on z87: an extruded construction surface is a valid split tool when its body is passed.
+                # Measured on our Solid Edge test PC: an extruded construction surface is a valid split tool when its body is passed.
                 names[o.get('name','surface')]=helper('surface','SurfaceBody','@doc',p,side,o['distance']/1000)
                 continue
             op=o['op'];extent=o['extent'];collection='model.ExtrudedCutouts' if op=='cut' else 'model.ExtrudedProtrusions'
             if op in ('new','intersect') and extruded and extent=='distance' and not separate_solid(ops,index):
-                # An overlapping New Solid is a second separate body (measured on z87: Models.AddBody first); Intersect
+                # An overlapping New Solid is a second separate body (measured on our Solid Edge test PC: Models.AddBody first); Intersect
                 # makes that second body and keeps only the overlap of the two.
                 call('','helpers','NewBody','@doc','Body'+str(index))
                 call('model','doc.Models','AddFiniteExtrudedProtrusion',1,array('Profile',[p]),side,o['distance']/1000)
@@ -987,7 +987,7 @@ def plan(design):
                 call('','helpers','CheckFeature','@doc','@model',before,'add','two-sided extrusion',True)
                 feature=call(fresh('feature'),'model.ExtrudedProtrusions','Item',1)
             elif op=='new' and not extruded and extent in ('between','to_face'):
-                # Measured on z87: the finite extrusion takes the from and to planes after its distance.
+                # Measured on our Solid Edge test PC: the finite extrusion takes the from and to planes after its distance.
                 to_plane=plane(o['to_plane'])
                 from_plane=plane(o['from_plane']) if 'from_plane' in o else rp
                 call('model','doc.Models','AddFiniteExtrudedProtrusion',1,array('Profile',[p]),side,o.get('distance',0)/1000,{'missing':True},{'missing':True},from_plane,to_plane)
@@ -996,7 +996,7 @@ def plan(design):
                 call('model','doc.Models','AddFiniteExtrudedProtrusion',1,array('Profile',[p]),side,o['distance']/1000)
                 feature=call(fresh('feature'),'model.ExtrudedProtrusions','Item',1)
                 if o.get('taper'):
-                    # Measured on z87: a draft treatment on the first direction; the inside side narrows (E01f -5 gives 5572.76).
+                    # Measured on our Solid Edge test PC: a draft treatment on the first direction; the inside side narrows (E01f -5 gives 5572.76).
                     before=helper('volume','BodyVolume','@doc')
                     call('','helpers','TaperExtrusion','@doc',feature,math.radians(abs(o['taper'])),o['taper']<0)
                     call('','helpers','CheckFeature','@doc','@model',before,'change','taper',True)
@@ -1016,7 +1016,7 @@ def plan(design):
                 feature=call(fresh('feature'),'model.RevolvedProtrusions','Item',1)
             else:feature=call(fresh('feature'),'model.'+('RevolvedCutouts' if o['op']=='cut' else 'RevolvedProtrusions'),'AddFinite',p,axis,1,1 if o.get('direction')=='-' else 2,math.radians(o['angle']))
         elif t=='hole':
-            # Measured on z87 (F04e): HoleDataCollection.Add takes the drill-point angle in DEGREES; 2.059 (118 degrees in radians)
+            # Measured on our Solid Edge test PC (F04e): HoleDataCollection.Add takes the drill-point angle in DEGREES; 2.059 (118 degrees in radians)
             # made a 2-degree tip that ran through the bottom (5805.888 mm3 instead of 5872.36).
             # The countersink angle in the same call is not used by any recipe yet and has not been measured.
             p,rp=sketch(dict(plane='XY',on_face=o['on_face'],entities=[dict(type='point',p=o['at'])]),hole=True)
@@ -1049,7 +1049,7 @@ def plan(design):
             source,kind=features[o['feature']];a=array(kind,[source]);base=plane('XY' if o.get('axis','Z')=='Z' else {'X':'YZ','Y':'XZ'}[o['axis']])
             if t=='pattern_rect':
                 d1,d2=o['dir1'],o['dir2'];angle=0 if d1['axis']=='X' else math.pi/2
-                # Measured on z87 (3 x 2 pattern): the reference index says which instance is the original hole. Index 5
+                # Measured on our Solid Edge test PC (3 x 2 pattern): the reference index says which instance is the original hole. Index 5
                 # puts the original at the +X end (X runs 0, -10, -20), index 2 at the +Y end (Y runs 0, -10).
                 flips=(bool(d1.get('flip')),bool(d2.get('flip')))
                 reference={(False,False):0,(True,False):5,(False,True):2}[flips]
@@ -1089,7 +1089,7 @@ def plan(design):
         elif t=='app_specific':
             params=o['params']
             if o['op']=='mirror':
-                # A flange is mirrored through its multi-edge flange interface (real run on z87: a plane at y 30 on the
+                # A flange is mirrored through its multi-edge flange interface (real run on our Solid Edge test PC: a plane at y 30 on the
                 # reverse-normal side of the XZ plane, MultiEdgeFlange[] as the feature array: 15428.319 -> 18856.637 mm3).
                 fs=[(features['last'][0],'MultiEdgeFlange') if n=='flange' and n not in features else features[n] for n in params['features']]
                 rp=plane(params['plane'])
@@ -1101,7 +1101,7 @@ def plan(design):
                 if params['method']=='solid':
                     call('','helpers','SplitBody','@doc','@model',plane(params['tool']) if isinstance(params['tool'],dict) else names[params['tool']])
                 elif params['method']=='trim':
-                    # Measured on z87: a Boolean feature with the plane as tool and the subtract function removes one side
+                    # Measured on our Solid Edge test PC: a Boolean feature with the plane as tool and the subtract function removes one side
                     # of the plane (side 4 keeps x above the plane, side 5 keeps x below it).
                     before=helper('volume','BodyVolume','@doc')
                     call('','helpers','TrimBody','@model',plane(params['tool']),5 if params['remove'].startswith('+') else 4)
@@ -1113,7 +1113,7 @@ def plan(design):
                 axis_name=names.get('coil axis')
                 p=names['last'];sd=params['size_type']
                 if sd=='spiral':
-                    # Measured on z87 (2026-11-24): the flat spiral is a spiral curve about the base coordinate system's
+                    # Measured on our Solid Edge test PC (2026-11-24): the flat spiral is a spiral curve about the base coordinate system's
                     # axis, then the sketch swept along it (see SpiralCoil).
                     centre=next(e['c'] for e in sketch_entities[p] if e['type']=='circle')
                     before=fresh('volume')
@@ -1125,7 +1125,7 @@ def plan(design):
                 if sd=='pitch_revolution':height=pitch*turns
                 elif sd=='revolution_height':height=params['height'];pitch=height/turns
                 else:height=params['height'];turns=height/pitch
-                # Measured on z87 (Y axis, pitch 5, 4 turns, circle at x 10): the axis start enum picks the climbing
+                # Measured on our Solid Edge test PC (Y axis, pitch 5, 4 turns, circle at x 10): the axis start enum picks the climbing
                 # direction (start: y -1..21, end: y -21..1) and the helix direction value 2 is right-handed (the +Z
                 # extreme of the solid lies at 3.75 turns), 1 left-handed.
                 start=enum('igStart' if params['direction']=='+' else 'igEnd')
@@ -1504,7 +1504,7 @@ __DESIGNS__
     if ($crash) { throw $crash }
     Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    # ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on z87, .NET 4.8:
+    # ZipFile.CreateFromDirectory under Windows PowerShell 5.1 writes backslash entry names (measured on our Solid Edge test PC, .NET 4.8:
     # 'build_solidedge-...\A01a.asm'), which the zip format forbids and unzip/Python read as one flat name. Entries are written
     # one by one with forward slashes, under the run folder's name; files the privacy sweep removed are left out.
     $top = Split-Path -Leaf $run
@@ -1691,7 +1691,7 @@ Public Module SolidEdgeFixtureBuilder
     End Function
     Private Function ExtrudeTwoSided(ByVal doc As Object, ByVal profile As Object, ByVal up As Double, ByVal down As Double) As Object
         Try
-        ' Measured on Solid Edge 2026 (z87): the general extrusion call takes both directions' extents; 10 up and 4 down
+        ' Measured on Solid Edge 2026 (our Solid Edge test PC): the general extrusion call takes both directions' extents; 10 up and 4 down
         ' gave z -4 to 10 and volume 8400.
         Dim finite As Object = CInt(ApiConstant("FeaturePropertyConstants", "igFinite"))
         Dim none As Object = CInt(ApiConstant("TreatmentTypeConstants", "seTreatmentNone"))
@@ -1706,7 +1706,7 @@ Public Module SolidEdgeFixtureBuilder
     End Function
     Private Sub TaperExtrusion(ByVal doc As Object, ByVal feature As Object, ByVal angle As Double, ByVal inside As Boolean)
         Try
-        ' Measured on z87: a draft treatment applied to the first direction; the inside side narrows the block as it rises.
+        ' Measured on our Solid Edge test PC: a draft treatment applied to the first direction; the inside side narrows the block as it rises.
         Dim side As Object = CInt(ApiConstant("DraftSideConstants", If(inside, "seDraftInside", "seDraftOutside")))
         feature.ApplyDirection1Treatment(CInt(ApiConstant("TreatmentTypeConstants", "seTreatmentDraft")), side, angle, 0, 0, 0, 0.0, 0.0)
         Catch ex As Exception
@@ -1716,7 +1716,7 @@ Public Module SolidEdgeFixtureBuilder
     End Sub
     Private Sub NewBody(ByVal doc As Object, ByVal name As String)
         Try
-        ' Measured on z87: a protrusion after Models.AddBody is a second separate solid body (an ordinary one joins).
+        ' Measured on our Solid Edge test PC: a protrusion after Models.AddBody is a second separate solid body (an ordinary one joins).
         doc.Models.AddBody(CInt(ApiConstant("AddBodyTypeConstants", "igPartType")), name)
         Catch ex As Exception
             If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
@@ -1725,7 +1725,7 @@ Public Module SolidEdgeFixtureBuilder
     End Sub
     Private Sub IntersectBodies(ByVal doc As Object, ByVal keep As Integer, ByVal tool As Integer)
         Try
-        ' Measured on z87: Intersects.Add (fail on non-manifold, one general body) keeps only the overlap of two bodies.
+        ' Measured on our Solid Edge test PC: Intersects.Add (fail on non-manifold, one general body) keeps only the overlap of two bodies.
         Dim method As System.Reflection.MethodInfo = ApiType("Intersects").GetMethod("Add")
         Dim target As Object = doc.Models.Item(keep).Body
         Dim cutter As Object = doc.Models.Item(tool).Body
@@ -1738,7 +1738,7 @@ Public Module SolidEdgeFixtureBuilder
     End Sub
     Private Function SplitBody(ByVal doc As Object, ByVal model As Object, ByVal tool As Object) As Object
         Try
-        ' Measured on z87: Splits.Add with the body as target and a reference plane as tool makes two bodies.
+        ' Measured on our Solid Edge test PC: Splits.Add with the body as target and a reference plane as tool makes two bodies.
         Dim method As System.Reflection.MethodInfo = ApiType("Splits").GetMethod("Add")
         Dim values As Object() = New Object() {1, TypedArray("Object", New Object() {model.Body}), 1, TypedArray("Object", New Object() {tool}), 0, 0}
         Dim before As Integer = CInt(doc.Models.Count)
@@ -1756,7 +1756,7 @@ Public Module SolidEdgeFixtureBuilder
         Try
             Return features.AddFromTo(profile, 1, fromPlane, face)
         Catch ex As System.Runtime.InteropServices.COMException
-            ' Measured on z87: the from-to call reports E_FAIL when the end face is the curved face of an arc profile.
+            ' Measured on our Solid Edge test PC: the from-to call reports E_FAIL when the end face is the curved face of an arc profile.
             ' A finite extrusion that ends inside the body gives the same solid: it runs from the profile plane to the
             ' middle of the end face's range, which lies inside the material.
             LogMessage("AddFromTo to a curved face failed (" & SafeError(ex) & "); using a finite extrusion to the middle of the face")
@@ -1883,7 +1883,7 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Function
-    ' The flat spiral coil (measured on z87, 2026-11-24, Solid Edge 2026). Constructions.HelicalCurves.AddSpiralCurve builds
+    ' The flat spiral coil (measured on our Solid Edge test PC, 2026-11-24, Solid Edge 2026). Constructions.HelicalCurves.AddSpiralCurve builds
     ' only with the axis given as an edge of a design body or of the base coordinate system (a profile's axis of revolution,
     ' a 2D or 3D sketch line and a construction-surface edge all leave the curve failed), and only with a base plane that
     ' contains the axis (the plane square to it fails). The start is a space point at the circle center. With the Y axis,
@@ -2137,7 +2137,7 @@ Public Module SolidEdgeFixtureBuilder
         Next
         Return start(axis) < finish(axis)
     End Function
-    ' Real run on z87 (2026-11-22): the from-end flange extents count from the edge's own start vertex (type 138) or end
+    ' Real run on our Solid Edge test PC (2026-11-22): the from-end flange extents count from the edge's own start vertex (type 138) or end
     ' vertex (139); the two-offset type (140) takes the start-vertex offset first. The recipes count from the low end.
     Private Function FlangeExtent(ByVal edge As Object, ByVal kind As String) As Integer
         If kind = "offset" Then Return CInt(ApiConstant("FeaturePropertyConstants", "igFlangeFromBothEndsOfEdge"))
@@ -2299,7 +2299,7 @@ Public Module SolidEdgeFixtureBuilder
             Try
                 volume = CDbl(doc.Models.Item(i).Body.Volume)
             Catch readFailure As System.Runtime.InteropServices.COMException
-                ' Measured on z87: after an intersect the consumed tool body stays in the model list but has no readable body.
+                ' Measured on our Solid Edge test PC: after an intersect the consumed tool body stays in the model list but has no readable body.
                 Continue For
             End Try
             If Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid body volume")
@@ -2548,7 +2548,7 @@ Public Module SolidEdgeFixtureBuilder
         End If
     End Sub
     ' Fusion joints of the F10 recipes: a pin (bottom center at its origin) on the top-face center of a block (z 0..10), axis Z.
-    ' Measured on z87 (2026-11-23, Solid Edge 2026): the block's own base coordinate system gives the axis the block has no
+    ' Measured on our Solid Edge test PC (2026-11-23, Solid Edge 2026): the block's own base coordinate system gives the axis the block has no
     ' feature for (CoordinateSystems.Item(1).Axis(3) is an edge AddAxial accepts), so the parts stay as the recipe makes them.
     '   rigid    = planar mate pin bottom / block top (offset) + pin YZ flush block YZ + pin XZ flush block XZ
     '   revolute = axial pin Z axis / block Z axis with FixedRotate False (it defaults to True, which locks the turn) + the mate
@@ -2634,7 +2634,7 @@ Public Module SolidEdgeFixtureBuilder
         End If
     End Sub
     ' Drive a slider (distance up from the joint) or a revolute (angle about Z) without capturing the position: the pin is
-    ' moved along its free direction and must stay there (measured on z87: the relations stay solved and the pose persists).
+    ' moved along its free direction and must stay there (measured on our Solid Edge test PC: the relations stay solved and the pose persists).
     Private Sub DriveJoint(ByVal pin As Object, ByVal kind As String, ByVal distance As Double, ByVal angleDeg As Double)
         stepName = "drive joint " & kind
         Dim pose As Double() = PoseOf(pin)
@@ -2679,7 +2679,7 @@ Public Module SolidEdgeFixtureBuilder
         Next
         Return Unique(matches,"closed curved edge")
     End Function
-    ' ---- Assemblies A11 and up (booklet v1.80). Every route below was measured on z87 (Solid Edge 2026, 2026-11-23, own
+    ' ---- Assemblies A11 and up (booklet v1.80). Every route below was measured on our Solid Edge test PC (Solid Edge 2026, 2026-11-23, own
     ' hidden instance, probe logs seb-a9feas2..8); see builders/docs/solidedge-api.md, "Assemblies A11 and up".
     Private cardNotes As New List(Of String)()
     Private Sub CardNote(ByVal text As String)
@@ -2782,7 +2782,7 @@ Public Module SolidEdgeFixtureBuilder
             part.Models.Item(1).Body.GetExactRange(lo, hi)
             If Math.Abs(hi(2) - h) > 0.0000001 Then Throw New Exception("family member Default is " & CStr(hi(2) * 1000) & " mm high, expected " & CStr(h * 1000))
             ' Each member's own file (<name>_<member>.par), written by Populate: an assembly places the member file
-            ' (measured on z87: AddFamilyByFilename(master, member) places the master's active state, 12 high for Default).
+            ' (measured on our Solid Edge test PC: AddFamilyByFilename(master, member) places the master's active state, 12 high for Default).
             For Each member As Object In New Object() {normal, tall}
                 member.DocumentName = Path.Combine(RunFolder, name & "_" & CStr(member.Name) & ".par")
                 member.Populate()
@@ -2834,7 +2834,7 @@ Public Module SolidEdgeFixtureBuilder
         Dim lo0(2), hi0(2) As Double
         part.Models.Item(1).Body.GetExactRange(lo0, hi0)
         Dim extrusion As Object = part.Models.Item(1).ExtrudedProtrusions.Item(1)
-        ' Measured on z87: ExtrudedProtrusion has no Get/SetDistanceExtent; its finite extent is the Depth property.
+        ' Measured on our Solid Edge test PC: ExtrudedProtrusion has no Get/SetDistanceExtent; its finite extent is the Depth property.
         extrusion.Depth = height
         part.Models.Item(1).Recompute()
         Dim lo1(2), hi1(2) As Double
@@ -2944,7 +2944,7 @@ Public Module SolidEdgeFixtureBuilder
             side = Math.Sign(normal("XYZ".IndexOf(axisName)))
         Catch
         End Try
-        ' Measured on z87: the assembly XZ base plane's normal is -Y, so the offset is taken along the plane's own normal.
+        ' Measured on our Solid Edge test PC: the assembly XZ base plane's normal is -Y, so the offset is taken along the plane's own normal.
         Dim plane As Object = doc.AsmRefPlanes.AddParallelByDistance(basePlane, offset * side, ApiConstant("ReferenceElementConstants", "igNormalSide"), False, False)
         occurrence.Mirror(plane)
         If CInt(doc.Occurrences.Count) <> count + 1 Then Throw Mismatch("Mirror added " & CStr(CInt(doc.Occurrences.Count) - count) & " occurrences, expected 1")
@@ -3002,12 +3002,12 @@ Public Module SolidEdgeFixtureBuilder
         InvokeByRef("AssemblyPatterns", doc.AssemblyPatterns, "Create", New Object() {"Pattern" & CStr(before + 1), masters, sketchPattern, circle})
         Dim made As Object = doc.AssemblyPatterns.Item(before + 1)
         LogMessage(currentRecipe & " pattern " & kind & ": " & CStr(made.Count) & " pattern items, occurrences " & CStr(occurrencesBefore) & " -> " & CStr(doc.Occurrences.Count))
-        ' AssemblyPattern.Count is not the copy count (measured on z87: 1 for a two-instance pattern whose copy is placed);
+        ' AssemblyPattern.Count is not the copy count (measured on our Solid Edge test PC: 1 for a two-instance pattern whose copy is placed);
         ' the placement check proves the copies.
     End Sub
     ' A flexible ("adjustable") subassembly: its parts move in this occurrence only. Reads False until the file is reopened.
     Private Sub SetFlexible(ByVal doc As Object, ByVal occurrence As Object)
-        ' Measured on z87: the parts of the occurrence move only after the assembly is saved with Adjustable set.
+        ' Measured on our Solid Edge test PC: the parts of the occurrence move only after the assembly is saved with Adjustable set.
         occurrence.Adjustable = True
         For attempt As Integer = 1 To 3
             Try
@@ -3078,7 +3078,7 @@ Public Module SolidEdgeFixtureBuilder
         For i As Integer = 0 To 2
             Dim relation As Object = Nothing
             Dim tries As New List(Of String)()
-            ' Measured on z87 (seb-b3): AddPoint solves only with the connect key point left out (Missing); every typed
+            ' Measured on our Solid Edge test PC (seb-b3): AddPoint solves only with the connect key point left out (Missing); every typed
             ' value, as an enum or an integer, raises E_FAIL.
             Dim candidates As New List(Of Object()) From {New Object() {"part reference", doc.CreateReference(block, targets(i))}}
             If assemblyPlanes(i) IsNot Nothing Then candidates.Add(New Object() {"assembly plane", assemblyPlanes(i)})
@@ -3144,7 +3144,7 @@ Public Module SolidEdgeFixtureBuilder
         If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
     End Sub
     ' Inside test of a world point (meters) against a leaf part: the point moved into the part's frame (R^T (p - t)) and
-    ' asked of each shell of its body (Shell.IsPointInside; Body has no point test, measured on z87).
+    ' asked of each shell of its body (Shell.IsPointInside; Body has no point test, measured on our Solid Edge test PC).
     Private Function LeafContains(ByVal document As Object, ByVal m As Double(), ByVal p As Double()) As Boolean
         Dim d As Double() = {p(0) - m(12), p(1) - m(13), p(2) - m(14)}
         Dim local As Double() = {m(0) * d(0) + m(1) * d(1) + m(2) * d(2), m(4) * d(0) + m(5) * d(1) + m(6) * d(2), m(8) * d(0) + m(9) * d(1) + m(10) * d(2)}
@@ -3207,7 +3207,7 @@ Public Module SolidEdgeFixtureBuilder
     ' each world axis and turned about each world axis through the part's origin; a free coordinate keeps the new
     ' matrix, a locked one does not (a rigid subassembly refuses every move).
     ' In a flexible occurrence Solid Edge does not solve the subassembly's relations for a part moved through the API
-    ' (measured on z87, seb-b5: a 3 mm lift off its mate stays after UpdateAll and after save and reopen), so there only
+    ' (measured on our Solid Edge test PC, seb-b5: a 3 mm lift off its mate stays after UpdateAll and after save and reopen), so there only
     ' the free moves are proved (they must be kept); a rigid occurrence must refuse every move.
     Private Sub CheckFreeInSub(ByVal occurrence As Object, ByVal index As Integer, ByVal name As String, ByVal rot As String, ByVal trans As String, ByVal flexible As Boolean)
         stepName = "free motion " & name
@@ -3302,7 +3302,7 @@ Public Module SolidEdgeFixtureBuilder
         For Each v As Double In leaf
             key &= Math.Round(v, 4).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) & ";"
         Next
-        ' Measured on z87: Occurrences lists every pattern copy twice; a placement is counted once.
+        ' Measured on our Solid Edge test PC: Occurrences lists every pattern copy twice; a placement is counted once.
         If seen.Add(key) Then leaves.Add(leaf)
     End Sub
     ' Every leaf part's placement in the top assembly against the answer key: per expected leaf t(3), R(9) row-major and
@@ -3379,7 +3379,7 @@ Public Module SolidEdgeFixtureBuilder
             members.ActivateMember(active)
             If CStr(members.ActiveMember)<>active Then Throw New Exception("Assembly member activation did not persist")
         Else
-            ' Measured on Solid Edge 2026 (z87, 2026-11-23): Configurations.Apply changes the occurrences' display state only when Solid Edge
+            ' Measured on Solid Edge 2026 (our Solid Edge test PC, 2026-11-23): Configurations.Apply changes the occurrences' display state only when Solid Edge
             ' has a visible window. Hidden (Application.Visible = False) every occurrence stays Visible = True after Apply, so the view
             ' representation cannot be applied and read back; the recipe is then reported as not scripted, never as built.
             If Not CBool(doc.Application.Visible) Then
@@ -3533,7 +3533,7 @@ Public Module SolidEdgeFixtureBuilder
     End Function
     ' Contour flange as the first feature. The L profile is the outer face when the thickness goes to the inside of the
     ' corner and the inner face when it goes to the outside; both cross sections are computed here from the legs, the
-    ' bend radius and the thickness, and the measured volume and bounds must equal one of them. Real z87 run
+    ' bend radius and the thickness, and the measured volume and bounds must equal one of them. Real run on our Solid Edge test PC
     ' (2026-11-22): thickness inside gave 6171.327 mm3 and bounds x 0..50, z 0..30; outside 6491.327 and z -2..30, x to 52.
     Private Sub CheckContourBase(ByVal doc As Object, ByVal model As Object, ByVal legA As Double, ByVal legB As Double, ByVal width As Double, ByVal thickness As Double, ByVal radius As Double)
         stepName="contour flange geometry"
@@ -3895,7 +3895,7 @@ Public Module SolidEdgeFixtureBuilder
         For Each body As Object In readable
             Dim a(2), b(2) As Double
             body.GetExactRange(a, b)
-            ' Measured on z87: with several bodies the exact physical-properties call reports the whole part for each body,
+            ' Measured on our Solid Edge test PC: with several bodies the exact physical-properties call reports the whole part for each body,
             ' so each body is read with its own Body.Volume (exact for planar and cylindrical solids) instead.
             volume += If(readable.Count > 1, CDbl(body.Volume), ExactVolume(body)) * 1000000000.0
             bodies += 1
@@ -3989,7 +3989,7 @@ Public Module SolidEdgeFixtureBuilder
     Private Function StepSolidCount(ByVal stepPath As String) As Integer
         Return System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(stepPath), "=\s*MANIFOLD_SOLID_BREP\s*\(").Count
     End Function
-    ' Measured on z87 (Solid Edge 2026): the STEP export of a part split into two bodies writes only one of them (E03a holds
+    ' Measured on our Solid Edge test PC (Solid Edge 2026): the STEP export of a part split into two bodies writes only one of them (E03a holds
     ' 42000 + 18000 mm3; its STEP held one 18000 solid; the Parasolid export holds both; hiding, activating, renaming or
     ' recomputing a body changes nothing). When the STEP holds fewer solids than the part has bodies, every body is exported
     ' on its own (Model.SaveBody to Parasolid, re-entered through the metric part template, saved as STEP by Solid Edge) and
@@ -4136,7 +4136,7 @@ Public Module SolidEdgeFixtureBuilder
                 Else
                     Dim got As Dictionary(Of String, Object) = MeasurePart(doc)
                     If suffix = ".step" AndAlso CInt(measured("bodies")) > 1 Then
-                        ' Measured on z87: Solid Edge re-enters a STEP of several bodies as one body (Import Boolean Solids joins them), so the
+                        ' Measured on our Solid Edge test PC: Solid Edge re-enters a STEP of several bodies as one body (Import Boolean Solids joins them), so the
                         ' reopened STEP only has to be a solid no bigger than the part; the file itself must hold one solid per body.
                         Dim solids As Integer = StepSolidCount(target)
                         If solids <> CInt(measured("bodies")) Then misses.Add(id & " STEP solids: " & CStr(solids) & " in the file, expected " & CStr(measured("bodies")))

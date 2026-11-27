@@ -293,7 +293,7 @@
     End Function
 
     ' A dimension between two model points that are not an edge of the bounding box (a hole center, an inner wall), placed by
-    ' position. Measured on Solid Edge 2026 (z87, 2026-11-26): a view's 2D coordinates (metres) are the model's own, centered on its
+    ' position. Measured on Solid Edge 2026 (our Solid Edge test PC, 2026-11-26): a view's 2D coordinates (metres) are the model's own, centered on its
     ' bounding box, so a model point maps into a view by dropping one axis. Each point picks the circle centered on it, or else the
     ' edge through it square to the dimension. AddDistanceBetweenObjects then reads different distances by key point: key points on
     ' both read circle to circle and most edge to circle distances, an edge's key point can read to its end instead (7.07 for 5),

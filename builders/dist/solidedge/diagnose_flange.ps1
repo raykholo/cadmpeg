@@ -221,7 +221,7 @@ Imports System.Collections.Generic
 Imports System.Web.Script.Serialization
 
 Public Module SolidEdgeFixtureBuilder
-    Public Const BuilderVersion As String = "2026.11.27.1"
+    Public Const BuilderVersion As String = "2026.11.27.2"
     Public RunFolder As String
     Private currentRecipe As String
     Private currentStep As String
@@ -352,7 +352,7 @@ Public Module SolidEdgeFixtureBuilder
     End Function
     Private Function ExtrudeTwoSided(ByVal doc As Object, ByVal profile As Object, ByVal up As Double, ByVal down As Double) As Object
         Try
-        ' Measured on Solid Edge 2026 (z87): the general extrusion call takes both directions' extents; 10 up and 4 down
+        ' Measured on Solid Edge 2026 (our Solid Edge test PC): the general extrusion call takes both directions' extents; 10 up and 4 down
         ' gave z -4 to 10 and volume 8400.
 143: Dim finite As Object = CInt(ApiConstant("FeaturePropertyConstants", "igFinite"))
 144: Dim none As Object = CInt(ApiConstant("TreatmentTypeConstants", "seTreatmentNone"))
@@ -367,7 +367,7 @@ Public Module SolidEdgeFixtureBuilder
     End Function
     Private Sub TaperExtrusion(ByVal doc As Object, ByVal feature As Object, ByVal angle As Double, ByVal inside As Boolean)
         Try
-        ' Measured on z87: a draft treatment applied to the first direction; the inside side narrows the block as it rises.
+        ' Measured on our Solid Edge test PC: a draft treatment applied to the first direction; the inside side narrows the block as it rises.
 157: Dim side As Object = CInt(ApiConstant("DraftSideConstants", If(inside, "seDraftInside", "seDraftOutside")))
         feature.ApplyDirection1Treatment(CInt(ApiConstant("TreatmentTypeConstants", "seTreatmentDraft")), side, angle, 0, 0, 0, 0.0, 0.0)
         Catch ex As Exception
@@ -377,7 +377,7 @@ Public Module SolidEdgeFixtureBuilder
     End Sub
     Private Sub NewBody(ByVal doc As Object, ByVal name As String)
         Try
-        ' Measured on z87: a protrusion after Models.AddBody is a second separate solid body (an ordinary one joins).
+        ' Measured on our Solid Edge test PC: a protrusion after Models.AddBody is a second separate solid body (an ordinary one joins).
         doc.Models.AddBody(CInt(ApiConstant("AddBodyTypeConstants", "igPartType")), name)
         Catch ex As Exception
 169: If Not ex.Data.Contains("FixtureLine") Then ex.Data("FixtureLine") = Erl()
@@ -386,7 +386,7 @@ Public Module SolidEdgeFixtureBuilder
     End Sub
     Private Sub IntersectBodies(ByVal doc As Object, ByVal keep As Integer, ByVal tool As Integer)
         Try
-        ' Measured on z87: Intersects.Add (fail on non-manifold, one general body) keeps only the overlap of two bodies.
+        ' Measured on our Solid Edge test PC: Intersects.Add (fail on non-manifold, one general body) keeps only the overlap of two bodies.
 176: Dim method As System.Reflection.MethodInfo = ApiType("Intersects").GetMethod("Add")
 177: Dim target As Object = doc.Models.Item(keep).Body
 178: Dim cutter As Object = doc.Models.Item(tool).Body
@@ -399,7 +399,7 @@ Public Module SolidEdgeFixtureBuilder
     End Sub
     Private Function SplitBody(ByVal doc As Object, ByVal model As Object, ByVal tool As Object) As Object
         Try
-        ' Measured on z87: Splits.Add with the body as target and a reference plane as tool makes two bodies.
+        ' Measured on our Solid Edge test PC: Splits.Add with the body as target and a reference plane as tool makes two bodies.
 189: Dim method As System.Reflection.MethodInfo = ApiType("Splits").GetMethod("Add")
 190: Dim values As Object() = New Object() {1, TypedArray("Object", New Object() {model.Body}), 1, TypedArray("Object", New Object() {tool}), 0, 0}
 191: Dim before As Integer = CInt(doc.Models.Count)
@@ -417,7 +417,7 @@ Public Module SolidEdgeFixtureBuilder
         Try
 204: Return features.AddFromTo(profile, 1, fromPlane, face)
         Catch ex As System.Runtime.InteropServices.COMException
-            ' Measured on z87: the from-to call reports E_FAIL when the end face is the curved face of an arc profile.
+            ' Measured on our Solid Edge test PC: the from-to call reports E_FAIL when the end face is the curved face of an arc profile.
             ' A finite extrusion that ends inside the body gives the same solid: it runs from the profile plane to the
             ' middle of the end face's range, which lies inside the material.
             LogMessage("AddFromTo to a curved face failed (" & SafeError(ex) & "); using a finite extrusion to the middle of the face")
@@ -544,7 +544,7 @@ Public Module SolidEdgeFixtureBuilder
             Throw
         End Try
     End Function
-    ' The flat spiral coil (measured on z87, 2026-11-24, Solid Edge 2026). Constructions.HelicalCurves.AddSpiralCurve builds
+    ' The flat spiral coil (measured on our Solid Edge test PC, 2026-11-24, Solid Edge 2026). Constructions.HelicalCurves.AddSpiralCurve builds
     ' only with the axis given as an edge of a design body or of the base coordinate system (a profile's axis of revolution,
     ' a 2D or 3D sketch line and a construction-surface edge all leave the curve failed), and only with a base plane that
     ' contains the axis (the plane square to it fails). The start is a space point at the circle center. With the Y axis,
@@ -798,7 +798,7 @@ Public Module SolidEdgeFixtureBuilder
         Next
 585: Return start(axis) < finish(axis)
     End Function
-    ' Real run on z87 (2026-11-22): the from-end flange extents count from the edge's own start vertex (type 138) or end
+    ' Real run on our Solid Edge test PC (2026-11-22): the from-end flange extents count from the edge's own start vertex (type 138) or end
     ' vertex (139); the two-offset type (140) takes the start-vertex offset first. The recipes count from the low end.
     Private Function FlangeExtent(ByVal edge As Object, ByVal kind As String) As Integer
 590: If kind = "offset" Then Return CInt(ApiConstant("FeaturePropertyConstants", "igFlangeFromBothEndsOfEdge"))
@@ -960,7 +960,7 @@ Public Module SolidEdgeFixtureBuilder
             Try
                 volume = CDbl(doc.Models.Item(i).Body.Volume)
             Catch readFailure As System.Runtime.InteropServices.COMException
-                ' Measured on z87: after an intersect the consumed tool body stays in the model list but has no readable body.
+                ' Measured on our Solid Edge test PC: after an intersect the consumed tool body stays in the model list but has no readable body.
                 Continue For
             End Try
 752: If Double.IsNaN(volume) OrElse Double.IsInfinity(volume) OrElse volume <= 0 Then Throw New Exception("Invalid body volume")
@@ -1209,7 +1209,7 @@ Public Module SolidEdgeFixtureBuilder
         End If
     End Sub
     ' Fusion joints of the F10 recipes: a pin (bottom center at its origin) on the top-face center of a block (z 0..10), axis Z.
-    ' Measured on z87 (2026-11-23, Solid Edge 2026): the block's own base coordinate system gives the axis the block has no
+    ' Measured on our Solid Edge test PC (2026-11-23, Solid Edge 2026): the block's own base coordinate system gives the axis the block has no
     ' feature for (CoordinateSystems.Item(1).Axis(3) is an edge AddAxial accepts), so the parts stay as the recipe makes them.
     '   rigid    = planar mate pin bottom / block top (offset) + pin YZ flush block YZ + pin XZ flush block XZ
     '   revolute = axial pin Z axis / block Z axis with FixedRotate False (it defaults to True, which locks the turn) + the mate
@@ -1295,7 +1295,7 @@ Public Module SolidEdgeFixtureBuilder
         End If
     End Sub
     ' Drive a slider (distance up from the joint) or a revolute (angle about Z) without capturing the position: the pin is
-    ' moved along its free direction and must stay there (measured on z87: the relations stay solved and the pose persists).
+    ' moved along its free direction and must stay there (measured on our Solid Edge test PC: the relations stay solved and the pose persists).
     Private Sub DriveJoint(ByVal pin As Object, ByVal kind As String, ByVal distance As Double, ByVal angleDeg As Double)
 1086: stepName = "drive joint " & kind
 1087: Dim pose As Double() = PoseOf(pin)
@@ -1340,7 +1340,7 @@ Public Module SolidEdgeFixtureBuilder
         Next
 1127: Return Unique(matches,"closed curved edge")
     End Function
-    ' ---- Assemblies A11 and up (booklet v1.80). Every route below was measured on z87 (Solid Edge 2026, 2026-11-23, own
+    ' ---- Assemblies A11 and up (booklet v1.80). Every route below was measured on our Solid Edge test PC (Solid Edge 2026, 2026-11-23, own
     ' hidden instance, probe logs seb-a9feas2..8); see builders/docs/solidedge-api.md, "Assemblies A11 and up".
     Private cardNotes As New List(Of String)()
     Private Sub CardNote(ByVal text As String)
@@ -1443,7 +1443,7 @@ Public Module SolidEdgeFixtureBuilder
             part.Models.Item(1).Body.GetExactRange(lo, hi)
 1230: If Math.Abs(hi(2) - h) > 0.0000001 Then Throw New Exception("family member Default is " & CStr(hi(2) * 1000) & " mm high, expected " & CStr(h * 1000))
             ' Each member's own file (<name>_<member>.par), written by Populate: an assembly places the member file
-            ' (measured on z87: AddFamilyByFilename(master, member) places the master's active state, 12 high for Default).
+            ' (measured on our Solid Edge test PC: AddFamilyByFilename(master, member) places the master's active state, 12 high for Default).
             For Each member As Object In New Object() {normal, tall}
                 member.DocumentName = Path.Combine(RunFolder, name & "_" & CStr(member.Name) & ".par")
                 member.Populate()
@@ -1495,7 +1495,7 @@ Public Module SolidEdgeFixtureBuilder
 1281: Dim lo0(2), hi0(2) As Double
         part.Models.Item(1).Body.GetExactRange(lo0, hi0)
 1283: Dim extrusion As Object = part.Models.Item(1).ExtrudedProtrusions.Item(1)
-        ' Measured on z87: ExtrudedProtrusion has no Get/SetDistanceExtent; its finite extent is the Depth property.
+        ' Measured on our Solid Edge test PC: ExtrudedProtrusion has no Get/SetDistanceExtent; its finite extent is the Depth property.
         extrusion.Depth = height
         part.Models.Item(1).Recompute()
 1287: Dim lo1(2), hi1(2) As Double
@@ -1605,7 +1605,7 @@ Public Module SolidEdgeFixtureBuilder
             side = Math.Sign(normal("XYZ".IndexOf(axisName)))
         Catch
         End Try
-        ' Measured on z87: the assembly XZ base plane's normal is -Y, so the offset is taken along the plane's own normal.
+        ' Measured on our Solid Edge test PC: the assembly XZ base plane's normal is -Y, so the offset is taken along the plane's own normal.
 1395: Dim plane As Object = doc.AsmRefPlanes.AddParallelByDistance(basePlane, offset * side, ApiConstant("ReferenceElementConstants", "igNormalSide"), False, False)
         occurrence.Mirror(plane)
 1397: If CInt(doc.Occurrences.Count) <> count + 1 Then Throw Mismatch("Mirror added " & CStr(CInt(doc.Occurrences.Count) - count) & " occurrences, expected 1")
@@ -1663,12 +1663,12 @@ Public Module SolidEdgeFixtureBuilder
         InvokeByRef("AssemblyPatterns", doc.AssemblyPatterns, "Create", New Object() {"Pattern" & CStr(before + 1), masters, sketchPattern, circle})
 1450: Dim made As Object = doc.AssemblyPatterns.Item(before + 1)
         LogMessage(currentRecipe & " pattern " & kind & ": " & CStr(made.Count) & " pattern items, occurrences " & CStr(occurrencesBefore) & " -> " & CStr(doc.Occurrences.Count))
-        ' AssemblyPattern.Count is not the copy count (measured on z87: 1 for a two-instance pattern whose copy is placed);
+        ' AssemblyPattern.Count is not the copy count (measured on our Solid Edge test PC: 1 for a two-instance pattern whose copy is placed);
         ' the placement check proves the copies.
     End Sub
     ' A flexible ("adjustable") subassembly: its parts move in this occurrence only. Reads False until the file is reopened.
     Private Sub SetFlexible(ByVal doc As Object, ByVal occurrence As Object)
-        ' Measured on z87: the parts of the occurrence move only after the assembly is saved with Adjustable set.
+        ' Measured on our Solid Edge test PC: the parts of the occurrence move only after the assembly is saved with Adjustable set.
         occurrence.Adjustable = True
         For attempt As Integer = 1 To 3
             Try
@@ -1739,7 +1739,7 @@ Public Module SolidEdgeFixtureBuilder
         For i As Integer = 0 To 2
 1526: Dim relation As Object = Nothing
 1527: Dim tries As New List(Of String)()
-            ' Measured on z87 (seb-b3): AddPoint solves only with the connect key point left out (Missing); every typed
+            ' Measured on our Solid Edge test PC (seb-b3): AddPoint solves only with the connect key point left out (Missing); every typed
             ' value, as an enum or an integer, raises E_FAIL.
 1530: Dim candidates As New List(Of Object()) From {New Object() {"part reference", doc.CreateReference(block, targets(i))}}
 1531: If assemblyPlanes(i) IsNot Nothing Then candidates.Add(New Object() {"assembly plane", assemblyPlanes(i)})
@@ -1805,7 +1805,7 @@ Public Module SolidEdgeFixtureBuilder
 1591: If misses.Count > 0 Then Throw Mismatch(String.Join("; ", misses.ToArray()))
     End Sub
     ' Inside test of a world point (meters) against a leaf part: the point moved into the part's frame (R^T (p - t)) and
-    ' asked of each shell of its body (Shell.IsPointInside; Body has no point test, measured on z87).
+    ' asked of each shell of its body (Shell.IsPointInside; Body has no point test, measured on our Solid Edge test PC).
     Private Function LeafContains(ByVal document As Object, ByVal m As Double(), ByVal p As Double()) As Boolean
 1596: Dim d As Double() = {p(0) - m(12), p(1) - m(13), p(2) - m(14)}
 1597: Dim local As Double() = {m(0) * d(0) + m(1) * d(1) + m(2) * d(2), m(4) * d(0) + m(5) * d(1) + m(6) * d(2), m(8) * d(0) + m(9) * d(1) + m(10) * d(2)}
@@ -1868,7 +1868,7 @@ Public Module SolidEdgeFixtureBuilder
     ' each world axis and turned about each world axis through the part's origin; a free coordinate keeps the new
     ' matrix, a locked one does not (a rigid subassembly refuses every move).
     ' In a flexible occurrence Solid Edge does not solve the subassembly's relations for a part moved through the API
-    ' (measured on z87, seb-b5: a 3 mm lift off its mate stays after UpdateAll and after save and reopen), so there only
+    ' (measured on our Solid Edge test PC, seb-b5: a 3 mm lift off its mate stays after UpdateAll and after save and reopen), so there only
     ' the free moves are proved (they must be kept); a rigid occurrence must refuse every move.
     Private Sub CheckFreeInSub(ByVal occurrence As Object, ByVal index As Integer, ByVal name As String, ByVal rot As String, ByVal trans As String, ByVal flexible As Boolean)
 1660: stepName = "free motion " & name
@@ -1963,7 +1963,7 @@ Public Module SolidEdgeFixtureBuilder
         For Each v As Double In leaf
             key &= Math.Round(v, 4).ToString("0.0000", System.Globalization.CultureInfo.InvariantCulture) & ";"
         Next
-        ' Measured on z87: Occurrences lists every pattern copy twice; a placement is counted once.
+        ' Measured on our Solid Edge test PC: Occurrences lists every pattern copy twice; a placement is counted once.
 1753: If seen.Add(key) Then leaves.Add(leaf)
     End Sub
     ' Every leaf part's placement in the top assembly against the answer key: per expected leaf t(3), R(9) row-major and
@@ -2040,7 +2040,7 @@ Public Module SolidEdgeFixtureBuilder
             members.ActivateMember(active)
 1827: If CStr(members.ActiveMember)<>active Then Throw New Exception("Assembly member activation did not persist")
         Else
-            ' Measured on Solid Edge 2026 (z87, 2026-11-23): Configurations.Apply changes the occurrences' display state only when Solid Edge
+            ' Measured on Solid Edge 2026 (our Solid Edge test PC, 2026-11-23): Configurations.Apply changes the occurrences' display state only when Solid Edge
             ' has a visible window. Hidden (Application.Visible = False) every occurrence stays Visible = True after Apply, so the view
             ' representation cannot be applied and read back; the recipe is then reported as not scripted, never as built.
 1832: If Not CBool(doc.Application.Visible) Then
@@ -2194,7 +2194,7 @@ Public Module SolidEdgeFixtureBuilder
     End Function
     ' Contour flange as the first feature. The L profile is the outer face when the thickness goes to the inside of the
     ' corner and the inner face when it goes to the outside; both cross sections are computed here from the legs, the
-    ' bend radius and the thickness, and the measured volume and bounds must equal one of them. Real z87 run
+    ' bend radius and the thickness, and the measured volume and bounds must equal one of them. Real run on our Solid Edge test PC
     ' (2026-11-22): thickness inside gave 6171.327 mm3 and bounds x 0..50, z 0..30; outside 6491.327 and z -2..30, x to 52.
     Private Sub CheckContourBase(ByVal doc As Object, ByVal model As Object, ByVal legA As Double, ByVal legB As Double, ByVal width As Double, ByVal thickness As Double, ByVal radius As Double)
         stepName="contour flange geometry"
@@ -2556,7 +2556,7 @@ Public Module SolidEdgeFixtureBuilder
         For Each body As Object In readable
 2343: Dim a(2), b(2) As Double
             body.GetExactRange(a, b)
-            ' Measured on z87: with several bodies the exact physical-properties call reports the whole part for each body,
+            ' Measured on our Solid Edge test PC: with several bodies the exact physical-properties call reports the whole part for each body,
             ' so each body is read with its own Body.Volume (exact for planar and cylindrical solids) instead.
             volume += If(readable.Count > 1, CDbl(body.Volume), ExactVolume(body)) * 1000000000.0
             bodies += 1
@@ -2650,7 +2650,7 @@ Public Module SolidEdgeFixtureBuilder
     Private Function StepSolidCount(ByVal stepPath As String) As Integer
 2437: Return System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(stepPath), "=\s*MANIFOLD_SOLID_BREP\s*\(").Count
     End Function
-    ' Measured on z87 (Solid Edge 2026): the STEP export of a part split into two bodies writes only one of them (E03a holds
+    ' Measured on our Solid Edge test PC (Solid Edge 2026): the STEP export of a part split into two bodies writes only one of them (E03a holds
     ' 42000 + 18000 mm3; its STEP held one 18000 solid; the Parasolid export holds both; hiding, activating, renaming or
     ' recomputing a body changes nothing). When the STEP holds fewer solids than the part has bodies, every body is exported
     ' on its own (Model.SaveBody to Parasolid, re-entered through the metric part template, saved as STEP by Solid Edge) and
@@ -2797,7 +2797,7 @@ Public Module SolidEdgeFixtureBuilder
                 Else
 2584: Dim got As Dictionary(Of String, Object) = MeasurePart(doc)
 2585: If suffix = ".step" AndAlso CInt(measured("bodies")) > 1 Then
-                        ' Measured on z87: Solid Edge re-enters a STEP of several bodies as one body (Import Boolean Solids joins them), so the
+                        ' Measured on our Solid Edge test PC: Solid Edge re-enters a STEP of several bodies as one body (Import Boolean Solids joins them), so the
                         ' reopened STEP only has to be a solid no bigger than the part; the file itself must hold one solid per body.
 2588: Dim solids As Integer = StepSolidCount(target)
 2589: If solids <> CInt(measured("bodies")) Then misses.Add(id & " STEP solids: " & CStr(solids) & " in the file, expected " & CStr(measured("bodies")))
@@ -3157,7 +3157,7 @@ Public Module SolidEdgeFixtureBuilder
     End Function
 
     ' A dimension between two model points that are not an edge of the bounding box (a hole center, an inner wall), placed by
-    ' position. Measured on Solid Edge 2026 (z87, 2026-11-26): a view's 2D coordinates (metres) are the model's own, centered on its
+    ' position. Measured on Solid Edge 2026 (our Solid Edge test PC, 2026-11-26): a view's 2D coordinates (metres) are the model's own, centered on its
     ' bounding box, so a model point maps into a view by dropping one axis. Each point picks the circle centered on it, or else the
     ' edge through it square to the dimension. AddDistanceBetweenObjects then reads different distances by key point: key points on
     ' both read circle to circle and most edge to circle distances, an edge's key point can read to its end instead (7.07 for 5),
