@@ -20,7 +20,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
                 .route("/u/{token}/volunteer", post(volunteer))
                 .route_layer(axum::middleware::from_fn(private_response))
                 .route_layer(axum::middleware::from_fn(bundles::pace_upload))
-                .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES + 16384)),
+                .layer(DefaultBodyLimit::max(bundles::MAX_BUNDLE_BYTES)),
         )
 }
 async fn private_response(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
@@ -419,7 +419,7 @@ async fn bundle(State(st): St, Path(token): Path<String>, headers: HeaderMap, mp
     let mut budget = Budget::begin(&st, &token)?;
     let id = bundles::receive_link(
         &st,
-        mp.map_err(|_| bad("Send one .zip, up to 1.5 GB."))?,
+        mp.map_err(|_| bad("Send one .zip, up to 500 MB."))?,
         &mut budget,
     )
     .await?;

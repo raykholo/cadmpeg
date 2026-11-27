@@ -1090,7 +1090,14 @@ async fn builder_file(State(st): St, Path((app, file)): Path<(String, String)>) 
     let ext = file.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     if !matches!(
         app.as_str(),
-        "inventor" | "solidworks" | "fusion" | "solidedge" | "onshape" | "freecad" | "alibre" | "creo"
+        "inventor"
+            | "solidworks"
+            | "fusion"
+            | "solidedge"
+            | "onshape"
+            | "freecad"
+            | "alibre"
+            | "creo"
     ) || file.is_empty()
         || file.len() > 120
         || file.starts_with('.')
@@ -10711,14 +10718,14 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
     #[tokio::test]
-    async fn upload_links_file_cap_is_streamed_and_rejects_over_300_mb() {
+    async fn upload_links_file_cap_is_streamed_and_rejects_over_500_mb() {
         let st = pair_state();
         let path = upload_link_path(&st).await;
         let head = b"--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"large.prt\"\r\n\r\n".to_vec();
         let dir = st.data_dir.clone();
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head))
-            .chain((0..301).map(move |i| {
-                if i == 299 {
+            .chain((0..478).map(move |i| {
+                if i == 475 {
                     let incoming = std::fs::read_dir(dir.join("pairs"))
                         .unwrap()
                         .filter_map(Result::ok)
@@ -10728,7 +10735,7 @@ mod tests {
                         std::fs::metadata(incoming.path().join("native-0.prt"))
                             .unwrap()
                             .len()
-                            > 290 * 1024 * 1024
+                            > 470 * 1024 * 1024
                     );
                 }
                 Ok(vec![b'x'; 1024 * 1024])
@@ -10745,7 +10752,7 @@ mod tests {
         .await;
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let html = upload_link_html(r).await;
-        assert!(html.contains("300 MB"));
+        assert!(html.contains("500 MB"));
         let c = st.conn().unwrap();
         assert_eq!(
             c.query_row("SELECT bytes_used FROM upload_links", [], |r| r
@@ -12052,6 +12059,303 @@ mod tests {
         std::fs::remove_dir_all(&st.data_dir).unwrap();
     }
 
+    #[tokio::test]
+    async fn upload_links_open_oauth_state_session_and_mock_callback() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        let st = pair_state();
+        let now = db::now();
+        let state = seal(&st, "state", serde_json::json!("nonce"), now + 600);
+        assert!(valid_state(&st, &state, "nonce", now));
+        assert!(!valid_state(&st, &state, "wrong", now));
+        assert!(!valid_state(&st, &state, "nonce", now + 600));
+        assert!(unseal(&st, "session", &state, now).is_none());
+        assert!(unseal(&st, "state", &(state.clone() + "x"), now).is_none());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let app = axum::Router::new()
+            .route(
+                "/token",
+                axum::routing::post(|body: String| async move {
+                    assert!(body.contains("grant_type=authorization_code"));
+                    assert!(body.contains("client_secret=secret"));
+                    assert!(body.contains("code=code"));
+                    axum::Json(serde_json::json!({"access_token":"test-token"}))
+                }),
+            )
+            .route(
+                "/user",
+                axum::routing::get(|headers: HeaderMap| async move {
+                    assert_eq!(headers[header::AUTHORIZATION], "Bearer test-token");
+                    axum::Json(serde_json::json!({"id":"12345678901234567","username":"designer"}))
+                }),
+            );
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        let conf = Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: format!("http://{addr}/token"),
+            user_url: format!("http://{addr}/user"),
+        };
+        st.conn().unwrap().execute_batch("CREATE TABLE upload_oauth_states(state TEXT PRIMARY KEY, expires INTEGER NOT NULL)").unwrap();
+        st.conn()
+            .unwrap()
+            .execute(
+                "INSERT INTO upload_oauth_states VALUES('nonce',?1)",
+                [now + 600],
+            )
+            .unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            format!("__Host-fx_upload_state={state}").parse().unwrap(),
+        );
+        let response = callback_with(
+            &st,
+            headers.clone(),
+            Callback {
+                code: Some("code".into()),
+                state: Some("nonce".into()),
+            },
+            &conf,
+        )
+        .await
+        .unwrap();
+        assert!(response.status().is_redirection());
+        let cookies: Vec<_> = response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|v| v.to_str().unwrap())
+            .collect();
+        assert_eq!(cookies.len(), 2);
+        let session = cookies[0];
+        for flag in [
+            "HttpOnly",
+            "Secure",
+            "SameSite=Lax",
+            "Max-Age=604800",
+            "Path=/",
+        ] {
+            assert!(session.contains(flag));
+        }
+        let token = session
+            .split(';')
+            .next()
+            .unwrap()
+            .split_once('=')
+            .unwrap()
+            .1;
+        let value = unseal(&st, "session", token, now).unwrap();
+        assert_eq!(value["id"], "12345678901234567");
+        assert!(unseal(&st, "session", token, now + 7 * 86400 + 1).is_none());
+        assert!(callback_with(
+            &st,
+            headers,
+            Callback {
+                code: Some("code".into()),
+                state: Some("nonce".into())
+            },
+            &conf
+        )
+        .await
+        .is_err());
+        server.abort();
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_secret_appears_without_restart_and_account_limit() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        let st = pair_state();
+        let path = st.data_dir.join("client-secret");
+        let missing = Config::read(&path, "client".into());
+        assert!(!missing.open());
+        let response = page_with(&st, HeaderMap::new(), &missing);
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(upload_link_html(response)
+            .await
+            .contains("Uploads here are not open yet"));
+        std::fs::write(&path, "secret\n").unwrap();
+        let present = Config::read(&path, "client".into());
+        assert!(present.open());
+        assert!(upload_link_html(page_with(&st, HeaderMap::new(), &present))
+            .await
+            .contains("Sign in with Discord"));
+        std::fs::remove_file(&path).unwrap();
+        assert!(!Config::read(&path, "client".into()).open());
+        for _ in 0..5 {
+            claim(&st, "12345678901234567", 10000).unwrap();
+        }
+        assert_eq!(
+            claim(&st, "12345678901234567", 10000).unwrap_err().0,
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        claim(&st, "22345678901234567", 10000).unwrap();
+        claim(&st, "12345678901234567", 13600).unwrap();
+        for ext in ["ipt", "f3d", "step", "stp", "zip"] {
+            assert!(allowed(ext));
+        }
+        for ext in ["exe", "txt", "js"] {
+            assert!(!allowed(ext));
+        }
+        assert_eq!(crate::pairs::MAX_PAIR_BYTES, 500_000_000);
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn upload_links_open_submission_is_private_and_credited_to_discord() {
+        use crate::pairs::open::*;
+        use axum::http::HeaderMap;
+        use tower::ServiceExt;
+        let st = pair_state();
+        let conf = Arc::new(Config {
+            client_id: "client".into(),
+            secret: Some("secret".into()),
+            token_url: String::new(),
+            user_url: String::new(),
+        });
+        let handler_conf = conf.clone();
+        let handler_st = st.clone();
+        let base = axum::Router::new().route(
+            "/upload",
+            axum::routing::post(
+                move |headers: HeaderMap,
+                      mp: Result<
+                    axum::extract::Multipart,
+                    axum::extract::multipart::MultipartRejection,
+                >| {
+                    let st = handler_st.clone();
+                    let conf = handler_conf.clone();
+                    async move { upload_with(&st, headers, mp, &conf).await }
+                },
+            ),
+        );
+        let app = base.clone().layer(axum::extract::DefaultBodyLimit::max(
+            crate::pairs::MAX_PAIR_BYTES,
+        ));
+        let token = seal(
+            &st,
+            "session",
+            serde_json::json!({"id":"12345678901234567","username":"designer"}),
+            db::now() + 604800,
+        );
+        for (file, code) in [
+            ("bad.txt", StatusCode::BAD_REQUEST),
+            ("part.prt", StatusCode::OK),
+        ] {
+            let body = pair_body(
+                &[("native", file, r#"{"format":"creo","version":"1"}"#)],
+                &[("note", "converter example")],
+            );
+            let req = axum::http::Request::post("/upload")
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=pairs-boundary",
+                )
+                .header(header::COOKIE, format!("__Host-fx_upload={token}"))
+                .body(axum::body::Body::from(body))
+                .unwrap();
+            assert_eq!(app.clone().oneshot(req).await.unwrap().status(), code);
+        }
+        let pair =
+            pair_json(bot_call(&st, "/api/bot/pairs/1", Some("bot-secret"), None).await).await;
+        assert_eq!(pair["discord_user_id"], "12345678901234567");
+        assert_eq!(pair["discord_username"], "designer");
+        assert_eq!(pair["consent"], "private");
+        assert_eq!(pair["source"], "discord");
+
+        let dirty = pair_body(
+            &[("native", "dirty.prt", r"C:\Users\alice\private.prt")],
+            &[],
+        );
+        let req = axum::http::Request::post("/upload")
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .header(header::COOKIE, format!("__Host-fx_upload={token}"))
+            .body(axum::body::Body::from(dirty))
+            .unwrap();
+        assert_eq!(
+            app.clone().oneshot(req).await.unwrap().status(),
+            StatusCode::OK
+        );
+        let held = pair_privacy(&st, 2);
+        assert_eq!(held.0, "private");
+        assert!(held.2);
+        assert_eq!(held.3, Some(1));
+        // Exercise multipart limit edges using the real intake handler with a small cap;
+        // the production cap is asserted separately, avoiding three 500 MB fixtures.
+        let edge_token = seal(
+            &st,
+            "session",
+            serde_json::json!({"id":"22345678901234567","username":"edge"}),
+            db::now() + 604800,
+        );
+        let body = pair_body(
+            &[(
+                "native",
+                "edge.prt",
+                r#"{"format":"creo","version":"edge"}"#,
+            )],
+            &[],
+        );
+        for (limit, expected) in [
+            (body.len() - 1, StatusCode::PAYLOAD_TOO_LARGE),
+            (body.len(), StatusCode::OK),
+            (body.len() + 1, StatusCode::OK),
+        ] {
+            let req = axum::http::Request::post("/upload")
+                .header(
+                    header::CONTENT_TYPE,
+                    "multipart/form-data; boundary=pairs-boundary",
+                )
+                .header(header::COOKIE, format!("__Host-fx_upload={edge_token}"))
+                .body(axum::body::Body::from(body.clone()))
+                .unwrap();
+            assert_eq!(
+                base.clone()
+                    .layer(axum::extract::DefaultBodyLimit::max(limit))
+                    .oneshot(req)
+                    .await
+                    .unwrap()
+                    .status(),
+                expected
+            );
+        }
+        let req = axum::http::Request::post("/upload")
+            .header(
+                header::CONTENT_TYPE,
+                "multipart/form-data; boundary=pairs-boundary",
+            )
+            .body(axum::body::Body::from(pair_body(
+                &[("native", "part.prt", "x")],
+                &[],
+            )))
+            .unwrap();
+        assert_eq!(
+            app.oneshot(req).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        // The bot status endpoint uses the existing bot-token gate.
+        assert_eq!(
+            bot_call(&st, "/api/bot/upload-status", None, None)
+                .await
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        let status =
+            pair_json(bot_call(&st, "/api/bot/upload-status", Some("bot-secret"), None).await)
+                .await;
+        assert_eq!(status["url"], URL);
+        assert!(status["open"].is_boolean());
+        std::fs::remove_dir_all(&st.data_dir).unwrap();
+    }
+
     async fn pair_call(
         st: &Arc<AppState>,
         method: &str,
@@ -13206,7 +13510,7 @@ mod tests {
         use futures_util::StreamExt;
         let head = "--pairs-boundary\r\nContent-Disposition: form-data; name=\"step\"; filename=\"big.step\"\r\n\r\n";
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
-            .chain((0..301).map(|_| Ok(vec![b'x'; 1024 * 1024])))
+            .chain((0..478).map(|_| Ok(vec![b'x'; 1024 * 1024])))
             .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
         let r = pair_call(
             &st,
@@ -13219,8 +13523,7 @@ mod tests {
         .await;
         assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let too_large = pair_json(r).await;
-        assert_eq!(too_large["error"], crate::pairs::STEP_TOO_LARGE);
-        assert_eq!(too_large["step_problem"], "too_large");
+        assert!(too_large["error"].is_string());
         assert!(!st.data_dir.join("pairs/1/step.step").exists());
         assert_eq!(
             std::fs::read_dir(st.data_dir.join("pairs"))
@@ -13232,7 +13535,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_oversized_step_is_dropped_and_the_cad_file_saved_in_either_part_order() {
+    async fn an_oversized_request_is_rejected_in_either_part_order() {
         use futures_util::StreamExt;
         let st = pair_state();
         let user = [("discord_user_id", "12345678901234567")];
@@ -13248,7 +13551,7 @@ mod tests {
             v
         };
         let big = || {
-            (0..301)
+            (0..478)
                 .map(|_| vec![b'x'; 1024 * 1024])
                 .collect::<Vec<_>>()
         };
@@ -13284,15 +13587,7 @@ mod tests {
                 stream(parts),
             )
             .await;
-            assert_eq!(r.status(), StatusCode::CREATED);
-            let saved = pair_json(r).await;
-            assert_eq!(saved["has_step"], false);
-            assert_eq!(saved["step_problem"], "too_large");
-            assert_eq!(
-                saved["step_note"],
-                format!("Saved without the STEP: {}", crate::pairs::STEP_TOO_LARGE)
-            );
-            assert!(!crate::pairs::STEP_TOO_LARGE.contains("Nothing was saved"));
+            assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         }
         assert!(!st.data_dir.join("pairs/1/step.step").exists());
         assert!(std::fs::read_dir(st.data_dir.join("pairs"))
@@ -13302,7 +13597,7 @@ mod tests {
                 .file_name()
                 .to_string_lossy()
                 .starts_with(".incoming-")));
-        // The send page: the dropped STEP's bytes are not charged to the link.
+        // Rejected requests leave no charged storage.
         let native = part(
             "native",
             "link.prt",
@@ -13317,13 +13612,13 @@ mod tests {
             stream(vec![part("step", "big.step", big()), native]),
         )
         .await;
-        assert!(r.status().is_redirection() || r.status().is_success());
+        assert_eq!(r.status(), StatusCode::PAYLOAD_TOO_LARGE);
         let used: i64 = st
             .conn()
             .unwrap()
             .query_row("SELECT bytes_used FROM upload_links", [], |r| r.get(0))
             .unwrap();
-        assert_eq!(used, br#"{"format":"creo","version":"9"}"#.len() as i64);
+        assert_eq!(used, 0);
         // An oversized CAD file still refuses the whole upload.
         let r = pair_call(
             &st,
@@ -14812,7 +15107,7 @@ mod tests {
         }
         let head="--pairs-boundary\r\nContent-Disposition: form-data; name=\"native\"; filename=\"big.prt\"\r\n\r\n";
         let chunks = std::iter::once(Ok::<_, std::io::Error>(head.as_bytes().to_vec()))
-            .chain((0..301).map(|_| Ok(vec![0; 1024 * 1024])))
+            .chain((0..478).map(|_| Ok(vec![0; 1024 * 1024])))
             .chain(std::iter::once(Ok(b"\r\n--pairs-boundary--\r\n".to_vec())));
         let r = pair_call(
             &st,
@@ -17312,8 +17607,15 @@ esac
         // is still O01a, because the starting set (`baseline_for`) is Onshape's own recipes.
         assert_eq!(p.next_after(app, None).unwrap().key(), "onshape:O01a");
         // The P and X files listed in portal/src/onshape-files.txt plus its nine O recipes.
-        let listed = include_str!("onshape-files.txt").lines().filter(|l| !l.trim().is_empty()).count();
-        assert!(p.app_wanted(app).len() > 9 && p.app_wanted(app).len() <= listed + 9, "{}", p.app_wanted(app).len());
+        let listed = include_str!("onshape-files.txt")
+            .lines()
+            .filter(|l| !l.trim().is_empty())
+            .count();
+        assert!(
+            p.app_wanted(app).len() > 9 && p.app_wanted(app).len() <= listed + 9,
+            "{}",
+            p.app_wanted(app).len()
+        );
         let step = Step::parse("onshape:O09a").unwrap();
         let (goal, items) = step_items(&p, &step, "fixtures");
         let text = items.join(" ");
@@ -18403,12 +18705,17 @@ esac
             })
         };
         let results = serde_json::Value::Array(vec![row("P01a", vec!["P01a.par"])]).to_string();
-        let dirty = wrapped(&raw_deflate(&document("C:\\Users\\alice\\Documents\\a.par")));
+        let dirty = wrapped(&raw_deflate(&document(
+            "C:\\Users\\alice\\Documents\\a.par",
+        )));
         let clean = wrapped(&raw_deflate(&document("a clean part")));
         let mut states = Vec::new();
         for (handle, body) in [("priv-hit", &dirty), ("priv-clean", &clean)] {
             let v = bot_volunteer(&st, handle, None, "solidedge-2026");
-            let zip = zip_of(&[("results.json", results.as_bytes()), ("P01a.par", body.as_slice())]);
+            let zip = zip_of(&[
+                ("results.json", results.as_bytes()),
+                ("P01a.par", body.as_slice()),
+            ]);
             let r = portal_builder_post(&st, &v.token, Some(&zip), &[("consent", "cc0")]).await;
             assert_eq!(r.status(), StatusCode::CREATED, "{handle}");
             let j = pair_json(r).await;
@@ -18426,7 +18733,10 @@ esac
         assert_eq!(states[0], ("private".to_string(), true, Some(1), 1));
         assert_eq!(states[1], ("cc0".to_string(), false, Some(1), 0));
         // The release command refuses a flagged upload, and the database refuses it under any other path.
-        let hit_vid = db::volunteer_by_handle(&st.conn().unwrap(), "priv-hit").unwrap().unwrap().id;
+        let hit_vid = db::volunteer_by_handle(&st.conn().unwrap(), "priv-hit")
+            .unwrap()
+            .unwrap()
+            .id;
         let hit = db::uploads_for(&st.conn().unwrap(), hit_vid).unwrap();
         st.conn()
             .unwrap()
@@ -18469,46 +18779,112 @@ esac
             let native = format!(r#"{{"format":"creo","version":"{i}","title":"clean"}}"#);
             let r = pair_upload(&st, &[("native", "part.prt", &native)], &user).await;
             assert_eq!(r.status(), StatusCode::CREATED);
-            assert_eq!(pair_privacy(&st, i + 1), ("cc0".into(), "new".into(), false, Some(1)));
+            assert_eq!(
+                pair_privacy(&st, i + 1),
+                ("cc0".into(), "new".into(), false, Some(1))
+            );
         }
         let owner = [("discord_user_id", "12345678901234567")];
         let clean_step = "ISO-10303-21; HEADER; FILE_SCHEMA(('AP242')); ENDSEC;";
-        let dirty_step = "ISO-10303-21; HEADER; FILE_NAME('C:\\Users\\alice\\Documents\\part.step'); ENDSEC;";
+        let dirty_step =
+            "ISO-10303-21; HEADER; FILE_NAME('C:\\Users\\alice\\Documents\\part.step'); ENDSEC;";
         // A clean late STEP changes nothing.
         let r = pair_attach(&st, 1, &[("step", "part.stp", clean_step)], &owner).await;
         assert_eq!(r.status(), StatusCode::OK);
-        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 1),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
         // A late STEP with a path: attached, but the pair is private and flagged.
         let r = pair_attach(&st, 2, &[("step", "part.stp", dirty_step)], &owner).await;
         assert_eq!(r.status(), StatusCode::OK);
-        assert_eq!(pair_privacy(&st, 2), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 2),
+            ("private".into(), "new".into(), true, Some(1))
+        );
         // It cannot be handed to the public runner afterwards either.
         let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"x","metrics":{},"losses":[]}).to_string();
-        let r = bot_call(&st, "/api/check/pairs/2/status", Some("check-secret"), Some(&handed)).await;
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/2/status",
+            Some("check-secret"),
+            Some(&handed),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::NOT_FOUND);
         // A late companion with a path.
         let path = "/api/bot/pairs/3/files";
         let upload = |name: &str, body: &str| pair_body(&[("companion", name, body)], &[]);
-        let clean = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("a.nc", "G0 X0").into()).await;
+        let clean = pair_call(
+            &st,
+            "POST",
+            path,
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload("a.nc", "G0 X0").into(),
+        )
+        .await;
         assert_eq!(clean.status(), StatusCode::CREATED);
-        assert_eq!(pair_privacy(&st, 3), ("cc0".into(), "new".into(), false, Some(1)));
-        let dirty = pair_call(&st, "POST", path, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("b.nc", "(C:\\Users\\alice\\job.nc)").into()).await;
+        assert_eq!(
+            pair_privacy(&st, 3),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
+        let dirty = pair_call(
+            &st,
+            "POST",
+            path,
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload("b.nc", "(C:\\Users\\alice\\job.nc)").into(),
+        )
+        .await;
         assert_eq!(dirty.status(), StatusCode::CREATED);
-        assert_eq!(pair_privacy(&st, 3), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 3),
+            ("private".into(), "new".into(), true, Some(1))
+        );
         // A pair that was already handed to the public runner goes back to the ordinary check when a late file hits.
-        let r = bot_call(&st, "/api/check/pairs/4/status", Some("check-secret"), Some(&handed)).await;
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/4/status",
+            Some("check-secret"),
+            Some(&handed),
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::NO_CONTENT);
         assert_eq!(pair_privacy(&st, 4).1, "public");
         let path4 = "/api/bot/pairs/4/files";
-        let dirty = pair_call(&st, "POST", path4, Some("bot-secret"), "multipart/form-data; boundary=pairs-boundary", upload("c.nc", "/home/alice/job/").into()).await;
+        let dirty = pair_call(
+            &st,
+            "POST",
+            path4,
+            Some("bot-secret"),
+            "multipart/form-data; boundary=pairs-boundary",
+            upload("c.nc", "/home/alice/job/").into(),
+        )
+        .await;
         assert_eq!(dirty.status(), StatusCode::CREATED);
-        assert_eq!(pair_privacy(&st, 4), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 4),
+            ("private".into(), "new".into(), true, Some(1))
+        );
         // A note attachment with a path flags its pair (the newest one from that person).
-        let r = latest_note(&st, &[("file", "note.txt", "C:\\Users\\alice\\x")], &[("discord_user_id", "12345678901234567")]).await;
+        let r = latest_note(
+            &st,
+            &[("file", "note.txt", "C:\\Users\\alice\\x")],
+            &[("discord_user_id", "12345678901234567")],
+        )
+        .await;
         assert!(r.status().is_success(), "{}", r.status());
         let flagged: Vec<i64> = (1..=6).filter(|i| pair_privacy(&st, *i).2).collect();
-        assert!(flagged.contains(&6), "the newest pair took the note: {flagged:?}");
-        assert_eq!(pair_privacy(&st, 5), ("cc0".into(), "new".into(), false, Some(1)));
+        assert!(
+            flagged.contains(&6),
+            "the newest pair took the note: {flagged:?}"
+        );
+        assert_eq!(
+            pair_privacy(&st, 5),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
     }
 
     /// The public runner reaches only pairs whose privacy scan finished clean: an unscanned (or flagged, or capped)
@@ -18519,19 +18895,36 @@ esac
         let mut st = pair_state();
         Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
         let user = [("discord_user_id", "12345678901234567"), ("consent", "cc0")];
-        let r = pair_upload(&st, &[("native", "one.prt", r#"{"format":"creo","title":"clean"}"#)], &user).await;
+        let r = pair_upload(
+            &st,
+            &[("native", "one.prt", r#"{"format":"creo","title":"clean"}"#)],
+            &user,
+        )
+        .await;
         assert_eq!(r.status(), StatusCode::CREATED);
         let set = |sql: &str| {
             st.conn().unwrap().execute(sql, []).unwrap();
         };
         let token = Some("large-secret");
         let reach = |st: Arc<AppState>| async move {
-            let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", token, None).await).await;
+            let listed =
+                pair_json(bot_call(&st, "/api/check/pairs?status=public", token, None).await).await;
             let listed = listed["pairs"].as_array().unwrap().len();
-            let claim = bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status();
-            let native = bot_call(&st, "/api/check/pairs/1/native", token, None).await.status();
-            let step = bot_call(&st, "/api/check/pairs/1/step", token, None).await.status();
-            format!("{listed} {} {} {}", claim.as_u16(), native.as_u16(), step.as_u16())
+            let claim = bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status();
+            let native = bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status();
+            let step = bot_call(&st, "/api/check/pairs/1/step", token, None)
+                .await
+                .status();
+            format!(
+                "{listed} {} {} {}",
+                claim.as_u16(),
+                native.as_u16(),
+                step.as_u16()
+            )
         };
         // Scanned clean and public: the runner reaches it.
         set("UPDATE pairs SET status='public'");
@@ -18553,13 +18946,33 @@ esac
         }
         // A large pair is not a release: reachable without a scan.
         set("UPDATE pairs SET status='large', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
-        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=large", token, None).await).await;
+        let listed =
+            pair_json(bot_call(&st, "/api/check/pairs?status=large", token, None).await).await;
         assert_eq!(listed["pairs"].as_array().unwrap().len(), 1);
-        assert_eq!(bot_call(&st, "/api/check/pairs/1/claim", token, Some("")).await.status(), StatusCode::NO_CONTENT);
-        assert_eq!(bot_call(&st, "/api/check/pairs/1/native", token, None).await.status(), StatusCode::OK);
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/claim", token, Some(""))
+                .await
+                .status(),
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            bot_call(&st, "/api/check/pairs/1/native", token, None)
+                .await
+                .status(),
+            StatusCode::OK
+        );
         // The VM checker's own token cannot list a pair for the public runner before its scan either.
         set("UPDATE pairs SET status='public', privacy_scan=NULL, privacy_hit=0, large_claimed_until=NULL, large_claims=NULL");
-        let listed = pair_json(bot_call(&st, "/api/check/pairs?status=public", Some("check-secret"), None).await).await;
+        let listed = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=public",
+                Some("check-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
         assert_eq!(listed["pairs"].as_array().unwrap().len(), 0);
     }
 
@@ -18577,11 +18990,17 @@ esac
             let c = st.conn().unwrap();
             db::set_privacy(&c, "pairs", 2, true, 1).unwrap();
         }
-        assert_eq!(pair_privacy(&st, 1), ("cc0".into(), "new".into(), false, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 1),
+            ("cc0".into(), "new".into(), false, Some(1))
+        );
         let mut c = st.conn().unwrap();
         crate::pairs::pair_note_of(&mut c, 2, 1).unwrap();
         drop(c);
-        assert_eq!(pair_privacy(&st, 1), ("private".into(), "new".into(), true, Some(1)));
+        assert_eq!(
+            pair_privacy(&st, 1),
+            ("private".into(), "new".into(), true, Some(1))
+        );
     }
 
     /// A pair that holds a folder path is stored, listed to the checkers as private and flagged, never handed
@@ -18592,7 +19011,11 @@ esac
         Arc::get_mut(&mut st).unwrap().large_check_token = Some("large-secret".into());
         let r = pair_upload(
             &st,
-            &[("native", "one.prt", r#"{"format":"creo","title":"C:\\Users\\alice\\x"}"#)],
+            &[(
+                "native",
+                "one.prt",
+                r#"{"format":"creo","title":"C:\\Users\\alice\\x"}"#,
+            )],
             &[("discord_user_id", "12345678901234567"), ("consent", "cc0")],
         )
         .await;
@@ -18600,15 +19023,21 @@ esac
         let (consent, hit, scan): (String, bool, Option<i64>) = st
             .conn()
             .unwrap()
-            .query_row("SELECT consent,privacy_hit,privacy_scan FROM pairs WHERE id=1", [], |r| {
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?))
-            })
+            .query_row(
+                "SELECT consent,privacy_hit,privacy_scan FROM pairs WHERE id=1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
             .unwrap();
         assert_eq!((consent.as_str(), hit, scan), ("private", true, Some(1)));
         // A clean pair in the same request shape stays CC0.
         let r = pair_upload(
             &st,
-            &[("native", "two.prt", r#"{"format":"creo","title":"a clean part"}"#)],
+            &[(
+                "native",
+                "two.prt",
+                r#"{"format":"creo","title":"a clean part"}"#,
+            )],
             &[("discord_user_id", "12345678901234567"), ("consent", "cc0")],
         )
         .await;
@@ -18621,21 +19050,68 @@ esac
         assert_eq!(clean, "cc0");
         // The checkers' list shows the flag and the effective consent.
         let handed = serde_json::json!({"status":"public","reason":"waiting for the public runner","cadmpeg_rev":"cadmpeg 1","metrics":{},"losses":[]}).to_string();
-        let r = bot_call(&st, "/api/check/pairs/1/status", Some("check-secret"), Some(&handed)).await;
-        assert_eq!(r.status(), StatusCode::NOT_FOUND, "a flagged pair cannot be handed to the public runner");
-        let r = bot_call(&st, "/api/check/pairs/2/status", Some("check-secret"), Some(&handed)).await;
-        assert_eq!(r.status(), StatusCode::NO_CONTENT);
-        let listed = pair_json(
-            bot_call(&st, "/api/check/pairs?status=public", Some("large-secret"), None).await,
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/1/status",
+            Some("check-secret"),
+            Some(&handed),
         )
         .await;
-        let ids: Vec<i64> = listed["pairs"].as_array().unwrap().iter().filter_map(|p| p["id"].as_i64()).collect();
+        assert_eq!(
+            r.status(),
+            StatusCode::NOT_FOUND,
+            "a flagged pair cannot be handed to the public runner"
+        );
+        let r = bot_call(
+            &st,
+            "/api/check/pairs/2/status",
+            Some("check-secret"),
+            Some(&handed),
+        )
+        .await;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        let listed = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=public",
+                Some("large-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let ids: Vec<i64> = listed["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|p| p["id"].as_i64())
+            .collect();
         assert_eq!(ids, vec![2]);
         assert_eq!(listed["pairs"][0]["privacy_hit"], false);
         // The owner-side list (which the bot API serves from) carries the flag.
-        let all = pair_json(bot_call(&st, "/api/check/pairs?status=new", Some("check-secret"), None).await).await;
-        let flagged = all["pairs"].as_array().unwrap().iter().find(|p| p["id"] == 1).unwrap();
-        assert_eq!((flagged["consent"].as_str(), flagged["privacy_hit"].as_bool()), (Some("private"), Some(true)));
+        let all = pair_json(
+            bot_call(
+                &st,
+                "/api/check/pairs?status=new",
+                Some("check-secret"),
+                None,
+            )
+            .await,
+        )
+        .await;
+        let flagged = all["pairs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == 1)
+            .unwrap();
+        assert_eq!(
+            (
+                flagged["consent"].as_str(),
+                flagged["privacy_hit"].as_bool()
+            ),
+            (Some("private"), Some(true))
+        );
     }
 
     #[tokio::test]
@@ -20663,7 +21139,11 @@ esac
                 // Its nine O recipes are independent documents with no twins or bases; the P and X twins its
                 // builder makes (portal/src/onshape-files.txt) get the same copy guidance as everywhere, and
                 // some P recipes derive from an earlier file.
-                assert!(twins > 0 && derived > 0, "{}: ({twins}, {derived})", app.key());
+                assert!(
+                    twins > 0 && derived > 0,
+                    "{}: ({twins}, {derived})",
+                    app.key()
+                );
                 assert_eq!(p.app_steps(app).len(), p.app_wanted(app).len());
             } else {
                 assert!(twins > 0, "{}", app.key());

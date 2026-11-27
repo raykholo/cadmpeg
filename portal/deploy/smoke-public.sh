@@ -32,6 +32,7 @@ check_zip() { # path, minimum Content-Length in bytes
 	else echo "smoke: $path $code ($size bytes)"; fi
 }
 check / 200
+check /upload 200 "stay private"
 check /booklet.pdf 200 "%PDF"
 check /recipes 200 "Recipes"
 check /recipes/P01 200 "What to make"

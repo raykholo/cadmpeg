@@ -6,7 +6,7 @@ use std::{
     path::Path as FsPath,
 };
 
-pub(crate) const MAX_BUNDLE_BYTES: usize = 1536 * 1024 * 1024;
+pub(crate) const MAX_BUNDLE_BYTES: usize = super::MAX_PAIR_BYTES;
 pub(super) const MAX_UNPACKED: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_ENTRIES: usize = 5000;
 const LEASE_SECONDS: i64 = 10 * 60;
@@ -21,7 +21,7 @@ pub(super) fn routes() -> Router<Arc<AppState>> {
         .route("/v/{token}/files/bundle", post(portal_post))
         .route("/api/bot/pairs/bundle", post(bot_post))
         .route_layer(axum::middleware::from_fn(pace_upload))
-        .layer(DefaultBodyLimit::max(MAX_BUNDLE_BYTES + 16384))
+        .layer(DefaultBodyLimit::max(MAX_BUNDLE_BYTES))
         .route("/v/{token}/bundles/{id}/{file}", get(portal_file))
         .route("/admin/{token}/bundles/{id}/{file}", get(admin_file))
 }
@@ -116,7 +116,7 @@ async fn receive_budget(
                 if size > cap {
                     return Err(Error(
                         StatusCode::PAYLOAD_TOO_LARGE,
-                        "Use one .zip, up to 1.5 GB.".into(),
+                        "Use one .zip, up to 500 MB.".into(),
                     ));
                 }
                 if let Some(vid) = owner {
@@ -278,7 +278,7 @@ async fn portal_post(
     let v = st.volunteer(&token)?;
     let id = receive(
         &st,
-        mp.map_err(|_| bad("Send one .zip, up to 1.5 GB."))?,
+        mp.map_err(|_| bad("Send one .zip, up to 500 MB."))?,
         Some(v.id),
         MAX_BUNDLE_BYTES,
     )
@@ -293,7 +293,7 @@ async fn portal_post(
 async fn bot_post(State(st): St, mp: Upload) -> R {
     let id = receive(
         &st,
-        mp.map_err(|_| bad("Send one .zip, up to 1.5 GB."))?,
+        mp.map_err(|_| bad("Send one .zip, up to 500 MB."))?,
         None,
         MAX_BUNDLE_BYTES,
     )

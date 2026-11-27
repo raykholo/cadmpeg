@@ -25,30 +25,29 @@
 # Any host name on this port (requests arrive as fixtures.<tailnet>.ts.net); only loopback listens.
 http://:{$FIXTURES_PUBLIC_PORT:8080} {
 	bind 127.0.0.1
-	# A bundle on Your own files is one zip of up to 1.5 GiB, and a single set takes files of
-	# up to 300 MiB each (the portal streams both to disk); every other request keeps 211 MB.
-	# Upload links (/u/<token>) for people who are not volunteers take the same two sizes.
+	# CAD intake streams to disk, with a 500 MB total request cap.
+	# Multipart framing counts toward the cap; transport parts stay at 70 MB.
 	@bundle path_regexp ^/((me|v/[^/]+)/files|u/[^/]+)/bundle$
-	@pairs path_regexp ^/((me|v/[^/]+)/files|u/[^/]+/files)$
+	@pairs path_regexp ^/(upload|((me|v/[^/]+)/files|u/[^/]+/files))$
 	@part path_regexp ^/((me|v/[^/]+)/(files(/bundle)?|step/[^/]+/upload)|u/[^/]+/(files|bundle))/part$
 	@other {
 		not path_regexp ^/((me|v/[^/]+)/(files(/bundle)?|step/[^/]+/upload)|u/[^/]+/(files|bundle))/part$
 		not path_regexp ^/((me|v/[^/]+)/files|u/[^/]+)/bundle$
-		not path_regexp ^/((me|v/[^/]+)/files|u/[^/]+/files)$
+		not path_regexp ^/(upload|((me|v/[^/]+)/files|u/[^/]+/files))$
 	}
 	request_body @part {
 		max_size 70MB
 	}
 	request_body @bundle {
-		max_size 1650MB
+		max_size 500MB
 	}
 	request_body @pairs {
-		max_size 640MB
+		max_size 500MB
 	}
 	request_body @other {
 		max_size 211MB
 	}
-	@public path / /v/* /u/* /me /me/* /s/* /booklet.pdf /recipes /recipes/* /agents.txt /cam-recipes.json /drawings/* /builders /builders/* /og.png /scoreboard /scoreboard/*
+	@public path / /upload /upload/* /v/* /u/* /me /me/* /s/* /booklet.pdf /recipes /recipes/* /agents.txt /cam-recipes.json /drawings/* /builders /builders/* /og.png /scoreboard /scoreboard/*
 	handle @public {
 		import portal
 	}
@@ -70,7 +69,7 @@ http://:{$FIXTURES_PUBLIC_PORT:8080} {
 http://:{$FIXTURES_ADMIN_PORT:8081} {
 	bind 127.0.0.1
 	request_body {
-		max_size 211MB
+		max_size 500MB
 	}
 	import portal
 }

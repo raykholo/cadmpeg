@@ -459,9 +459,7 @@ fn cap(name: &str, network: Network) -> usize {
 }
 fn size_check(size: u64, limit: usize) -> Result<(), Error> {
     if size > limit as u64 {
-        Err(bad(
-            "The file exceeds the download limit (300 MB, or 1.5 GB for a ZIP).",
-        ))
+        Err(bad("The file exceeds the download limit (500 MB)."))
     } else {
         Ok(())
     }
@@ -574,7 +572,7 @@ async fn download(
         return Err(bad(&crate::upload_policy::message(&name)).into());
     }
     let declared = response.content_length();
-    // With no name, defer the 300 MB check until the first bytes can identify a ZIP.
+    // With no name, defer the 500 MB check until the first bytes can identify a ZIP.
     size_check(
         declared.unwrap_or(0),
         if nameless {
@@ -751,6 +749,7 @@ pub(crate) async fn run_next(st: Arc<AppState>, network: Network) -> Result<bool
                 bundles::start(st.clone(), bundle);
             } else {
                 let input = Intake {
+                    force_private: false,
                     report_id,
                     temp,
                     native: file,

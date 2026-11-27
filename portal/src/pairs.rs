@@ -3,6 +3,7 @@ pub(crate) mod bundles;
 mod companions;
 pub(crate) mod fetches;
 mod links;
+pub(crate) mod open;
 mod owner;
 mod send_page;
 pub(crate) mod thumbnails;
@@ -33,7 +34,7 @@ use tokio::io::AsyncWriteExt;
 #[cfg(test)]
 pub type Inspector = fn(PathBuf, PathBuf, String) -> Result<(String, Option<String>), Error>;
 
-pub const MAX_PAIR_BYTES: usize = 300 * 1024 * 1024;
+pub const MAX_PAIR_BYTES: usize = 500_000_000;
 const RULE: &str =
     "Send one design file in any format and, if you have it, one STEP export of the same design.";
 const DRAWING_RULE: &str = "Send a drawing with the part or assembly it shows and a DXF export of each sheet (or one .zip of them); a PDF is optional.";
@@ -81,7 +82,7 @@ impl From<std::io::Error> for Error {
 /// Why a STEP export can't be accepted, apart from the CAD file's own reasons. The code goes in
 /// the JSON as `step_problem`; the text is the sentence a person reads.
 pub(crate) const STEP_TOO_LARGE: &str =
-    "The STEP export is over the 300 MB limit; send a smaller part's STEP, or the CAD file alone.";
+    "The STEP export is over the 500 MB limit; send a smaller part's STEP, or the CAD file alone.";
 pub(crate) const STEP_TIMEOUT: &str = "The STEP export took too long to check (over 60 seconds).";
 pub(crate) const STEP_UNREADABLE: &str = "The STEP export could not be read as a STEP file.";
 pub(crate) const STEP_NO_SOLIDS: &str =
@@ -169,10 +170,11 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/check/pairs/{id}/status", post(check_status))
         .route("/admin/{token}/pairs/{id}/{file}", get(admin_file))
         .route_layer(axum::middleware::from_fn(bundles::pace_upload))
-        .layer(DefaultBodyLimit::max(2 * MAX_PAIR_BYTES + 16384))
+        .layer(DefaultBodyLimit::max(MAX_PAIR_BYTES))
         .merge(fetches::routes())
         .merge(bundles::routes())
         .merge(links::routes())
+        .merge(open::routes())
         .merge(owner::routes())
 }
 
@@ -201,6 +203,7 @@ fn valid_report_id(id: &str) -> bool {
 }
 
 struct Intake {
+    force_private: bool,
     report_id: Option<String>,
     temp: Temporary,
     native: File,
@@ -472,11 +475,12 @@ async fn read_parts_budget(
     let mut seen_files = std::collections::HashSet::new();
     let mut fields = std::collections::HashMap::new();
     let mut step_dropped = false;
-    while let Some(mut f) = mp
-        .next_field()
-        .await
-        .map_err(|e| Error(e.status(), "Could not read the upload.".into()))?
-    {
+    while let Some(mut f) = mp.next_field().await.map_err(|e| {
+        Error(
+            e.status(),
+            "Could not read the upload (500 MB request limit).".into(),
+        )
+    })? {
         let name = f.name().unwrap_or("").to_string();
         if companions_only && (name != "companion" || f.file_name().is_none()) {
             return Err(bad(
@@ -542,11 +546,12 @@ async fn read_parts_budget(
             let mut prefix = Vec::new();
             let mut charged = 0i64;
             let mut dropped = false;
-            while let Some(chunk) = f
-                .chunk()
-                .await
-                .map_err(|e| Error(e.status(), "Could not read the upload.".into()))?
-            {
+            while let Some(chunk) = f.chunk().await.map_err(|e| {
+                Error(
+                    e.status(),
+                    "Could not read the upload (500 MB request limit).".into(),
+                )
+            })? {
                 if dropped {
                     continue;
                 }
@@ -577,7 +582,7 @@ async fn read_parts_budget(
                         if name == "step" {
                             STEP_TOO_LARGE.into()
                         } else {
-                            format!("{} exceeds the 300 MB file limit.", saved_name)
+                            format!("{} exceeds the 500 MB file limit.", saved_name)
                         },
                     ));
                 }
@@ -822,6 +827,7 @@ async fn read_budget(
     let discord_display_name = identity_field(fields.remove("discord_display_name"))?;
     let operator = bot && fields.remove("operator").as_deref() == Some("1");
     Ok(Intake {
+        force_private: false,
         operator,
         report_id: fields.remove("report_id").filter(|id| valid_report_id(id)),
         temp,
@@ -982,7 +988,7 @@ pub(crate) fn inspect(
 
 const INSPECT_SECONDS: u32 = 60;
 /// STEP entities that make a closed solid body. A file with none holds only surfaces, curves, or a
-/// mesh. Read whole (the upload is capped at 300 MB) in blocks, so the names that straddle two blocks are found.
+/// mesh. Read whole (the upload is capped at 500 MB) in blocks, so the names that straddle two blocks are found.
 const SOLID_ENTITIES: [&[u8]; 5] = [
     b"MANIFOLD_SOLID_BREP",
     b"BREP_WITH_VOIDS",
@@ -1417,7 +1423,11 @@ async fn save_checked_input(
         );
         crate::privacy_scan::scan_files_blocking(files, crate::privacy_scan::Limits::INTAKE).await
     };
-    let consent: &str = if scan.hold() { "private" } else { &input.consent };
+    let consent: &str = if scan.hold() {
+        "private"
+    } else {
+        &input.consent
+    };
     let mut c = st.conn()?;
     let tx = c
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
@@ -1435,10 +1445,19 @@ async fn save_checked_input(
             input.discord_username.as_deref(),
             input.discord_display_name.as_deref(),
         )?;
+        if input.force_private {
+            tx.execute("UPDATE pairs SET consent='private',status=CASE WHEN status='public' THEN 'new' ELSE status END WHERE id=?1 OR parent_pair_id=?1", [p["id"].as_i64().ok_or_else(missing)?]).map_err(sql)?;
+        }
         // A file added to an existing pair that holds a path makes the pair private too.
         if scan.hold() {
-            db::set_privacy(&tx, "pairs", p["id"].as_i64().ok_or_else(missing)?, true, scan.state())
-                .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+            db::set_privacy(
+                &tx,
+                "pairs",
+                p["id"].as_i64().ok_or_else(missing)?,
+                true,
+                scan.state(),
+            )
+            .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
         }
         let p = &row(&tx, p["id"].as_i64().ok_or_else(missing)?)?;
         if let Some(link) = link {
@@ -1721,7 +1740,13 @@ async fn bot_latest_note(State(st): St, mp: Upload) -> R {
                 .acquire()
                 .await
                 .map_err(|_| bad("Try again later."))?;
-            Some(crate::privacy_scan::scan_bytes_blocking(bytes.clone(), crate::privacy_scan::Limits::INTAKE).await)
+            Some(
+                crate::privacy_scan::scan_bytes_blocking(
+                    bytes.clone(),
+                    crate::privacy_scan::Limits::INTAKE,
+                )
+                .await,
+            )
         }
         None => None,
     };
@@ -1892,13 +1917,21 @@ fn attach_pair_note(c: &Connection, id: i64, target: i64) -> Result<i64, String>
     }
     // The submission becomes a note of the target: if it was held by the privacy scan, so is the target.
     let held: Option<(bool, Option<i64>)> = c
-        .query_row("SELECT privacy_hit, privacy_scan FROM pairs WHERE id=?1", [id], |r| {
-            Ok((r.get::<_, i64>(0)? != 0, r.get(1)?))
-        })
+        .query_row(
+            "SELECT privacy_hit, privacy_scan FROM pairs WHERE id=?1",
+            [id],
+            |r| Ok((r.get::<_, i64>(0)? != 0, r.get(1)?)),
+        )
         .map_err(sql)?
         .into();
     if let Some((true, scan)) = held {
-        db::set_privacy(c, "pairs", target, true, scan.unwrap_or(crate::privacy_scan::SCAN_CAPPED))?;
+        db::set_privacy(
+            c,
+            "pairs",
+            target,
+            true,
+            scan.unwrap_or(crate::privacy_scan::SCAN_CAPPED),
+        )?;
     }
     let now = db::now();
     c.execute("INSERT INTO pair_notes(pair_id,note,file_name,ext,sha256,size,created,source_pair_id)
@@ -2219,7 +2252,11 @@ async fn bot_step(State(st): St, Path(id): Path<i64>, mp: Upload) -> R {
 }
 /// Keeps a pair private for good when a scan of something added to it held. A clean scan changes nothing: it says
 /// nothing about the files the pair already had.
-pub(crate) fn flag_pair(c: &Connection, id: i64, scan: crate::privacy_scan::Scan) -> Result<(), Error> {
+pub(crate) fn flag_pair(
+    c: &Connection,
+    id: i64,
+    scan: crate::privacy_scan::Scan,
+) -> Result<(), Error> {
     if scan.hold() {
         db::set_privacy(c, "pairs", id, true, scan.state())
             .map_err(|e| Error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
