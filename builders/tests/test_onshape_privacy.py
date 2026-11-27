@@ -171,6 +171,30 @@ class RefusalTest(unittest.TestCase):
         self.assertIn('home folder', err.getvalue())
 
 
+class SkipCoveredTest(unittest.TestCase):
+    """A stream covers (and lets the scan skip) its input bytes only when it inflated to at least
+    SKIP_COVERED_MIN_OUTPUT bytes: a few random bytes can form a valid tiny deflate block that ends past the start of
+    a real stream."""
+
+    @as_alex
+    def test_a_tiny_stream_spanning_a_real_one_does_not_hide_it(self):
+        blob = b'\x00' * 16 + zlib.compress(PAD + b'/home/alex/secret.cfg' + PAD) + b'\x00' * 16
+        original = runtime.PrivacyScan.inflate
+
+        def tiny_at_zero(self, view, size, offset, mode):
+            if offset == 0 and size == len(blob):  # only in the outer data, not again inside its own output
+                return b'ab', 40, True  # a valid 2-byte block whose end lies inside the real stream
+            return original(self, view, size, offset, mode)
+        with mock.patch.object(runtime.PrivacyScan, 'inflate', tiny_at_zero):
+            self.assertIn('home-path', runtime.privacy_kinds(blob))
+
+    @as_alex
+    def test_a_large_stream_still_covers_its_bytes(self):
+        self.assertGreaterEqual(runtime.SKIP_COVERED_MIN_OUTPUT, 1024)
+        big = zlib.compress(PAD * 64 + b'/home/alex/secret.cfg')
+        self.assertIn('home-path', runtime.privacy_kinds(b'\x00' * 8 + big))
+
+
 class ScanTest(unittest.TestCase):
     @as_alex
     def test_kinds(self):
