@@ -103,7 +103,9 @@ export async function staticResponse(req) {
   }
   if (r.status !== 200 && r.status !== 206) return null;
   const headers = new Headers();
-  const known = m.headers[served] ?? m.headers[path] ?? {};
+  // The scoreboard's entries are recorded by file name (/scoreboard/index.html, /scoreboard/why/index.html) while the
+  // page is asked for as the folder, so a folder path falls back to its index.html entry.
+  const known = m.headers[served] ?? m.headers[path] ?? (path.endsWith("/") ? m.headers[path + "index.html"] : undefined) ?? {};
   headers.set("Content-Type", known["content-type"] ?? r.headers.get("Content-Type") ?? "application/octet-stream");
   // Only the headers the origin sends for this path (the mirror's build records them). Content-Length is the runtime's.
   for (const [k, v] of Object.entries(known))

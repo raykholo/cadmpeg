@@ -11,6 +11,8 @@ const manifest = {
     "/scoreboard/designs/My Model.png": { "cache-control": "public, max-age=14400", "access-control-allow-origin": "*" },
     "/scoreboard/designs/A&B.png": { "cache-control": "public, max-age=14400" },
     "/scoreboard/score.json": { "cache-control": "public, max-age=300" },
+    "/scoreboard/index.html": { "cache-control": "public, max-age=300" },
+    "/scoreboard/why/index.html": { "cache-control": "public, max-age=300" },
     "/booklet.pdf": { "content-type": "application/pdf", "content-disposition": 'attachment; filename="cad-fixture-recipes-v1.83.pdf"' },
     "/": { "content-type": "text/html; charset=utf-8" },
   },
@@ -318,4 +320,13 @@ test("progress files: the origin first (cached 60 s, 5 s limit); the mirror only
   await new Promise((r) => setImmediate(r));
   t.mock.timers.tick(5000);
   assert.equal((await (await pending).json()).from, "mirror");
+});
+
+test("a scoreboard page (asked for as a folder) carries the origin's Cache-Control; /builders pages keep no-cache", async (t) => {
+  network(t, { pages: { "/scoreboard/": "board", "/scoreboard/why/": "why", "/scoreboard/score.json": "{}", "/builders/onshape/": "guide", "/builders/onshape/build_onshape.py": "script" } });
+  for (const p of ["/scoreboard/", "/scoreboard/why/", "/scoreboard/score.json"])
+    assert.equal((await get(p)).headers.get("Cache-Control"), "public, max-age=300", p);
+  assert.equal((await get("/builders/onshape/build_onshape.py")).headers.get("Cache-Control"), "no-cache");
+  const slash = await get("/builders/onshape");
+  assert.equal(slash.headers.get("Cache-Control"), "no-cache");
 });
