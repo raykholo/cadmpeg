@@ -8549,7 +8549,8 @@
         ],
         "visible_bodies": 3
       },
-      "check": "pass"
+      "check": "pass",
+      "note": "The volume is the sum of the separate bodies, so overlaps are counted twice (a body per Fusion body, as the recipe says); the volume of their union is 10251.33 mm3."
     },
     {
       "id": "F37c",
@@ -8679,7 +8680,8 @@
         ],
         "visible_bodies": 3
       },
-      "check": "pass"
+      "check": "pass",
+      "note": "The volume is the sum of the separate bodies, so overlaps are counted twice (a body per Fusion body, as the recipe says); the volume of their union is 10000 mm3."
     },
     {
       "id": "F37d",
@@ -8969,7 +8971,8 @@
         ],
         "visible_bodies": 4
       },
-      "check": "pass"
+      "check": "pass",
+      "note": "The volume is the sum of the separate bodies, so overlaps are counted twice (a body per Fusion body, as the recipe says); the volume of their union is 18502.65 mm3."
     },
     {
       "id": "F37f",
@@ -39815,14 +39818,14 @@
         "volume_mm3": 3200.0828244,
         "bbox_mm": [
           [
-            -21.63990022,
-            -11.87358629,
-            0.0
+            -20.27643197,
+            -10.26400489,
+            -1e-07
           ],
           [
-            21.61124061,
-            11.87358629,
-            5.0
+            20.00759526,
+            10.26400489,
+            5.0000001
           ]
         ],
         "faces": 3,
@@ -39849,7 +39852,8 @@
         ],
         "parameters": []
       },
-      "check": "pass"
+      "check": "pass",
+      "note": "The volume (3200) is the area of the closed periodic spline OpenCASCADE interpolates through the four points (C1) times 5; it is specific to that kernel, and a C2 spline through the same points gives about 3050. The bounds are exact."
     },
     {
       "id": "X10a",
@@ -40195,7 +40199,7 @@
       "twin_of": "X10a",
       "change": "Type Spiral, Pitch 5, Revolution 4: the wire stays flat and spirals in one plane",
       "expected": {
-        "volume_mm3": null,
+        "volume_mm3": 1579.1367041742972,
         "bbox_mm": [
           [
             null,
@@ -40211,30 +40215,45 @@
         "flat_mm": null
       },
       "measured": {
-        "features": [],
-        "sketches": [],
-        "parameters": [],
-        "volume_mm3": 1575.52822007,
+        "solids": 1,
+        "volume_mm3": 1579.08750686,
         "bbox_mm": [
           [
-            -28.50846214,
+            -28.51148098,
             -1.0000001,
-            -27.25901304
+            -27.26197782
           ],
           [
-            30.99860172,
+            31.00000022,
             1.0000001,
-            29.7579568
+            29.76102397
           ]
         ],
-        "solids": 1,
         "faces": 6,
         "edges": 9,
         "vertices": 5,
-        "final": {
-          "name": "Coil",
-          "type": "Part::Sweep"
-        }
+        "features": [
+          {
+            "kind": "PartDesign::AdditiveHelix",
+            "name": "Coil",
+            "label": "Coil"
+          }
+        ],
+        "sketches": [
+          {
+            "name": "Sketch",
+            "support": "XY_Plane",
+            "geometry": 1,
+            "constraints": 3,
+            "dof": 0,
+            "by_type": {
+              "Diameter": 1,
+              "DistanceX": 1,
+              "PointOnObject": 1
+            }
+          }
+        ],
+        "parameters": []
       },
       "check": "pass"
     },
