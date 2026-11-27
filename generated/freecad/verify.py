@@ -34,7 +34,11 @@ def verify_in_process(selected_family=None, selected_variant=None, manifest_path
         assert manifest['freecad']['addons']['SheetMetal'] == addon_version
     by_id = {f['id']: f for f in manifest['fixtures']}
     assert len(by_id) == len(manifest['fixtures'])
+    import more
+    import more_f
     all_ids = {r+v for r, variants in gen.twins('PASFN').items() for v in variants}
+    # The X, E and W recipes the generator scripts (more.RECIPES); the booklet's other X, E and W recipes are not in the set.
+    all_ids |= {r+v for series in 'XEW' for r, variants in gen.twins(series).items() if r in more.RECIPES for v in variants}
     # The legacy sets predate the two design-only CAM references.
     if any(ident.startswith('M') for ident in by_id):
         all_ids.update({'M01a', 'M07a'})
@@ -134,18 +138,19 @@ def verify_in_process(selected_family=None, selected_variant=None, manifest_path
             continue
         d.recompute(None, True)
         module = gen.n_module(fixture['recipe']) if ident.startswith('N') else None
-        measurer = gen.measure if ident.startswith('P') else gen.measure_part
-        measured = measurer(d)
+        newer = fixture['recipe'] in more.RECIPES or fixture['recipe'] in more_f.F_RECIPES or ident == 'F20d'
+        measurer = more.measure_more if newer else gen.measure if ident.startswith('P') else gen.measure_part
+        measured = measurer(d, ident) if newer else measurer(d)
         if module:
             assert not gen.n_count_checks(measured, fixture['expected']), ident+': expected counts differ'
         assert measured == fixture['measured'], ident+': saved measurement differs from manifest'
         checker = gen.sheet_checks if ident.startswith('S') else gen.extended_checks
         if module:
             checker = getattr(module, 'checks', checker)
-        misses = checker(d, measured, gen.KEY.get(ident, {}), ident)
+        misses = more.check_more(d, measured, more.wanted_for(ident), ident) if newer else checker(d, measured, gen.KEY.get(ident, {}), ident)
         assert not misses, (ident, misses)
         bodies = [o for o in d.Objects if o.TypeId == 'PartDesign::Body']
-        if not module or not hasattr(module, 'checks'):
+        if not newer and (not module or not hasattr(module, 'checks')):
             assert len(bodies) == (2 if ident in ('F16b', 'F16c') else 1), ident
         assert all(s['dof'] == 0 for s in measured['sketches']), ident
         if fixture['recipe'] == 'N18':
