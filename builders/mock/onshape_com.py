@@ -552,6 +552,9 @@ class Application:
         if feat.get("featureType") == "sheetMetalStart":
             if next(x for x in feat["parameters"] if x["parameterId"] == "process")["value"] == "CONVERT":
                 return "ERROR"
+            if {"flipDirectionUp", "kFactorRolled", "defaultBendReliefStyle", "defaultBendReliefDepthScale",
+                "defaultBendReliefScale"} - {x["parameterId"] for x in feat["parameters"]}:
+                return "ERROR"  # the UI posts these; a model without them fails its precondition
         return "OK"
 
     def sketch_point(self, fid, name):

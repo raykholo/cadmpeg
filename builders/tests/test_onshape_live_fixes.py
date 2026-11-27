@@ -66,5 +66,26 @@ class CircularPatternTest(unittest.TestCase):
         self.assertIn('Circular pattern', row['error'])
 
 
+class SheetMetalStartTest(unittest.TestCase):
+    UI_PARAMETERS = {'flipDirectionUp', 'kFactorRolled', 'clearance', 'bendsIncluded', 'tangentPropagation', 'defaultBendReliefStyle',
+                     'defaultBendReliefDepthScale', 'defaultBendReliefScale'}
+
+    def test_the_sheet_metal_model_posts_the_parameters_the_ui_posts(self):
+        row, client = build('S02a')
+        self.assertEqual(row['status'], 'ok', row['error'])
+        start = [f for f in client.features if f['featureType'] == 'sheetMetalStart'][-1]
+        p = params(start)
+        self.assertLessEqual(self.UI_PARAMETERS, set(p))
+        self.assertEqual((p['defaultBendReliefStyle']['enumName'], p['defaultBendReliefStyle']['value']), ('SMBendStrategyType', 'OBROUND'))
+        self.assertEqual((p['process']['value'], p['thickness']['expression'], p['defaultCornerStyle']['value']), ('THICKEN', '2.0 mm', 'SIZED_ROUND'))
+        self.assertEqual(spec_errors(start['parameters'], SPECS['sheetMetalStart'], 'S02a'), [])
+
+    def test_the_mock_rejects_a_sheet_metal_model_without_them(self):
+        for dropped in ('kFactorRolled', 'defaultBendReliefStyle'):
+            row = build_with(Without(design('S02a'), 'sheetMetalStart', [dropped]), 'S02a')
+            self.assertEqual(row['status'], 'failed', dropped)
+            self.assertIn('Sheet metal model', row['error'])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -1434,6 +1434,11 @@ class Builder:
                       qty("minimalClearance", mm(app.get("corner_gap", 0.0)))]
             if corner:
                 params += [enum("defaultCornerStyle", "SMCornerStrategyType", corner[0]), qty(corner[1], mm(app["corner_relief_size"]))]
+            # The parameters the UI always posts (sheetMetalStart.fs shows them unconditionally or for Thicken), at its defaults.
+            params += [boolean("flipDirectionUp", False), qty("kFactorRolled", "0.5"), qty("clearance", mm(0.0)),
+                       boolean("bendsIncluded", False), boolean("tangentPropagation", False),
+                       enum("defaultBendReliefStyle", "SMBendStrategyType", "OBROUND"),
+                       qty("defaultBendReliefDepthScale", "2.0"), qty("defaultBendReliefScale", "1.0625")]
             fid = self.add(feature("sheetMetalStart", self.name(op, "Sheet metal model"), params))
             box = self.measure()[0]
             above = (box.get("min") or [0, 0, 0])[2] > z0 - TOL_MM
