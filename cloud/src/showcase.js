@@ -54,7 +54,9 @@ export function modelStatus(model) {
 // The public demo's showcase list (dutchman-cad.github.io/demo/gallery.json): its thumbnails, lines and credits
 // are reused as they are. Every field is checked; anything unexpected is dropped.
 const DEMO = "https://dutchman-cad.github.io/demo/";
-const str = (x, max) => typeof x === "string" && x.length > 0 && x.length <= max ? x : null;
+// User-facing text is American English; the demo's gallery.json is written elsewhere, so normalize it here.
+const american = (t) => t.replace(/\bcolour(s|ed|ing)?\b/g, "color$1").replace(/\bColour/g, "Color").replace(/\bbehaviour/g, "behavior").replace(/\bcentre/g, "center").replace(/\blicence/g, "license");
+const str = (x, max) => typeof x === "string" && x.length > 0 && x.length <= max ? american(x) : null;
 const https = (x) => typeof x === "string" && /^https:\/\/[A-Za-z0-9.-]+\/[^\s"'<>]*$/.test(x) && x.length <= 300 ? x : null;
 // The gallery's own rule: only an entry with a `card` has a share page at /demo/d/<id>/; every other entry opens in the viewer.
 export const demoLink = (id, card) => (card && typeof card === "object" ? `${DEMO}d/${id}/` : `https://dutchmancad.xyz/demo/view.html?d=${id}`);
@@ -122,21 +124,31 @@ export function recipeCards(score = {}, designs = {}) {
   }
   for (const id of meta.keys()) if (typeof id === "string" && /^[A-Za-z0-9]{1,12}$/.test(id) && !groups.has(id)) groups.set(id, []);
   const ours = designs?.projects?.recipes?.models;
+  const thumbs = new Set((Array.isArray(score.recipe_thumbs) ? score.recipe_thumbs : []).filter((id) => typeof id === "string" && /^[A-Za-z0-9]{1,12}$/.test(id)));
   return [...groups].sort((a, b) => a[0].localeCompare(b[0], "en", { numeric: true })).map(([recipe, rows]) => {
-    const lines = rows.map((r) => {
+    // One line per program: the best result among that program's builds (versions), never one line per build.
+    const byProgram = new Map();
+    for (const r of rows) byProgram.set(r.program, [...(byProgram.get(r.program) ?? []), r]);
+    const fraction = (r) => Number.isInteger(r.total) && r.total > 0 && Number.isInteger(r.rebuilt) ? r.rebuilt / r.total : 0;
+    const lines = [...byProgram].map(([program, group]) => {
+      const r = [...group].sort((a, b) => rank[rowWord(b.status)] - rank[rowWord(a.status)] || Number(b.matches === true) - Number(a.matches === true) || fraction(b) - fraction(a))[0];
       const word = rowWord(r.status);
       const parts = [STATUS_WORDS[word]];
       if (Number.isInteger(r.total) && r.total > 0 && Number.isInteger(r.rebuilt)) parts.push(`${r.rebuilt} of ${r.total} features editable`);
       if (r.matches === true) parts.push("shape matches");
       else if (r.matches === false) parts.push(`shape differs${Number.isInteger(r.wrong_bodies) && r.wrong_bodies > 0 ? ` (${r.wrong_bodies} ${r.wrong_bodies === 1 ? "body" : "bodies"})` : ""}`);
-      return { word, program: r.program, text: `${appName(r)}: ${parts.join(", ")}` };
+      return { word, program, text: `${appName(r)}: ${parts.join(", ")}${group.length > 1 ? ` (best of ${group.length} builds)` : ""}` };
     }).sort((a, b) => a.text.localeCompare(b.text));
     const listed = Array.isArray(meta.get(recipe)?.programs) ? meta.get(recipe).programs.filter((p) => typeof p === "string") : [];
     for (const p of listed) if (!rows.some((r) => r.program === p)) lines.push({ word: "none", program: p, text: `${p}: no result yet` });
     const best = rows.map((r) => rowWord(r.status)).sort((a, b) => rank[b] - rank[a])[0] ?? "pending";
     const pub = rows.filter((r) => !r.private);
     const own = ours && Object.prototype.hasOwnProperty.call(ours, recipe) && ours[recipe]?.sc === `${recipe}.png` ? `/scoreboard/designs/recipes/${ours[recipe].sc}` : null;
-    const picture = own ?? pub.map((r) => renderPath(r.thumb)).find(Boolean) ?? pub.map((r) => renderPath(r.render)).find(Boolean) ?? null;
+    // Our own render the publisher lists in score.recipe_thumbs (same file the scoreboard shows), then a public
+    // volunteer thumbnail, then our reference drawing of the recipe (a fixed public path built from the id).
+    const thumbed = thumbs.has(recipe) ? `/scoreboard/designs/recipes/${recipe}.png` : null;
+    const drawn = meta.get(recipe)?.drawing === `https://fixtures.dutchmancad.xyz/drawings/${recipe}.png` ? meta.get(recipe).drawing : null;
+    const picture = own ?? thumbed ?? pub.map((r) => renderPath(r.thumb)).find(Boolean) ?? pub.map((r) => renderPath(r.render)).find(Boolean) ?? drawn;
     const name = typeof meta.get(recipe)?.name === "string" ? meta.get(recipe).name.slice(0, 200) : null;
     return { fixture: true, recipe, title: `Recipe ${recipe}`, what: name, family: typeof meta.get(recipe)?.family === "string" ? meta.get(recipe).family : recipe.replace(/[a-z]+$/, ""), rows, lines, programs: [...new Set([...rows.map((r) => r.program), ...listed])],
       program: "Fixture recipe", status: best, picture,

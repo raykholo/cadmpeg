@@ -228,3 +228,22 @@ test('demoEntries keeps the three simple FreeCAD cards off the showcase', () => 
   const ids = demoEntries(['history-block', 'counterbore-block', 'raised-pad', 'robot-arm'].map((id) => ({ ...base, id }))).map((d) => d.id);
   assert.deepEqual(ids, ['robot-arm']);
 });
+test('progress spec: one line per program, our own render or drawing as the picture, American spelling', () => {
+  const score = { recipes: [{ id: 'A01a', name: 'plate', programs: ['Fusion', 'Inventor'], drawing: 'https://fixtures.dutchmancad.xyz/drawings/A01a.png' },
+    { id: 'A02a', name: 'ring', programs: [], drawing: 'https://fixtures.dutchmancad.xyz/drawings/A02a.png' },
+    { id: 'A03a', name: 'bar', programs: [], drawing: 'https://evil.example/x.png' }, { id: 'A04a', name: 'pin', programs: [] }],
+    recipe_thumbs: ['A01a', '../x'],
+    private_results: [
+      { recipe: 'A01a', program: 'Inventor', app: 'inventor-2016', status: '✅', rebuilt: 4, total: 4, matches: true },
+      { recipe: 'A01a', program: 'Inventor', app: 'inventor-2025', status: '✅', rebuilt: 4, total: 4, matches: true },
+      { recipe: 'A01a', program: 'Inventor', app: 'inventor-2027', status: 'failed' }] };
+  const [a1, a2, a3, a4] = recipeCards(score, {});
+  assert.equal(a1.lines.filter((l) => l.program === 'Inventor').length, 1);
+  assert.match(a1.lines.find((l) => l.program === 'Inventor').text, /Full history, 4 of 4 features editable, shape matches \(best of 3 builds\)/);
+  assert.equal(a1.picture, '/scoreboard/designs/recipes/A01a.png');
+  assert.equal(a2.picture, 'https://fixtures.dutchmancad.xyz/drawings/A02a.png');
+  assert.equal(a3.picture, null);
+  assert.equal(a4.picture, null);
+  const [d] = demoEntries([{ id: 'v', title: 'V', thumb: 'demo/thumbs/v.png', design: 'v.sc', source_app: 'Fusion', what: 'Every body in its own colour', stats: 'a' }]);
+  assert.equal(d.what, 'Every body in its own color');
+});
