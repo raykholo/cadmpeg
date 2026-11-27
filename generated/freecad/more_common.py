@@ -204,4 +204,3 @@ def box_edges(feature, **limits):
         if all(abs(getattr(b, k[0].upper() + k[1:].capitalize()) - v) < 1e-6 for k, v in limits.items()):
             names.append('Edge%d' % i)
     return names
-
