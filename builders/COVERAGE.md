@@ -142,8 +142,8 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | S07c | scripted | scripted | scripted | scripted | scripted | not yet: Alibre Design 28.1.1 can create a sheet-metal part (CreateEmptyPartEx(name, true, ...), saved as .AD_SMP) but IADPart… |
 | S08a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S08b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
-| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (z87, 2026-11-23, own h… | — | — |
-| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (z87, 2026-11-23, own h… | — | — |
+| S09a | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — | — |
+| S09b | not yet: sheetmetal contour_flange by edge extent: a contour flange attached to an edge needs a straight edge that touches the… | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Contour flange on an existing edge: no working call on Solid Edge 2026 in ordered sheet metal (our Solid Edge test PC… | — | — |
 | S10a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | not yet: Probed on Solid Edge 2026: Bends.Add takes one bend-line profile sketched on a flat face, an angle, a fixed side, a m… | — | — |
 | S11a | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
 | S11b | scripted | — | not yet: Not mapped yet for Fusion: it has the sheet-metal calls (flange, hem, unfold, refold, join by bend), but this builder… | scripted | — | — |
@@ -280,7 +280,7 @@ Inventor uses the contract tests’ seeded per-design dependencies; SolidWorks a
 | F10e | — | — | scripted | scripted | — | — |
 | F10f | — | — | scripted | scripted | — | — |
 | F10g | — | — | scripted | scripted | — | — |
-| F10h | — | — | scripted | not yet: A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on z87 (2026-11-23), Re… | — | — |
+| F10h | — | — | scripted | not yet: A rigid joint turned by an angle about Z cannot be a locked Solid Edge relationship: measured on our Solid Edge test… | — | — |
 | F11a | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
 | F11b | — | — | not yet: Face selection requires an unscoped point and axial local normal | — | — | — |
 | F12a | — | — | scripted | — | — | — |

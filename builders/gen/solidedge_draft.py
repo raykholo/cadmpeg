@@ -75,7 +75,7 @@ def normalize(design, lookup):
             sheet['x_min'] = bbox[0][0]
         # A dimension between two points that are not an edge of the bounding box (a hole center, an inner wall) is placed by
         # position: the builder maps both points into each view and picks the circle or edge there. Measured on Solid Edge 2026
-        # (z87, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box.
+        # (our Solid Edge test PC, 2026-11-26): a view's 2D coordinates are the model's own, centered on its bounding box.
         for d in sheet['dimensions']:
             if bbox and 'between' in d and sheet['model'] != 'D04a' and not _on_bbox_edge(d['between'][0], d['between'][1], bbox):
                 d['by_position'] = True

@@ -22,8 +22,8 @@ except ImportError:
 # published date the counter continues from it; on a later date it restarts at 1.
 # When a version is published, set LAST_PUBLISHED to it.
 PRIVACY = Path(__file__).with_name('privacy_runtime.py')   # the privacy block, embedded verbatim (shared with the FreeCAD builder)
-BUILDER_VERSION = '2026.11.27.1'
-LAST_PUBLISHED = '2026.11.26.1'
+BUILDER_VERSION = '2026.11.27.2'
+LAST_PUBLISHED = '2026.11.27.1'
 
 SUPPORTED_OPS = frozenset({"sketch", "extrude", "revolve", "hole", "fillet",
                            "fillet_variable", "chamfer", "pattern_rect", "pattern_circ", "shell",
@@ -40,7 +40,7 @@ COMMON_SOURCE = 'inventor'
 COMMON_FAMILIES = 'PSAXED'
 COMMON_ACTIONS = frozenset({'parameter', 'mirror', 'sketch3d', 'appearance', 'work_plane', 'split', 'coil',
                             'interpolation_spline_sketch'})
-# Measured on Fusion 2706.1.17 (mini 512): the sheet-metal calls exist (rules, base/edge/contour flange, hem, fold,
+# Measured on Fusion 2706.1.17 (a test install): the sheet-metal calls exist (rules, base/edge/contour flange, hem, fold,
 # unfold/refold, corner closure, flat pattern, DXF flat-pattern export). S01 to S07 and S13 are mapped; the rest of the
 # S family is not mapped yet, and says so.
 # The bend transition is a setting of corner closures only: an edge flange has none.
@@ -1175,7 +1175,7 @@ def build(design, recipe, adsk, component=None):
                 if entity['type'] == 'rectangle':
                     corners = [sketch_point(v) for v in entity['corners']]
                     lines = obj.sketchCurves.sketchLines.addTwoPointRectangle(*corners)
-                    # This Fusion's two-point rectangle adds no geometric constraints (verified on mini): add H/V.
+                    # This Fusion's two-point rectangle adds no geometric constraints (verified on our Fusion test PC): add H/V.
                     for i in (0, 2):
                         obj.geometricConstraints.addHorizontal(lines.item(i))
                     for i in (1, 3):
