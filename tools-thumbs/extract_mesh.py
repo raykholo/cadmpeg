@@ -46,7 +46,57 @@ def built_from_text(i):
         s = poly_face([(0, 0, 0), (60, 0, 0), (60, 20, 0), (40, 40, 0), (0, 40, 0)]).extrude(V(0, 0, 10))
         return [s.cut(Part.makeCylinder(5, 10, V(20, 20, 0), V(0, 0, 1)))]
 
+# A-family assemblies that have no FreeCAD fixture: the placed parts, from the placements in the recipe text.
+# part, (x, y, z), turn about Z in degrees, mirrored across x = 20
+PAIR = [('P01a', (0, 0, 0)), ('P16a', (0, 0, 10))]
+A_FAMILIES = {
+    'A11': [('P01a', (0, 0, 0), 0), ('P01a', (40, 0, 0), 90)],
+    'A12': [('P02a', (0, 0, 0), 0), ('P01a', (60, 0, 0), 0), ('P16a', (60, 0, 10), 0)],
+    'A13': [('P02a', (0, 0, 0), 0), ('P01a', (0, 0, 0), 0), ('P16a', (0, 0, 10), 0)],
+    'A14': [('P01a', (0, 0, 0), 0), ('P01a', (0, 0, 10), 0)],
+    'A15': [('P02a', (0, 0, 0), 0), ('P01a', (0, 0, 0), 0)],
+    'A16': [('P01a', (0, 0, 0), 0), ('P01a', (0, 0, 10), 0)],
+    'A17': [('P02a', (0, 0, 0), 0), ('P01a', (0, 0, 0), 0)],
+    'A18': [('P01a', (0, 0, 0), 0), ('P01a', (0, 0, 10), 0)],
+    'A19': [('P01a', (0, 0, -10), 0), ('P16a', (0, 0, 0), 0)],
+    'A20': [('P04a', (0, 0, 0), 0), ('P04a', None, 0)],
+    'A21': [(p, (x + q[0], 0, q[2]), 0) for x in (0, 40, 80) for p, q in PAIR],
+    'A22': [(p, (40 + q[0], 0, q[2]), a) for a in (0, 120, 240) for p, q in PAIR],
+    'A23': [('P01a', (0, 0, 0), 0), ('P16a', (40, 0, 0), 0)],
+    'A24': [(p, (x + q[0], 0, q[2]), 0) for x in (0, 50) for p, q in PAIR],
+    'A25': [('P01a', (0, 0, 0), 0), ('P16a', (0, 0, 10), 0), ('P02a', (60, 0, 0), 0)],
+    'A26': [('P01b', (0, 0, 0), 0), ('P16a', (0, 0, 12), 0)],
+}
+
+def a_family_shapes(fam):
+    V = App.Vector; shapes = []
+    for k, (part, base, turn) in enumerate(A_FAMILIES[fam]):
+        for sh in body_shapes(os.path.join(gen, part + '.FCStd')):
+            if fam == 'A20' and base is None:
+                sh = sh.mirror(V(20, 0, 0), V(1, 0, 0))   # the mirror image across x = 20
+            elif fam == 'A22':
+                sh.Placement = App.Placement(V(0, 0, 0), App.Rotation(V(0, 0, 1), turn)).multiply(App.Placement(V(*base), App.Rotation()).multiply(sh.Placement))   # the pair at (40, 0, 0), turned about the world Z axis
+            else:
+                sh.Placement = App.Placement(V(*base), App.Rotation(V(0, 0, 1), turn)).multiply(sh.Placement)
+            shapes.append(sh)
+    return shapes
+
+def write(i, shapes):
+    Part.makeCompound(shapes).exportStep(os.path.join(out, i + '.step'))
+    tris = []
+    for s in shapes:
+        m = MeshPart.meshFromShape(Shape=s, LinearDeflection=0.05, AngularDeflection=0.2, Relative=False)
+        pts = [[p.x, p.y, p.z] for p in m.Points]
+        tris += [[pts[k] for k in fa] for fa in m.Topology[1]]
+    json.dump({'id': i, 'tris': tris}, open(os.path.join(out, i + '.mesh.json'), 'w'))
+
 done = []
+for fam in A_FAMILIES:
+    for v in 'abcd':
+        i = fam + v
+        if want and i not in want: continue
+        try: write(i, a_family_shapes(fam)); done.append(i)
+        except Exception as e: print('FAIL', i, e)
 for i in ('D04a', 'D06a'):
     if want and i not in want: continue
     shapes = built_from_text(i); comp = Part.makeCompound(shapes)

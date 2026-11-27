@@ -8,6 +8,7 @@ have = {f[:-4] for f in os.listdir(theirs) if f.endswith('.png')}
 ALIAS = {}
 for i in ['D01a','D01b','D01c','D01d','D01e','D01f','D01g','D01h','D02a']: ALIAS[i] = 'F01a'
 for i in ['D03a','D03b','D03c','D10a']: ALIAS[i] = 'F04a'
+for i in ['A08a','A08b']: ALIAS[i] = 'A01a'   # master state shows every part
 for i in ['D05a','D11a']: ALIAS[i] = 'D04a'
 for i in ['D07a','D12a']: ALIAS[i] = 'D06a'
 for i in ['D08a','D08b','D19a']: ALIAS[i] = 'F10a'
