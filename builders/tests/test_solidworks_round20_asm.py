@@ -365,7 +365,7 @@ class MirrorLadder(Round19bBase):
             if name:
                 self.assertIn('MirrorFormName = "%s"' % name, names, number)
         call = re.search(r'Private Function MirrorCall\(.*?\nEnd Function', MACRO, re.S).group(0)
-        self.assertIn('MirrorMade(result, before)', call)
+        self.assertIn('MirrorMade(result, standing)', call)       # round 28: judged against the components standing right before the call
         self.assertIn('plane.Select2 False, 0', call)
         self.assertIn('plane.GetSpecificFeature2()', call)
         self.assertIn('LastFeatureType()', call)

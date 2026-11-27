@@ -116,7 +116,10 @@ class TemplateTests(unittest.TestCase):
                   'swFmLocalCirPattern': ('swFeatureNameID_e', 'swFmLocalCirPattern'),
                   # Round 22
                   'swDragTransformTranslation': ('swDragOperatorTransformType', 'swDragTransformTranslation'),
-                  'swDragModeMinimumMove': ('swDragOperatorDragMode', 'swDragModeMinimumMove')}
+                  'swDragModeMinimumMove': ('swDragOperatorDragMode', 'swDragModeMinimumMove'),
+                  # Round 28: the delete that cleans up a mirror try (swDeleteSelectionOptions_e Children 1, Absorbed 2)
+                  'swDelete_Children': ('swDeleteSelectionOptions_e', 'swDelete_Children'),
+                  'swDelete_Absorbed': ('swDeleteSelectionOptions_e', 'swDelete_Absorbed')}
         for name, source in round4.items():
             expected[name] = sw.ENUMS[source[0]][source[1]]
         self.assertEqual(emit_solidworks.SW_CONSTANTS, expected)
