@@ -20,8 +20,7 @@ VERSION = builder_emitter.BUILDER_VERSION
 def main_body(macro):
     return macro.split('Public Sub main()', 1)[1].split('\nEnd Sub', 1)[0]
 PERSONAL_RUN = 'C:\\Users\\jdoe\\Documents\\FixtureBuilder\\' + RUN_NAME
-REFUSAL = ("This run was made in a personal folder, so its parts carry that folder's path. Run the Fixture Builder %s or later first; "
-           'it saves to C:\\Users\\Public\\Documents\\FixtureBuilder.' % VERSION)
+
 
 
 class RunFolderCheck(PackageBase):
@@ -33,15 +32,21 @@ class RunFolderCheck(PackageBase):
             scope['run'](app, Path(run_dir), **options)
         return str(caught.exception), app
 
-    def test_a_run_folder_in_a_personal_path_is_refused_with_the_exact_text_and_nothing_is_built(self):
+    def test_a_personal_run_folder_is_not_refused_but_asked_about_and_an_unattended_run_draws_nothing(self):
         for run_dir in (PERSONAL_RUN, 'D:\\Dropbox (jdoe)\\' + RUN_NAME, 'E:\\Users\\mary\\' + RUN_NAME):
             with self.subTest(run_dir=run_dir):
                 out = Path(self.temp.name) / 'out'
-                text, app = self.refuse(run_dir, output=out)
-                self.assertEqual(text, REFUSAL)
-                self.assertNotIn('jdoe', text)                 # scrubbed: the path is never echoed
+                scope = self.twin()
+                scope['environment_value'] = sw.Environment(USERPROFILE='C:\\Users\\jdoe', USERNAME='jdoe', PUBLIC='C:\\Users\\Public')
+                app = sw.Application('26.5.0')
+                with self.assertRaises(scope['UserCancelled']) as caught:
+                    scope['run'](app, Path(run_dir), output=out)
+                text = str(caught.exception)
+                self.assertIn('Canceled at the run folder notice (run folder: personal (', text)
+                self.assertIn('cancelled (unattended run, not asked)', text)
+                self.assertNotIn('jdoe', text)
                 self.assertNotIn('mary', text)
-                self.assertEqual(app.calls, [])                  # not one SolidWorks call: no preference, no document
+                self.assertEqual(app.calls, [])
                 self.assertFalse(out.exists())
 
     def test_a_run_folder_in_the_neutral_root_is_accepted(self):
@@ -52,7 +57,7 @@ class RunFolderCheck(PackageBase):
         scope = self.twin()
         scope['environment_value'] = sw.Environment(USERPROFILE='C:\\Users\\jdoe', USERNAME='jdoe', PUBLIC='C:\\Users\\Public')
         self.assertEqual(scope['run_folder_reason']('C:\\Users\\Public\\Documents\\FixtureBuilder\\' + RUN_NAME), '')
-        self.assertEqual(scope['run_folder_reason'](PERSONAL_RUN), REFUSAL)
+        self.assertEqual(scope['run_folder_reason'](PERSONAL_RUN), '')       # personal is asked about (test_solidworks_drawings_personal_run.py), not refused
 
     def test_the_output_root_goes_through_the_builders_personal_path_check(self):
         text, app = self.refuse(Path('C:\\Users\\Public\\Documents\\FixtureBuilder') / RUN_NAME, output='C:\\Users\\jdoe\\Documents\\FixtureBuilder')
@@ -178,15 +183,14 @@ class NoticeTemplatesReadback(PackageBase):
 
     def test_the_macro_does_each_of_these_before_it_touches_a_preference(self):
         main = main_body(self.emitted()[BAS])
-        order = ['PersonalPathReason(target)', 'PackageRunFolderReason(runFolder)', 'PackageTemplateRefusal()', 'NoticeStep(False)',
+        order = ['PersonalPathReason(target)', 'PackageRunFolderReason(runFolder)', 'PackageRunFolderNotice(runFolder, personalNote)', 'PackageTemplateRefusal()', 'NoticeStep(False)',
                  'app.GetUserPreferenceToggle(swInputDimValOnCreate)']
         positions = [main.index(item) for item in order]
         self.assertEqual(positions, sorted(positions))
         self.assertIn('Canceled at the user name notice. Nothing was drawn.', main)
         self.assertIn('AppendLog folder, "setup", "summary info", 0, 0, ReadbackText()', main)
         self.assertIn('Private Function PackageRunFolderReason', self.emitted()[BAS])
-        self.assertIn(REFUSAL.replace(VERSION, '" & BUILDER_VERSION & "').replace('C:\\Users\\Public\\Documents\\FixtureBuilder', '" & DefaultOutputRoot() & "'),
-                      vba_body(self.emitted()[BAS], 'Function PackageRunFolderReason').replace('""', '"'))
+        self.assertNotIn('personal folder', vba_body(self.emitted()[BAS], 'Function PackageRunFolderReason'))      # only the drive rule refuses now
 
 
 class ScrubAndSweep(PackageBase):
@@ -288,7 +292,7 @@ class ScrubAndSweep(PackageBase):
         for name in ('PrivacyScrub', 'PrivacySweep', 'NoticeStep', 'PersonalPathReason', 'PersonalWhy', 'ReadbackText', 'EmptiedLine'):
             self.assertIn('Function %s(' % name, vb)
         self.assertIn('Sub ExportGuard(', vb)
-        self.assertIn('If Len(PersonalWhy(runFolder, True)) > 0 Then', vb)
+        self.assertIn('why = PersonalWhy(runFolder, True)', vb)       # PackageRunFolderNotice: the one box that asks
 
     def test_the_package_has_no_step_export_so_no_step_guard_is_needed(self):
         self.assertNotIn('StepHeaderGuard', self.emitted()[BAS].replace('Private Function StepHeaderGuard', ''))
