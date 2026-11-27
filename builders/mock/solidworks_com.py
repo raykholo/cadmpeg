@@ -50,6 +50,11 @@ ENUMS = {
                       'swDxfFormat_R2004': 4, 'swDxfFormat_R2007': 5, 'swDxfFormat_R2010': 6, 'swDxfFormat_R2013': 7},
     'swViewEntityType_e': {'swViewEntityType_Edge': 1, 'swViewEntityType_Vertex': 2, 'swViewEntityType_Face': 3,
                            'swViewEntityType_SilhouetteEdge': 4},
+    # IView.InsertBomTable4 (the drawings package, D19a): from the swconst interop as remembered; not readable in this lane, so listed as unverified in the audit.
+    'swBOMConfigurationAnchorType_e': {'swBOMConfigurationAnchor_TopLeft': 1, 'swBOMConfigurationAnchor_TopRight': 2,
+                                       'swBOMConfigurationAnchor_BottomLeft': 3, 'swBOMConfigurationAnchor_BottomRight': 4},
+    'swBomType_e': {'swBomType_PartsOnly': 1, 'swBomType_TopLevelOnly': 2, 'swBomType_Indented': 3},
+    'swNumberingType_e': {'swNumberingType_None': 0, 'swNumberingType_Detailed': 1, 'swNumberingType_Flat': 2},
     'swDocumentTypes_e': {'swDocPART': 1, 'swDocASSEMBLY': 2, 'swDocDRAWING': 3},
     'swBodyType_e': {'swSolidBody': 0},
     'swDwgPaperSizes_e': {'swDwgPaperAsize': 0, 'swDwgPaperAsizeVertical': 1, 'swDwgPaperBsize': 2, 'swDwgPaperCsize': 3, 'swDwgPaperDsize': 4,
@@ -205,6 +210,7 @@ ENUM_ARGUMENTS = {
     'AddComponent5': {1: 'swAddComponentConfigOptions_e'},
     'SetSuppression2': {1: 'swComponentSuppressionState_e'},
     'GetVisibleEntities2': {1: 'swViewEntityType_e'},
+    'InsertBomTable4': {3: 'swBOMConfigurationAnchorType_e', 4: 'swBomType_e', 8: 'swNumberingType_e'},
     'Visible': {1: 'swComponentVisibilityState_e'},
     'AddMate5': {0: 'swMateType_e', 1: 'swMateAlign_e', 13: 'swMateWidthOptions_e'},
     'FeatureSetSuppression2': {1: 'swFeatureSuppressionAction_e', 2: 'swInConfigurationOpts_e'},
@@ -1277,12 +1283,20 @@ class SketchManager:
         sketch.circles, self.pending_circles = list(self.pending_circles), []
         self.app.currentdoc.latest = sketch
 
+    def note_extent(self, low, high):
+        """F10a (a component made in the assembly recipe): the extent of the sketch just drawn on XY (metres), for the saved part's box."""
+        doc = self.app.currentdoc
+        old = getattr(doc, 'sketch_extent', None)
+        doc.sketch_extent = (low, high) if old is None else (tuple(min(a, b) for a, b in zip(old[0], low)), tuple(max(a, b) for a, b in zip(old[1], high)))
+
     def CreateCornerRectangle(self, x1, y1, z1, x2, y2, z2):
         self.app.record('CreateCornerRectangle', x1, y1, z1, x2, y2, z2)
+        self.note_extent((min(x1, x2), min(y1, y2)), (max(x1, x2), max(y1, y2)))
         return [Feature(self.app, 'Line') for _ in range(4)]
 
     def CreateCircleByRadius(self, x, y, z, radius):
         self.app.record('CreateCircleByRadius', x, y, z, radius)
+        self.note_extent((x - radius, y - radius), (x + radius, y + radius))
         self.pending_circles.append(radius)
         circle = Feature(self.app, 'Circle')
         circle.center = (x, y, z)
@@ -1506,6 +1520,10 @@ class FeatureManager:
 
     def FeatureExtrusion3(self, *args):
         feature = self.feature('FeatureExtrusion3', args, 23)
+        doc, extent = self.app.currentdoc, getattr(self.app.currentdoc, 'sketch_extent', None)
+        if extent is not None and getattr(doc, 'local_box', None) is None:
+            depth = -args[5] if args[2] else args[5]       # Dir reversed: the body goes down -Z
+            doc.local_box = (extent[0][0], extent[0][1], min(0.0, depth), extent[1][0], extent[1][1], max(0.0, depth))
         feature.first_dimension = DisplayDimension(self.app, 'D1@Boss-Extrude1')
         return feature
 
@@ -2249,6 +2267,10 @@ class Extension:
             stamped.SummaryInfo.restamp()
         if str(path).endswith('.sldasm') and not errors.value:
             self.app.saved_states[pathlib.Path(path).name] = self.app.currentdoc.state.snapshot()
+        if str(path).endswith('.sldprt') and not errors.value:
+            box = getattr(self.owner if self.owner is not None else getattr(self.app, 'currentdoc', None), 'local_box', None)
+            if box is not None:
+                self.app.saved_boxes[pathlib.Path(path).name] = box
         if str(path).endswith('.sldprt') and not errors.value and getattr(self.owner, 'extrusion_dimension', None) is not None:
             # Round 19b: a part document opened from a file keeps its configurations and the extrusion depth of each in what it saves.
             self.app.saved_parts[pathlib.Path(path).name] = self.owner.part_snapshot()
@@ -2502,6 +2524,12 @@ class Component:
                 low, high = (0.0, 0.0, 0.0), (.005, .005, .02)      # Round 21: a part whose origin is at a corner of its box
             corners = [transform_point(total, (x, y, z)) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
             return tuple([min(c[i] for c in corners) for i in range(3)] + [max(c[i] for c in corners) for i in range(3)])
+        made = getattr(self.model, 'local_box', None)
+        if kind is None and made is not None and self.box == self.DEFAULT_BOX:
+            # F10a: a part made from a sketch and an extrusion in this run: its own box, moved by the total transform and padded like the real one.
+            total = self.total()
+            corners = [transform_point(total, (x, y, z)) for x in (made[0], made[3]) for y in (made[1], made[4]) for z in (made[2], made[5])]
+            return tuple([min(c[i] for c in corners) - BOX_PAD for i in range(3)] + [max(c[i] for c in corners) + BOX_PAD for i in range(3)])
         if kind is None or self.box != self.DEFAULT_BOX:
             return self.box
         # A box part or P04a: its local box (the depth of the configuration it references), moved by the total transform, padded.
@@ -3794,6 +3822,39 @@ def wire_box(wire):
     return tuple(low), tuple(high)
 
 
+def _move_wire(wire, shift):
+    """A wire (part_wire) moved by `shift` (metres)."""
+    def point(p):
+        return tuple(p[i] + shift[i] for i in range(3))
+    def circle(c):
+        return (point(c[0]), c[1], c[2])
+    return dict(segments=[(point(a), point(b)) for a, b in wire['segments']], circles=[circle(c) for c in wire['circles']],
+                rims=[circle(c) for c in wire['rims']], inner=[(point(a), point(b)) for a, b in wire['inner']],
+                openings=[(point(a), point(b)) for a, b in wire['openings']], top_only=[circle(c) for c in wire['top_only']])
+
+
+def assembly_wire(design):
+    """F10a / D19a: the model edges of an assembly whose components are made in its own recipe (build_part ops, each a sketch and an extrude), each part's
+    wire moved to its place in the assembly (design['placements']). wire['components'] = {name: (that component's wire in the assembly, the place of its
+    origin in metres)}; the assembly's own lists are the components' together. wire['bom'] = [(part name, quantity)] as the parts list must show them."""
+    poses = {i['path']: i['t'] for i in design['placements']['instances']}
+    parts = {o['build_part']['file']: o['build_part']['ops'] for o in design['ops'] if o['kind'] == 'assembly' and 'build_part' in o}
+    wire = dict(segments=[], circles=[], rims=[], inner=[], openings=[], top_only=[], components={}, bom=[])
+    counts = {}
+    for op in design['ops']:
+        insertion = op.get('insert') if op['kind'] == 'assembly' else None
+        if not insertion or insertion['file'] not in parts:
+            continue
+        shift = tuple(float(v) * 0.001 for v in poses[insertion['name']])
+        moved = _move_wire(part_wire(dict(id=insertion['file'], ops=parts[insertion['file']])), shift)
+        for key in ('segments', 'circles', 'rims', 'inner', 'openings', 'top_only'):
+            wire[key] += moved[key]
+        wire['components'][insertion['name']] = (moved, shift)
+        counts[insertion['file']] = counts.get(insertion['file'], 0) + 1
+    wire['bom'] = list(counts.items())
+    return wire
+
+
 def part_wire(design):
     """The MODEL EDGES of a part, from the recipe's own ops (metres): what IView.GetVisibleEntities2 returns, edges and not silhouettes.
 
@@ -3806,6 +3867,8 @@ def part_wire(design):
     wire: segments (a, b), circles (centre, axis, radius), rims (the circles that are on the outside of the body: an edge-on rim is visible as a
     straight line, every other circle edge-on is inside the material and hidden) and inner (segments of a shell's inside: visible from the open side
     only; its rim at the opening is visible from the open side and from the sides)."""
+    if any(o['kind'] == 'assembly' and 'build_part' in o for o in design['ops']):
+        return assembly_wire(design)
     plane_axis = {'XY': 2, 'XZ': 1, 'YZ': 0}
     sketch = next(o for o in design['ops'] if o['kind'] == 'sketch')
     extrude = next(o for o in design['ops'] if o['kind'] == 'extrude')
@@ -4004,6 +4067,39 @@ class SectionData:
         return self.label
 
 
+class VisibleComponent:
+    """IComponent2 as IView.GetVisibleComponents answers it: only a name here (Name2 is <part>-<instance>)."""
+    def __init__(self, name):
+        self.name = name
+        self.Name2 = name + '-1'
+
+
+class BomTableAnnotation:
+    """IBomTableAnnotation as the drawings package reads it: RowCount and ColumnCount (the header row counts), Text(row, column). The header row is
+    ITEM NO. | PART NUMBER | DESCRIPTION | QTY.; a row is the component's number, its file name, no description and its quantity. Knobs on the
+    application change what it reads: bom_extra_row (a row of a component the assembly does not have), bom_wrong_quantity (the first quantity + 1),
+    bom_no_header (no header row), bom_part_name_suffix (the part number cell carries <1> after the name, as a configuration does)."""
+    def __init__(self, app, rows, place):
+        self.app, self.place = app, place
+        header = [] if app.bom_no_header else [['ITEM NO.', 'PART NUMBER', 'DESCRIPTION', 'QTY.']]
+        body = [[str(n), name + (app.bom_part_name_suffix or ''), '', str(count + (1 if app.bom_wrong_quantity and n == 1 else 0))] for n, (name, count) in enumerate(rows, 1)]
+        if app.bom_extra_row:
+            body.append([str(len(body) + 1), 'washer', '', '1'])
+        self.cells = header + body
+
+    @property
+    def RowCount(self):
+        return len(self.cells)
+
+    @property
+    def ColumnCount(self):
+        return 4
+
+    def Text(self, row, column):
+        self.app.record('Text', row, column)
+        return self.cells[row][column]
+
+
 class DrawingView:
     def __init__(self, app, doc, name, orientation, wire, position):
         self.app, self.doc, self.name, self.orientation = app, doc, name, orientation
@@ -4088,14 +4184,45 @@ class DrawingView:
         return self.dimensions[0] if self.dimensions else None
 
     def GetVisibleEntities2(self, component, kind):
-        self.app.record('GetVisibleEntities2', component, kind)
+        self.app.record('GetVisibleEntities2', getattr(component, 'name', component), kind)
         if self.app.no_visible_entities or self.orientation is None:
             return None
+        if 'components' in self.wire:
+            # An assembly's view: the edges of the component asked for; Nothing answers nothing (the call is made once per component).
+            if component is None:
+                return None
+            if component.name not in self.wire['components']:
+                return None
+            if getattr(self, 'component_edges', None) is None:
+                self.component_edges = {}
+            if component.name not in self.component_edges:
+                wire, shift = self.wire['components'][component.name]
+                # app.assembly_edges_part_space: the points of a component's edges are in the part's own coordinates (the origin of the part at its origin).
+                self.component_edges[component.name] = self.visible_edges(wire, shift if self.app.assembly_edges_part_space else (0.0, 0.0, 0.0))
+            return tuple(self.component_edges[component.name])
         if getattr(self, 'edges', None) is None:
             self.edges = self.visible_edges()
         return tuple(self.edges)
 
-    def visible_edges(self):
+    def GetVisibleComponents(self):
+        self.app.record('GetVisibleComponents')
+        if self.wire is None or 'components' not in self.wire or self.app.assembly_view_no_components:
+            return None
+        return tuple(VisibleComponent(name) for name in self.wire['components'])
+
+    def InsertBomTable4(self, use_anchor_point, x, y, anchor_type, bom_type, configuration, template, hidden, numbering_type, detailed_cut_list):
+        """IView.InsertBomTable4 (the parts list of a drawing view of an assembly). The table lists the assembly's components, top level only. Knobs:
+        bom_returns_nothing (no table with any template), bom_nothing_with_template (no table when a template file is named; the empty path works),
+        bom_extra_row, bom_wrong_quantity, bom_no_header, bom_first_row_header_missing_columns (see BomTableAnnotation)."""
+        self.app.record('InsertBomTable4', use_anchor_point, round(x, 6), round(y, 6), anchor_type, bom_type, configuration, pathlib.PurePath(template).name,
+                        hidden, numbering_type, detailed_cut_list)
+        if self.wire is None or 'bom' not in self.wire or self.app.bom_returns_nothing or (self.app.bom_nothing_with_template and template):
+            return None
+        table = BomTableAnnotation(self.app, self.wire['bom'], (x, y, anchor_type))
+        self.doc.bom_tables.append(table)
+        return table
+
+    def visible_edges(self, wire=None, report_shift=(0.0, 0.0, 0.0)):
         columns = self.columns
         toward = columns[2]
         def dot(p, axis):
@@ -4103,12 +4230,13 @@ class DrawingView:
         def flat(p):
             return (round(dot(p, columns[0]), 9), round(dot(p, columns[1]), 9))
         def reported(p):
+            p = tuple(p[i] - report_shift[i] for i in range(3))
             if not self.app.view_space_entities:
                 return tuple(p)
             return tuple(sum(p[i] * columns[j][i] for i in range(3)) + VIEW_ORIGIN_OFFSET[j] for j in range(3))
         def direction(v):
             return tuple(sum(v[i] * columns[j][i] for i in range(3)) for j in range(3)) if self.app.view_space_entities else tuple(v)
-        wire = self.wire
+        wire = wire or self.wire
         inner = set(wire.get('inner', ())) | set(wire.get('openings', ()))
         openings = set(wire.get('openings', ()))
         # The side of the part a shell is open on is +Z: from there (toward +Z) its inside is seen; from the sides only its rim at the opening is.
@@ -4187,6 +4315,7 @@ class DrawingDocument(Document):
         super().__init__(app)
         self.sheet = Sheet(app)
         self.views = [DrawingView(app, self, 'Sheet1', None, None, (0.0, 0.0))]
+        self.bom_tables = []
         # The document's drawing standard and linear units, as the template has them (swDetailingDimensionStandard 13, swUnitsLinear 47).
         self.doc_prefs = {13: app.template_standard, 47: app.template_units}
 
@@ -4347,6 +4476,7 @@ class Application:
         self.mirror_part_half_turn = False
         self.specific_configuration_ignored = False
         self.saved_parts, self.selected_component_mark = {}, 0
+        self.saved_boxes = {}       # F10a: the box (metres, x y z low then high) of each saved part made from a sketch and an extrusion
         # Round 19c: titles of documents closed with unsaved changes; limit-mate read-back unavailable; the part a mirror writes is not
         # mirrored (a copy); a component pattern goes the other way (the first direction reversed, the circular one backwards).
         self.lost_changes, self.file_docs = [], []
@@ -4370,6 +4500,12 @@ class Application:
         # is not the recipe's appears; select4_fails_for_views: Select4 returns False without selecting;
         # dxf_missing / dxf_empty: the DXF file is not written or has no data.
         self.first_angle = self.view_space_entities = self.view_scale_wrong = self.view_scale_stuck = False
+        # The parts list of the drawings package (IView.InsertBomTable4, D19a): see InsertBomTable4 and BomTableAnnotation.
+        self.bom_returns_nothing = self.bom_nothing_with_template = self.bom_extra_row = self.bom_wrong_quantity = self.bom_no_header = False
+        self.bom_part_name_suffix = ''
+        # An assembly's drawing view (D19a): assembly_edges_part_space: the edge points of a component are its part's own coordinates, not the assembly's;
+        # assembly_view_no_components: IView.GetVisibleComponents answers nothing.
+        self.assembly_edges_part_space = self.assembly_view_no_components = False
         self.edge_on_rims_as_lines = self.single_circle_radius = self.circle_tangent = self.extra_drawing_dimension = self.select4_fails_for_views = False
         self.dxf_missing = self.dxf_empty = self.no_visible_entities = self.dimension_returns_nothing = False
         self.dimension_value_offset = 0.0
@@ -4560,6 +4696,7 @@ class Application:
             return already
         model = Document(self)
         model.title = pathlib.Path(path).name
+        model.local_box = self.saved_boxes.get(pathlib.Path(path).name)
         model.read_only = bool(options & 2)      # swOpenDocOptions_ReadOnly
         self.file_docs.append(model)
         if str(path).endswith('.sldprt'):
@@ -4780,6 +4917,7 @@ for _class, _owners in (
     (DrawingDocument, ('IModelDoc2', 'IDrawingDoc')), (DrawingView, ('IView',)), (Sheet, ('ISheet',)),
     (SectionData, ('IDrSection',)), (TitleBlock, ('ITitleBlock',)), (Note, ('INote',)),
     (DrawingDisplayDimension, ('IDisplayDimension',)), (DrawingEdge, ('IEdge', 'IEntity')), (ViewCurve, ('ICurve',)),
+    (BomTableAnnotation, ('IBomTableAnnotation',)),
     (PartDimension, ('IDimension',)), (DragOperator, ('IDragOperator',)),
 ):
     _install_dispatch(_class, _owners)
@@ -4847,6 +4985,7 @@ for _class, _owners in (
     (CentrePoint, ('ISketchPoint', 'IFeature')), (SweepFeatureData, ('ISweepFeatureData',)),
     (LocalLinearPatternFeatureData, ('ILocalLinearPatternFeatureData',)), (DragOperator, ('IDragOperator',)),
     (MirrorComponentFeatureData, ('IMirrorComponentFeatureData',)),
+    (BomTableAnnotation, ('IBomTableAnnotation',)),
 ):
     _install_properties(_class, _owners)
 

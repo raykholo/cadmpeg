@@ -315,6 +315,10 @@
   "scripted": false,
   "why_not": "made by the drawings package (FixtureDrawings.bas)"
  },
+ "D19a": {
+  "scripted": false,
+  "why_not": "made by the drawings package (FixtureDrawings.bas)"
+ },
  "F04a": {
   "scripted": true,
   "why_not": ""
@@ -328,6 +332,18 @@
   "why_not": ""
  },
  "F04e": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10a": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10d": {
+  "scripted": true,
+  "why_not": ""
+ },
+ "F10e": {
   "scripted": true,
   "why_not": ""
  },

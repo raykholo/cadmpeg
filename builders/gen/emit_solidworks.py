@@ -265,6 +265,44 @@ def _lower_joint(joint, before):
     return ops
 
 
+def _lower_component(op):
+    """F10a: {type: assembly, component: {name, grounded, ops}} is a part made inside the assembly recipe. SolidWorks has no part made in
+    place that stays one document with the assembly, so it is built as its own part (build_part: its ops in a new part document, saved as
+    <name>.sldprt beside the assembly, the name the booklet gives the component) and then placed from that file like any other component:
+    the grounded one at the origin, the others off to the side (the mates bring them to the pose)."""
+    component = op['component']
+    grounded = bool(component.get('grounded'))
+    return [{'type': 'assembly', 'kind': 'assembly', 'build_part': {'file': component['name'], 'ops': _normalise_ops(component['ops'])}},
+            {'type': 'assembly', 'kind': 'assembly',
+             'insert': {'file': component['name'], 'name': component['name'], 'at': 'default' if grounded else 'off_to_side_default',
+                        'grounded': grounded, 'built': True}}]
+
+
+def _lower_pin_joint(op, before):
+    """The Fusion rigid joint of F10a (the pin's bottom center to the block's top-face center, axis Z, on the block's axis) as the SolidWorks mates
+    that make it: the pin's bottom face against the block's top face (anti-aligned), and the pin's Right and Top planes on the block's (the pin
+    stands on the block's axis). Returns the constraint ops, or None where the joint is not that one (it stays an app_specific op and the
+    preflight says it is not scripted)."""
+    params = op.get('params') or {}
+    first, second = params.get('a') or {}, params.get('b') or {}
+    built = {o['insert']['name'] for o in before if o['kind'] == 'assembly' and o.get('insert', {}).get('built')}
+    if params.get('type') != 'rigid' or params.get('axis') != 'Z' or set(params) - {'type', 'a', 'b', 'axis'}:
+        return None
+    if first.get('component') not in built or second.get('component') not in built or first['component'] == second['component']:
+        return None
+    if list(first.get('at', ())) != [0, 0, 0] or len(second.get('at', ())) != 3 or any(second['at'][i] != 0 for i in (0, 1)) or second['at'][2] <= 0:
+        return None
+    moving, fixed = first['component'], second['component']
+    def constraint(number, a, b, align):
+        return {'kind': 'assembly', 'type': 'assembly', 'constraint': dict(type='coincident', a=a, b=b, moving=moving, joint='rigid', align=align,
+                                                                         name='%s-rigid-%d' % (moving, number))}
+    # The planes first, the faces last: the pose of the pin is judged after the last mate, which is then the one with another alignment to retry.
+    return [constraint(1, {'plane': 'Right', 'component': moving}, {'plane': 'Right', 'component': fixed}, 'closest'),
+            constraint(2, {'plane': 'Top', 'component': moving}, {'plane': 'Top', 'component': fixed}, 'closest'),
+            constraint(3, {'face': {'contains': [0, 0, 0], 'normal': '-Z'}, 'component': moving},
+                       {'face': {'contains': list(second['at']), 'normal': '+Z'}, 'component': fixed}, 'anti')]
+
+
 def _normalise_ops(ops):
     """Add `kind` to every op (nested ones in a subassembly too) and replace joints by the mates that make them."""
     result = []
@@ -272,6 +310,14 @@ def _normalise_ops(ops):
         if 'joint' in op:
             result += _lower_joint(op['joint'], result)
             continue
+        if op.get('type') == 'assembly' and isinstance(op.get('component'), dict):
+            result += _lower_component(op)
+            continue
+        if op.get('type') == 'app_specific' and op.get('app') == 'fusion' and op.get('op') == 'joint':
+            lowered = _lower_pin_joint(op, result)
+            if lowered:
+                result += lowered
+                continue
         op = dict(op, kind=_kind(op))
         if 'subassembly' in op:
             op['subassembly'] = dict(op['subassembly'], ops=_normalise_ops(op['subassembly']['ops']))
@@ -305,6 +351,60 @@ def _name_part_files(design_id, ops):
     return ops
 
 
+def _built_part_box(ops):
+    """The box (mm, [[x0, y0, z0], [x1, y1, z1]]) of a part made of one sketch on XY (rect_center, rect_2pt, circle) and a new-body extrude
+    along +Z, -Z or both ways, or None for any other recipe: the answer the placement check holds a component made inside an assembly recipe to."""
+    sketches = [o for o in ops if o['kind'] == 'sketch']
+    extrudes = [o for o in ops if o['kind'] == 'extrude']
+    if len(ops) != 2 or len(sketches) != 1 or len(extrudes) != 1 or sketches[0].get('plane', 'XY') != 'XY' or extrudes[0].get('op', 'new') != 'new':
+        return None
+    xs, ys = [], []
+    for entity in sketches[0].get('entities', ()):
+        kind = entity.get('type')
+        if kind == 'rect_center':
+            xs += [entity['c'][0] - entity['w'] / 2, entity['c'][0] + entity['w'] / 2]
+            ys += [entity['c'][1] - entity['h'] / 2, entity['c'][1] + entity['h'] / 2]
+        elif kind == 'rect_2pt':
+            xs += [entity['p1'][0], entity['p2'][0]]
+            ys += [entity['p1'][1], entity['p2'][1]]
+        elif kind == 'circle':
+            xs += [entity['c'][0] - entity['r'], entity['c'][0] + entity['r']]
+            ys += [entity['c'][1] - entity['r'], entity['c'][1] + entity['r']]
+        else:
+            return None
+    distance, direction = extrudes[0].get('distance'), extrudes[0].get('direction', '+')
+    if not xs or not isinstance(distance, (int, float)) or direction not in ('+', '-', 'sym'):
+        return None
+    low, high = {'+': (0, distance), '-': (-distance, 0), 'sym': (-distance / 2, distance / 2)}[direction]
+    return [[min(xs), min(ys), low], [max(xs), max(ys), high]]
+
+
+def _derived_placements(ops):
+    """The placement answer of a recipe whose components are made inside it (F10a), worked out from its own operations: the grounded one stands
+    at the origin, a moving one is where its first mate (bottom face to top face) puts its own origin. Its instances are read back and held
+    to it as expect.json's key is for A11 and up. None when the recipe has no such components or a pose cannot be worked out."""
+    inserts = [o['insert'] for o in ops if o['kind'] == 'assembly' and o.get('insert', {}).get('built')]
+    parts = {o['build_part']['file']: o['build_part']['ops'] for o in ops if o['kind'] == 'assembly' and 'build_part' in o}
+    if not inserts:
+        return None
+    poses = {i['name']: [0.0, 0.0, 0.0] for i in inserts if i['grounded']}
+    for op in ops:
+        constraint = op.get('constraint') if op['kind'] == 'assembly' else None
+        if constraint and constraint.get('joint') == 'rigid' and 'face' in constraint['a'] and constraint['b'].get('component') in poses:
+            fixed, moving = poses[constraint['b']['component']], constraint['moving']
+            poses[moving] = [fixed[i] + float(constraint['b']['face']['contains'][i]) - float(constraint['a']['face']['contains'][i]) for i in range(3)]
+    if any(i['name'] not in poses for i in inserts):
+        return None
+    identity = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    key = dict(instances=[dict(path=i['name'], part=i['file'], t=poses[i['name']], R=identity, grounded=i['grounded']) for i in inserts],
+               score_R=True, score_t=True)
+    boxes = [_built_part_box(parts.get(i['file'], ())) for i in inserts]
+    if all(boxes):
+        key['bbox'] = [[min(b[0][k] + poses[i['name']][k] for b, i in zip(boxes, inserts)) for k in range(3)],
+                       [max(b[1][k] + poses[i['name']][k] for b, i in zip(boxes, inserts)) for k in range(3)]]
+    return key
+
+
 def _designs(spec):
     try:
         from .core import iter_recipes
@@ -320,6 +420,8 @@ def _designs(spec):
                           expect=_checked_expect(d.get('expect')), ops=_name_part_files(d['id'], _normalise_ops(d['ops'])))
             if assembly_key(d['id']):
                 design['placements'] = assembly_key(d['id'])
+            elif _derived_placements(design['ops']):
+                design['placements'] = _derived_placements(design['ops'])
             designs.append(design)
         return designs
     recipes = spec if isinstance(spec, list) else spec.get("recipes", [])
@@ -1431,10 +1533,20 @@ def preflight(design):
                     if 'subassembly' in inner:
                         raise NotScripted('assembly subassembly: a subassembly is built by its own top-level op, not inside another')
                     preflight(dict(design, ops=[inner]))
+            elif 'build_part' in op:
+                part = op['build_part']
+                if not re.fullmatch(r'[A-Za-z0-9_-]+', str(part.get('file', ''))) or not part.get('ops'):
+                    raise NotScripted('assembly component: needs a plain file name and its own ops')
+                for inner in part['ops']:
+                    if inner.get('kind') not in ('sketch', 'extrude'):
+                        raise NotScripted('assembly component: only a sketch and an extrude are implemented inside one, got ' + str(inner.get('kind')))
+                    preflight(dict(design, ops=[inner]))
             elif 'insert' in op:
                 insertion = op['insert']
-                if 'recipe' not in insertion and 'assembly' not in insertion:
+                if 'recipe' not in insertion and 'assembly' not in insertion and not insertion.get('built'):
                     raise NotScripted('assembly insert: only packaged recipe components are implemented')
+                if insertion.get('built') and not re.fullmatch(r'[A-Za-z0-9_-]+', str(insertion.get('file', ''))):
+                    raise NotScripted('assembly insert: a component made in the recipe needs a plain file name')
                 # external says every placed part is a file link (true of SolidWorks): the read-back confirms it. config names the
                 # configuration the component references (A26).
                 if insertion.get('config') is not None and not re.fullmatch(r'[A-Za-z0-9 _-]+', str(insertion['config'])):
@@ -2203,18 +2315,8 @@ def near(a, b, tol=1e-6):
     return all(abs(x - y) <= tol for x, y in zip(a, b))
 
 
-def drawing_edges(view, bbox):
-    """The visible line and circle edges of a drawing view, in model meters, flattened along the
-    view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
-    the model's box they are tried as view coordinates (undoing the view transform), and when that
-    fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
-    name = view.GetName2()
-    matrix = tuple(float(v) for v in view.ModelToViewTransform.ArrayData)
-    drop = drawing_axis(matrix)
-    raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
-    entities = list(raw or ())
-    if not entities:
-        raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
+def view_edge_records(entities):
+    """The line and circle records (entity, points in the coordinates SolidWorks reports) of a list of IEdge."""
     found = []
     for entity in entities:
         curve = entity.GetCurve()
@@ -2227,8 +2329,72 @@ def drawing_edges(view, bbox):
             # ICurve.CircleParams (SolidWorks API help, "ICurve::CircleParams"): center x, y, z, axis x, y, z, radius.
             parameters = tuple(curve.CircleParams)
             found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
+    return found
+
+
+def assembly_view_edges(view, components):
+    """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
+    gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
+    {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly. The points
+    SolidWorks reports for a component's edges are taken as assembly coordinates when they all lie in that box, else as the part's own coordinates
+    moved by `shift` (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component. Returns (records, total)."""
+    name = view.GetName2()
+    wanted = {c['name']: c for c in components}
+    shown = list(view.GetVisibleComponents() or ())
+    if not shown:
+        raise RuntimeError('%s: GetVisibleComponents returned no components' % name)
+    records, seen = [], set()
+    for component in shown:
+        label = re.sub(r'-\d+$', '', str(component.Name2))
+        if label not in wanted:
+            continue
+        seen.add(label)
+        found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
+        if not found:
+            raise RuntimeError('%s: GetVisibleEntities2 returned no edges for the component %s' % (name, label))
+        box = wanted[label]
+        def fits(shift):
+            return all(box['low'][i] - 1e-6 <= p[i] + shift[i] <= box['high'][i] + 1e-6 for r in found for p in r['points'] for i in range(3))
+        for shift, rung in (((0.0, 0.0, 0.0), ''), (tuple(box['shift']), 'drawing-assembly-edges-part-space')):
+            if fits(shift):
+                break
+        else:
+            raise RuntimeError('%s: the edge points of the component %s lie outside its box %s mm in assembly coordinates and in part coordinates moved to its place'
+                               % (name, label, [[round(v / MM, 6) for v in box['low']], [round(v / MM, 6) for v in box['high']]]))
+        if rung:
+            record_mitigation(rung, primary_failed=True, always=True)
+            mitigations[rung]['fallback_ok'] += 1
+        for record in found:
+            record['points'] = [tuple(p[i] + shift[i] for i in range(3)) for p in record['points']]
+            if 'raw' in record:
+                record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
+            record['component'] = label
+        records += found
+    missing = sorted(set(wanted) - seen)
+    if missing:
+        raise RuntimeError('%s: the view shows no edges of the component %s' % (name, ', '.join(missing)))
+    return records
+
+
+def drawing_edges(view, bbox, components=None):
+    """The visible line and circle edges of a drawing view, in model meters, flattened along the
+    view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
+    the model's box they are tried as view coordinates (undoing the view transform), and when that
+    fails too the recipe fails naming both. An assembly's view is read component by component
+    (`components`, assembly_view_edges). Returns (records, drop axis, space name)."""
+    name = view.GetName2()
+    matrix = tuple(float(v) for v in view.ModelToViewTransform.ArrayData)
+    drop = drawing_axis(matrix)
+    if components:
+        found = assembly_view_edges(view, components)
+    else:
+        raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
+        entities = list(raw or ())
+        if not entities:
+            raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
+        found = view_edge_records(entities)
     if not found:
-        raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
+        raise RuntimeError('%s: none of its visible edges is a line or a circle' % name)
     low, high = ([c * MM for c in row] for row in bbox)
     def inside(point):
         return all(low[i] - 1e-6 <= point[i] <= high[i] + 1e-6 for i in range(3))
@@ -4653,6 +4819,8 @@ class Builder:
         assembly = api_interface(doc, 'AssemblyDoc')
         if 'subassembly' in op:
             return self.subassembly(op['subassembly'])
+        if 'build_part' in op:
+            return self.build_part(op['build_part'])
         if 'insert' in op:
             import pythoncom
             from win32com.client import VARIANT
@@ -4739,6 +4907,32 @@ class Builder:
         self.trees[file] = tree
         if file + '.sldasm' not in self.extra_files:
             self.extra_files.append(file + '.sldasm')
+        errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
+        check(self.app.ActivateDoc3(top.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
+        if errors.value:
+            raise RuntimeError('SolidWorks ActivateDoc3 error %s' % errors.value)
+        return top
+
+    def build_part(self, p):
+        """F10a: a component made inside the recipe. Its ops run in a new part document of their own, which is saved under the component's name
+        beside the assembly (it is placed from that file next), closed, and the top assembly is the active document again."""
+        import pythoncom
+        from win32com.client import VARIANT
+        file, top = p['file'], self.doc
+        part_doc = check(self.app.NewDocument(resolve_template(self.app, 'part'), 0, 0.0, 0.0), 'Template could not be opened for the component ' + file)
+        part_doc.ShowFeatureErrorDialog = False
+        inner = Builder(self.app, part_doc, self.folder)
+        try:
+            for item in p['ops']:
+                inner.apply(item)
+            check(part_doc.EditRebuild3(), 'component rebuild failed')
+            privacy(part_doc)
+            save(part_doc, self.folder / (file + '.sldprt'))
+        finally:
+            self.app.CloseDoc(part_doc.GetTitle())
+        if file + '.sldprt' not in self.extra_files:
+            self.extra_files.append(file + '.sldprt')
+        self.note_option('%s.sldprt is the component %s of this assembly, made from its own operations and saved beside it' % (file, file))
         errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
         check(self.app.ActivateDoc3(top.GetTitle(), False, swRebuildActiveDoc, errors), 'assembly activation failed')
         if errors.value:
@@ -12015,6 +12209,40 @@ Private Sub EndSubassembly(ByVal file As String)
     If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
 End Sub
 
+Private Sub BeginPart(ByVal file As String)
+    ' F10a: a component made inside the recipe is built first, in a part document of its own; the assembly's state is put aside until EndPart.
+    subStack.Add Array(doc, components, loadedDocs, currentScope)
+    Set components = CreateObject("Scripting.Dictionary")
+    Set loadedDocs = New Collection
+    currentScope = file
+    Set doc = app.NewDocument(ResolveTemplate("part"), 0, 0#, 0#)
+    If doc Is Nothing Then Err.Raise 5, , "Template could not be opened for the component " & file
+    doc.ShowFeatureErrorDialog = False
+End Sub
+
+Private Sub EndPart(ByVal file As String)
+    ' Save the component under its name beside the assembly, close it, and activate the assembly again.
+    Dim saved As Variant, title As Variant, errors As Long, active As Object
+    If Not doc.EditRebuild3() Then Err.Raise 5, , "Component rebuild failed"
+    BlankProperties
+    SaveFile currentFolder & "\" & file & ".sldprt"
+    app.CloseDoc doc.GetTitle()
+    For Each title In loadedDocs
+        app.CloseDoc CStr(title)
+    Next title
+    saved = subStack(subStack.Count)
+    subStack.Remove subStack.Count
+    Set doc = saved(0)
+    Set components = saved(1)
+    Set loadedDocs = saved(2)
+    currentScope = CStr(saved(3))
+    If InStr(extraFiles, Quote(file & ".sldprt")) = 0 Then extraFiles = extraFiles & "," & Quote(file & ".sldprt")
+    NoteOption file & ".sldprt is the component " & file & " of this assembly, made from its own operations and saved beside it"
+    Set active = app.ActivateDoc3(doc.GetTitle(), False, swRebuildActiveDoc, errors)
+    Require active, "Assembly activation failed"
+    If errors <> 0 Then Err.Raise 5, , "SolidWorks ActivateDoc3 error " & CStr(errors)
+End Sub
+
 Private Sub PickReference(ByVal componentName As String, ByVal which As String, ByVal append As Boolean)
     ' A component's origin point or default plane (Front, Top, Right), or the assembly's own when componentName is empty: SelectByID2 of
     ' Name@Instance@Assembly. The names are localized, so the planes and the origin are found by position and type. The selection count
@@ -14660,18 +14888,9 @@ Private Function RecordPoint(ByVal record As Object, ByVal key As String, ByVal 
     End If
 End Function
 
-Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String) As Collection
-    ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
-    ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
-    ' are tried as view coordinates, and if that fails too the recipe fails.
-    Dim matrix As Variant, raw As Variant, entity As Variant, curve As Object, found As Collection, record As Object
-    Dim parameters As Variant, convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
-    viewName = view.GetName2()
-    matrix = view.ModelToViewTransform.ArrayData
-    drop = ViewDrop(view)
-    raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
-    If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
-    Set found = New Collection
+Private Sub AddEdgeRecords(ByVal found As Collection, ByVal raw As Variant)
+    ' The line and circle records (entity and the points SolidWorks reports) of an array of IEdge.
+    Dim entity As Variant, curve As Object, record As Object, parameters As Variant
     For Each entity In raw
         Set curve = entity.GetCurve()
         If Not curve Is Nothing Then
@@ -14696,6 +14915,101 @@ Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal 
             End If
         End If
     Next entity
+End Sub
+
+Private Function ShiftPoint(ByVal point As Variant, ByVal shift As Variant) As Variant
+    ShiftPoint = Array(CDbl(point(0)) + CDbl(shift(0)), CDbl(point(1)) + CDbl(shift(1)), CDbl(point(2)) + CDbl(shift(2)))
+End Function
+
+Private Function ComponentFits(ByVal mine As Collection, ByVal box As Variant, ByVal shift As Variant) As Boolean
+    ' Do all the points of one component's edges lie in its box (meters, box(1) low, box(2) high) once moved by `shift`?
+    Dim record As Object
+    For Each record In mine
+        If Not InsideBox(ShiftPoint(record("p0"), shift), box(1), box(2)) Then Exit Function
+        If record("kind") = "line" Then
+            If Not InsideBox(ShiftPoint(record("p1"), shift), box(1), box(2)) Then Exit Function
+        End If
+    Next record
+    ComponentFits = True
+End Function
+
+Private Sub AddAssemblyEdges(ByVal view As Object, ByVal components As Variant, ByVal found As Collection)
+    ' The drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing gives a part's), so each component
+    ' the view shows is asked in turn (IView.GetVisibleComponents). components(k) = Array(name, low, high, shift) in meters: the component's box in the assembly
+    ' and where its own origin stands there. The reported points are taken as assembly coordinates when they all lie in that box, else as the part's own
+    ' coordinates moved by the shift (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component.
+    Dim shown As Variant, component As Variant, label As String, k As Long, which As Long, raw As Variant, mine As Collection, record As Object
+    Dim shift As Variant, seen As String, viewName As String, moved As Boolean, box As Variant, size As Long
+    viewName = view.GetName2()
+    shown = view.GetVisibleComponents()
+    If Not IsArray(shown) Then Err.Raise 5, , viewName & ": GetVisibleComponents returned no components"
+    seen = ","
+    For Each component In shown
+        label = CStr(component.Name2)
+        size = Len(label)
+        Do While size > 0
+            If Mid$(label, size, 1) Like "#" Then
+                size = size - 1
+            Else
+                Exit Do
+            End If
+        Loop
+        If size > 0 And size < Len(label) Then
+            If Mid$(label, size, 1) = "-" Then label = Left$(label, size - 1)
+        End If
+        which = -1
+        For k = 0 To UBound(components)
+            If CStr(components(k)(0)) = label Then which = k
+        Next k
+        If which >= 0 Then
+            box = components(which)
+            seen = seen & label & ","
+            raw = view.GetVisibleEntities2(component, swViewEntityType_Edge)
+            If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
+            Set mine = New Collection
+            AddEdgeRecords mine, raw
+            If mine.Count = 0 Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges for the component " & label
+            shift = Array(0#, 0#, 0#)
+            moved = False
+            If Not ComponentFits(mine, box, shift) Then
+                shift = box(3)
+                moved = True
+                If Not ComponentFits(mine, box, shift) Then Err.Raise 5, , viewName & ": the edge points of the component " & label & " lie outside its box in assembly coordinates and in part coordinates moved to its place"
+            End If
+            If moved Then
+                RecordMitigation "drawing-assembly-edges-part-space", True, True
+                fallbackSuccesses("drawing-assembly-edges-part-space") = fallbackSuccesses("drawing-assembly-edges-part-space") + 1
+            End If
+            For Each record In mine
+                record("p0") = ShiftPoint(record("p0"), shift)
+                If record("kind") = "line" Then record("p1") = ShiftPoint(record("p1"), shift)
+                If record("kind") = "circle" Then record("raw") = Array(CDbl(record("p0")(0)), CDbl(record("p0")(1)), CDbl(record("p0")(2)), CDbl(record("raw")(3)), CDbl(record("raw")(4)), CDbl(record("raw")(5)), CDbl(record("raw")(6)))
+                found.Add record
+            Next record
+        End If
+    Next component
+    For k = 0 To UBound(components)
+        If InStr(seen, "," & CStr(components(k)(0)) & ",") = 0 Then Err.Raise 5, , viewName & ": the view shows no edges of the component " & CStr(components(k)(0))
+    Next k
+End Sub
+
+Private Function DrawingEdges(ByVal view As Object, ByVal low As Variant, ByVal high As Variant, ByRef drop As Long, ByRef spaceName As String, Optional ByVal components As Variant) As Collection
+    ' The view's visible line and circle edges, flattened along its axis, in model meters. Entity
+    ' coordinates are taken as model coordinates; if they do not all lie inside the model's box they
+    ' are tried as view coordinates, and if that fails too the recipe fails. An assembly's view is read component by component (AddAssemblyEdges).
+    Dim matrix As Variant, raw As Variant, found As Collection, record As Object
+    Dim convert As Long, ok As Boolean, chosen As Long, viewName As String, axis As Variant, size As Double
+    viewName = view.GetName2()
+    matrix = view.ModelToViewTransform.ArrayData
+    drop = ViewDrop(view)
+    Set found = New Collection
+    If IsArray(components) Then
+        AddAssemblyEdges view, components, found
+    Else
+        raw = view.GetVisibleEntities2(Nothing, swViewEntityType_Edge)
+        If Not IsArray(raw) Then Err.Raise 5, , viewName & ": GetVisibleEntities2 returned no edges"
+        AddEdgeRecords found, raw
+    End If
     If found.Count = 0 Then Err.Raise 5, , viewName & ": none of its visible edges is a line or a circle"
     chosen = -1
     For convert = 0 To 1
@@ -16376,6 +16690,11 @@ def _vb_ops(ops, helpers):
                 lines.append('    BeginSubassembly ' + _vb(sub['file']))
                 lines.append(_vb_ops(sub['ops'], dict(helpers, CURRENT_PLACEMENTS=None)))
                 lines += ['    EndSubassembly ' + _vb(sub['file']), '    Set feature = doc']
+            elif 'build_part' in op:
+                part = op['build_part']
+                lines.append('    BeginPart ' + _vb(part['file']))
+                lines.append(_vb_ops(part['ops'], dict(helpers, CURRENT_PLACEMENTS=None)))
+                lines += ['    EndPart ' + _vb(part['file']), '    Set feature = doc']
             elif 'insert' in op:
                 insertion = op['insert']
                 file = insertion.get('assembly') or insertion.get('file') or insertion['recipe']

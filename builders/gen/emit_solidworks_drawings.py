@@ -37,6 +37,12 @@ PACKAGE_CONSTANTS = {
     'swCustomInfoText': 30,                 # swCustomInfoType_e
     'swCustomPropertyReplaceValue': 2,      # swCustomPropertyAddOption_e
     'swCustomInfoGetResult_NotPresent': 1,  # swCustomInfoGetResult_e (cached 0, resolved 2)
+    # The parts list (IView.InsertBomTable4). From the SolidWorks API help (help.solidworks.com, swBOMConfigurationAnchorType_e, swBomType_e,
+    # swNumberingType_e): not readable in this lane, so the values are the ones remembered of the swconst interop and are listed as unverified in the audit.
+    'swBOMConfigurationAnchor_TopLeft': 1, 'swBOMConfigurationAnchor_TopRight': 2,
+    'swBOMConfigurationAnchor_BottomLeft': 3, 'swBOMConfigurationAnchor_BottomRight': 4,
+    'swBomType_TopLevelOnly': 2,
+    'swNumberingType_Detailed': 1,
 }
 EXTRA_CONSTANTS = {'swDetailingDimensionStandard': 13, 'swUnitsLinear': 47}
 
@@ -69,6 +75,11 @@ SLOTS = {'base': (0.34, 0.45), 'vertical': (0.34, 0.80), 'vertical-opposite': (0
 TITLE_PROPERTIES = {'title': 'Title', 'part_number': 'PartNo', 'designer': 'DrawnBy', 'drawn_by': 'DrawnBy', 'checked_by': 'CheckedBy',
                     'company': 'Company', 'author': 'Author', 'description': 'Description', 'revision': 'Revision', 'material': 'Material'}
 NO_PART = 'the part file is not in this folder'
+# A parts list's placement as the corner of the sheet it goes in: (the table's anchor corner, swBOMConfigurationAnchorType_e; the place as fractions of the
+# sheet from its lower left). The table hangs from that corner, 3 percent in from the sheet's edges.
+CORNERS = {'top_left': ('swBOMConfigurationAnchor_TopLeft', 1, 0.03, 0.95), 'top_right': ('swBOMConfigurationAnchor_TopRight', 2, 0.97, 0.95),
+           'bottom_left': ('swBOMConfigurationAnchor_BottomLeft', 3, 0.03, 0.05), 'bottom_right': ('swBOMConfigurationAnchor_BottomRight', 4, 0.97, 0.05)}
+BOM_TEMPLATE = 'bom-standard.sldbomtbt'     # the default BOM table template of the SolidWorks install (lang/<language>/)
 # The companion drawing recipes (booklet v1.82); the builder's runtime lists the same ids as DRAWINGS_PACKAGE_IDS and never makes them.
 PACKAGE_IDS = frozenset('D%da' % n for n in range(10, 20))
 
@@ -100,7 +111,35 @@ def _ratio(text):
     return int(match.group(1)), int(match.group(2))
 
 
-def package_plan(part, op, box):
+def assembly_facts(design):
+    """None for a part. For an assembly built by the builder: {rows: [[part name, quantity]], components: [[name, low, high, shift]]} (the parts list the
+    drawing must show, and each component's box in the assembly with the place of its origin, meters), or NotScripted with the reason when the assembly is
+    not one a parts list is read back for: only plain inserts (each file counted), no pattern, mirror, subassembly or suppressed component, every
+    component with a pose in the answer key and a box."""
+    ops = [o for o in design['ops'] if o['kind'] == 'assembly']
+    if not ops:
+        return None
+    inserts = [o['insert'] for o in ops if 'insert' in o]
+    odd = sorted({k for o in ops for k in ('pattern', 'mirror', 'subassembly', 'make_virtual', 'copy_part', 'part_configuration', 'source_edit') if k in o}
+                 | ({'suppressed'} if any(o.get('suppressed') for o in ops) else set()))
+    if odd or not inserts:
+        raise NotScripted('drawing: the parts list of an assembly with %s is not scripted (only plain component inserts are counted)' % (', '.join(odd) or 'no components'))
+    parts = {o['build_part']['file']: sw._built_part_box(o['build_part']['ops']) for o in ops if 'build_part' in o}
+    poses = {i['path']: i['t'] for i in (design.get('placements') or {}).get('instances', ())}
+    counts, components = {}, []
+    for insertion in inserts:
+        file = insertion.get('file') or insertion.get('assembly') or insertion['recipe']
+        counts[file] = counts.get(file, 0) + 1
+        if insertion.get('name', file) not in poses or not parts.get(file):
+            raise NotScripted('drawing: the component %s of the assembly has no pose or no box known from the recipe, so its edges cannot be checked' % insertion.get('name', file))
+        low, high, shift = parts[file][0], parts[file][1], poses[insertion.get('name', file)]
+        components.append([file] + [[(low[k] + shift[k]) * 0.001 for k in range(3)], [(high[k] + shift[k]) * 0.001 for k in range(3)], [shift[k] * 0.001 for k in range(3)]])
+    if len({c[0] for c in components}) != len(components):
+        raise NotScripted('drawing: two components made from one file are not scripted (their edges are told apart by file name)')
+    return dict(rows=[[file, count] for file, count in counts.items()], components=components)
+
+
+def package_plan(part, op, box, assembly=None):
     """The drawing op of one part as the plan both front ends run, or NotScripted with the precise reason. Nothing a plan leaves out is
     silently dropped: every key the entry sets is either planned or refused here."""
     if op.get('type') != 'drawing':
@@ -109,14 +148,21 @@ def package_plan(part, op, box):
         raise NotScripted('drawing: the entry names no model')
     if 'sheets' in op:
         raise NotScripted('drawing: several sheets are not scripted yet')
-    if op.get('parts_list'):
-        raise NotScripted('drawing: parts lists are not scripted yet')
+    parts_list = op.get('parts_list')
+    if parts_list:
+        if assembly is None:
+            raise NotScripted('drawing: a parts list needs an assembly, and the model %s is a part' % op['model'])
+        if not isinstance(parts_list, dict) or set(parts_list) - {'placement'}:
+            raise NotScripted('drawing: a parts list is {placement: <corner>}, got ' + json.dumps(parts_list, sort_keys=True))
+        if parts_list.get('placement', 'top_right') not in CORNERS:
+            raise NotScripted('drawing: the parts list placement must be one of %s, got %r' % (', '.join(sorted(CORNERS)), parts_list.get('placement')))
     if op.get('template', 'default_metric') != 'default_metric':
         raise NotScripted('drawing: only the default drawing template is implemented, got ' + repr(op.get('template')))
     if not box or any(not isinstance(v, (int, float)) for row in box for v in row):
         raise NotScripted('drawing: %s has no complete bounding box in its expect.json; the drawing views are checked against it' % part)
     low, high = box
-    plan = dict(id=part, model=op['model'], box=[list(map(float, low)), list(map(float, high))], build=[], title=[])
+    plan = dict(id=part, model=op['model'], box=[list(map(float, low)), list(map(float, high))], build=[], title=[],
+                extension='.sldasm' if assembly is not None else '.sldprt')
     standard = units = paper = None
     width = height = 0.0
     if 'standard' in op:
@@ -145,7 +191,8 @@ def package_plan(part, op, box):
     numerator, denominator = _ratio(base.get('scale', '1:1'))
     orientation = RECIPE_VIEWS[base['orientation']]
     look, across, up = SW_VIEW_AXES[orientation]
-    build = [('Sheet', standard if standard is not None else -1, units if units is not None else -1, paper if paper is not None else -1,
+    build = ([('Assembly', assembly['components'])] if assembly is not None else []) + [
+             ('Sheet', standard if standard is not None else -1, units if units is not None else -1, paper if paper is not None else -1,
               float(width), float(height), float(numerator), float(denominator)),
              ('Base', orientation, look, across, up) + SLOTS['base']]
     seen = set()
@@ -225,6 +272,9 @@ def package_plan(part, op, box):
         if placement not in ('beside', 'below'):
             raise NotScripted('drawing section: the placement must be beside or below, got %r' % (placement,))
         build.append(('Section', letter, cut_axis, up if vertical else across, vertical, float(line[keys[0]])) + SLOTS['section-' + placement])
+    if parts_list:
+        _, anchor, fraction_x, fraction_y = CORNERS[parts_list.get('placement', 'top_right')]
+        build.append(('PartsList', anchor, fraction_x, fraction_y, assembly['rows']))
     title = op.get('title_block', 'default')
     if title != 'default':
         if not isinstance(title, dict) or not title or any(not isinstance(k, str) or not isinstance(v, str) or not v.strip() for k, v in title.items()):
@@ -245,11 +295,15 @@ def package_table(spec, steps=None, designs=None):
         if model not in made:
             reason = 'drawing: the model %s is not a SolidWorks builder recipe' % model
             if op.get('parts_list'):
-                reason += ', and the drawing needs a parts list, which is not scripted yet'
+                reason += ', and the drawing needs a parts list, which is only scripted for an assembly the builder makes'
             table[recipe] = dict(state='not_scripted', reason=reason, plan=None, model=model)
             continue
         try:
-            table[recipe] = dict(state='plan', reason='', plan=package_plan(recipe, op, (made[model].get('expect') or {}).get('bbox')), model=model)
+            design = made[model]
+            # A part's drawing is checked against its expect.json box; an assembly has none (expect {}), so its box is the one worked out from its
+            # own components' poses (the placement answer, emit_solidworks._derived_placements).
+            box = (design.get('expect') or {}).get('bbox') or (design.get('placements') or {}).get('bbox')
+            table[recipe] = dict(state='plan', reason='', plan=package_plan(recipe, op, box, assembly_facts(design)), model=model)
         except NotScripted as exc:
             table[recipe] = dict(state='not_scripted', reason=str(exc), plan=None, model=model)
     return table
@@ -266,6 +320,7 @@ SHEET_FALLBACK = (0.297, 0.21)
 SECTION_MARGIN = 0.01
 SECTION_TOLERANCE = 0.005
 NO_PART = @@NO_PART@@
+BOM_TEMPLATE = @@BOM_TEMPLATE@@
 PACKAGE = @@PACKAGE@@
 
 
@@ -402,6 +457,8 @@ class PackageBuilder:
         self.scale_pending = False
         self.views, self.search, self.cache = {}, [], {}
         self.values = []
+        self.components = None       # an assembly's components: [{name, low, high, shift}] in meters, from the plan's Assembly step
+        self.model = None            # the opened model document (an assembly: its active configuration names the parts list's)
 
     def log(self, text):
         log_line(self.folder, 'option', text)
@@ -428,6 +485,9 @@ class PackageBuilder:
             raise RuntimeError('the drawing %s stays %d, not %d, after setting it: %s' % (label, again, wanted, call_inputs))
         mitigations[mitigation]['fallback_ok'] += 1
         self.log('drawing %s: the template had %d, set to %d' % (label, found, wanted))
+
+    def step_assembly(self, components):
+        self.components = [dict(name=c[0], low=tuple(c[1]), high=tuple(c[2]), shift=tuple(c[3])) for c in components]
 
     def step_sheet(self, standard, units, paper, paper_width, paper_height, numerator, denominator):
         global call_inputs
@@ -582,7 +642,7 @@ class PackageBuilder:
         for label in self.search:
             view = self.views[label]
             if label not in self.cache:
-                self.cache[label] = drawing_edges(view, self.box)
+                self.cache[label] = drawing_edges(view, self.box, self.components)
             records, drop, space = self.cache[label]
             try:
                 plan = dimension_plan(records, flat(first, drop), flat(second, drop))
@@ -705,6 +765,84 @@ class PackageBuilder:
             raise RuntimeError('the section view reads back the label %r, not %r: %s' % (read, letter, call_inputs))
         self.views['section'] = created
         self.log('drawing: section view %s, label %s, looks along %s' % (created.GetName2(), read, axis_text(found)))
+
+    def bom_rungs(self):
+        """[(label, template path)] in the order they are tried for the parts list: the install's own default BOM table template
+        (lang/<language>/bom-standard.sldbomtbt, else the first .sldbomtbt there), then no template named (the empty path: SolidWorks's own default).
+        A template in a personal folder is not used (its path could reach the file); only file names are ever logged."""
+        rungs, chosen = [], None
+        try:
+            install = pathlib.Path(self.app.GetExecutablePath())
+            if install.suffix.lower() == '.exe':
+                install = install.parent
+            folder = install / 'lang' / self.app.GetCurrentLanguage()
+            chosen = folder / BOM_TEMPLATE
+            if not chosen.is_file():
+                chosen = next(iter(sorted(folder.glob('*.sldbomtbt'))), None)
+        except Exception:
+            chosen = None
+        if chosen is not None and personal_template_reason('BOM table', str(chosen)):
+            self.log('parts list: the install\'s BOM template %s is in a personal folder and is not used' % chosen.name)
+            chosen = None
+        if chosen is not None:
+            rungs.append(('the install\'s template ' + chosen.name, str(chosen)))
+        rungs.append(('no template named (SolidWorks\'s own default)', ''))
+        return rungs
+
+    def step_partslist(self, anchor, fraction_x, fraction_y, rows):
+        """The parts list: the base view is selected and IView.InsertBomTable4 inserts a top-level BOM table hanging from the recipe's corner of
+        the sheet (UseAnchorPoint False, so X and Y are the corner), then the table is read back and must be the assembly's components."""
+        global call_inputs
+        base = self.views['base']
+        x, y = self.place(fraction_x, fraction_y)
+        configuration = str(check(self.model.ConfigurationManager.ActiveConfiguration, 'the assembly has no active configuration').Name)
+        rungs = self.bom_rungs()
+        table, tried = None, []
+        for number, (label, template) in enumerate(rungs):
+            self.doc.ClearSelection2(True)
+            call_inputs = 'parts list in %s at(m)=%g,%g anchor %d top level only, configuration %s, template %s' % (
+                base.GetName2(), x, y, anchor, configuration, pathlib.PureWindowsPath(template).name or 'none')
+            check(self.doc.Extension.SelectByID2(base.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0),
+                  'the base view could not be selected for the parts list: ' + call_inputs)
+            table = base.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, swNumberingType_Detailed, False)
+            self.doc.ClearSelection2(True)
+            if table is not None:
+                if number:
+                    mitigations['drawing-bom-default-template']['fallback_ok'] += 1
+                    self.log('parts list: made with %s after %s returned no table' % (label, '; '.join(tried)))
+                break
+            tried.append(label)
+            if number + 1 < len(rungs):
+                record_mitigation('drawing-bom-default-template', primary_failed=True, always=True)
+        check(table, 'IView.InsertBomTable4 returned no table (tried: %s): %s' % ('; '.join(tried), call_inputs))
+        self.read_parts_list(table, rows)
+
+    def read_parts_list(self, table, rows):
+        """The table's rows (ITableAnnotation.RowCount, ColumnCount, Text) against the assembly: its header row has PART NUMBER and QTY. columns, and
+        each other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else."""
+        row_count, column_count = int(table.RowCount), int(table.ColumnCount)
+        cells = [[str(table.Text(r, c)).strip() for c in range(column_count)] for r in range(row_count)]
+        header = next((r for r in range(row_count) if any(re.fullmatch(r'qty\.?', cell, re.I) for cell in cells[r])), None)
+        if header is None:
+            raise RuntimeError('the parts list has no header row with a QTY. column in its %d rows and %d columns' % (row_count, column_count))
+        name_column = next((c for c in range(column_count) if re.fullmatch(r'part\s*number', cells[header][c], re.I)), None)
+        quantity_column = next(c for c in range(column_count) if re.fullmatch(r'qty\.?', cells[header][c], re.I))
+        if name_column is None:
+            raise RuntimeError('the parts list has no PART NUMBER column (its header reads %s)' % ' | '.join(cells[header]))
+        body = [cells[r] for r in range(row_count) if r != header]
+        if len(body) != len(rows):
+            raise RuntimeError('the parts list has %d rows, the assembly has %d components' % (len(body), len(rows)))
+        got = []
+        for line in body:
+            name = re.sub(r'\.sld(prt|asm)$', '', re.sub(r'<[^>]*>', '', line[name_column]).strip(), flags=re.I).lower()
+            try:
+                got.append((name, int(float(line[quantity_column]))))
+            except ValueError:
+                raise RuntimeError('the parts list quantity %r of %s is not a number' % (line[quantity_column], name))
+        want = sorted((str(name).lower(), int(count)) for name, count in rows)
+        if sorted(got) != want:
+            raise RuntimeError('the parts list reads %s, not the assembly\'s components %s (part name, quantity)' % (sorted(got), want))
+        self.log('drawing parts list: %d rows read back, %s' % (len(body), ', '.join('%s %d' % pair for pair in want)))
 
     def finish(self):
         """Every display dimension in the drawing, read from the drawing, must be exactly the recipe's."""
@@ -833,7 +971,7 @@ def run_quiet(app, run_dir, root):
             old_feature_errors = None
             early = []
             try:
-                part_file = run_dir / (str(entry['model']) + '.sldprt')
+                part_file = run_dir / (str(entry['model']) + (entry['plan']['extension'] if entry['plan'] else '.sldprt'))
                 if entry['state'] == 'not_scripted':
                     row.update(status='not_scripted', error=entry['reason'])
                 elif major < 26:
@@ -849,7 +987,7 @@ def run_quiet(app, run_dir, root):
                     from win32com.client import VARIANT
                     errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
                     warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
-                    model = app.OpenDoc6(str(part_file), swDocPART, swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly, '', errors, warnings)
+                    model = app.OpenDoc6(str(part_file), swDocASSEMBLY if plan['extension'] == '.sldasm' else swDocPART, swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly, '', errors, warnings)
                     if errors.value:
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     early.append(check(model, 'the drawing model could not be opened').GetTitle())
@@ -860,6 +998,7 @@ def run_quiet(app, run_dir, root):
                     old_feature_errors = doc.ShowFeatureErrorDialog
                     doc.ShowFeatureErrorDialog = False
                     builder = PackageBuilder(app, doc, folder, part_file, plan['box'])
+                    builder.model = model
                     for step_ in plan['build']:
                         builder.apply(step_)
                     builder.finish()
@@ -979,7 +1118,7 @@ def _undefined_names(source):
 
 def python_twin(table):
     package = {part: dict(state=e['state'], reason=e['reason'], plan=e['plan'], model=e['model']) for part, e in table.items()}
-    new = (PY_NEW.replace('@@PACKAGE@@', repr(package)).replace('@@NO_PART@@', repr(NO_PART)))
+    new = (PY_NEW.replace('@@PACKAGE@@', repr(package)).replace('@@NO_PART@@', repr(NO_PART)).replace('@@BOM_TEMPLATE@@', repr(BOM_TEMPLATE)))
     tree = ast.parse(new)
     skip = set()
     for node in tree.body:
@@ -1026,7 +1165,10 @@ Option Explicit
 Private Const PACKAGE_TEXT_STEP As Double = 0.012
 Private Const SECTION_MARGIN As Double = 0.01
 Private Const SECTION_TOLERANCE As Double = 0.005
+Private Const BOM_TEMPLATE As String = "bom-standard.sldbomtbt"
 Private packageFolder As String
+Private packageComponents As Variant
+Private packageModelDoc As Object
 Private packagePart As String
 Private packageLow As Variant
 Private packageHigh As Variant
@@ -1305,7 +1447,7 @@ Private Sub RunPackage(ByVal index As Long, ByVal folder As String, ByVal versio
             If major < 26 Then
                 status = "not_scripted"
                 message = "needs SolidWorks 2018+"
-            ElseIf Not fs.FileExists(packageFolder & "\" & PackageModel(index) & ".sldprt") Then
+            ElseIf Not fs.FileExists(packageFolder & "\" & PackageModel(index) & PackageExtension(index)) Then
                 status = "skipped"
                 message = "the part file is not in this folder"
             Else
@@ -1386,9 +1528,10 @@ Private Sub AttemptPackage(ByVal index As Long, ByVal folder As String)
     Set fs = CreateObject("Scripting.FileSystemObject")
     template = ResolveTemplate("drawing")
     step = identity & ": model open"
-    Set model = app.OpenDoc6(packageFolder & "\" & PackageModel(index) & ".sldprt", swDocPART, swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly, "", modelErrors, modelWarnings)
+    Set model = app.OpenDoc6(packageFolder & "\" & PackageModel(index) & PackageExtension(index), PackageDocType(index), swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly, "", modelErrors, modelWarnings)
     If modelErrors <> 0 Then Err.Raise 5, , "SolidWorks OpenDoc6 error " & CStr(modelErrors) & " opening the drawing model"
     Require model, "The drawing model could not be opened"
+    Set packageModelDoc = model
     loadedDocs.Add model.GetTitle()
     Set doc = app.NewDocument(template, 0, 0#, 0#)
     If doc Is Nothing Then Err.Raise 5, , "Template could not be opened. Paths tried: " & template
@@ -1420,8 +1563,9 @@ Private Sub PackageFileCheck(ByVal path As String, ByVal kind As String)
     AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing " & kind & ": " & fs.GetFileName(path) & ", " & CStr(fs.GetFile(path).Size) & " bytes"
 End Sub
 
-Private Sub PackageStart(ByVal partId As String, ByVal lowMm As Variant, ByVal highMm As Variant)
-    packagePart = packageFolder & "\" & partId & ".sldprt"
+Private Sub PackageStart(ByVal partFile As String, ByVal lowMm As Variant, ByVal highMm As Variant)
+    packagePart = packageFolder & "\" & partFile
+    packageComponents = Empty"
     packageLow = Array(CDbl(lowMm(0)) * 0.001, CDbl(lowMm(1)) * 0.001, CDbl(lowMm(2)) * 0.001)
     packageHigh = Array(CDbl(highMm(0)) * 0.001, CDbl(highMm(1)) * 0.001, CDbl(highMm(2)) * 0.001)
     Set packageViews = CreateObject("Scripting.Dictionary")
@@ -1436,6 +1580,160 @@ Private Sub PackageStart(ByVal partId As String, ByVal lowMm As Variant, ByVal h
     packageSheetW = 0.297
     packageSheetH = 0.21
     packageScalePending = False
+End Sub
+
+Private Sub PackageAssembly(ByVal components As Variant)
+    ' An assembly's components: Array(name, low, high, shift) in meters (their boxes in the assembly and where each one's origin stands), for the edges.
+    packageComponents = components
+End Sub
+
+Private Function PackageBomTemplate() As String
+    ' The install's own default BOM table template (lang\<language>\bom-standard.sldbomtbt, else the first .sldbomtbt there), or "" when there is none or it
+    ' is in a personal folder (its path could reach the file). Only file names are ever logged.
+    Dim fs As Object, install As String, language As String, candidate As String, match As String, failed As Boolean
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    On Error Resume Next
+    install = app.GetExecutablePath()
+    If LCase$(fs.GetExtensionName(install)) = "exe" Then install = fs.GetParentFolderName(install)
+    language = fs.BuildPath(fs.BuildPath(install, "lang"), app.GetCurrentLanguage())
+    candidate = fs.BuildPath(language, BOM_TEMPLATE)
+    If Not fs.FileExists(candidate) Then
+        candidate = ""
+        If fs.FolderExists(language) Then
+            match = Dir$(fs.BuildPath(language, "*.sldbomtbt"))
+            If Len(match) > 0 Then candidate = fs.BuildPath(language, match)
+        End If
+    End If
+    If Err.Number <> 0 Then
+        failed = True
+        Err.Clear
+    End If
+    On Error GoTo 0
+    If failed Then candidate = ""
+    If Len(candidate) > 0 Then
+        If Len(PersonalTemplateReason("BOM table", candidate)) > 0 Then
+            AppendLog currentFolder, currentIdentity, "option", 0, 0, "parts list: the install's BOM template " & fs.GetFileName(candidate) & " is in a personal folder and is not used"
+            candidate = ""
+        End If
+    End If
+    PackageBomTemplate = candidate
+End Function
+
+Private Sub PackagePartsList(ByVal anchor As Long, ByVal fractionX As Double, ByVal fractionY As Double, ByVal rows As Variant)
+    ' The parts list: the base view is selected and IView.InsertBomTable4 inserts a top-level BOM table hanging from the recipe's corner of the sheet
+    ' (UseAnchorPoint False, so X and Y are the corner); the table is then read back and must be the assembly's components.
+    Dim fs As Object, baseView As Object, x As Double, y As Double, configuration As String, paths(1) As String, labels(1) As String, rungs As Long, number As Long
+    Dim bomTable As Object, tried As String, shown As String
+    Set fs = CreateObject("Scripting.FileSystemObject")
+    Set baseView = packageViews("base")
+    x = fractionX * packageSheetW
+    y = fractionY * packageSheetH
+    configuration = CStr(packageModelDoc.ConfigurationManager.ActiveConfiguration.Name)
+    paths(0) = PackageBomTemplate()
+    If Len(paths(0)) > 0 Then
+        labels(0) = "the install's template " & fs.GetFileName(paths(0))
+        labels(1) = "no template named (SolidWorks's own default)"
+        rungs = 2
+    Else
+        labels(0) = "no template named (SolidWorks's own default)"
+        rungs = 1
+    End If
+    For number = 0 To rungs - 1
+        doc.ClearSelection2 True
+        shown = "none"
+        If Len(paths(number)) > 0 Then shown = fs.GetFileName(paths(number))
+        callInputs = "parts list in " & baseView.GetName2() & " at(m)=" & NumberList(Array(x, y)) & " anchor " & CStr(anchor) & " top level only, configuration " & configuration & ", template " & shown
+        If Not doc.Extension.SelectByID2(baseView.GetName2(), "DRAWINGVIEW", 0#, 0#, 0#, False, 0, Nothing, 0) Then Err.Raise 5, , "The base view could not be selected for the parts list: " & callInputs
+        Set bomTable = baseView.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, paths(number), False, swNumberingType_Detailed, False)
+        doc.ClearSelection2 True
+        If Not bomTable Is Nothing Then
+            If number > 0 Then
+                fallbackSuccesses("drawing-bom-default-template") = fallbackSuccesses("drawing-bom-default-template") + 1
+                AppendLog currentFolder, currentIdentity, "option", 0, 0, "parts list: made with " & labels(number) & " after " & tried & " returned no table"
+            End If
+            Exit For
+        End If
+        If Len(tried) > 0 Then tried = tried & "; "
+        tried = tried & labels(number)
+        If number + 1 < rungs Then RecordMitigation "drawing-bom-default-template", True, True
+    Next number
+    If bomTable Is Nothing Then Err.Raise 5, , "IView.InsertBomTable4 returned no table (tried: " & tried & "): " & callInputs
+    PackagePartsListCheck bomTable, rows
+End Sub
+
+Private Function PackagePartName(ByVal text As String) As String
+    ' A parts list's part number cell as a part name: without any <...> part, lower case, without .sldprt or .sldasm.
+    Dim opens As Long, closes As Long
+    text = Trim$(text)
+    opens = InStr(text, "<")
+    Do While opens > 0
+        closes = InStr(opens, text, ">")
+        If closes = 0 Then Exit Do
+        text = Left$(text, opens - 1) & Mid$(text, closes + 1)
+        opens = InStr(text, "<")
+    Loop
+    text = LCase$(Trim$(text))
+    If Right$(text, 7) = ".sldprt" Or Right$(text, 7) = ".sldasm" Then text = Left$(text, Len(text) - 7)
+    PackagePartName = text
+End Function
+
+Private Sub PackagePartsListCheck(ByVal bomTable As Object, ByVal rows As Variant)
+    ' The table's rows (ITableAnnotation RowCount, ColumnCount, Text) against the assembly: its header row has PART NUMBER and QTY. columns, and each
+    ' other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else.
+    Dim rowCount As Long, columnCount As Long, r As Long, c As Long, header As Long, nameColumn As Long, quantityColumn As Long, cell As String
+    Dim count As Long, i As Long, k As Long, names() As String, quantities() As Long, used() As Boolean, matched As Boolean, quantityText As String
+    Dim got As String, headerText As String
+    rowCount = CLng(bomTable.RowCount)
+    columnCount = CLng(bomTable.ColumnCount)
+    header = -1
+    nameColumn = -1
+    quantityColumn = -1
+    For r = 0 To rowCount - 1
+        For c = 0 To columnCount - 1
+            cell = UCase$(Trim$(CStr(bomTable.Text(r, c))))
+            If header < 0 And (cell = "QTY" Or cell = "QTY.") Then
+                header = r
+                quantityColumn = c
+            End If
+        Next c
+    Next r
+    If header < 0 Then Err.Raise 5, , "The parts list has no header row with a QTY. column in its " & CStr(rowCount) & " rows and " & CStr(columnCount) & " columns"
+    For c = 0 To columnCount - 1
+        cell = UCase$(Trim$(CStr(bomTable.Text(header, c))))
+        If Len(headerText) > 0 Then headerText = headerText & " | "
+        headerText = headerText & cell
+        If nameColumn < 0 And Replace(cell, " ", "") = "PARTNUMBER" Then nameColumn = c
+    Next c
+    If nameColumn < 0 Then Err.Raise 5, , "The parts list has no PART NUMBER column (its header reads " & headerText & ")"
+    count = rowCount - 1
+    If count <> UBound(rows) + 1 Then Err.Raise 5, , "The parts list has " & CStr(count) & " rows, the assembly has " & CStr(UBound(rows) + 1) & " components"
+    ReDim names(count - 1)
+    ReDim quantities(count - 1)
+    ReDim used(count - 1)
+    i = 0
+    For r = 0 To rowCount - 1
+        If r <> header Then
+            names(i) = PackagePartName(CStr(bomTable.Text(r, nameColumn)))
+            quantityText = Trim$(CStr(bomTable.Text(r, quantityColumn)))
+            If Not IsNumeric(quantityText) Then Err.Raise 5, , "The parts list quantity " & quantityText & " of " & names(i) & " is not a number"
+            quantities(i) = CLng(CDbl(quantityText))
+            If Len(got) > 0 Then got = got & ", "
+            got = got & names(i) & " " & CStr(quantities(i))
+            i = i + 1
+        End If
+    Next r
+    For k = 0 To UBound(rows)
+        matched = False
+        For i = 0 To count - 1
+            If Not used(i) And names(i) = LCase$(CStr(rows(k)(0))) And quantities(i) = CLng(rows(k)(1)) Then
+                used(i) = True
+                matched = True
+                Exit For
+            End If
+        Next i
+        If Not matched Then Err.Raise 5, , "The parts list has no row for " & CStr(rows(k)(0)) & " with the quantity " & CStr(rows(k)(1)) & " (it reads: " & got & ")"
+    Next k
+    AppendLog currentFolder, currentIdentity, "option", 0, 0, "drawing parts list: " & CStr(count) & " rows read back, " & got
 End Sub
 
 Private Function PackageSheetProperties(ByVal sheetObject As Object) As Variant
@@ -1706,7 +2004,7 @@ Private Sub PackageDimension(ByVal valueMm As Double, ByVal firstMm As Variant, 
         key = CStr(labels(k))
         If Not packageRecords.Exists(key) Then
             Set activeView = packageViews(key)
-            Set packageRecords(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName)
+            Set packageRecords(key) = DrawingEdges(activeView, packageLow, packageHigh, drop, spaceName, packageComponents)
             packageDrops(key) = drop
             packageSpaces(key) = spaceName
         End If
@@ -1972,7 +2270,14 @@ def vba_macro(table):
     generated += ['        Case %d: PackageId = %s' % (i, sw._vb(p)) for i, p in enumerate(parts)]
     generated += ['    End Select', 'End Function', '', 'Private Function PackageModel(ByVal index As Long) As String', '    Select Case index']
     generated += ['        Case %d: PackageModel = %s' % (i, sw._vb(str(table[p]['model']))) for i, p in enumerate(parts)]
-    generated += ['    End Select', 'End Function', '', 'Private Function PackageState(ByVal index As Long) As Long',
+    generated += ['    End Select', 'End Function', '', 'Private Function PackageExtension(ByVal index As Long) As String',
+                  "    ' the model's file extension: .sldasm for an assembly (a parts list is read back from its components), else .sldprt", '    PackageExtension = ".sldprt"',
+                  '    Select Case index']
+    generated += ['        Case %d: PackageExtension = %s' % (i, sw._vb(table[p]['plan']['extension'])) for i, p in enumerate(parts)
+                  if table[p]['state'] == 'plan' and table[p]['plan']['extension'] != '.sldprt']
+    generated += ['    End Select', 'End Function', '', 'Private Function PackageDocType(ByVal index As Long) As Long', '    PackageDocType = swDocPART',
+                  '    If PackageExtension(index) = ".sldasm" Then PackageDocType = swDocASSEMBLY']
+    generated += ['End Function', '', 'Private Function PackageState(ByVal index As Long) As Long',
                   "    ' 0 drawn, 1 not scripted (PackageReason says why)", '    Select Case index']
     generated += ['        Case %d: PackageState = %d' % (i, state[table[p]['state']]) for i, p in enumerate(parts)]
     generated += ['    End Select', 'End Function', '', 'Private Function PackageReason(ByVal index As Long) As String', '    Select Case index']
@@ -1987,7 +2292,7 @@ def vba_macro(table):
         if entry['state'] != 'plan':
             continue
         plan = entry['plan']
-        generated += ['', 'Private Sub BuildPackage%d()' % i, _vba_call('Start', (entry['model'], plan['box'][0], plan['box'][1]))]
+        generated += ['', 'Private Sub BuildPackage%d()' % i, _vba_call('Start', (entry['model'] + plan['extension'], plan['box'][0], plan['box'][1]))]
         generated += [_vba_call(step[0], step[1:]) for step in plan['build']]
         generated.append('End Sub')
         if plan['title']:

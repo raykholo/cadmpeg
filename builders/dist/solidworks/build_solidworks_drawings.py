@@ -93,6 +93,12 @@ swDelete_Absorbed = 2
 swCustomInfoText = 30
 swCustomPropertyReplaceValue = 2
 swCustomInfoGetResult_NotPresent = 1
+swBOMConfigurationAnchor_TopLeft = 1
+swBOMConfigurationAnchor_TopRight = 2
+swBOMConfigurationAnchor_BottomLeft = 3
+swBOMConfigurationAnchor_BottomRight = 4
+swBomType_TopLevelOnly = 2
+swNumberingType_Detailed = 1
 swDetailingDimensionStandard = 13
 swUnitsLinear = 47
 import json
@@ -452,39 +458,95 @@ def flat(point, drop):
 def near(a, b, tol=1e-06):
     return all((abs(x - y) <= tol for x, y in zip(a, b)))
 
-def drawing_edges(view, bbox):
+def view_edge_records(entities):
+    """The line and circle records (entity, points in the coordinates SolidWorks reports) of a list of IEdge."""
+    found = []
+    for entity in entities:
+        set_step('GetCurve', 'view_edge_records')
+        curve = entity.GetCurve()
+        if curve is None:
+            continue
+        set_step('IsLine', 'view_edge_records')
+        if curve.IsLine():
+            set_step('GetPoint', 'view_edge_records')
+            found.append(dict(kind='line', entity=entity, points=[tuple(entity.GetStartVertex().GetPoint()), tuple(entity.GetEndVertex().GetPoint())]))
+        else:
+            set_step('IsCircle', 'view_edge_records')
+            if curve.IsCircle():
+                set_step('CircleParams', 'view_edge_records')
+                parameters = tuple(curve.CircleParams)
+                found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
+    return found
+
+def assembly_view_edges(view, components):
+    """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
+    gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
+    {name, low, high, shift}: the box of the component in the assembly (meters) and where its own origin stands in the assembly. The points
+    SolidWorks reports for a component's edges are taken as assembly coordinates when they all lie in that box, else as the part's own coordinates
+    moved by `shift` (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component. Returns (records, total)."""
+    set_step('GetName2', 'assembly_view_edges')
+    name = view.GetName2()
+    wanted = {c['name']: c for c in components}
+    set_step('GetVisibleComponents', 'assembly_view_edges')
+    shown = list(view.GetVisibleComponents() or ())
+    if not shown:
+        raise RuntimeError('%s: GetVisibleComponents returned no components' % name)
+    records, seen = ([], set())
+    for component in shown:
+        set_step('Name2', 'assembly_view_edges')
+        label = re.sub('-\\d+$', '', str(component.Name2))
+        if label not in wanted:
+            continue
+        seen.add(label)
+        set_step('GetVisibleEntities2', 'assembly_view_edges')
+        found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
+        if not found:
+            raise RuntimeError('%s: GetVisibleEntities2 returned no edges for the component %s' % (name, label))
+        box = wanted[label]
+
+        def fits(shift):
+            return all((box['low'][i] - 1e-06 <= p[i] + shift[i] <= box['high'][i] + 1e-06 for r in found for p in r['points'] for i in range(3)))
+        for shift, rung in (((0.0, 0.0, 0.0), ''), (tuple(box['shift']), 'drawing-assembly-edges-part-space')):
+            if fits(shift):
+                break
+        else:
+            raise RuntimeError('%s: the edge points of the component %s lie outside its box %s mm in assembly coordinates and in part coordinates moved to its place' % (name, label, [[round(v / MM, 6) for v in box['low']], [round(v / MM, 6) for v in box['high']]]))
+        if rung:
+            record_mitigation(rung, primary_failed=True, always=True)
+            mitigations[rung]['fallback_ok'] += 1
+        for record in found:
+            record['points'] = [tuple((p[i] + shift[i] for i in range(3))) for p in record['points']]
+            if 'raw' in record:
+                record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
+            record['component'] = label
+        records += found
+    missing = sorted(set(wanted) - seen)
+    if missing:
+        raise RuntimeError('%s: the view shows no edges of the component %s' % (name, ', '.join(missing)))
+    return records
+
+def drawing_edges(view, bbox, components=None):
     """The visible line and circle edges of a drawing view, in model meters, flattened along the
     view's axis. Entity coordinates are taken as model coordinates; when they do not all lie inside
     the model's box they are tried as view coordinates (undoing the view transform), and when that
-    fails too the recipe fails naming both. Returns (records, drop axis, space name)."""
+    fails too the recipe fails naming both. An assembly's view is read component by component
+    (`components`, assembly_view_edges). Returns (records, drop axis, space name)."""
     set_step('GetName2', 'drawing_edges')
     name = view.GetName2()
     set_step('ArrayData', 'drawing_edges')
     matrix = tuple((float(v) for v in view.ModelToViewTransform.ArrayData))
     drop = drawing_axis(matrix)
-    set_step('GetVisibleEntities2', 'drawing_edges')
-    raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
-    entities = list(raw or ())
-    if not entities:
-        raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
-    found = []
-    for entity in entities:
-        set_step('GetCurve', 'drawing_edges')
-        curve = entity.GetCurve()
-        if curve is None:
-            continue
-        set_step('IsLine', 'drawing_edges')
-        if curve.IsLine():
-            set_step('GetPoint', 'drawing_edges')
-            found.append(dict(kind='line', entity=entity, points=[tuple(entity.GetStartVertex().GetPoint()), tuple(entity.GetEndVertex().GetPoint())]))
-        else:
-            set_step('IsCircle', 'drawing_edges')
-            if curve.IsCircle():
-                set_step('CircleParams', 'drawing_edges')
-                parameters = tuple(curve.CircleParams)
-                found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
+    if components:
+        found = assembly_view_edges(view, components)
+    else:
+        set_step('GetVisibleEntities2', 'drawing_edges')
+        raw = view.GetVisibleEntities2(None, swViewEntityType_Edge)
+        entities = list(raw or ())
+        if not entities:
+            raise RuntimeError('%s: GetVisibleEntities2 returned no edges' % name)
+        found = view_edge_records(entities)
     if not found:
-        raise RuntimeError('%s: none of its %d visible edges is a line or a circle' % (name, len(entities)))
+        raise RuntimeError('%s: none of its visible edges is a line or a circle' % name)
     low, high = ([c * MM for c in row] for row in bbox)
 
     def inside(point):
@@ -1119,7 +1181,8 @@ SHEET_FALLBACK = (0.297, 0.21)
 SECTION_MARGIN = 0.01
 SECTION_TOLERANCE = 0.005
 NO_PART = 'the part file is not in this folder'
-PACKAGE = {'D10a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D10a', 'model': 'F04a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'F04a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'F04a'}, 'D11a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D11a', 'model': 'D04a', 'box': [[0.0, 0.0, 0.0], [40.0, 30.0, 30.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 40.0, [0.0, 0.0, 0.0], [40.0, 0.0, 0.0]), ('Dimension', 30.0, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]), ('Dimension', 5.0, [40.0, 0.0, 0.0], [40.0, 0.0, 5.0]), ('Dimension', 25.0, [0.0, 15.0, 5.0], [25.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 25.0, 0.83, 0.65)], 'title': [('Title', 'D04a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'D04a'}, 'D12a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D12a', 'model': 'D06a', 'box': [[0.0, 0.0, 0.0], [60.0, 40.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [0.0, 0.0, 0.0], [60.0, 0.0, 0.0]), ('Dimension', 40.0, [0.0, 0.0, 10.0], [0.0, 40.0, 10.0]), ('Dimension', 10.0, [60.0, 0.0, 0.0], [60.0, 0.0, 10.0]), ('Dimension', 20.0, [0.0, 20.0, 10.0], [20.0, 20.0, 10.0]), ('Dimension', 20.0, [60.0, 0.0, 10.0], [60.0, 20.0, 10.0]), ('Section', 'A', 0, 2, True, 20.0, 0.83, 0.65)], 'title': [('Title', 'D06a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'D06a'}, 'D13a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D13a', 'model': 'P03a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P03a'}, 'D14a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D14a', 'model': 'P03b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03b drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P03b'}, 'D15a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D15a', 'model': 'P07a', 'box': [[0.0, 0.0, 0.0], [60.0, 40.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [0.0, 0.0, 5.0], [60.0, 0.0, 5.0]), ('Dimension', 40.0, [0.0, 0.0, 5.0], [0.0, 40.0, 5.0]), ('Dimension', 5.0, [60.0, 0.0, 0.0], [60.0, 0.0, 5.0]), ('Dimension', 5.0, [0.0, 5.0, 5.0], [5.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [15.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [5.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 5.0, 0.83, 0.65)], 'title': [('Title', 'P07a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P07a'}, 'D16a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D16a', 'model': 'P08a', 'box': [[-30.0, -30.0, 0.0], [30.0, 30.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [-30.0, 0.0, 5.0], [30.0, 0.0, 5.0]), ('Dimension', 5.0, [30.0, 0.0, 0.0], [30.0, 0.0, 5.0]), ('Dimension', 20.0, [0.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Dimension', 40.0, [-20.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Section', 'A', 0, 2, True, 20.0, 0.83, 0.65)], 'title': [('Title', 'P08a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P08a'}, 'D17a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D17a', 'model': 'P06a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 1.5, [-10.0, 0.0, 10.0], [-8.5, 0.0, 10.0]), ('Dimension', 1.5, [0.0, -15.0, 10.0], [0.0, -13.5, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06a drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P06a'}, 'D18a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D18a', 'model': 'P06b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 2.0, [-10.0, 0.0, 10.0], [-8.0, 0.0, 10.0]), ('Dimension', 2.0, [0.0, -15.0, 10.0], [0.0, -13.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06b drawing'), ('DrawnBy', 'Fixture Builder')]}, 'model': 'P06b'}}
+BOM_TEMPLATE = 'bom-standard.sldbomtbt'
+PACKAGE = {'D10a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D10a', 'model': 'F04a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'F04a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'F04a'}, 'D11a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D11a', 'model': 'D04a', 'box': [[0.0, 0.0, 0.0], [40.0, 30.0, 30.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 40.0, [0.0, 0.0, 0.0], [40.0, 0.0, 0.0]), ('Dimension', 30.0, [0.0, 0.0, 0.0], [0.0, 0.0, 30.0]), ('Dimension', 5.0, [40.0, 0.0, 0.0], [40.0, 0.0, 5.0]), ('Dimension', 25.0, [0.0, 15.0, 5.0], [25.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 25.0, 0.83, 0.65)], 'title': [('Title', 'D04a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'D04a'}, 'D12a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D12a', 'model': 'D06a', 'box': [[0.0, 0.0, 0.0], [60.0, 40.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [0.0, 0.0, 0.0], [60.0, 0.0, 0.0]), ('Dimension', 40.0, [0.0, 0.0, 10.0], [0.0, 40.0, 10.0]), ('Dimension', 10.0, [60.0, 0.0, 0.0], [60.0, 0.0, 10.0]), ('Dimension', 20.0, [0.0, 20.0, 10.0], [20.0, 20.0, 10.0]), ('Dimension', 20.0, [60.0, 0.0, 10.0], [60.0, 20.0, 10.0]), ('Section', 'A', 0, 2, True, 20.0, 0.83, 0.65)], 'title': [('Title', 'D06a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'D06a'}, 'D13a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D13a', 'model': 'P03a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'P03a'}, 'D14a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D14a', 'model': 'P03b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 10.0, [-10.0, 0.0, 10.0], [0.0, 0.0, 10.0]), ('Dimension', 15.0, [0.0, -15.0, 10.0], [0.0, 0.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P03b drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'P03b'}, 'D15a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D15a', 'model': 'P07a', 'box': [[0.0, 0.0, 0.0], [60.0, 40.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [0.0, 0.0, 5.0], [60.0, 0.0, 5.0]), ('Dimension', 40.0, [0.0, 0.0, 5.0], [0.0, 40.0, 5.0]), ('Dimension', 5.0, [60.0, 0.0, 0.0], [60.0, 0.0, 5.0]), ('Dimension', 5.0, [0.0, 5.0, 5.0], [5.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [15.0, 5.0, 5.0]), ('Dimension', 10.0, [5.0, 5.0, 5.0], [5.0, 15.0, 5.0]), ('Section', 'A', 0, 2, True, 5.0, 0.83, 0.65)], 'title': [('Title', 'P07a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'P07a'}, 'D16a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D16a', 'model': 'P08a', 'box': [[-30.0, -30.0, 0.0], [30.0, 30.0, 5.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 60.0, [-30.0, 0.0, 5.0], [30.0, 0.0, 5.0]), ('Dimension', 5.0, [30.0, 0.0, 0.0], [30.0, 0.0, 5.0]), ('Dimension', 20.0, [0.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Dimension', 40.0, [-20.0, 0.0, 5.0], [20.0, 0.0, 5.0]), ('Section', 'A', 0, 2, True, 20.0, 0.83, 0.65)], 'title': [('Title', 'P08a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'P08a'}, 'D17a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D17a', 'model': 'P06a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 1.5, [-10.0, 0.0, 10.0], [-8.5, 0.0, 10.0]), ('Dimension', 1.5, [0.0, -15.0, 10.0], [0.0, -13.5, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'P06a'}, 'D18a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D18a', 'model': 'P06b', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 10.0]], 'build': [('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 10.0], [10.0, -15.0, 10.0]), ('Dimension', 30.0, [-10.0, -15.0, 10.0], [-10.0, 15.0, 10.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 2.0, [-10.0, 0.0, 10.0], [-8.0, 0.0, 10.0]), ('Dimension', 2.0, [0.0, -15.0, 10.0], [0.0, -13.0, 10.0]), ('Section', 'A', 0, 2, True, 0.0, 0.83, 0.65)], 'title': [('Title', 'P06b drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldprt'}, 'model': 'P06b'}, 'D19a': {'state': 'plan', 'reason': '', 'plan': {'id': 'D19a', 'model': 'F10a', 'box': [[-10.0, -15.0, 0.0], [10.0, 15.0, 30.0]], 'build': [('Assembly', [['block', [-0.01, -0.015, 0.0], [0.01, 0.015, 0.01], [0.0, 0.0, 0.0]], ['pin', [-0.0025, -0.0025, 0.01], [0.0025, 0.0025, 0.03], [0.0, 0.0, 0.01]]]), ('Sheet', 2, 0, 6, 0.297, 0.21, 1.0, 1.0), ('Base', '*Bottom', 1, 0, 2, 0.34, 0.45), ('Projected', 'beside', 0, 1, 0.57, 0.45, 0.1, 0.45), ('Projected', 'vertical', 2, 1, 0.34, 0.8, 0.34, 0.12), ('Iso', 1.0, 2.0, 0.83, 0.2), ('Dimension', 20.0, [-10.0, -15.0, 0.0], [10.0, -15.0, 0.0]), ('Dimension', 30.0, [-10.0, -15.0, 0.0], [-10.0, 15.0, 0.0]), ('Dimension', 10.0, [10.0, -15.0, 0.0], [10.0, -15.0, 10.0]), ('Dimension', 20.0, [2.5, 0.0, 10.0], [2.5, 0.0, 30.0]), ('Dimension', 5.0, [-2.5, 0.0, 30.0], [2.5, 0.0, 30.0]), ('PartsList', 2, 0.97, 0.95, [['block', 1], ['pin', 1]])], 'title': [('Title', 'F10a drawing'), ('DrawnBy', 'Fixture Builder')], 'extension': '.sldasm'}, 'model': 'F10a'}}
 
 def axis_text(index):
     return 'XYZ'[index] if 0 <= index < 3 else 'no model axis'
@@ -1299,6 +1362,8 @@ class PackageBuilder:
         self.scale_pending = False
         self.views, self.search, self.cache = ({}, [], {})
         self.values = []
+        self.components = None
+        self.model = None
 
     def log(self, text):
         log_line(self.folder, 'option', text)
@@ -1329,6 +1394,9 @@ class PackageBuilder:
             raise RuntimeError('the drawing %s stays %d, not %d, after setting it: %s' % (label, again, wanted, call_inputs))
         mitigations[mitigation]['fallback_ok'] += 1
         self.log('drawing %s: the template had %d, set to %d' % (label, found, wanted))
+
+    def step_assembly(self, components):
+        self.components = [dict(name=c[0], low=tuple(c[1]), high=tuple(c[2]), shift=tuple(c[3])) for c in components]
 
     def step_sheet(self, standard, units, paper, paper_width, paper_height, numerator, denominator):
         global call_inputs
@@ -1501,7 +1569,7 @@ class PackageBuilder:
         for label in self.search:
             view = self.views[label]
             if label not in self.cache:
-                self.cache[label] = drawing_edges(view, self.box)
+                self.cache[label] = drawing_edges(view, self.box, self.components)
             records, drop, space = self.cache[label]
             try:
                 plan = dimension_plan(records, flat(first, drop), flat(second, drop))
@@ -1631,6 +1699,91 @@ class PackageBuilder:
         self.views['section'] = created
         set_step('GetName2', 'step_section')
         self.log('drawing: section view %s, label %s, looks along %s' % (created.GetName2(), read, axis_text(found)))
+
+    def bom_rungs(self):
+        """[(label, template path)] in the order they are tried for the parts list: the install's own default BOM table template
+        (lang/<language>/bom-standard.sldbomtbt, else the first .sldbomtbt there), then no template named (the empty path: SolidWorks's own default).
+        A template in a personal folder is not used (its path could reach the file); only file names are ever logged."""
+        rungs, chosen = ([], None)
+        try:
+            install = pathlib.Path(self.app.GetExecutablePath())
+            if install.suffix.lower() == '.exe':
+                install = install.parent
+            set_step('GetCurrentLanguage', 'bom_rungs')
+            folder = install / 'lang' / self.app.GetCurrentLanguage()
+            chosen = folder / BOM_TEMPLATE
+            if not chosen.is_file():
+                chosen = next(iter(sorted(folder.glob('*.sldbomtbt'))), None)
+        except Exception:
+            chosen = None
+        if chosen is not None and personal_template_reason('BOM table', str(chosen)):
+            self.log("parts list: the install's BOM template %s is in a personal folder and is not used" % chosen.name)
+            chosen = None
+        if chosen is not None:
+            rungs.append(("the install's template " + chosen.name, str(chosen)))
+        rungs.append(("no template named (SolidWorks's own default)", ''))
+        return rungs
+
+    def step_partslist(self, anchor, fraction_x, fraction_y, rows):
+        """The parts list: the base view is selected and IView.InsertBomTable4 inserts a top-level BOM table hanging from the recipe's corner of
+        the sheet (UseAnchorPoint False, so X and Y are the corner), then the table is read back and must be the assembly's components."""
+        global call_inputs
+        base = self.views['base']
+        x, y = self.place(fraction_x, fraction_y)
+        set_step('Name', 'step_partslist')
+        configuration = str(check(self.model.ConfigurationManager.ActiveConfiguration, 'the assembly has no active configuration').Name)
+        rungs = self.bom_rungs()
+        table, tried = (None, [])
+        for number, (label, template) in enumerate(rungs):
+            set_step('ClearSelection2', 'step_partslist')
+            self.doc.ClearSelection2(True)
+            set_step('GetName2', 'step_partslist')
+            call_inputs = 'parts list in %s at(m)=%g,%g anchor %d top level only, configuration %s, template %s' % (base.GetName2(), x, y, anchor, configuration, pathlib.PureWindowsPath(template).name or 'none')
+            set_step('SelectByID2', 'step_partslist')
+            check(self.doc.Extension.SelectByID2(base.GetName2(), 'DRAWINGVIEW', 0.0, 0.0, 0.0, False, 0, None, 0), 'the base view could not be selected for the parts list: ' + call_inputs)
+            set_step('InsertBomTable4', 'step_partslist')
+            table = base.InsertBomTable4(False, x, y, anchor, swBomType_TopLevelOnly, configuration, template, False, swNumberingType_Detailed, False)
+            set_step('ClearSelection2', 'step_partslist')
+            self.doc.ClearSelection2(True)
+            if table is not None:
+                if number:
+                    mitigations['drawing-bom-default-template']['fallback_ok'] += 1
+                    self.log('parts list: made with %s after %s returned no table' % (label, '; '.join(tried)))
+                break
+            tried.append(label)
+            if number + 1 < len(rungs):
+                record_mitigation('drawing-bom-default-template', primary_failed=True, always=True)
+        check(table, 'IView.InsertBomTable4 returned no table (tried: %s): %s' % ('; '.join(tried), call_inputs))
+        self.read_parts_list(table, rows)
+
+    def read_parts_list(self, table, rows):
+        """The table's rows (ITableAnnotation.RowCount, ColumnCount, Text) against the assembly: its header row has PART NUMBER and QTY. columns, and
+        each other row is one component and its quantity: every (part name, quantity) of the recipe's assembly, and nothing else."""
+        set_step('RowCount', 'read_parts_list')
+        row_count, column_count = (int(table.RowCount), int(table.ColumnCount))
+        set_step('Text', 'read_parts_list')
+        cells = [[str(table.Text(r, c)).strip() for c in range(column_count)] for r in range(row_count)]
+        header = next((r for r in range(row_count) if any((re.fullmatch('qty\\.?', cell, re.I) for cell in cells[r]))), None)
+        if header is None:
+            raise RuntimeError('the parts list has no header row with a QTY. column in its %d rows and %d columns' % (row_count, column_count))
+        name_column = next((c for c in range(column_count) if re.fullmatch('part\\s*number', cells[header][c], re.I)), None)
+        quantity_column = next((c for c in range(column_count) if re.fullmatch('qty\\.?', cells[header][c], re.I)))
+        if name_column is None:
+            raise RuntimeError('the parts list has no PART NUMBER column (its header reads %s)' % ' | '.join(cells[header]))
+        body = [cells[r] for r in range(row_count) if r != header]
+        if len(body) != len(rows):
+            raise RuntimeError('the parts list has %d rows, the assembly has %d components' % (len(body), len(rows)))
+        got = []
+        for line in body:
+            name = re.sub('\\.sld(prt|asm)$', '', re.sub('<[^>]*>', '', line[name_column]).strip(), flags=re.I).lower()
+            try:
+                got.append((name, int(float(line[quantity_column]))))
+            except ValueError:
+                raise RuntimeError('the parts list quantity %r of %s is not a number' % (line[quantity_column], name))
+        want = sorted(((str(name).lower(), int(count)) for name, count in rows))
+        if sorted(got) != want:
+            raise RuntimeError("the parts list reads %s, not the assembly's components %s (part name, quantity)" % (sorted(got), want))
+        self.log('drawing parts list: %d rows read back, %s' % (len(body), ', '.join(('%s %d' % pair for pair in want))))
 
     def finish(self):
         """Every display dimension in the drawing, read from the drawing, must be exactly the recipe's."""
@@ -1765,7 +1918,7 @@ def run_quiet(app, run_dir, root):
             old_feature_errors = None
             early = []
             try:
-                part_file = run_dir / (str(entry['model']) + '.sldprt')
+                part_file = run_dir / (str(entry['model']) + (entry['plan']['extension'] if entry['plan'] else '.sldprt'))
                 if entry['state'] == 'not_scripted':
                     row.update(status='not_scripted', error=entry['reason'])
                 elif major < 26:
@@ -1781,7 +1934,7 @@ def run_quiet(app, run_dir, root):
                     errors = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
                     warnings = VARIANT(pythoncom.VT_BYREF | pythoncom.VT_I4, 0)
                     set_step('OpenDoc6', 'run_quiet')
-                    model = app.OpenDoc6(str(part_file), swDocPART, swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly, '', errors, warnings)
+                    model = app.OpenDoc6(str(part_file), swDocASSEMBLY if plan['extension'] == '.sldasm' else swDocPART, swOpenDocOptions_Silent + swOpenDocOptions_ReadOnly, '', errors, warnings)
                     if errors.value:
                         raise RuntimeError('SolidWorks OpenDoc6 error %s opening the drawing model' % errors.value)
                     set_step('GetTitle', 'run_quiet')
@@ -1796,6 +1949,7 @@ def run_quiet(app, run_dir, root):
                     set_step('ShowFeatureErrorDialog', 'run_quiet')
                     doc.ShowFeatureErrorDialog = False
                     builder = PackageBuilder(app, doc, folder, part_file, plan['box'])
+                    builder.model = model
                     for step_ in plan['build']:
                         builder.apply(step_)
                     builder.finish()

@@ -6825,6 +6825,139 @@
         "a": {
           "ops": [
             {
+              "type": "assembly",
+              "component": {
+                "name": "block",
+                "grounded": true,
+                "ops": [
+                  {
+                    "type": "sketch",
+                    "plane": "XY",
+                    "entities": [
+                      {
+                        "type": "rect_center",
+                        "c": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "w": 20,
+                        "h": 30
+                      }
+                    ],
+                    "dims": true
+                  },
+                  {
+                    "type": "extrude",
+                    "profile": "last",
+                    "distance": 10,
+                    "direction": "+",
+                    "op": "new",
+                    "extent": "distance"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "assembly",
+              "component": {
+                "name": "pin",
+                "ops": [
+                  {
+                    "type": "sketch",
+                    "plane": "XY",
+                    "entities": [
+                      {
+                        "type": "circle",
+                        "c": [
+                          0,
+                          0,
+                          0
+                        ],
+                        "r": 2.5
+                      }
+                    ],
+                    "dims": true
+                  },
+                  {
+                    "type": "extrude",
+                    "profile": "last",
+                    "distance": 20,
+                    "direction": "+",
+                    "op": "new",
+                    "extent": "distance"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "app_specific",
+              "app": "fusion",
+              "op": "joint",
+              "params": {
+                "type": "rigid",
+                "a": {
+                  "component": "pin",
+                  "at": [
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                "b": {
+                  "component": "block",
+                  "at": [
+                    0,
+                    0,
+                    10
+                  ]
+                },
+                "axis": "Z"
+              }
+            }
+          ],
+          "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom center to block top-face center (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces."
+        },
+        "d": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "block",
+              "grounded": false
+            }
+          ],
+          "source_text": "unground"
+        },
+        "e": {
+          "from": "a",
+          "edit": [],
+          "ops": [
+            {
+              "type": "assembly",
+              "component": "pin",
+              "visible": false
+            }
+          ],
+          "source_text": "hide the pin"
+        }
+      },
+      "id": "F10",
+      "rev": 4,
+      "app": "solidworks",
+      "title": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom center to block top-face center (0, 0, 10).",
+      "source_text": "Fusion and Solid Edge onlyHigh priorityTwo components in one design (not separate part files): the F01a block and a pin Ø5 × 20; block grounded. Rigid joint: pin bottom center to block top-face center (0, 0, 10).How: New Component for each, Ground the first. Joint tool (not As-Built), snapping to faces.",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
               "type": "sketch",
               "plane": "XZ",
               "entities": [
@@ -9110,6 +9243,156 @@
       "app": "solidworks",
       "title": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.",
       "source_text": "Inventor, SolidWorks, FreeCAD, Solid Edge and Onshape onlyThe companion drawing of P06b (the open box with 2 mm walls) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"P06b drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2, and section A-A through the pocket (a vertical cut line at x = 0), and 5 linear dimensions: 20 (width), 30 (depth), 10 (height), 2 (wall thickness, left and right), 2 (wall thickness, front and back). Saved with a PDF and a DXF of the sheet.How: Open P06b, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Section View: pick the base view, draw the cut line straight down at x = 0 through the pocket, and keep the label A-A. Dimension the values above. Title block: title \"P06b drawing\", designer \"Fixture Builder\". Save the drawing as D18a, and export a PDF and a DXF (scale 1:1, text not exploded).",
+      "expect": {},
+      "scripted": true,
+      "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
+    },
+    {
+      "base": null,
+      "variants": {
+        "a": {
+          "ops": [
+            {
+              "type": "drawing",
+              "model": "F10a",
+              "standard": "ISO",
+              "units": "mm",
+              "sheet": "A4",
+              "orientation": "landscape",
+              "title_block": {
+                "title": "F10a drawing",
+                "designer": "Fixture Builder"
+              },
+              "views": [
+                {
+                  "type": "base",
+                  "orientation": "Front",
+                  "scale": "1:1"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Right"
+                },
+                {
+                  "type": "projected",
+                  "orientation": "Top"
+                },
+                {
+                  "type": "iso",
+                  "scale": "1:2"
+                }
+              ],
+              "dims": true,
+              "dimensions": [
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      0
+                    ],
+                    [
+                      10,
+                      -15,
+                      0
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 30,
+                  "expect": 30,
+                  "between": [
+                    [
+                      -10,
+                      -15,
+                      0
+                    ],
+                    [
+                      -10,
+                      15,
+                      0
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 10,
+                  "expect": 10,
+                  "between": [
+                    [
+                      10,
+                      -15,
+                      0
+                    ],
+                    [
+                      10,
+                      -15,
+                      10
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 20,
+                  "expect": 20,
+                  "between": [
+                    [
+                      2.5,
+                      0,
+                      10
+                    ],
+                    [
+                      2.5,
+                      0,
+                      30
+                    ]
+                  ]
+                },
+                {
+                  "type": "linear",
+                  "value": 5,
+                  "expect": 5,
+                  "between": [
+                    [
+                      -2.5,
+                      0,
+                      30
+                    ],
+                    [
+                      2.5,
+                      0,
+                      30
+                    ]
+                  ]
+                }
+              ],
+              "parts_list": {
+                "placement": "top_right"
+              },
+              "export": {
+                "format": "DXF",
+                "pdf": true,
+                "version": [
+                  2018,
+                  2000
+                ],
+                "scale": "1:1",
+                "text": "not_exploded"
+              }
+            }
+          ],
+          "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.How: Open F10a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Tables, Parts List, placed at the top right. Dimension the values above. Title block: title \"F10a drawing\", designer \"Fixture Builder\". Save the drawing as D19a, and export a PDF and a DXF (scale 1:1, text not exploded)."
+        }
+      },
+      "id": "D19",
+      "rev": 1,
+      "app": "solidworks",
+      "title": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.",
+      "source_text": "Fusion, FreeCAD and Solid Edge onlyThe companion drawing of F10a (the block and pin assembly) on one A4 landscape sheet, Standard ISO, millimeters, with the title block title \"F10a drawing\" and designer \"Fixture Builder\": a Front base view at 1:1, a Right and a Top view projected from it at 1:1, an isometric view at 1:2 and a parts list at the top right, and 5 linear dimensions: 20 (block width), 30 (block depth), 10 (block height), 20 (pin length), 5 (pin diameter). Saved with a PDF and a DXF of the sheet.How: Open F10a, then make a new drawing from it: Standard ISO, units mm, sheet A4 landscape. Base View, Front, scale 1:1. Projected Views: Right (beside) and Top (above or below). An isometric view at scale 1:2. Tables, Parts List, placed at the top right. Dimension the values above. Title block: title \"F10a drawing\", designer \"Fixture Builder\". Save the drawing as D19a, and export a PDF and a DXF (scale 1:1, text not exploded).",
       "expect": {},
       "scripted": true,
       "app_notes": "Apply the SolidWorks mapping table in recipes.html; world coordinates stay XYZ."
