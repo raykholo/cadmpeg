@@ -1387,12 +1387,49 @@ class InventorDrawingTests(unittest.TestCase):
         def no_templates(a):
             a.DesignProjectManager.ActiveDesignProject.TemplatesPath = ''
         app, row, root = self.run_drawing('D13a', configure=no_templates)
-        self.assertEqual(row['status'], 'failed')
-        self.assertIn('no templates folder', row['error'])
+        # no ISO.idw to find: the default drawing template, set to millimeters, and the row says so
+        self.assertEqual(row['status'], 'ok', row.get('error'))
+        self.assertIn(self.module.FALLBACK_NOTE, row['notes'])
+        self.assertEqual(app.last_document.UnitsOfMeasure.LengthUnits, mock.DRAWING_CONSTANTS['kMillimeterLengthUnits'])
         def not_a_folder(a):
             a.DesignProjectManager.ActiveDesignProject.TemplatesPath = str(root/'D13a.idw') + os.sep
         app, row, root = self.run_drawing('D13a', configure=not_a_folder)
-        self.assertIn('no templates folder', row['error'])
+        self.assertIn(self.module.FALLBACK_NOTE, row['notes'])
+
+    def test_a_drawing_without_an_iso_template_uses_any_idw_or_an_empty_template_set_to_millimeters(self):
+        def only_company_template(a):
+            for path in a.templates_path.rglob('*.idw'):
+                path.unlink()
+            (a.templates_path / 'Company.idw').write_text('recording template')
+        app, row, root = self.run_drawing('D13a', configure=only_company_template)
+        self.assertEqual(row['status'], 'ok', row.get('error'))
+        added = [c for c in app.calls if c[0] == 'Documents.Add' and c[1] == mock.DRAWING_CONSTANTS['kDrawingDocumentObject']]
+        self.assertEqual(Path(added[0][2]).name, 'Company.idw')
+        self.assertIn(self.module.FALLBACK_NOTE, row['notes'])
+        self.assertEqual(app.last_document.UnitsOfMeasure.LengthUnits, mock.DRAWING_CONSTANTS['kMillimeterLengthUnits'])
+        def dwg_default_and_no_idw(a):
+            for path in a.templates_path.rglob('*.idw'):
+                path.unlink()
+            a.default_drawing_is_dwg = True
+        app, row, root = self.run_drawing('D13a', configure=dwg_default_and_no_idw)
+        self.assertEqual(row['status'], 'ok', row.get('error'))
+        added = [c for c in app.calls if c[0] == 'Documents.Add' and c[1] == mock.DRAWING_CONSTANTS['kDrawingDocumentObject']]
+        self.assertEqual(added[0][2], '')   # the default .dwg template is not used: an empty name makes an Inventor drawing
+
+    def test_a_com_failure_on_a_drawing_from_a_fallback_template_is_one_clear_message(self):
+        def broken(a):
+            for path in a.templates_path.rglob('*.idw'):
+                path.unlink()
+            a.default_drawing_is_dwg = True
+            a.FileManager.GetTemplateFile = lambda kind, system=8961: a.get_template_file(kind, system)
+            original = a.add_document
+            def add(kind, template, visible):
+                doc = original(kind, str(a.templates_path / 'x.dwg') if kind == 12292 else template, visible)
+                return doc
+            a.Documents.Add = add
+        app, row, root = self.run_drawing('D13a', configure=broken)
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(row['error'], 'drawing not built: no usable metric drawing template (0x80004005)')
 
     def test_a_template_whose_title_block_has_no_prompts_gets_the_text_from_the_properties(self):
         app, row, root = self.run_drawing('D13a', prompted=False)
