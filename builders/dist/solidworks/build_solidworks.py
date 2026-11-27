@@ -107,7 +107,7 @@ current_identity = 'setup'
 LAST_ZIP = []
 LAST_FINISH = []
 LAST_FOLDER = []
-BUILDER_VERSION = '2026.11.27.2'
+BUILDER_VERSION = '2026.11.27.3'
 sw_major = 26
 BASEFLANGE_INITIALIZE_FROM = 30
 api_inputs = ''
@@ -1685,6 +1685,12 @@ def view_edge_records(entities):
                 found.append(dict(kind='circle', entity=entity, points=[tuple(parameters[0:3])], radius=parameters[6], axis=tuple(parameters[3:6]), raw=parameters))
     return found
 
+def view_component_label(name2):
+    """The component name a drawing view's IComponent2.Name2 stands for: any prefix up to the last "/" (F10a/block-1) and any "@..." suffix
+    (block-1@F10a) removed, then the trailing -<digits> (the instance number). Compared without regard to case."""
+    text = str(name2).split('@')[0].rsplit('/', 1)[-1]
+    return re.sub('-\\d+$', '', text)
+
 def assembly_view_edges(view, components):
     """The edge records of the drawing view of an assembly (D19a): IView.GetVisibleEntities2 takes the component whose edges are wanted (Nothing
     gives a part's), so each component the view shows is asked in turn (IView.GetVisibleComponents). `components` is the plan's list of
@@ -1693,17 +1699,22 @@ def assembly_view_edges(view, components):
     moved by `shift` (mitigation drawing-assembly-edges-part-space); when neither fits, the recipe fails naming the component. Returns (records, total)."""
     set_step('GetName2', 'assembly_view_edges')
     name = view.GetName2()
-    wanted = {c['name']: c for c in components}
+    wanted = {c['name'].lower(): c for c in components}
     set_step('GetVisibleComponents', 'assembly_view_edges')
     shown = list(view.GetVisibleComponents() or ())
     if not shown:
         raise RuntimeError('%s: GetVisibleComponents returned no components' % name)
+    set_step('Name2', 'assembly_view_edges')
+    names = [str(component.Name2) for component in shown]
+    if run_folder:
+        log_line(run_folder[0], 'option', 'drawing: view %s shows %d component%s: %s' % (name, len(names), '' if len(names) == 1 else 's', ', '.join(names)))
     records, seen = ([], set())
     for component in shown:
         set_step('Name2', 'assembly_view_edges')
-        label = re.sub('-\\d+$', '', str(component.Name2))
-        if label not in wanted:
+        key = view_component_label(component.Name2).lower()
+        if key not in wanted:
             continue
+        label = wanted[key]['name']
         seen.add(label)
         set_step('GetVisibleEntities2', 'assembly_view_edges')
         found = view_edge_records(list(view.GetVisibleEntities2(component, swViewEntityType_Edge) or ()))
@@ -1727,9 +1738,9 @@ def assembly_view_edges(view, components):
                 record['raw'] = tuple(record['points'][0]) + tuple(record['raw'][3:])
             record['component'] = label
         records += found
-    missing = sorted(set(wanted) - seen)
+    missing = sorted((c['name'] for c in components if c['name'] not in seen))
     if missing:
-        raise RuntimeError('%s: the view shows no edges of the component %s' % (name, ', '.join(missing)))
+        raise RuntimeError('%s: the view shows no edges of the component %s; the view showed: %s' % (name, ', '.join(missing), ', '.join(names)))
     return records
 
 def drawing_edges(view, bbox, components=None):
@@ -6711,6 +6722,9 @@ def export_guard(path):
     except Exception:
         problem = 'could not be checked'
     if problem:
+        if private_run and suffix == '.pdf' and (problem == 'carried a personal name'):
+            private_kept.append(path.name)
+            return
         if not sweep_try(sweep_delete, path):
             sweep_try(sweep_truncate, path)
         raise RuntimeError('privacy: %s %s' % (suffix[1:], problem))
@@ -6768,6 +6782,8 @@ def release_documents(app, folder, row, results, doc, old_feature_errors, early,
 class UserCancelled(RuntimeError):
     """Cancel at the up-front notice: nothing is built."""
 notices = []
+private_run = []
+private_kept = []
 
 class PersonalPathError(RuntimeError):
     """The output folder or a template would put a personal path inside every assembly and drawing; nothing is built."""
@@ -7044,7 +7060,7 @@ def sweep_file(path, expected=None):
             return 'privacy sweep: %s could not be removed' % name
         if suffix not in TEXT_SUFFIXES:
             own = name.lower() in {n.lower() for n in expected} if expected is not None else suffix in BUILDER_SUFFIXES
-            if own and suffix != '.pdf':
+            if own and (suffix != '.pdf' or name.lower() in {n.lower() for n in private_kept}):
                 return ''
             try:
                 hit = sweep_scan(path)
